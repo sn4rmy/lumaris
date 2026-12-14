@@ -148,6 +148,18 @@ public final class ShaderCompiler {
 			}
 			#endif
 
+			#ifdef REFRACT_FRAGMENT_SHADER
+			// The block atlas as the game shows it: each texel flat, only the border between two texels blended over about one
+			// screen pixel, mipmaps when minified. The atlas sampler filters linearly, so plain texture() blurs magnified blocks.
+			vec4 terrainSampleAtlas(vec2 uv) {
+			    vec2 texel = uv * vec2(textureSize(terrainAtlas, 0));
+			    vec2 texelsPerPixel = min(fwidth(texel), vec2(1.0));
+			    vec2 border = floor(texel + 0.5);
+			    vec2 sharp = border + clamp((texel - border) / max(texelsPerPixel, vec2(1e-4)), -0.5, 0.5);
+			    return textureGrad(terrainAtlas, sharp / vec2(textureSize(terrainAtlas, 0)), dFdx(uv), dFdy(uv));
+			}
+			#endif
+
 			// The game's lightmap colour for a light value (x: block, y: sky).
 			vec3 terrainLightmapColor(vec2 light) {
 			    return texture(terrainLightmap, (light * 15.0 + 0.5) / 16.0).rgb;

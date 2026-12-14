@@ -302,7 +302,8 @@ and in both stages:
 
 | Name | Meaning |
 |---|---|
-| `terrainAtlas` | `sampler2D`, the block texture atlas with the game's sampler (mipmaps as set in video options). |
+| `terrainAtlas` | `sampler2D`, the block texture atlas with the game's sampler (linear filtering, mipmaps as set in video options). |
+| `terrainSampleAtlas(vec2 uv)` | Fragment shader only. Samples the atlas the way the game shows blocks: texels stay sharp up close, only their borders are smoothed. Plain `texture(terrainAtlas, uv)` is bilinear and blurs magnified blocks. |
 | `terrainLightmap` | `sampler2D`, the game's lightmap; `terrainLightmapColor(vec2 light)` looks it up. |
 | `terrainAlphaCutout` | `float` specialization constant: 0 when drawing the solid layer, the game's threshold (0.5) for the cutout layer. Discard below it. |
 | `terrain.projection`, `terrain.modelView` | The matrices the game draws terrain with this frame (projection jittered when `jitter` is on). |
@@ -335,7 +336,7 @@ layout(location = 2) in vec3 tint;
 layout(location = 0) out vec4 outAlbedo;   // outputs[0]
 layout(location = 1) out vec4 outNormal;   // outputs[1]
 void main() {
-    vec4 albedo = texture(terrainAtlas, uv);
+    vec4 albedo = terrainSampleAtlas(uv);
     if (albedo.a < terrainAlphaCutout) discard;
     outAlbedo = vec4(albedo.rgb * tint, 1.0);
     outNormal = vec4(normal, 0.0);
