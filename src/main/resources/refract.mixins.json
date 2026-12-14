@@ -1,0 +1,15 @@
+{
+	"required": true,
+	"package": "io.github.sn4rmy.refract.mixin",
+	"compatibilityLevel": "JAVA_25",
+	"client": [
+		"FrontendGpuDeviceAccessor",
+		"GameRendererMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	},
+	"overwrites": {
+		"requireAnnotations": true
+	}
+}

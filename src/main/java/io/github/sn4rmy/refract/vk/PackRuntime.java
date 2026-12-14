@@ -1,0 +1,667 @@
+package io.github.sn4rmy.refract.vk;
+
+import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.renderpearl.api.textures.GpuTexture;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
+import com.mojang.renderpearl.backend.vulkan.VulkanConst;
+import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
+import com.mojang.renderpearl.backend.vulkan.VulkanGpuTexture;
+import com.mojang.renderpearl.backend.vulkan.VulkanGpuTextureView;
+import io.github.sn4rmy.refract.pack.PackDefinition;
+import io.github.sn4rmy.refract.pack.PackDefinition.Input;
+import io.github.sn4rmy.refract.pack.PackDefinition.Pass;
+import io.github.sn4rmy.refract.pack.PackDefinition.PassType;
+import io.github.sn4rmy.refract.pack.PackDefinition.Resource;
+import io.github.sn4rmy.refract.pack.PackError;
+import io.github.sn4rmy.refract.shader.ShaderCompiler;
+import io.github.sn4rmy.refract.shader.SpirvInfo;
+import java.nio.ByteBuffer;
+import java.nio.LongBuffer;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.jspecify.annotations.Nullable;
+import org.lwjgl.PointerBuffer;
+import org.lwjgl.system.MemoryStack;
+import org.lwjgl.system.MemoryUtil;
+import org.lwjgl.util.vma.VmaAllocationCreateInfo;
+import org.lwjgl.vulkan.*;
+
+import static org.lwjgl.util.vma.Vma.*;
+import static org.lwjgl.vulkan.VK10.*;
+import static org.lwjgl.vulkan.VK11.VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
+import static org.lwjgl.vulkan.VK11.VK_FORMAT_FEATURE_TRANSFER_SRC_BIT;
+
+/**
+ * Vulkan objects for one loaded pack and the per-frame recording of its passes.
+ * Everything here runs on the render thread. All images stay in VK_IMAGE_LAYOUT_GENERAL, like Mojang's.
+ */
+public final class PackRuntime {
+	private final VulkanDevice device;
+	private final VkDevice vk;
+	private final PackDefinition pack;
+	private final ByteBuffer specData;
+	private final Set<String> storageResources = new HashSet<>();
+
+	private final List<Runnable> staticDestroyers = new ArrayList<>();
+	private final List<Runnable> sizedDestroyers = new ArrayList<>();
+
+	private final long samplerLinear;
+	private final long samplerNearest;
+	private final long frameSetLayout;
+	private final long uniformBuffer;
+	private final long descriptorPool;
+	private final List<PassObjects> passes = new ArrayList<>();
+	private final ByteBuffer frameBytes;
+
+	// size-dependent state
+	private final Map<String, GpuImage> images = new LinkedHashMap<>();
+	private final Map<String, GpuImage> history = new LinkedHashMap<>();
+	private long frameSet;
+	private int screenWidth = -1;
+	private int screenHeight = -1;
+	private @Nullable GpuTextureView boundSceneColor;
+	private @Nullable GpuTextureView boundSceneDepth;
+	private boolean needsInit;
+
+	private static final class PassObjects {
+		final Pass def;
+		long inputSetLayout;
+		long outputSetLayout;
+		long pipelineLayout;
+		long pipeline;
+		long renderPass;
+		int[] localSize = {1, 1, 1};
+		long framebuffer;
+		long inputSet;
+		long outputSet;
+		int width;
+		int height;
+
+		PassObjects(Pass def) {
+			this.def = def;
+		}
+	}
+
+	public PackRuntime(VulkanDevice device, PackDefinition pack, ShaderCompiler compiler, List<Object> optionValues, RenderTarget sceneTarget) throws PackError {
+		this.device = device;
+		this.vk = device.vkDevice();
+		this.pack = pack;
+		this.specData = MemoryUtil.memCalloc(Math.max(4, optionValues.size() * 4));
+		this.frameBytes = MemoryUtil.memCalloc(FrameData.SIZE);
+		this.staticDestroyers.add(() -> {
+			MemoryUtil.memFree(this.specData);
+			MemoryUtil.memFree(this.frameBytes);
+		});
+		boolean ok = false;
+		try {
+			for (int i = 0; i < optionValues.size(); i++) {
+				Object v = optionValues.get(i);
+				if (v instanceof Boolean b) {
+					this.specData.putInt(i * 4, b ? 1 : 0);
+				} else if (v instanceof Integer n) {
+					this.specData.putInt(i * 4, n);
+				} else if (v instanceof Float f) {
+					this.specData.putFloat(i * 4, f);
+				}
+			}
+			for (Pass pass : pack.passes()) {
+				if (pass.type() == PassType.COMPUTE) {
+					this.storageResources.addAll(pass.outputs());
+				}
+			}
+			checkFormats();
+
+			this.samplerLinear = VkBridge.createSampler(this.vk, false);
+			this.staticDestroyers.add(() -> vkDestroySampler(this.vk, this.samplerLinear, null));
+			this.samplerNearest = VkBridge.createSampler(this.vk, true);
+			this.staticDestroyers.add(() -> vkDestroySampler(this.vk, this.samplerNearest, null));
+
+			this.uniformBuffer = createUniformBuffer();
+			this.frameSetLayout = createSetLayout(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_ALL);
+
+			int samplerCount = 0;
+			int storageCount = 0;
+			int setCount = 1;
+			int sceneFormat = VulkanConst.toVk(sceneTarget.getColorTexture().getFormat());
+			for (Pass pass : pack.passes()) {
+				PassObjects objects = new PassObjects(pass);
+				this.passes.add(objects);
+				objects.inputSetLayout = createSetLayout(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, pass.inputs().size(), VK_SHADER_STAGE_ALL);
+				samplerCount += pass.inputs().size();
+				setCount++;
+				if (pass.type() == PassType.COMPUTE) {
+					objects.outputSetLayout = createSetLayout(VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, pass.outputs().size(), VK_SHADER_STAGE_COMPUTE_BIT);
+					storageCount += pass.outputs().size();
+					setCount++;
+					objects.pipelineLayout = createPipelineLayout(this.frameSetLayout, objects.inputSetLayout, objects.outputSetLayout);
+					createComputePipeline(objects, compiler);
+				} else {
+					objects.pipelineLayout = createPipelineLayout(this.frameSetLayout, objects.inputSetLayout);
+					objects.renderPass = createRenderPass(pass, sceneFormat);
+					createFullscreenPipeline(objects, compiler);
+				}
+			}
+			this.descriptorPool = createDescriptorPool(setCount, samplerCount, storageCount);
+			ok = true;
+		} finally {
+			if (!ok) {
+				destroyAll(this.staticDestroyers);
+			}
+		}
+	}
+
+	public PackDefinition pack() {
+		return this.pack;
+	}
+
+	// ---------------------------------------------------------------- creation
+
+	private void checkFormats() throws PackError {
+		int base = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_TRANSFER_SRC_BIT
+			| VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
+		for (Resource r : this.pack.resources()) {
+			int features = base;
+			if (this.storageResources.contains(r.name())) {
+				features |= VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT;
+			}
+			if (r.name().equals(this.pack.finalResource())) {
+				features |= VK_FORMAT_FEATURE_BLIT_SRC_BIT;
+			}
+			if (!VkBridge.hasFormatFeatures(this.vk, r.format().vkFormat(), features)) {
+				throw new PackError("pack.json", "resource '" + r.name() + "': format " + r.format().id() + " is not supported for this use by the GPU");
+			}
+		}
+	}
+
+	private long createUniformBuffer() {
+		try (MemoryStack stack = MemoryStack.stackPush()) {
+			VkBufferCreateInfo info = VkBufferCreateInfo.calloc(stack).sType$Default()
+				.size(FrameData.SIZE)
+				.usage(VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT)
+				.sharingMode(VK_SHARING_MODE_EXCLUSIVE);
+			VmaAllocationCreateInfo alloc = VmaAllocationCreateInfo.calloc(stack).usage(VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE);
+			LongBuffer buffer = stack.mallocLong(1);
+			PointerBuffer allocation = stack.mallocPointer(1);
+			VkBridge.check(vmaCreateBuffer(this.device.vma(), info, alloc, buffer, allocation, null), "vmaCreateBuffer");
+			long b = buffer.get(0);
+			long a = allocation.get(0);
+			this.staticDestroyers.add(() -> vmaDestroyBuffer(this.device.vma(), b, a));
+			return b;
+		}
+	}
+
+	private long createSetLayout(int type, int count, int stages) {
+		try (MemoryStack stack = MemoryStack.stackPush()) {
+			VkDescriptorSetLayoutBinding.Buffer bindings = VkDescriptorSetLayoutBinding.calloc(Math.max(count, 1), stack);
+			for (int i = 0; i < count; i++) {
+				bindings.get(i).binding(i).descriptorType(type).descriptorCount(1).stageFlags(stages);
+			}
+			VkDescriptorSetLayoutCreateInfo info = VkDescriptorSetLayoutCreateInfo.calloc(stack).sType$Default();
+			if (count > 0) {
+				info.pBindings(bindings);
+			}
+			LongBuffer out = stack.mallocLong(1);
+			VkBridge.check(vkCreateDescriptorSetLayout(this.vk, info, null, out), "vkCreateDescriptorSetLayout");
+			long layout = out.get(0);
+			this.staticDestroyers.add(() -> vkDestroyDescriptorSetLayout(this.vk, layout, null));
+			return layout;
+		}
+	}
+
+	private long createPipelineLayout(long... setLayouts) {
+		try (MemoryStack stack = MemoryStack.stackPush()) {
+			VkPipelineLayoutCreateInfo info = VkPipelineLayoutCreateInfo.calloc(stack).sType$Default().pSetLayouts(stack.longs(setLayouts));
+			LongBuffer out = stack.mallocLong(1);
+			VkBridge.check(vkCreatePipelineLayout(this.vk, info, null, out), "vkCreatePipelineLayout");
+			long layout = out.get(0);
+			this.staticDestroyers.add(() -> vkDestroyPipelineLayout(this.vk, layout, null));
+			return layout;
+		}
+	}
+
+	private long createDescriptorPool(int sets, int samplers, int storage) {
+		try (MemoryStack stack = MemoryStack.stackPush()) {
+			VkDescriptorPoolSize.Buffer sizes = VkDescriptorPoolSize.calloc(3, stack);
+			sizes.get(0).type(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(1);
+			sizes.get(1).type(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(Math.max(1, samplers));
+			sizes.get(2).type(VK_DESCRIPTOR_TYPE_STORAGE_IMAGE).descriptorCount(Math.max(1, storage));
+			VkDescriptorPoolCreateInfo info = VkDescriptorPoolCreateInfo.calloc(stack).sType$Default().maxSets(sets).pPoolSizes(sizes);
+			LongBuffer out = stack.mallocLong(1);
+			VkBridge.check(vkCreateDescriptorPool(this.vk, info, null, out), "vkCreateDescriptorPool");
+			long pool = out.get(0);
+			this.staticDestroyers.add(() -> vkDestroyDescriptorPool(this.vk, pool, null));
+			return pool;
+		}
+	}
+
+	private long createShaderModule(ByteBuffer spirv) {
+		try (MemoryStack stack = MemoryStack.stackPush()) {
+			VkShaderModuleCreateInfo info = VkShaderModuleCreateInfo.calloc(stack).sType$Default().pCode(spirv);
+			LongBuffer out = stack.mallocLong(1);
+			VkBridge.check(vkCreateShaderModule(this.vk, info, null, out), "vkCreateShaderModule");
+			return out.get(0);
+		}
+	}
+
+	private VkSpecializationInfo specialization(MemoryStack stack) {
+		int count = this.pack.options().size();
+		VkSpecializationMapEntry.Buffer entries = VkSpecializationMapEntry.calloc(Math.max(1, count), stack);
+		for (int i = 0; i < count; i++) {
+			entries.get(i).constantID(i).offset(i * 4).size(4);
+		}
+		VkSpecializationInfo info = VkSpecializationInfo.calloc(stack);
+		if (count > 0) {
+			info.pMapEntries(entries).pData(this.specData);
+		}
+		return info;
+	}
+
+	private void createComputePipeline(PassObjects objects, ShaderCompiler compiler) throws PackError {
+		String path = objects.def.compute();
+		ByteBuffer spirv = compiler.compile(path, ShaderCompiler.Stage.COMPUTE);
+		long module = 0L;
+		try (MemoryStack stack = MemoryStack.stackPush()) {
+			int[] localSize = SpirvInfo.localSize(spirv);
+			if (localSize == null) {
+				throw new PackError(path, "compute shader has no local_size (use layout(local_size_x = ..., local_size_y = ...) in;)");
+			}
+			if (localSize[2] != 1) {
+				throw new PackError(path, "local_size_z must be 1");
+			}
+			objects.localSize = localSize;
+			module = createShaderModule(spirv);
+			VkComputePipelineCreateInfo.Buffer info = VkComputePipelineCreateInfo.calloc(1, stack);
+			info.get(0).sType$Default().layout(objects.pipelineLayout).stage(
+				VkPipelineShaderStageCreateInfo.calloc(stack).sType$Default()
+					.stage(VK_SHADER_STAGE_COMPUTE_BIT)
+					.module(module)
+					.pName(stack.UTF8("main"))
+					.pSpecializationInfo(specialization(stack))
+			);
+			LongBuffer out = stack.mallocLong(1);
+			int result = vkCreateComputePipelines(this.vk, VK_NULL_HANDLE, info, null, out);
+			if (result != VK_SUCCESS) {
+				throw new PackError(path, "pass '" + objects.def.name() + "': vkCreateComputePipelines failed (VkResult " + result + ")");
+			}
+			long pipeline = out.get(0);
+			objects.pipeline = pipeline;
+			this.staticDestroyers.add(() -> vkDestroyPipeline(this.vk, pipeline, null));
+		} finally {
+			if (module != 0L) {
+				vkDestroyShaderModule(this.vk, module, null);
+			}
+			MemoryUtil.memFree(spirv);
+		}
+	}
+
+	private long createRenderPass(Pass pass, int sceneFormat) {
+		try (MemoryStack stack = MemoryStack.stackPush()) {
+			int count = pass.outputs().size();
+			VkAttachmentDescription.Buffer attachments = VkAttachmentDescription.calloc(count, stack);
+			VkAttachmentReference.Buffer refs = VkAttachmentReference.calloc(count, stack);
+			for (int i = 0; i < count; i++) {
+				String out = pass.outputs().get(i);
+				int format = out.equals(PackDefinition.SCENE_COLOR) ? sceneFormat : this.pack.resource(out).format().vkFormat();
+				attachments.get(i)
+					.format(format)
+					.samples(VK_SAMPLE_COUNT_1_BIT)
+					.loadOp(VK_ATTACHMENT_LOAD_OP_LOAD)
+					.storeOp(VK_ATTACHMENT_STORE_OP_STORE)
+					.stencilLoadOp(VK_ATTACHMENT_LOAD_OP_DONT_CARE)
+					.stencilStoreOp(VK_ATTACHMENT_STORE_OP_DONT_CARE)
+					.initialLayout(VK_IMAGE_LAYOUT_GENERAL)
+					.finalLayout(VK_IMAGE_LAYOUT_GENERAL);
+				refs.get(i).attachment(i).layout(VK_IMAGE_LAYOUT_GENERAL);
+			}
+			VkSubpassDescription.Buffer subpass = VkSubpassDescription.calloc(1, stack);
+			subpass.get(0).pipelineBindPoint(VK_PIPELINE_BIND_POINT_GRAPHICS).colorAttachmentCount(count).pColorAttachments(refs);
+			VkRenderPassCreateInfo info = VkRenderPassCreateInfo.calloc(stack).sType$Default().pAttachments(attachments).pSubpasses(subpass);
+			LongBuffer out = stack.mallocLong(1);
+			VkBridge.check(vkCreateRenderPass(this.vk, info, null, out), "vkCreateRenderPass");
+			long renderPass = out.get(0);
+			this.staticDestroyers.add(() -> vkDestroyRenderPass(this.vk, renderPass, null));
+			return renderPass;
+		}
+	}
+
+	private void createFullscreenPipeline(PassObjects objects, ShaderCompiler compiler) throws PackError {
+		Pass pass = objects.def;
+		String vertexPath = pass.vertex() != null ? pass.vertex() : ShaderCompiler.BUILTIN_FULLSCREEN_VERTEX;
+		ByteBuffer vertexSpirv = compiler.compile(vertexPath, ShaderCompiler.Stage.VERTEX);
+		ByteBuffer fragmentSpirv = null;
+		long vertexModule = 0L;
+		long fragmentModule = 0L;
+		try (MemoryStack stack = MemoryStack.stackPush()) {
+			fragmentSpirv = compiler.compile(pass.fragment(), ShaderCompiler.Stage.FRAGMENT);
+			vertexModule = createShaderModule(vertexSpirv);
+			fragmentModule = createShaderModule(fragmentSpirv);
+			VkSpecializationInfo spec = specialization(stack);
+			VkPipelineShaderStageCreateInfo.Buffer stages = VkPipelineShaderStageCreateInfo.calloc(2, stack);
+			stages.get(0).sType$Default().stage(VK_SHADER_STAGE_VERTEX_BIT).module(vertexModule).pName(stack.UTF8("main")).pSpecializationInfo(spec);
+			stages.get(1).sType$Default().stage(VK_SHADER_STAGE_FRAGMENT_BIT).module(fragmentModule).pName(stack.UTF8("main")).pSpecializationInfo(spec);
+
+			VkPipelineVertexInputStateCreateInfo vertexInput = VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default();
+			VkPipelineInputAssemblyStateCreateInfo assembly = VkPipelineInputAssemblyStateCreateInfo.calloc(stack).sType$Default()
+				.topology(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
+			VkPipelineViewportStateCreateInfo viewport = VkPipelineViewportStateCreateInfo.calloc(stack).sType$Default().viewportCount(1).scissorCount(1);
+			VkPipelineRasterizationStateCreateInfo raster = VkPipelineRasterizationStateCreateInfo.calloc(stack).sType$Default()
+				.polygonMode(VK_POLYGON_MODE_FILL)
+				.cullMode(VK_CULL_MODE_NONE)
+				.frontFace(VK_FRONT_FACE_COUNTER_CLOCKWISE)
+				.lineWidth(1.0F);
+			VkPipelineMultisampleStateCreateInfo multisample = VkPipelineMultisampleStateCreateInfo.calloc(stack).sType$Default()
+				.rasterizationSamples(VK_SAMPLE_COUNT_1_BIT);
+			int count = pass.outputs().size();
+			VkPipelineColorBlendAttachmentState.Buffer blendAttachments = VkPipelineColorBlendAttachmentState.calloc(count, stack);
+			for (int i = 0; i < count; i++) {
+				blendAttachments.get(i).blendEnable(false).colorWriteMask(
+					VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT
+				);
+			}
+			VkPipelineColorBlendStateCreateInfo blend = VkPipelineColorBlendStateCreateInfo.calloc(stack).sType$Default().pAttachments(blendAttachments);
+			VkPipelineDynamicStateCreateInfo dynamic = VkPipelineDynamicStateCreateInfo.calloc(stack).sType$Default()
+				.pDynamicStates(stack.ints(VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR));
+
+			VkGraphicsPipelineCreateInfo.Buffer info = VkGraphicsPipelineCreateInfo.calloc(1, stack);
+			info.get(0).sType$Default()
+				.pStages(stages)
+				.pVertexInputState(vertexInput)
+				.pInputAssemblyState(assembly)
+				.pViewportState(viewport)
+				.pRasterizationState(raster)
+				.pMultisampleState(multisample)
+				.pColorBlendState(blend)
+				.pDynamicState(dynamic)
+				.layout(objects.pipelineLayout)
+				.renderPass(objects.renderPass)
+				.subpass(0);
+			LongBuffer out = stack.mallocLong(1);
+			int result = vkCreateGraphicsPipelines(this.vk, VK_NULL_HANDLE, info, null, out);
+			if (result != VK_SUCCESS) {
+				throw new PackError(pass.fragment(), "pass '" + pass.name() + "': vkCreateGraphicsPipelines failed (VkResult " + result + ")");
+			}
+			long pipeline = out.get(0);
+			objects.pipeline = pipeline;
+			this.staticDestroyers.add(() -> vkDestroyPipeline(this.vk, pipeline, null));
+		} finally {
+			if (vertexModule != 0L) {
+				vkDestroyShaderModule(this.vk, vertexModule, null);
+			}
+			if (fragmentModule != 0L) {
+				vkDestroyShaderModule(this.vk, fragmentModule, null);
+			}
+			MemoryUtil.memFree(vertexSpirv);
+			if (fragmentSpirv != null) {
+				MemoryUtil.memFree(fragmentSpirv);
+			}
+		}
+	}
+
+	// ---------------------------------------------------------------- size-dependent state
+
+	private static int scaled(int size, float scale) {
+		return Math.max(1, (int) Math.floor(size * scale));
+	}
+
+	/** (Re)creates the screen-sized resources when the window size or the game's main target changed. */
+	private void ensureSized(RenderTarget scene) {
+		GpuTextureView sceneColor = scene.getColorTextureView();
+		GpuTextureView sceneDepth = scene.getDepthTextureView();
+		if (sceneColor == this.boundSceneColor && sceneDepth == this.boundSceneDepth
+			&& scene.width == this.screenWidth && scene.height == this.screenHeight) {
+			return;
+		}
+		if (this.boundSceneColor != null) {
+			vkDeviceWaitIdle(this.vk);
+		}
+		destroyAll(this.sizedDestroyers);
+		this.images.clear();
+		this.history.clear();
+		this.boundSceneColor = null;
+		this.boundSceneDepth = null;
+
+		int w = scene.width;
+		int h = scene.height;
+		for (Resource r : this.pack.resources()) {
+			int usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+			if (this.storageResources.contains(r.name())) {
+				usage |= VK_IMAGE_USAGE_STORAGE_BIT;
+			}
+			GpuImage image = GpuImage.create(this.device, scaled(w, r.scale()), scaled(h, r.scale()), r.format().vkFormat(), usage);
+			this.images.put(r.name(), image);
+			this.sizedDestroyers.add(() -> image.destroy(this.device));
+			if (r.history()) {
+				GpuImage prev = GpuImage.create(this.device, image.width, image.height, image.format,
+					VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT);
+				this.history.put(r.name(), prev);
+				this.sizedDestroyers.add(() -> prev.destroy(this.device));
+			}
+		}
+
+		long sceneColorView = ((VulkanGpuTextureView) sceneColor).vkImageView();
+		long sceneDepthView = ((VulkanGpuTextureView) sceneDepth).vkImageView();
+		VkBridge.check(vkResetDescriptorPool(this.vk, this.descriptorPool, 0), "vkResetDescriptorPool");
+		try (MemoryStack stack = MemoryStack.stackPush()) {
+			this.frameSet = allocateSet(stack, this.frameSetLayout);
+			VkDescriptorBufferInfo.Buffer bufferInfo = VkDescriptorBufferInfo.calloc(1, stack).buffer(this.uniformBuffer).offset(0).range(FrameData.SIZE);
+			VkWriteDescriptorSet.Buffer write = VkWriteDescriptorSet.calloc(1, stack);
+			write.get(0).sType$Default().dstSet(this.frameSet).dstBinding(0).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(1).pBufferInfo(bufferInfo);
+			vkUpdateDescriptorSets(this.vk, write, null);
+		}
+
+		for (PassObjects p : this.passes) {
+			try (MemoryStack stack = MemoryStack.stackPush()) {
+				Pass pass = p.def;
+				p.inputSet = allocateSet(stack, p.inputSetLayout);
+				int inputCount = pass.inputs().size();
+				if (inputCount > 0) {
+					VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(inputCount, stack);
+					for (int i = 0; i < inputCount; i++) {
+						Input input = pass.inputs().get(i);
+						long view;
+						if (input.resource().equals(PackDefinition.SCENE_COLOR)) {
+							view = sceneColorView;
+						} else if (input.resource().equals(PackDefinition.SCENE_DEPTH)) {
+							view = sceneDepthView;
+						} else if (input.isPrevious()) {
+							view = this.history.get(input.baseName()).view;
+						} else {
+							view = this.images.get(input.resource()).view;
+						}
+						VkDescriptorImageInfo.Buffer imageInfo = VkDescriptorImageInfo.calloc(1, stack)
+							.sampler(input.nearest() ? this.samplerNearest : this.samplerLinear)
+							.imageView(view)
+							.imageLayout(VK_IMAGE_LAYOUT_GENERAL);
+						writes.get(i).sType$Default().dstSet(p.inputSet).dstBinding(i)
+							.descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(1).pImageInfo(imageInfo);
+					}
+					vkUpdateDescriptorSets(this.vk, writes, null);
+				}
+
+				String first = pass.outputs().getFirst();
+				p.width = first.equals(PackDefinition.SCENE_COLOR) ? w : this.images.get(first).width;
+				p.height = first.equals(PackDefinition.SCENE_COLOR) ? h : this.images.get(first).height;
+
+				if (pass.type() == PassType.COMPUTE) {
+					p.outputSet = allocateSet(stack, p.outputSetLayout);
+					int outputCount = pass.outputs().size();
+					VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(outputCount, stack);
+					for (int i = 0; i < outputCount; i++) {
+						VkDescriptorImageInfo.Buffer imageInfo = VkDescriptorImageInfo.calloc(1, stack)
+							.imageView(this.images.get(pass.outputs().get(i)).view)
+							.imageLayout(VK_IMAGE_LAYOUT_GENERAL);
+						writes.get(i).sType$Default().dstSet(p.outputSet).dstBinding(i)
+							.descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_IMAGE).descriptorCount(1).pImageInfo(imageInfo);
+					}
+					vkUpdateDescriptorSets(this.vk, writes, null);
+				} else {
+					LongBuffer attachments = stack.mallocLong(pass.outputs().size());
+					for (int i = 0; i < pass.outputs().size(); i++) {
+						String out = pass.outputs().get(i);
+						attachments.put(i, out.equals(PackDefinition.SCENE_COLOR) ? sceneColorView : this.images.get(out).view);
+					}
+					VkFramebufferCreateInfo info = VkFramebufferCreateInfo.calloc(stack).sType$Default()
+						.renderPass(p.renderPass)
+						.pAttachments(attachments)
+						.width(p.width)
+						.height(p.height)
+						.layers(1);
+					LongBuffer fb = stack.mallocLong(1);
+					VkBridge.check(vkCreateFramebuffer(this.vk, info, null, fb), "vkCreateFramebuffer");
+					long framebuffer = fb.get(0);
+					p.framebuffer = framebuffer;
+					this.sizedDestroyers.add(() -> vkDestroyFramebuffer(this.vk, framebuffer, null));
+				}
+			}
+		}
+
+		this.screenWidth = w;
+		this.screenHeight = h;
+		this.boundSceneColor = sceneColor;
+		this.boundSceneDepth = sceneDepth;
+		this.needsInit = true;
+	}
+
+	private long allocateSet(MemoryStack stack, long layout) {
+		VkDescriptorSetAllocateInfo info = VkDescriptorSetAllocateInfo.calloc(stack).sType$Default()
+			.descriptorPool(this.descriptorPool)
+			.pSetLayouts(stack.longs(layout));
+		LongBuffer out = stack.mallocLong(1);
+		VkBridge.check(vkAllocateDescriptorSets(this.vk, info, out), "vkAllocateDescriptorSets");
+		return out.get(0);
+	}
+
+	// ---------------------------------------------------------------- per frame
+
+	/** Records the whole pack into {@code cmd}. */
+	public void record(VkCommandBuffer cmd, RenderTarget scene, FrameData frame) {
+		ensureSized(scene);
+		GpuTexture sceneColorTexture = scene.getColorTexture();
+		long sceneColorImage = ((VulkanGpuTexture) sceneColorTexture).vkImage();
+
+		try (MemoryStack stack = MemoryStack.stackPush()) {
+			VkBridge.fullBarrier(cmd);
+			if (this.needsInit) {
+				initImages(cmd, stack);
+				this.needsInit = false;
+			}
+
+			frame.width = this.screenWidth;
+			frame.height = this.screenHeight;
+			frame.write(this.frameBytes);
+			vkCmdUpdateBuffer(cmd, this.uniformBuffer, 0, this.frameBytes);
+
+			for (Resource r : this.pack.resources()) {
+				if (r.clear()) {
+					clearImage(cmd, stack, this.images.get(r.name()).image);
+				}
+			}
+			VkBridge.fullBarrier(cmd);
+
+			for (PassObjects p : this.passes) {
+				if (p.def.type() == PassType.COMPUTE) {
+					vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, p.pipeline);
+					vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, p.pipelineLayout, 0,
+						stack.longs(this.frameSet, p.inputSet, p.outputSet), null);
+					int gx = (p.width + p.localSize[0] - 1) / p.localSize[0];
+					int gy = (p.height + p.localSize[1] - 1) / p.localSize[1];
+					vkCmdDispatch(cmd, gx, gy, 1);
+				} else {
+					VkRenderPassBeginInfo begin = VkRenderPassBeginInfo.calloc(stack).sType$Default()
+						.renderPass(p.renderPass)
+						.framebuffer(p.framebuffer);
+					begin.renderArea().extent().set(p.width, p.height);
+					vkCmdBeginRenderPass(cmd, begin, VK_SUBPASS_CONTENTS_INLINE);
+					vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p.pipeline);
+					VkViewport.Buffer viewport = VkViewport.calloc(1, stack).x(0).y(0).width(p.width).height(p.height).minDepth(0).maxDepth(1);
+					vkCmdSetViewport(cmd, 0, viewport);
+					VkRect2D.Buffer scissor = VkRect2D.calloc(1, stack);
+					scissor.get(0).extent().set(p.width, p.height);
+					vkCmdSetScissor(cmd, 0, scissor);
+					vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p.pipelineLayout, 0, stack.longs(this.frameSet, p.inputSet), null);
+					vkCmdDraw(cmd, 3, 1, 0, 0);
+					vkCmdEndRenderPass(cmd);
+				}
+				VkBridge.fullBarrier(cmd);
+			}
+
+			String finalName = this.pack.finalResource();
+			if (finalName != null) {
+				GpuImage src = this.images.get(finalName);
+				VkImageBlit.Buffer region = VkImageBlit.calloc(1, stack);
+				region.srcSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);
+				region.srcOffsets(1).set(src.width, src.height, 1);
+				region.dstSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);
+				region.dstOffsets(1).set(this.screenWidth, this.screenHeight, 1);
+				boolean sameSize = src.width == this.screenWidth && src.height == this.screenHeight;
+				vkCmdBlitImage(cmd, src.image, VK_IMAGE_LAYOUT_GENERAL, sceneColorImage, VK_IMAGE_LAYOUT_GENERAL, region,
+					sameSize ? VK_FILTER_NEAREST : VK_FILTER_LINEAR);
+				VkBridge.fullBarrier(cmd);
+			}
+
+			if (!this.history.isEmpty()) {
+				for (Map.Entry<String, GpuImage> e : this.history.entrySet()) {
+					GpuImage src = this.images.get(e.getKey());
+					GpuImage dst = e.getValue();
+					VkImageCopy.Buffer region = VkImageCopy.calloc(1, stack);
+					region.srcSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);
+					region.dstSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);
+					region.extent().set(src.width, src.height, 1);
+					vkCmdCopyImage(cmd, src.image, VK_IMAGE_LAYOUT_GENERAL, dst.image, VK_IMAGE_LAYOUT_GENERAL, region);
+				}
+				VkBridge.fullBarrier(cmd);
+			}
+		}
+	}
+
+	private void initImages(VkCommandBuffer cmd, MemoryStack stack) {
+		List<GpuImage> all = new ArrayList<>(this.images.values());
+		all.addAll(this.history.values());
+		if (all.isEmpty()) {
+			return;
+		}
+		VkImageMemoryBarrier.Buffer barriers = VkImageMemoryBarrier.calloc(all.size(), stack);
+		for (int i = 0; i < all.size(); i++) {
+			barriers.get(i).sType$Default()
+				.srcAccessMask(0)
+				.dstAccessMask(VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT)
+				.oldLayout(VK_IMAGE_LAYOUT_UNDEFINED)
+				.newLayout(VK_IMAGE_LAYOUT_GENERAL)
+				.srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
+				.dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
+				.image(all.get(i).image)
+				.subresourceRange(r -> r.aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).levelCount(1).layerCount(1));
+		}
+		vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, null, null, barriers);
+		for (GpuImage image : all) {
+			clearImage(cmd, stack, image.image);
+		}
+		VkBridge.fullBarrier(cmd);
+	}
+
+	private static void clearImage(VkCommandBuffer cmd, MemoryStack stack, long image) {
+		VkClearColorValue color = VkClearColorValue.calloc(stack);
+		VkImageSubresourceRange range = VkImageSubresourceRange.calloc(stack).aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).levelCount(1).layerCount(1);
+		vkCmdClearColorImage(cmd, image, VK_IMAGE_LAYOUT_GENERAL, color, range);
+	}
+
+	// ---------------------------------------------------------------- teardown
+
+	/** Waits for the GPU and frees every Vulkan object of the pack. */
+	public void destroy() {
+		vkDeviceWaitIdle(this.vk);
+		destroyAll(this.sizedDestroyers);
+		destroyAll(this.staticDestroyers);
+	}
+
+	private static void destroyAll(List<Runnable> destroyers) {
+		for (int i = destroyers.size() - 1; i >= 0; i--) {
+			destroyers.get(i).run();
+		}
+		destroyers.clear();
+	}
+}

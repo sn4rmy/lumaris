@@ -1,0 +1,121 @@
+package io.github.sn4rmy.refract;
+
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
+import io.github.sn4rmy.refract.pack.PackDefinition;
+import io.github.sn4rmy.refract.pack.PackDefinition.Option;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import net.fabricmc.loader.api.FabricLoader;
+import org.jspecify.annotations.Nullable;
+
+/** config/refract.json: the selected pack and per-pack option overrides. */
+public final class RefractConfig {
+	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().serializeNulls().create();
+
+	private final @Nullable String pack;
+	private final JsonObject options;
+
+	private RefractConfig(@Nullable String pack, JsonObject options) {
+		this.pack = pack;
+		this.options = options;
+	}
+
+	public static Path path() {
+		return FabricLoader.getInstance().getConfigDir().resolve("refract.json");
+	}
+
+	/** Loads the config, writing a default one (no pack) if there is none. Invalid files fall back to "no pack". */
+	public static RefractConfig load() {
+		Path path = path();
+		if (!Files.exists(path)) {
+			RefractConfig config = new RefractConfig(null, new JsonObject());
+			config.save();
+			return config;
+		}
+		try {
+			JsonElement root = JsonParser.parseString(Files.readString(path, StandardCharsets.UTF_8));
+			if (!root.isJsonObject()) {
+				throw new IllegalStateException("root must be an object");
+			}
+			JsonObject obj = root.getAsJsonObject();
+			String pack = obj.has("pack") && obj.get("pack").isJsonPrimitive() ? obj.get("pack").getAsString() : null;
+			JsonObject options = obj.has("options") && obj.get("options").isJsonObject() ? obj.getAsJsonObject("options") : new JsonObject();
+			return new RefractConfig(pack == null || pack.isBlank() ? null : pack, options);
+		} catch (Exception e) {
+			RefractClient.LOGGER.error("Cannot read {}: {}. Using no pack.", path, e.getMessage());
+			return new RefractConfig(null, new JsonObject());
+		}
+	}
+
+	private void save() {
+		JsonObject root = new JsonObject();
+		root.add("pack", null);
+		root.add("options", this.options);
+		try {
+			Files.createDirectories(path().getParent());
+			Files.writeString(path(), GSON.toJson(root), StandardCharsets.UTF_8);
+		} catch (IOException e) {
+			RefractClient.LOGGER.warn("Cannot write {}: {}", path(), e.getMessage());
+		}
+	}
+
+	public @Nullable String pack() {
+		return this.pack;
+	}
+
+	/** Option values for a pack: config overrides (clamped, type-checked) or defaults. Same order as the pack's options. */
+	public List<Object> optionValues(PackDefinition pack) {
+		JsonObject overrides = this.options.has(pack.id()) && this.options.get(pack.id()).isJsonObject()
+			? this.options.getAsJsonObject(pack.id())
+			: new JsonObject();
+		List<Object> values = new ArrayList<>();
+		for (Option option : pack.options()) {
+			Object value = option.defaultValue();
+			JsonElement override = overrides.get(option.id());
+			if (override != null && override.isJsonPrimitive()) {
+				Object parsed = parse(option, override.getAsJsonPrimitive());
+				if (parsed != null) {
+					value = parsed;
+				} else {
+					RefractClient.LOGGER.warn("Ignoring invalid value {} for option '{}' of pack '{}'", override, option.id(), pack.id());
+				}
+			}
+			values.add(value);
+		}
+		return values;
+	}
+
+	private static @Nullable Object parse(Option option, JsonPrimitive p) {
+		return switch (option.type()) {
+			case BOOL -> p.isBoolean() ? p.getAsBoolean() : null;
+			case INT -> p.isNumber() ? (int) clamp(option, Math.round(p.getAsDouble())) : null;
+			case FLOAT -> p.isNumber() ? (float) clamp(option, p.getAsDouble()) : null;
+			case ENUM -> {
+				if (!p.isString()) {
+					yield null;
+				}
+				int index = option.values().indexOf(p.getAsString());
+				yield index < 0 ? null : index;
+			}
+		};
+	}
+
+	private static double clamp(Option option, double v) {
+		if (option.min() != null) {
+			v = Math.max(option.min(), v);
+		}
+		if (option.max() != null) {
+			v = Math.min(option.max(), v);
+		}
+		return v;
+	}
+}

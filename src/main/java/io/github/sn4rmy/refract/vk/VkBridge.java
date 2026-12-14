@@ -1,0 +1,85 @@
+package io.github.sn4rmy.refract.vk;
+
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.renderpearl.api.device.GpuDevice;
+import com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder;
+import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
+import com.mojang.renderpearl.frontend.FrontendGpuDevice;
+import io.github.sn4rmy.refract.mixin.FrontendGpuDeviceAccessor;
+import java.nio.IntBuffer;
+import java.nio.LongBuffer;
+import org.jspecify.annotations.Nullable;
+import org.lwjgl.system.MemoryStack;
+import org.lwjgl.vulkan.VkCommandBuffer;
+import org.lwjgl.vulkan.VkDevice;
+
+import static org.lwjgl.vulkan.VK10.*;
+
+/**
+ * The only place that reaches into Mojang's Vulkan backend. Keep everything version-specific here.
+ */
+public final class VkBridge {
+	private VkBridge() {
+	}
+
+	/** The Vulkan backend device, or null when the game runs on another backend (or has no device yet). */
+	public static @Nullable VulkanDevice device() {
+		GpuDevice device = RenderSystem.tryGetDevice();
+		if (device instanceof FrontendGpuDevice frontend && ((FrontendGpuDeviceAccessor) frontend).refract$backend() instanceof VulkanDevice vulkan) {
+			return vulkan;
+		}
+		return null;
+	}
+
+	public static VulkanCommandEncoder encoder(VulkanDevice device) {
+		return device.createCommandEncoder();
+	}
+
+	/** Same global barrier Mojang emits after each of its operations. */
+	public static void fullBarrier(VkCommandBuffer cmd) {
+		try (MemoryStack stack = MemoryStack.stackPush()) {
+			VulkanCommandEncoder.memoryBarrier(cmd, stack);
+		}
+	}
+
+	public static void check(int result, String what) {
+		if (result != VK_SUCCESS) {
+			throw new VulkanException(what + " failed: VkResult " + result);
+		}
+	}
+
+	public static long createSampler(VkDevice device, boolean nearest) {
+		try (MemoryStack stack = MemoryStack.stackPush()) {
+			int filter = nearest ? VK_FILTER_NEAREST : VK_FILTER_LINEAR;
+			var info = org.lwjgl.vulkan.VkSamplerCreateInfo.calloc(stack).sType$Default()
+				.magFilter(filter)
+				.minFilter(filter)
+				.mipmapMode(nearest ? VK_SAMPLER_MIPMAP_MODE_NEAREST : VK_SAMPLER_MIPMAP_MODE_LINEAR)
+				.addressModeU(VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE)
+				.addressModeV(VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE)
+				.addressModeW(VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE)
+				.maxLod(0.0F);
+			LongBuffer out = stack.mallocLong(1);
+			check(vkCreateSampler(device, info, null, out), "vkCreateSampler");
+			return out.get(0);
+		}
+	}
+
+	public static boolean hasFormatFeatures(VkDevice device, int format, int features) {
+		try (MemoryStack stack = MemoryStack.stackPush()) {
+			var props = org.lwjgl.vulkan.VkFormatProperties.malloc(stack);
+			vkGetPhysicalDeviceFormatProperties(device.getPhysicalDevice(), format, props);
+			return (props.optimalTilingFeatures() & features) == features;
+		}
+	}
+
+	static IntBuffer ints(MemoryStack stack, int... values) {
+		return stack.ints(values);
+	}
+
+	public static final class VulkanException extends RuntimeException {
+		public VulkanException(String message) {
+			super(message);
+		}
+	}
+}
