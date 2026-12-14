@@ -1,0 +1,62 @@
+package io.github.sn4rmy.refract.terrain;
+
+import org.jspecify.annotations.Nullable;
+import org.lwjgl.system.MemoryStack;
+import org.lwjgl.vulkan.VkPipelineVertexInputStateCreateInfo;
+
+/**
+ * Another mod's chunk renderer (Sodium) that builds and draws terrain instead of the game. Refract then draws the same sections
+ * from that mod's meshes, decoded by a matching {@code <refract_terrain.glsl>}. Implementations live in {@code compat} packages and
+ * are installed at startup only when their mod is present; the core never references the mod's classes.
+ */
+public interface ExternalTerrain {
+	/** For log messages. */
+	String name();
+
+	/** The {@code <refract_terrain.glsl>} that decodes this renderer's meshes (same functions as the vanilla one). */
+	String terrainHeader();
+
+	/** Vertex binding 0: the renderer's vertex buffer, binding 1: one {@link #INSTANCE_STRIDE}-byte record per section. */
+	VkPipelineVertexInputStateCreateInfo vertexInput(MemoryStack stack);
+
+	/**
+	 * Asks for meshes that carry Refract's extra vertex data (normal, tint, block id), or for the renderer's own compact ones.
+	 * Returns true if the request changed, i.e. chunks must be rebuilt.
+	 */
+	boolean requestExtendedMeshes(boolean extended);
+
+	/** True once the renderer's current meshes were built with the extra data (after the rebuild that follows a request). */
+	boolean extendedMeshesReady();
+
+	/**
+	 * Every section the renderer drew this frame in the given opaque layer ({@code 0}: solid, {@code 1}: cutout). Render thread,
+	 * after the world was drawn.
+	 */
+	void collect(int layer, int cameraBlockX, int cameraBlockY, int cameraBlockZ, SectionSink sink);
+
+	/** Per-section instance record: ivec4, xyz = section origin minus the camera's block position. */
+	int INSTANCE_STRIDE = 16;
+
+	interface SectionSink {
+		/**
+		 * One section's geometry: {@code vertexCount} quads' vertices starting at {@code baseVertex} of {@code vkVertexBuffer}, indexed
+		 * as quads (0,1,2, 2,3,0). The origin is relative to the camera's block position.
+		 */
+		void section(long vkVertexBuffer, int baseVertex, int vertexCount, int originX, int originY, int originZ);
+	}
+
+	final class Holder {
+		private static @Nullable ExternalTerrain active;
+
+		private Holder() {
+		}
+	}
+
+	static @Nullable ExternalTerrain active() {
+		return Holder.active;
+	}
+
+	static void install(ExternalTerrain terrain) {
+		Holder.active = terrain;
+	}
+}

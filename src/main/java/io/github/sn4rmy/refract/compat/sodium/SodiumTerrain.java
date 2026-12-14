@@ -1,0 +1,169 @@
+package io.github.sn4rmy.refract.compat.sodium;
+
+import com.mojang.renderpearl.backend.vulkan.VulkanGpuBuffer;
+import io.github.sn4rmy.refract.RefractClient;
+import io.github.sn4rmy.refract.compat.sodium.mixin.SodiumWorldRendererAccessor;
+import io.github.sn4rmy.refract.shader.ShaderCompiler;
+import io.github.sn4rmy.refract.terrain.ExternalTerrain;
+import java.util.Iterator;
+import net.caffeinemc.mods.sodium.client.model.quad.properties.ModelQuadFacing;
+import net.caffeinemc.mods.sodium.client.render.SodiumWorldRenderer;
+import net.caffeinemc.mods.sodium.client.render.chunk.LocalSectionIndex;
+import net.caffeinemc.mods.sodium.client.render.chunk.RenderSectionManager;
+import net.caffeinemc.mods.sodium.client.render.chunk.data.SectionRenderDataStorage;
+import net.caffeinemc.mods.sodium.client.render.chunk.data.SectionRenderDataUnsafe;
+import net.caffeinemc.mods.sodium.client.render.chunk.lists.ChunkRenderList;
+import net.caffeinemc.mods.sodium.client.render.chunk.region.RenderRegion;
+import net.caffeinemc.mods.sodium.client.render.chunk.terrain.DefaultTerrainRenderPasses;
+import net.caffeinemc.mods.sodium.client.render.chunk.terrain.TerrainRenderPass;
+import net.caffeinemc.mods.sodium.client.util.iterator.ByteIterator;
+import org.lwjgl.system.MemoryStack;
+import org.lwjgl.vulkan.VkPipelineVertexInputStateCreateInfo;
+import org.lwjgl.vulkan.VkVertexInputAttributeDescription;
+import org.lwjgl.vulkan.VkVertexInputBindingDescription;
+
+import static org.lwjgl.vulkan.VK10.*;
+
+/**
+ * Terrain drawn by Sodium: Refract reads the sections Sodium drew this frame from its render lists and draws them again from
+ * Sodium's region buffers. Needs the meshes in {@link ExtendedChunkVertex}, which Sodium builds while a pack asks for them.
+ */
+public final class SodiumTerrain implements ExternalTerrain {
+	private static final TerrainRenderPass[] LAYERS = {DefaultTerrainRenderPasses.SOLID, DefaultTerrainRenderPasses.CUTOUT};
+
+	private static volatile boolean requested;
+	/** What the current RenderSectionManager was built with: set when Sodium (re)creates it, which is when the format may change. */
+	private static volatile boolean latched;
+
+	private SodiumTerrain() {
+	}
+
+	public static void init() {
+		ExternalTerrain.install(new SodiumTerrain());
+		RefractClient.LOGGER.info("Sodium {} found: terrain and shadow passes draw from Sodium's chunk meshes",
+			SodiumSupport.installedVersion().orElse("?"));
+	}
+
+	/** Called when Sodium creates its renderer state (world load, reload): from here on chunks are built in the requested format. */
+	public static void onRendererInit() {
+		latched = requested;
+	}
+
+	/** Whether {@code ChunkMeshFormats.getCurrent()} should be the extended format. */
+	public static boolean extendedLatched() {
+		return latched;
+	}
+
+	@Override
+	public String name() {
+		return "Sodium";
+	}
+
+	@Override
+	public boolean requestExtendedMeshes(boolean extended) {
+		if (requested == extended) {
+			return false;
+		}
+		requested = extended;
+		return true;
+	}
+
+	@Override
+	public boolean extendedMeshesReady() {
+		return latched && SodiumWorldRenderer.instanceNullable() != null;
+	}
+
+	@Override
+	public void collect(int layer, int cameraBlockX, int cameraBlockY, int cameraBlockZ, SectionSink sink) {
+		SodiumWorldRenderer renderer = SodiumWorldRenderer.instanceNullable();
+		if (renderer == null) {
+			return;
+		}
+		RenderSectionManager manager = ((SodiumWorldRendererAccessor) renderer).refract$renderSectionManager();
+		if (manager == null) {
+			return;
+		}
+		TerrainRenderPass pass = LAYERS[layer];
+		Iterator<ChunkRenderList> lists = manager.getRenderLists().iterator(false);
+		while (lists.hasNext()) {
+			ChunkRenderList list = lists.next();
+			RenderRegion region = list.getRegion();
+			SectionRenderDataStorage storage = region.getStorage(pass);
+			RenderRegion.DeviceResources resources = region.getResources();
+			ByteIterator sections = list.sectionsWithGeometryIterator(false);
+			if (storage == null || resources == null || sections == null || resources.getGeometryBuffer() == null) {
+				continue;
+			}
+			long buffer = ((VulkanGpuBuffer) resources.getGeometryBuffer()).vkBuffer();
+			while (sections.hasNext()) {
+				int index = sections.nextByteAsInt();
+				long data = storage.getDataPointer(index);
+				// opaque layers always index through the shared sequential quad buffer; anything else is not ours to draw
+				if (SectionRenderDataUnsafe.getSliceMask(data) == 0 || SectionRenderDataUnsafe.isLocalIndex(data)) {
+					continue;
+				}
+				long vertices = 0;
+				for (int facing = 0; facing < ModelQuadFacing.COUNT; facing++) {
+					vertices += SectionRenderDataUnsafe.getVertexCount(data, facing);
+				}
+				if (vertices == 0) {
+					continue;
+				}
+				sink.section(buffer, (int) SectionRenderDataUnsafe.getBaseVertex(data), (int) vertices,
+					((region.getChunkX() + LocalSectionIndex.unpackX(index)) << 4) - cameraBlockX,
+					((region.getChunkY() + LocalSectionIndex.unpackY(index)) << 4) - cameraBlockY,
+					((region.getChunkZ() + LocalSectionIndex.unpackZ(index)) << 4) - cameraBlockZ);
+			}
+		}
+	}
+
+	@Override
+	public VkPipelineVertexInputStateCreateInfo vertexInput(MemoryStack stack) {
+		VkVertexInputBindingDescription.Buffer bindings = VkVertexInputBindingDescription.calloc(2, stack);
+		bindings.get(0).binding(0).stride(ExtendedChunkVertex.STRIDE).inputRate(VK_VERTEX_INPUT_RATE_VERTEX);
+		bindings.get(1).binding(1).stride(INSTANCE_STRIDE).inputRate(VK_VERTEX_INPUT_RATE_INSTANCE);
+		VkVertexInputAttributeDescription.Buffer attributes = VkVertexInputAttributeDescription.calloc(5, stack);
+		attributes.get(0).location(0).binding(0).format(VK_FORMAT_R32G32_UINT).offset(0);
+		attributes.get(1).location(1).binding(0).format(VK_FORMAT_R16G16_UINT).offset(12);
+		attributes.get(2).location(2).binding(0).format(VK_FORMAT_R8G8B8A8_UINT).offset(16);
+		attributes.get(3).location(3).binding(0).format(VK_FORMAT_R32G32B32_UINT).offset(20);
+		attributes.get(4).location(4).binding(1).format(VK_FORMAT_R32G32B32A32_SINT).offset(0);
+		return VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default()
+			.pVertexBindingDescriptions(bindings)
+			.pVertexAttributeDescriptions(attributes);
+	}
+
+	@Override
+	public String terrainHeader() {
+		return ShaderCompiler.terrainHeader("#define REFRACT_SODIUM\n", """
+			layout(location = 0) in uvec2 refract_position;
+			layout(location = 1) in uvec2 refract_texCoord;
+			layout(location = 2) in uvec4 refract_lightAndData;
+			layout(location = 3) in uvec3 refract_extra;
+			layout(location = 4) in ivec4 refract_sectionOrigin;
+
+			TerrainVertex terrainVertex() {
+			    // Sodium's compact vertex: 3 x 20-bit position in a 32-block range around the section, origin at -8
+			    uvec3 hi = (uvec3(refract_position.x) >> uvec3(0u, 10u, 20u)) & 0x3FFu;
+			    uvec3 lo = (uvec3(refract_position.y) >> uvec3(0u, 10u, 20u)) & 0x3FFu;
+			    vec3 local = vec3((hi << 10u) | lo) * (32.0 / 1048576.0) - 8.0;
+
+			    TerrainVertex vertex;
+			    vertex.position = local + vec3(refract_sectionOrigin.xyz) + terrain.cameraOffset.xyz;
+			    vec3 n = vec3(ivec3(refract_extra.xxx << uvec3(24u, 16u, 8u)) >> 24) / 127.0;
+			    vertex.normal = dot(n, n) > 0.0 ? normalize(n) : vec3(0.0, 1.0, 0.0);
+			    vertex.tint = unpackUnorm4x8(refract_extra.y).rgb;
+			    vertex.shade = float(refract_extra.x >> 24) / 255.0;
+			    // Sodium moves each uv one step of its 15-bit grid towards the sprite centre and stores the direction: undo all but a
+			    // fraction of a texel, as its own shader does
+			    vec2 shrink = 1.0 / 32768.0 - 1.0 / (vec2(textureSize(terrainAtlas, 0)) * 256.0);
+			    vec2 bias = mix(vec2(-1.0), vec2(1.0), bvec2(refract_texCoord >> 15u));
+			    vertex.uv = vec2(refract_texCoord & 0x7FFFu) / 32768.0 + bias * shrink;
+			    vertex.light = clamp((vec2(refract_lightAndData.xy) - 8.0) / 240.0, 0.0, 1.0);
+			    vertex.blockId = int(refract_extra.z & 0xFFFFu);
+			    vertex.visibility = 1.0;
+			    return vertex;
+			}
+			""");
+	}
+}

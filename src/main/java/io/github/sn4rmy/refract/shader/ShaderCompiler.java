@@ -76,42 +76,15 @@ public final class ShaderCompiler {
 	 * (SectionBufferBuilder, TerrainRenderPipelineVariant); this header keeps packs independent of it.
 	 */
 	public static String terrainHeader(int faceTexels, int bakedFaceTexels, int bakedCornerTexels) {
-		return """
-			#ifndef REFRACT_TERRAIN_GLSL
-			#define REFRACT_TERRAIN_GLSL
+		return terrainHeader("""
 			#define REFRACT_FACE_TEXELS %d
 			#define REFRACT_BAKED_FACE_TEXELS %d
 			#define REFRACT_BAKED_CORNER_TEXELS %d
-
-			// 0.0 for the solid layer, the game's cutout threshold for the cutout layer
-			layout(constant_id = 1000) const float terrainAlphaCutout = 0.0;
-
+			""".formatted(faceTexels, bakedFaceTexels, bakedCornerTexels), """
 			layout(set = 2, binding = 0) uniform usamplerBuffer refract_terrainData;
-			layout(set = 2, binding = 1) uniform sampler2D terrainAtlas;
-			layout(set = 2, binding = 2) uniform sampler2D terrainLightmap;
-			layout(set = 2, binding = 3, std140) uniform RefractTerrain {
-			    mat4  projection;           // the projection the game draws the world with this frame (jitter included)
-			    mat4  modelView;            // the game's terrain model-view (camera rotation)
-			    ivec4 cameraBlockPosition;  // xyz: floor(camera position)
-			    vec4  cameraOffset;         // xyz: cameraBlockPosition - camera position
-			} terrain;
-
-			struct TerrainVertex {
-			    vec3  position;    // relative to the camera, world axes, in blocks
-			    vec3  normal;      // world space, unit length, from the quad's corners
-			    vec3  tint;        // biome / block colour
-			    float shade;       // the game's directional shading times ambient occlusion
-			    vec2  uv;          // block atlas coordinates
-			    vec2  light;       // x: block light, y: sky light, 0..1
-			    int   blockId;     // 1 + index into block_groups, 0 if the block is in no group
-			    float visibility;  // < 1 while a freshly loaded chunk fades in
-			};
-
-			#ifdef REFRACT_VERTEX_SHADER
 			layout(location = 0) in ivec3 refract_chunkPosition;
 			layout(location = 1) in float refract_chunkVisibility;
 			layout(location = 2) in ivec2 refract_bufferOffsets;
-			invariant gl_Position;
 
 			vec3 refract_cornerPosition(int bakedIndex, int corner) {
 			    return uintBitsToFloat(texelFetch(refract_terrainData, bakedIndex + corner * REFRACT_BAKED_CORNER_TEXELS).xyz);
@@ -147,7 +120,44 @@ public final class ShaderCompiler {
 			    vertex.visibility = refract_chunkVisibility;
 			    return vertex;
 			}
+			""");
+	}
 
+	/**
+	 * The parts of {@code <refract_terrain.glsl>} every terrain renderer shares: bindings 1..3 of set 2, {@code TerrainVertex}, the clip
+	 * transform and the atlas and lightmap helpers. {@code vertexPart} declares the renderer's vertex inputs and {@code terrainVertex()}.
+	 */
+	public static String terrainHeader(String defines, String vertexPart) {
+		return """
+			#ifndef REFRACT_TERRAIN_GLSL
+			#define REFRACT_TERRAIN_GLSL
+			%s
+			// 0.0 for the solid layer, the game's cutout threshold for the cutout layer
+			layout(constant_id = 1000) const float terrainAlphaCutout = 0.0;
+
+			layout(set = 2, binding = 1) uniform sampler2D terrainAtlas;
+			layout(set = 2, binding = 2) uniform sampler2D terrainLightmap;
+			layout(set = 2, binding = 3, std140) uniform RefractTerrain {
+			    mat4  projection;           // the projection the game draws the world with this frame (jitter included)
+			    mat4  modelView;            // the game's terrain model-view (camera rotation)
+			    ivec4 cameraBlockPosition;  // xyz: floor(camera position)
+			    vec4  cameraOffset;         // xyz: cameraBlockPosition - camera position
+			} terrain;
+
+			struct TerrainVertex {
+			    vec3  position;    // relative to the camera, world axes, in blocks
+			    vec3  normal;      // world space, unit length, from the quad's corners
+			    vec3  tint;        // biome / block colour
+			    float shade;       // the game's directional shading times ambient occlusion
+			    vec2  uv;          // block atlas coordinates
+			    vec2  light;       // x: block light, y: sky light, 0..1
+			    int   blockId;     // 1 + index into block_groups, 0 if the block is in no group
+			    float visibility;  // < 1 while a freshly loaded chunk fades in
+			};
+
+			#ifdef REFRACT_VERTEX_SHADER
+			invariant gl_Position;
+			%s
 			// The game's transform: use it for gl_Position so the depth matches the game's depth buffer.
 			vec4 terrainClipPosition(vec3 position) {
 			    return terrain.projection * terrain.modelView * vec4(position, 1.0);
@@ -171,7 +181,7 @@ public final class ShaderCompiler {
 			    return texture(terrainLightmap, (light * 15.0 + 0.5) / 16.0).rgb;
 			}
 			#endif
-			""".formatted(faceTexels, bakedFaceTexels, bakedCornerTexels);
+			""".formatted(defines, vertexPart);
 	}
 
 	public static final String FULLSCREEN_VERTEX = """

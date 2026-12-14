@@ -12,6 +12,7 @@ import io.github.sn4rmy.refract.pack.PackSource;
 import io.github.sn4rmy.refract.perf.GpuProfiler;
 import io.github.sn4rmy.refract.shader.ShaderCompiler;
 import io.github.sn4rmy.refract.terrain.BlockIds;
+import io.github.sn4rmy.refract.terrain.ExternalTerrain;
 import io.github.sn4rmy.refract.terrain.TerrainCapture;
 import io.github.sn4rmy.refract.vk.FrameData;
 import io.github.sn4rmy.refract.vk.PackRuntime;
@@ -175,7 +176,7 @@ public final class RefractRenderer {
 			frameIndex = 0;
 			havePrevious = false;
 			RefractClient.LOGGER.info("Loaded pack '{}' ({}) from {} in {} ms", id, pack.name(), location, (System.nanoTime() - start) / 1_000_000);
-			installBlockIds(pack.hasTerrain() ? pack.blockGroups() : List.of());
+			installMeshData(pack.hasTerrain() ? pack.blockGroups() : List.of(), pack.hasTerrain() || pack.scheduled(PackDefinition.PassType.SHADOW) != null);
 			if (!pack.unusedPasses().isEmpty()) {
 				RefractClient.LOGGER.info("Pack '{}': skipping passes that do not reach the screen: {}", id,
 					pack.unusedPasses().stream().map(PackDefinition.Pass::name).toList());
@@ -206,12 +207,20 @@ public final class RefractRenderer {
 			runtime = null;
 			old.destroy();
 		}
-		installBlockIds(List.of());
+		installMeshData(List.of(), false);
 	}
 
-	/** Block ids are baked into chunk meshes, so a different mapping means rebuilding them. */
-	private static void installBlockIds(List<PackDefinition.BlockGroup> groups) {
-		if (BlockIds.install(groups)) {
+	/**
+	 * Block ids, and with another chunk renderer the extended vertex format, are baked into chunk meshes: a change means rebuilding
+	 * them.
+	 */
+	private static void installMeshData(List<PackDefinition.BlockGroup> groups, boolean drawsTerrain) {
+		boolean rebuild = BlockIds.install(groups);
+		ExternalTerrain external = ExternalTerrain.active();
+		if (external != null && external.requestExtendedMeshes(drawsTerrain)) {
+			rebuild = true;
+		}
+		if (rebuild) {
 			Minecraft.getInstance().levelExtractor.allChanged();
 		}
 	}

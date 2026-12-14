@@ -1,0 +1,15 @@
+{
+	"required": true,
+	"package": "io.github.sn4rmy.refract.compat.sodium.mixin",
+	"plugin": "io.github.sn4rmy.refract.compat.sodium.SodiumMixinPlugin",
+	"compatibilityLevel": "JAVA_25",
+	"client": [
+		"ChunkBuilderMeshingTaskMixin",
+		"ChunkMeshFormatsMixin",
+		"SodiumWorldRendererAccessor",
+		"SodiumWorldRendererMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	}
+}

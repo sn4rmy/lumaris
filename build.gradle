@@ -10,6 +10,18 @@ base {
 }
 
 repositories {
+	// Sodium, compiled against for the optional compatibility path (not bundled, not required at runtime)
+	exclusiveContent {
+		forRepository {
+			maven {
+				name = "Modrinth"
+				url = "https://api.modrinth.com/maven"
+			}
+		}
+		filter {
+			includeGroup "maven.modrinth"
+		}
+	}
 }
 
 // optional local development setup, not part of the repository
@@ -21,6 +33,7 @@ dependencies {
 	minecraft "com.mojang:minecraft:${project.minecraft_version}"
 	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
 	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+	compileOnly "maven.modrinth:sodium:${project.sodium_version}"
 }
 
 processResources {

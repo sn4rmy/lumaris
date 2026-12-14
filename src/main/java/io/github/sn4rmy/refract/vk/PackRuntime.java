@@ -841,6 +841,10 @@ public final class PackRuntime {
 		if (shadowPass && this.shadow != null) {
 			preparedShadow = this.shadow.prepareShadow(this.shadowViewProjection, frame);
 		}
+		TerrainDraw.PreparedExternal preparedTerrain = null;
+		if (terrainPass && this.terrain != null && this.terrain.usesExternal()) {
+			preparedTerrain = this.terrain.prepareExternal(frame);
+		}
 		VkRenderPassBeginInfo begin = VkRenderPassBeginInfo.calloc(stack).sType$Default()
 			.renderPass(p.renderPass)
 			.framebuffer(p.framebuffer[parity]);
@@ -861,7 +865,16 @@ public final class PackRuntime {
 		vkCmdSetScissor(cmd, 0, scissor);
 		vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p.pipelineLayout, 0, stack.longs(this.frameSet, p.inputSet[parity]), null);
 		if (terrainPass && this.terrain != null) {
-			if (this.terrain.drawCaptured(cmd, stack, p.pipelineLayout, this.samplerLinear)) {
+			boolean drawn;
+			if (this.terrain.usesExternal()) {
+				drawn = preparedTerrain != null;
+				if (drawn) {
+					this.terrain.drawExternal(cmd, stack, p.pipelineLayout, this.samplerLinear, preparedTerrain);
+				}
+			} else {
+				drawn = this.terrain.drawCaptured(cmd, stack, p.pipelineLayout, this.samplerLinear);
+			}
+			if (drawn) {
 				this.terrain.drawHandCutout(cmd, stack, this.handSet);
 			}
 		} else if (shadowPass) {

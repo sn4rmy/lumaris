@@ -18,7 +18,8 @@
 		]
 	},
 	"mixins": [
-		"refract.mixins.json"
+		"refract.mixins.json",
+		"refract.sodium.mixins.json"
 	],
 	"depends": {
 		"fabricloader": ">=0.20.1",

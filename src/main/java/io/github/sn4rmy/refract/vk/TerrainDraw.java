@@ -17,11 +17,15 @@ import io.github.sn4rmy.refract.pack.PackDefinition.Pass;
 import io.github.sn4rmy.refract.pack.PackError;
 import io.github.sn4rmy.refract.shader.ShaderCompiler;
 import io.github.sn4rmy.refract.shadow.ShadowSections;
+import io.github.sn4rmy.refract.terrain.ExternalTerrain;
 import io.github.sn4rmy.refract.terrain.TerrainCapture;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
 import java.nio.ByteBuffer;
 import java.nio.LongBuffer;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
@@ -48,6 +52,8 @@ import static org.lwjgl.vulkan.VK10.*;
  * <li>shadow pass: draws the sections inside the shadow frustum (own list and indirect commands, see {@link ShadowSections}) into
  * {@code shadow_depth}.</li>
  * </ul>
+ * When another mod draws the terrain ({@link ExternalTerrain}, e.g. Sodium), the terrain pass draws that mod's sections from its
+ * meshes instead, with the matching {@code <refract_terrain.glsl>} and vertex input.
  */
 final class TerrainDraw {
 	/** std140 RefractTerrain: two mat4, ivec4, vec4. */
@@ -76,13 +82,22 @@ final class TerrainDraw {
 	long handSetLayout;
 	private long handPipelineLayout;
 	private long handPipeline;
+	/** Instance data and indirect commands built on the CPU each frame: shadow pass, and terrain pass with an external renderer. */
 	private @Nullable HostRing shadowBuffers;
+	private final @Nullable ExternalTerrain external;
+	private final IntArrayList externalInstances = new IntArrayList();
+	private final IntArrayList externalCommands = new IntArrayList();
+	private boolean loggedExternalWait;
 	private final ShadowSections shadowSections = new ShadowSections();
 	private boolean loggedShadowSections;
 	private static boolean warnedNoCapture;
 	private static boolean warnedNoShadowTerrain;
 
 	static String header() {
+		ExternalTerrain external = ExternalTerrain.active();
+		if (external != null) {
+			return external.terrainHeader();
+		}
 		TerrainRenderPipelineVariant v = TerrainRenderPipelineVariant.SOLID;
 		return ShaderCompiler.terrainHeader(v.vertexFaceSize() / TEXEL_SIZE, v.vertexBakedFaceSize() / TEXEL_SIZE, v.vertexBakedFaceSize() / 4 / TEXEL_SIZE);
 	}
@@ -94,7 +109,9 @@ final class TerrainDraw {
 		this.destroyers = destroyers;
 		this.uniformBytes = MemoryUtil.memCalloc(UNIFORM_SIZE);
 		destroyers.add(() -> MemoryUtil.memFree(this.uniformBytes));
-		if (shadow) {
+		// pack shaders are compiled against the external header, so both passes need its vertex input
+		this.external = ExternalTerrain.active();
+		if (shadow || this.external != null) {
 			HostRing ring = new HostRing(device, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT);
 			this.shadowBuffers = ring;
 			destroyers.add(ring::destroy);
@@ -321,15 +338,20 @@ final class TerrainDraw {
 			stages.get(0).sType$Default().stage(VK_SHADER_STAGE_VERTEX_BIT).module(vertexModule).pName(stack.UTF8("main")).pSpecializationInfo(spec);
 			stages.get(1).sType$Default().stage(VK_SHADER_STAGE_FRAGMENT_BIT).module(fragmentModule).pName(stack.UTF8("main")).pSpecializationInfo(spec);
 
-			VkVertexInputBindingDescription.Buffer binding = VkVertexInputBindingDescription.calloc(1, stack);
-			binding.get(0).binding(0).stride(SECTION_INFO_STRIDE).inputRate(VK_VERTEX_INPUT_RATE_INSTANCE);
-			VkVertexInputAttributeDescription.Buffer attributes = VkVertexInputAttributeDescription.calloc(3, stack);
-			attributes.get(0).location(0).binding(0).format(VK_FORMAT_R32G32B32_SINT).offset(0);
-			attributes.get(1).location(1).binding(0).format(VK_FORMAT_R32_SFLOAT).offset(12);
-			attributes.get(2).location(2).binding(0).format(VK_FORMAT_R32G32_SINT).offset(16);
-			VkPipelineVertexInputStateCreateInfo vertexInput = VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default()
-				.pVertexBindingDescriptions(binding)
-				.pVertexAttributeDescriptions(attributes);
+			VkPipelineVertexInputStateCreateInfo vertexInput;
+			if (this.external != null) {
+				vertexInput = this.external.vertexInput(stack);
+			} else {
+				VkVertexInputBindingDescription.Buffer binding = VkVertexInputBindingDescription.calloc(1, stack);
+				binding.get(0).binding(0).stride(SECTION_INFO_STRIDE).inputRate(VK_VERTEX_INPUT_RATE_INSTANCE);
+				VkVertexInputAttributeDescription.Buffer attributes = VkVertexInputAttributeDescription.calloc(3, stack);
+				attributes.get(0).location(0).binding(0).format(VK_FORMAT_R32G32B32_SINT).offset(0);
+				attributes.get(1).location(1).binding(0).format(VK_FORMAT_R32_SFLOAT).offset(12);
+				attributes.get(2).location(2).binding(0).format(VK_FORMAT_R32G32_SINT).offset(16);
+				vertexInput = VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default()
+					.pVertexBindingDescriptions(binding)
+					.pVertexAttributeDescriptions(attributes);
+			}
 			VkPipelineInputAssemblyStateCreateInfo assembly = VkPipelineInputAssemblyStateCreateInfo.calloc(stack).sType$Default()
 				.topology(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
 			VkPipelineViewportStateCreateInfo viewport = VkPipelineViewportStateCreateInfo.calloc(stack).sType$Default().viewportCount(1).scissorCount(1);
@@ -446,6 +468,144 @@ final class TerrainDraw {
 		drawGroups(cmd, stack, pipelineLayout, atlasView, atlasSampler, lightmapSampler,
 			((VulkanGpuBuffer) sectionInfos.buffer()).vkBuffer(), sectionInfos.offset(), groups);
 		return true;
+	}
+
+	/** True if the terrain pass draws another mod's terrain: call {@link #prepareExternal} and {@link #drawExternal}. */
+	boolean usesExternal() {
+		return this.external != null && !this.shadow;
+	}
+
+	/** Sections sharing a vertex buffer: {@code count} indirect commands from {@code firstCommand}. */
+	private record ExternalGroup(int layer, long vertexBuffer, int firstCommand, int count) {}
+
+	record PreparedExternal(long buffer, ByteBuffer data, long commandOffset, List<ExternalGroup> groups) {}
+
+	/**
+	 * Terrain pass with an external renderer, before the render pass begins: one instance record and one indirect command per section
+	 * the renderer drew this frame. Null while its meshes are not in the extended format yet (right after a pack was loaded).
+	 */
+	@Nullable PreparedExternal prepareExternal(FrameData frame) {
+		ExternalTerrain external = this.external;
+		if (external == null || !external.extendedMeshesReady()) {
+			if (external != null && !this.loggedExternalWait) {
+				this.loggedExternalWait = true;
+				RefractClient.LOGGER.info("Terrain pass: waiting for {} to rebuild its chunks with Refract's vertex data", external.name());
+			}
+			return null;
+		}
+		int bx = (int) Math.floor(frame.cameraX);
+		int by = (int) Math.floor(frame.cameraY);
+		int bz = (int) Math.floor(frame.cameraZ);
+		IntArrayList instances = this.externalInstances;
+		IntArrayList commands = this.externalCommands;
+		instances.clear();
+		commands.clear();
+		List<ExternalGroup> groups = new ArrayList<>();
+		int[] maxIndexCount = {0};
+		for (int layer = 0; layer < LAYERS.length; layer++) {
+			Map<Long, IntArrayList> byBuffer = new LinkedHashMap<>();
+			external.collect(layer, bx, by, bz, (vertexBuffer, baseVertex, vertexCount, x, y, z) -> {
+				int instance = instances.size() / 4;
+				instances.add(x);
+				instances.add(y);
+				instances.add(z);
+				instances.add(0);
+				int indexCount = vertexCount / 4 * 6;
+				maxIndexCount[0] = Math.max(maxIndexCount[0], indexCount);
+				IntArrayList list = byBuffer.computeIfAbsent(vertexBuffer, k -> new IntArrayList());
+				list.add(indexCount);
+				list.add(1);
+				list.add(0);
+				list.add(baseVertex);
+				list.add(instance);
+			});
+			for (Map.Entry<Long, IntArrayList> entry : byBuffer.entrySet()) {
+				groups.add(new ExternalGroup(layer, entry.getKey(), commands.size() / 5, entry.getValue().size() / 5));
+				commands.addAll(entry.getValue());
+			}
+		}
+		if (groups.isEmpty()) {
+			return new PreparedExternal(0L, ByteBuffer.allocate(0), 0L, List.of());
+		}
+		// the shared quad index buffer grows outside a render pass
+		RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS).getBuffer(maxIndexCount[0]);
+
+		long instanceBytes = (long) instances.size() * 4;
+		long commandOffset = (instanceBytes + 15) & ~15L;
+		long total = commandOffset + (long) commands.size() * 4;
+		HostRing.Slot slot = this.shadowBuffers.acquire(total);
+		ByteBuffer data = slot.data();
+		for (int i = 0; i < instances.size(); i++) {
+			data.putInt(i * 4, instances.getInt(i));
+		}
+		for (int i = 0; i < commands.size(); i++) {
+			data.putInt((int) commandOffset + i * 4, commands.getInt(i));
+		}
+		this.shadowBuffers.flush(slot, total);
+		return new PreparedExternal(slot.buffer(), data, commandOffset, groups);
+	}
+
+	/** Terrain pass: draws what {@link #prepareExternal} collected, inside the already begun render pass. */
+	void drawExternal(VkCommandBuffer cmd, MemoryStack stack, long pipelineLayout, long linearSampler, PreparedExternal prepared) {
+		if (prepared.groups().isEmpty()) {
+			return;
+		}
+		VulkanCommandEncoder encoder = VkBridge.encoder(this.device);
+		TerrainCapture.Frame captured = TerrainCapture.thisFrame();
+		long atlasView;
+		long atlasSampler;
+		if (captured != null) {
+			atlasView = ((VulkanGpuTextureView) captured.atlas()).vkImageView();
+			atlasSampler = ((VulkanGpuSamplerAccessor) (Object) captured.atlasSampler()).refract$vkSampler();
+		} else {
+			GpuTextureView atlas = Minecraft.getInstance().getTextureManager().getTexture(TextureAtlas.LOCATION_BLOCKS).textureView();
+			atlasView = ((VulkanGpuTextureView) atlas).vkImageView();
+			atlasSampler = linearSampler;
+		}
+		long lightmapView = ((VulkanGpuTextureView) Minecraft.getInstance().gameRenderer.lightmap()).vkImageView();
+
+		long pool = createFramePool(stack, 1);
+		encoder.queueForDestroy(() -> vkDestroyDescriptorPool(this.vk, pool, null));
+		long set = allocateSet(stack, pool);
+		// binding 0 (the vanilla texel buffer) is not used by the external header, so it stays unwritten
+		VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(3, stack);
+		writes.get(0).sType$Default().dstSet(set).dstBinding(1).descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(1)
+			.pImageInfo(VkDescriptorImageInfo.calloc(1, stack).sampler(atlasSampler).imageView(atlasView).imageLayout(VK_IMAGE_LAYOUT_GENERAL));
+		writes.get(1).sType$Default().dstSet(set).dstBinding(2).descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(1)
+			.pImageInfo(VkDescriptorImageInfo.calloc(1, stack).sampler(linearSampler).imageView(lightmapView).imageLayout(VK_IMAGE_LAYOUT_GENERAL));
+		writes.get(2).sType$Default().dstSet(set).dstBinding(3).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(1)
+			.pBufferInfo(VkDescriptorBufferInfo.calloc(1, stack).buffer(this.uniformBuffer).offset(0).range(UNIFORM_SIZE));
+		vkUpdateDescriptorSets(this.vk, writes, null);
+		vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout, 2, stack.longs(set), null);
+
+		RenderSystem.AutoStorageIndexBuffer quads = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
+		vkCmdBindIndexBuffer(cmd, ((VulkanGpuBuffer) quads.getBuffer()).vkBuffer(), 0L, indexType(quads.type()));
+		boolean indirect = RenderSystem.isMultidrawIndirectAvailable();
+		int maxDrawCount = Math.max(1, RenderSystem.getDevice().getDeviceInfo().limits().maxDrawIndirectDrawCount());
+		int boundLayer = -1;
+		for (ExternalGroup group : prepared.groups()) {
+			if (group.layer() != boundLayer) {
+				vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, this.pipelines[group.layer()]);
+				boundLayer = group.layer();
+			}
+			vkCmdBindVertexBuffers(cmd, 0, stack.longs(group.vertexBuffer(), prepared.buffer()), stack.longs(0L, 0L));
+			long offset = prepared.commandOffset() + (long) group.firstCommand() * DRAW_COMMAND_STRIDE;
+			if (indirect) {
+				int remaining = group.count();
+				while (remaining > 0) {
+					int count = Math.min(remaining, maxDrawCount);
+					vkCmdDrawIndexedIndirect(cmd, prepared.buffer(), offset, count, DRAW_COMMAND_STRIDE);
+					remaining -= count;
+					offset += (long) count * DRAW_COMMAND_STRIDE;
+				}
+			} else {
+				ByteBuffer data = prepared.data();
+				for (int i = 0; i < group.count(); i++) {
+					int at = (int) offset + i * DRAW_COMMAND_STRIDE;
+					vkCmdDrawIndexed(cmd, data.getInt(at), 1, 0, data.getInt(at + 12), data.getInt(at + 16));
+				}
+			}
+		}
 	}
 
 	/** Shadow pass, before the render pass begins: the sections inside the shadow frustum and their draw commands. */

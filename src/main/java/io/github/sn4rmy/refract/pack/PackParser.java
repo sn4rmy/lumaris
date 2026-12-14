@@ -88,13 +88,20 @@ public final class PackParser {
 			graph.schedule(), graph.unused(), finalResource, jitter, List.copyOf(blockGroups));
 	}
 
+	/** Block ids are 16 bits in some vertex formats (Sodium's). */
+	private static final int MAX_BLOCK_GROUPS = 65535;
+
 	private static List<PackDefinition.BlockGroup> parseBlockGroups(Json.@Nullable Value value, List<Option> options) throws PackError {
 		List<PackDefinition.BlockGroup> groups = new ArrayList<>();
 		if (value == null) {
 			return groups;
 		}
 		Set<String> names = new HashSet<>();
-		for (Json.Value item : array(value, "block_groups").items()) {
+		Json.Arr items = array(value, "block_groups");
+		if (items.items().size() > MAX_BLOCK_GROUPS) {
+			throw err(value, "at most " + MAX_BLOCK_GROUPS + " block groups");
+		}
+		for (Json.Value item : items.items()) {
 			Json.Obj o = object(item, "block group");
 			allowFields(o, "name", "blocks");
 			Json.Value nameValue = required(o, "name");

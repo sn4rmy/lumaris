@@ -1,6 +1,8 @@
 package io.github.sn4rmy.refract;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import io.github.sn4rmy.refract.compat.sodium.SodiumSupport;
+import io.github.sn4rmy.refract.compat.sodium.SodiumTerrain;
 import io.github.sn4rmy.refract.perf.GpuProfiler;
 import io.github.sn4rmy.refract.perf.ProfilerOverlay;
 import net.fabricmc.api.ClientModInitializer;
@@ -23,6 +25,7 @@ public class RefractClient implements ClientModInitializer {
 		KeyMapping reloadKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.refract.reload", InputConstants.KEY_F6, category));
 		KeyMapping profilerKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.refract.profiler", InputConstants.KEY_F7, category));
 		HudElementRegistry.addLast(Identifier.fromNamespaceAndPath(MOD_ID, "profiler"), new ProfilerOverlay());
+		initCompat();
 
 		ClientLifecycleEvents.CLIENT_STARTED.register(client -> RefractRenderer.onClientStarted());
 		ClientLifecycleEvents.CLIENT_STOPPING.register(client -> RefractRenderer.shutdown());
@@ -36,5 +39,14 @@ public class RefractClient implements ClientModInitializer {
 				}
 			}
 		});
+	}
+
+	private static void initCompat() {
+		if (SodiumSupport.supported()) {
+			SodiumTerrain.init();
+		} else if (SodiumSupport.installedVersion().isPresent()) {
+			LOGGER.warn("Sodium {} is not a version Refract supports ({}): terrain and shadow passes stay empty",
+				SodiumSupport.installedVersion().get(), SodiumSupport.supportedVersions());
+		}
 	}
 }
