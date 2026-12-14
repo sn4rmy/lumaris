@@ -9,7 +9,16 @@ import com.mojang.renderpearl.api.commands.CommandEncoder;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.pipeline.RenderPassLayout;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
+import com.mojang.blaze3d.vertex.PoseStack;
 import io.github.sn4rmy.refract.RefractRenderer;
+import io.github.sn4rmy.refract.entity.EntityCapture;
+import io.github.sn4rmy.refract.entity.EntityTags;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.blockentity.BlockEntityRenderDispatcher;
+import net.minecraft.client.renderer.blockentity.state.BlockEntityRenderState;
+import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
+import net.minecraft.client.renderer.entity.state.EntityRenderState;
+import net.minecraft.client.renderer.state.level.CameraRenderState;
 import io.github.sn4rmy.refract.terrain.TerrainCapture;
 import java.util.Optional;
 import java.util.OptionalDouble;
@@ -35,6 +44,62 @@ abstract class LevelRendererMixin {
 	private void refract$captureSections(FrameGraphBuilder frame, FeatureRenderDispatcher.PreparedFrame featureFrame, GpuBufferSlice fogBuffer,
 		ChunkSectionsToRender sections, boolean consistentDepthRequired, CallbackInfo ci) {
 		TerrainCapture.captureSections(sections);
+		EntityCapture.captureFrame(featureFrame);
+	}
+
+	@WrapOperation(
+		method = "submitEntities",
+		at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/entity/EntityRenderDispatcher;submit(Lnet/minecraft/client/renderer/entity/state/EntityRenderState;Lnet/minecraft/client/renderer/state/level/CameraRenderState;DDDLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;)V")
+	)
+	private void refract$tagEntity(EntityRenderDispatcher dispatcher, EntityRenderState state, CameraRenderState camera, double x, double y, double z,
+		PoseStack poseStack, SubmitNodeCollector collector, Operation<Void> original) {
+		if (!EntityTags.active()) {
+			original.call(dispatcher, state, camera, x, y, z, poseStack, collector);
+			return;
+		}
+		EntityTags.beginEntity(state.entityType);
+		try {
+			original.call(dispatcher, state, camera, x, y, z, poseStack, collector);
+		} finally {
+			EntityTags.end();
+		}
+	}
+
+	@WrapOperation(
+		method = "submitBlockEntities",
+		at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/blockentity/BlockEntityRenderDispatcher;submit(Lnet/minecraft/client/renderer/blockentity/state/BlockEntityRenderState;Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;Lnet/minecraft/client/renderer/state/level/CameraRenderState;)V")
+	)
+	private void refract$tagBlockEntity(BlockEntityRenderDispatcher dispatcher, BlockEntityRenderState state, PoseStack poseStack,
+		SubmitNodeCollector collector, CameraRenderState camera, Operation<Void> original) {
+		if (!EntityTags.active()) {
+			original.call(dispatcher, state, poseStack, collector, camera);
+			return;
+		}
+		EntityTags.beginBlockEntity(state.blockEntityType);
+		try {
+			original.call(dispatcher, state, poseStack, collector, camera);
+		} finally {
+			EntityTags.end();
+		}
+	}
+
+	/** The solid models the pack drew in the world slot are skipped here. */
+	@WrapOperation(
+		method = "executeSolid",
+		at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/feature/FeatureRenderDispatcher$PreparedFrame;executeSolid(Lcom/mojang/renderpearl/api/commands/RenderPass;)V")
+	)
+	private void refract$skipPackModels(FeatureRenderDispatcher.PreparedFrame frame, RenderPass renderPass, Operation<Void> original) {
+		EntityCapture.beginGameSolid();
+		try {
+			original.call(frame, renderPass);
+		} finally {
+			EntityCapture.endGameSolid();
+		}
+	}
+
+	@ModifyReturnValue(method = "shouldRenderClouds", at = @At("RETURN"))
+	private boolean refract$hideClouds(boolean original) {
+		return original && !RefractRenderer.hides("clouds");
 	}
 
 	/** Called inside the main pass, before its render pass is opened: everything the game prepared for the frame exists by now. */

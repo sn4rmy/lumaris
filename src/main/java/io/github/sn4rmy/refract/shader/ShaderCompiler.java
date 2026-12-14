@@ -76,6 +76,81 @@ public final class ShaderCompiler {
 		""";
 
 	public static final String TERRAIN_HEADER_NAME = "refract_terrain.glsl";
+	public static final String ENTITY_HEADER_NAME = "refract_entity.glsl";
+
+	/**
+	 * {@code <refract_entity.glsl>}: the game's entity vertices (its ENTITY layout; formats without a normal or overlay get zeros from a
+	 * constant binding) and the textures of the draw. The entity id rides in the overlay coordinates above their low 4 bits.
+	 */
+	public static final String ENTITY_HEADER = """
+		#ifndef REFRACT_ENTITY_GLSL
+		#define REFRACT_ENTITY_GLSL
+		// 0.0 for solid models, the game's cutout threshold otherwise
+		layout(constant_id = 1000) const float entityAlphaCutout = 0.0;
+
+		layout(set = 2, binding = 0) uniform sampler2D entityTexture;
+		layout(set = 2, binding = 1) uniform sampler2D entityOverlayTexture;
+		layout(set = 2, binding = 2) uniform sampler2D entityLightmap;
+		layout(set = 2, binding = 3, std140) uniform RefractEntityPass {
+		    mat4  projection;           // the projection the game draws the world with this frame (jitter included); shadow pass: shadow projection
+		    mat4  modelView;            // camera rotation; shadow pass: shadow view
+		    ivec4 cameraBlockPosition;  // xyz: floor(camera position); w: 1 when entityClipPosition uses the draw's own model-view
+		    vec4  cameraOffset;         // xyz: cameraBlockPosition - camera position
+		} entityPass;
+		layout(set = 2, binding = 4, std140) uniform RefractEntityDraw {
+		    mat4 modelView;             // the game's model-view of this draw: the camera rotation, with a small depth offset for decals
+		} refract_entityDraw;
+
+		struct EntityVertex {
+		    vec3  position;   // relative to the camera, world axes, in blocks
+		    vec3  normal;     // world space, unit length; (0, 0, 0) for models without normals (blocks carried by entities)
+		    vec4  color;      // vertex colour (tint, dyed leather, ...)
+		    vec2  uv;         // coordinates in entityTexture
+		    vec2  light;      // x: block light, y: sky light, 0..1
+		    ivec2 overlay;    // texel of entityOverlayTexture: the red hurt flash and the white flash of a creeper about to explode
+		    int   entityId;   // 1 + index into entity_groups, 0 if the entity is in no group
+		};
+
+		#ifdef REFRACT_VERTEX_SHADER
+		invariant gl_Position;
+		layout(location = 0) in vec3 refract_Position;
+		layout(location = 1) in vec4 refract_Color;
+		layout(location = 2) in vec2 refract_UV0;
+		layout(location = 3) in ivec2 refract_UV1;
+		layout(location = 4) in ivec2 refract_UV2;
+		layout(location = 5) in vec4 refract_Normal;
+
+		EntityVertex entityVertex() {
+		    EntityVertex v;
+		    v.position = refract_Position;
+		    float len = length(refract_Normal.xyz);
+		    v.normal = len > 0.0 ? refract_Normal.xyz / len : vec3(0.0);
+		    v.color = refract_Color;
+		    v.uv = refract_UV0;
+		    v.light = clamp(vec2(refract_UV2) / 240.0, 0.0, 1.0);
+		    v.overlay = refract_UV1 & 15;
+		    v.entityId = (refract_UV1.x >> 4) | ((refract_UV1.y >> 4) << 11);
+		    return v;
+		}
+
+		// The game's transform: use it for gl_Position so entities and terrain share one depth.
+		vec4 entityClipPosition(vec3 position) {
+		    mat4 modelView = entityPass.cameraBlockPosition.w != 0 ? refract_entityDraw.modelView : entityPass.modelView;
+		    return entityPass.projection * modelView * vec4(position, 1.0);
+		}
+		#endif
+
+		// The overlay colour for EntityVertex.overlay: mix(overlay.rgb, albedo, overlay.a) as the game does.
+		vec4 entityOverlayColor(ivec2 overlay) {
+		    return texelFetch(entityOverlayTexture, overlay, 0);
+		}
+
+		// The game's lightmap colour for a light value (x: block, y: sky).
+		vec3 entityLightmapColor(vec2 light) {
+		    return texture(entityLightmap, (light * 15.0 + 0.5) / 16.0).rgb;
+		}
+		#endif
+		""";
 
 	/**
 	 * Decoding of the game's terrain vertex data. The game draws terrain by vertex pulling: per quad ("face") a few packed words in a
@@ -207,7 +282,8 @@ public final class ShaderCompiler {
 
 	public ShaderCompiler(PackSource source, PackDefinition pack, String terrainHeader) {
 		this.source = source;
-		this.optionPreamble = buildOptionPreamble(pack.options()) + buildBlockGroupPreamble(pack.blockGroups());
+		this.optionPreamble = buildOptionPreamble(pack.options()) + buildBlockGroupPreamble(pack.blockGroups())
+			+ buildEntityGroupPreamble(pack.entityGroups());
 		this.terrainHeader = terrainHeader;
 	}
 
@@ -279,6 +355,9 @@ public final class ShaderCompiler {
 				} else if (requested.equals(TERRAIN_HEADER_NAME)) {
 					resolvedName = "<" + TERRAIN_HEADER_NAME + ">";
 					content = this.terrainHeader;
+				} else if (requested.equals(ENTITY_HEADER_NAME)) {
+					resolvedName = "<" + ENTITY_HEADER_NAME + ">";
+					content = ENTITY_HEADER;
 				} else {
 					resolvedName = PackSource.normalize(requested);
 					content = this.source.read(resolvedName);
@@ -369,6 +448,14 @@ public final class ShaderCompiler {
 		StringBuilder sb = new StringBuilder();
 		for (int i = 0; i < groups.size(); i++) {
 			sb.append("const int block_").append(groups.get(i).name()).append(" = ").append(i + 1).append(";\n");
+		}
+		return sb.toString();
+	}
+
+	static String buildEntityGroupPreamble(List<PackDefinition.EntityGroup> groups) {
+		StringBuilder sb = new StringBuilder();
+		for (int i = 0; i < groups.size(); i++) {
+			sb.append("const int entity_").append(groups.get(i).name()).append(" = ").append(i + 1).append(";\n");
 		}
 		return sb.toString();
 	}

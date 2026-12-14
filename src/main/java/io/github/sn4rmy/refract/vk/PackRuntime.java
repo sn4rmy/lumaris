@@ -19,6 +19,7 @@ import io.github.sn4rmy.refract.pack.PackError;
 import io.github.sn4rmy.refract.pack.PackParser;
 import io.github.sn4rmy.refract.shader.ShaderCompiler;
 import io.github.sn4rmy.refract.shader.SpirvInfo;
+import io.github.sn4rmy.refract.entity.EntityCapture;
 import io.github.sn4rmy.refract.shadow.ShadowFrustum;
 import java.nio.ByteBuffer;
 import java.nio.LongBuffer;
@@ -56,6 +57,12 @@ public final class PackRuntime {
 	private final boolean jitter;
 	private @Nullable TerrainDraw terrain;
 	private @Nullable TerrainDraw shadow;
+	/** Entity programs of the terrain and shadow passes. */
+	private @Nullable EntityDraw entities;
+	private @Nullable EntityDraw shadowEntities;
+	/** The game's opaque models of this frame, set before {@link #recordWorld}. */
+	private List<EntityCapture.Draw> entityDraws = List.of();
+	private boolean entitiesDrawn;
 	/** Shadow map size in texels and reach in blocks, resolved from the pass and the options; 0 without a shadow pass. */
 	private int shadowResolution;
 	private float shadowDistance;
@@ -214,6 +221,11 @@ public final class PackRuntime {
 					objects.renderPass = draw.renderPass(formats, depthFormat, rp -> this.staticDestroyers.add(() -> vkDestroyRenderPass(this.vk, rp, null)));
 					draw.createPipelines(pass, compiler, objects.pipelineLayout, objects.renderPass, this.specData, pack.options().size(),
 						pipeline -> this.staticDestroyers.add(() -> vkDestroyPipeline(this.vk, pipeline, null)));
+					if (pass.entities() != null) {
+						this.entities = new EntityDraw(device, this.staticDestroyers, false, this.frameSetLayout, objects.inputSetLayout);
+						this.entities.createPipelines(pass, pass.entities(), compiler, objects.renderPass, this.specData, pack.options().size(),
+							pipeline -> this.staticDestroyers.add(() -> vkDestroyPipeline(this.vk, pipeline, null)));
+					}
 				} else if (pass.type() == PassType.SHADOW) {
 					TerrainDraw draw = new TerrainDraw(device, this.staticDestroyers, true);
 					this.shadow = draw;
@@ -222,6 +234,11 @@ public final class PackRuntime {
 						rp -> this.staticDestroyers.add(() -> vkDestroyRenderPass(this.vk, rp, null)));
 					draw.createPipelines(pass, compiler, objects.pipelineLayout, objects.renderPass, this.specData, pack.options().size(),
 						pipeline -> this.staticDestroyers.add(() -> vkDestroyPipeline(this.vk, pipeline, null)));
+					if (pass.entities() != null) {
+						this.shadowEntities = new EntityDraw(device, this.staticDestroyers, true, this.frameSetLayout, objects.inputSetLayout);
+						this.shadowEntities.createPipelines(pass, pass.entities(), compiler, objects.renderPass, this.specData, pack.options().size(),
+							pipeline -> this.staticDestroyers.add(() -> vkDestroyPipeline(this.vk, pipeline, null)));
+					}
 				} else {
 					objects.pipelineLayout = createPipelineLayout(this.frameSetLayout, objects.inputSetLayout);
 					objects.renderPass = createRenderPass(pass, sceneFormat);
@@ -277,6 +294,21 @@ public final class PackRuntime {
 			this.skyTarget.resize(width, height);
 		}
 		return this.skyTarget;
+	}
+
+	/** True if a world pass has an entity program: the frame's opaque models must be captured for it. */
+	public boolean capturesEntities() {
+		return this.entities != null || this.shadowEntities != null;
+	}
+
+	/** The game's opaque models of this frame ({@link EntityCapture#record()}); call before {@link #recordWorld}. */
+	public void setEntityDraws(List<EntityCapture.Draw> draws) {
+		this.entityDraws = draws;
+	}
+
+	/** Whether the terrain pass's entity program drew this frame's models (the game then skips them). */
+	public boolean entitiesDrawn() {
+		return this.entitiesDrawn;
 	}
 
 	/** Whether the pack's terrain pass drew this frame's opaque terrain (the game then skips its own). */
@@ -748,6 +780,7 @@ public final class PackRuntime {
 		ensureSized(scene, hand);
 		int parity = this.parity;
 		this.terrainDrawn = false;
+		this.entitiesDrawn = false;
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			// waits for the game's work so far and for our own work of the previous frames
 			VkBridge.fullBarrier(cmd);
@@ -945,11 +978,20 @@ public final class PackRuntime {
 				drawn = this.terrain.drawCaptured(cmd, stack, p.pipelineLayout, this.samplerLinear);
 			}
 			this.terrainDrawn = drawn;
+			if (this.entities != null) {
+				this.entities.draw(cmd, stack, this.entityDraws, this.frameSet, p.inputSet[parity], this.terrain.uniformBuffer, TerrainDraw.UNIFORM_SIZE,
+					this.samplerLinear, this.samplerNearest);
+				this.entitiesDrawn = true;
+			}
 		} else if (shadowPass) {
 			if (this.shadow != null && preparedExternal != null) {
 				this.shadow.drawExternal(cmd, stack, p.pipelineLayout, this.samplerLinear, preparedExternal);
 			} else if (this.shadow != null && preparedShadow != null) {
 				this.shadow.drawShadow(cmd, stack, p.pipelineLayout, this.samplerLinear, preparedShadow);
+			}
+			if (this.shadowEntities != null && this.shadow != null) {
+				this.shadowEntities.draw(cmd, stack, this.entityDraws, this.frameSet, p.inputSet[parity], this.shadow.uniformBuffer, TerrainDraw.UNIFORM_SIZE,
+					this.samplerLinear, this.samplerNearest);
 			}
 		} else {
 			vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p.pipeline);

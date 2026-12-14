@@ -1,0 +1,133 @@
+package io.github.sn4rmy.refract.entity;
+
+import io.github.sn4rmy.refract.RefractClient;
+import io.github.sn4rmy.refract.pack.PackDefinition.EntityGroup;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.tags.TagKey;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.level.block.entity.BlockEntityType;
+
+/**
+ * Entity ids of the active pack (docs/FORMAT.md, entity_groups). While the game submits an entity or block entity, its id is
+ * {@link #current()}; the submit methods put it into the overlay coordinates of the draws the pack takes ({@link #encodeOverlay}).
+ * Render thread only.
+ */
+public final class EntityTags {
+	private record Group(Set<EntityType<?>> entities, Set<BlockEntityType<?>> blockEntities, List<TagKey<EntityType<?>>> tags,
+		List<TagKey<BlockEntityType<?>>> blockEntityTags) {}
+
+	private static List<Group> groups = List.of();
+	private static final Map<EntityType<?>, Integer> ENTITY_IDS = new IdentityHashMap<>();
+	private static final Map<BlockEntityType<?>, Integer> BLOCK_ENTITY_IDS = new IdentityHashMap<>();
+	private static boolean active;
+	private static int current;
+
+	private EntityTags() {
+	}
+
+	/** Installs the groups of a pack that draws entities, or turns tagging off ({@code active} false). */
+	public static void install(List<EntityGroup> definition, boolean drawsEntities) {
+		active = drawsEntities;
+		ENTITY_IDS.clear();
+		BLOCK_ENTITY_IDS.clear();
+		current = 0;
+		List<Group> resolved = new ArrayList<>();
+		for (EntityGroup group : definition) {
+			Set<EntityType<?>> entities = new HashSet<>();
+			Set<BlockEntityType<?>> blockEntities = new HashSet<>();
+			List<TagKey<EntityType<?>>> tags = new ArrayList<>();
+			List<TagKey<BlockEntityType<?>>> blockEntityTags = new ArrayList<>();
+			for (String entry : group.types()) {
+				if (entry.startsWith("#")) {
+					Identifier id = Identifier.parse(entry.substring(1));
+					tags.add(TagKey.create(Registries.ENTITY_TYPE, id));
+					blockEntityTags.add(TagKey.create(Registries.BLOCK_ENTITY_TYPE, id));
+					continue;
+				}
+				Identifier id = Identifier.parse(entry);
+				var entity = BuiltInRegistries.ENTITY_TYPE.getOptional(id);
+				var blockEntity = BuiltInRegistries.BLOCK_ENTITY_TYPE.getOptional(id);
+				entity.ifPresent(entities::add);
+				blockEntity.ifPresent(blockEntities::add);
+				if (entity.isEmpty() && blockEntity.isEmpty()) {
+					RefractClient.LOGGER.warn("Entity group '{}': unknown entity or block entity type '{}' (ignored)", group.name(), entry);
+				}
+			}
+			resolved.add(new Group(Set.copyOf(entities), Set.copyOf(blockEntities), List.copyOf(tags), List.copyOf(blockEntityTags)));
+		}
+		groups = List.copyOf(resolved);
+	}
+
+	/** True while a pack that draws entities is loaded: the submits of this frame carry entity ids. */
+	public static boolean active() {
+		return active;
+	}
+
+	public static void beginEntity(EntityType<?> type) {
+		current = ENTITY_IDS.computeIfAbsent(type, EntityTags::idOf);
+	}
+
+	public static void beginBlockEntity(BlockEntityType<?> type) {
+		current = BLOCK_ENTITY_IDS.computeIfAbsent(type, EntityTags::idOf);
+	}
+
+	public static void end() {
+		current = 0;
+	}
+
+	public static int current() {
+		return current;
+	}
+
+	private static int idOf(EntityType<?> type) {
+		for (int i = 0; i < groups.size(); i++) {
+			Group group = groups.get(i);
+			if (group.entities.contains(type)) {
+				return i + 1;
+			}
+			for (TagKey<EntityType<?>> tag : group.tags) {
+				if (type.builtInRegistryHolder().is(tag)) {
+					return i + 1;
+				}
+			}
+		}
+		return 0;
+	}
+
+	private static int idOf(BlockEntityType<?> type) {
+		for (int i = 0; i < groups.size(); i++) {
+			Group group = groups.get(i);
+			if (group.blockEntities.contains(type)) {
+				return i + 1;
+			}
+			for (TagKey<BlockEntityType<?>> tag : group.blockEntityTags) {
+				if (type.builtInRegistryHolder().is(tag)) {
+					return i + 1;
+				}
+			}
+		}
+		return 0;
+	}
+
+	/**
+	 * Packed overlay coordinates ({@code u | v << 16}, each 0..15) with the current entity id in the bits above: 11 bits next to u,
+	 * 11 next to v. Only for draws the pack takes: the game's own shaders would read the overlay texture out of range.
+	 */
+	public static int encodeOverlay(int overlayCoords) {
+		int id = current;
+		if (id == 0) {
+			return overlayCoords;
+		}
+		int u = (overlayCoords & 0xF) | ((id & 0x7FF) << 4);
+		int v = ((overlayCoords >>> 16) & 0xF) | (((id >>> 11) & 0x7FF) << 4);
+		return u | v << 16;
+	}
+}

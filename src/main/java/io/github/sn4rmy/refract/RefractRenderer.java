@@ -9,6 +9,8 @@ import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder;
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
+import io.github.sn4rmy.refract.entity.EntityCapture;
+import io.github.sn4rmy.refract.entity.EntityTags;
 import io.github.sn4rmy.refract.mixin.GameRendererAccessor;
 import io.github.sn4rmy.refract.mixin.LevelRendererAccessor;
 import io.github.sn4rmy.refract.pack.PackCatalog;
@@ -140,6 +142,12 @@ public final class RefractRenderer {
 		return terrainDrawn;
 	}
 
+	/** The loaded pack turns off this game element (docs/FORMAT.md, hide). */
+	public static boolean hides(String element) {
+		PackRuntime active = runtime;
+		return active != null && active.pack().hide().contains(element);
+	}
+
 	/** Id of the loaded pack, or null when none is loaded (none selected, or disabled by an error). */
 	public static @Nullable String activePackId() {
 		PackRuntime active = runtime;
@@ -220,6 +228,7 @@ public final class RefractRenderer {
 			havePrevious = false;
 			RefractClient.LOGGER.info("Loaded pack '{}' ({}) from {} in {} ms", id, pack.name(), location, (System.nanoTime() - start) / 1_000_000);
 			installMeshData(pack.hasTerrain() ? pack.blockGroups() : List.of(), pack.hasTerrain() || pack.scheduled(PackDefinition.PassType.SHADOW) != null);
+			EntityTags.install(pack.entityGroups(), pack.drawsEntities());
 			if (!pack.unusedPasses().isEmpty()) {
 				RefractClient.LOGGER.info("Pack '{}': skipping passes that do not reach the screen: {}", id,
 					pack.unusedPasses().stream().map(PackDefinition.Pass::name).toList());
@@ -251,6 +260,7 @@ public final class RefractRenderer {
 			old.destroy();
 		}
 		installMeshData(List.of(), false);
+		EntityTags.install(List.of(), false);
 	}
 
 	/**
@@ -297,6 +307,7 @@ public final class RefractRenderer {
 			if (sky != null) {
 				drawGameSky(levelRenderer, sky);
 			}
+			active.setEntityDraws(active.capturesEntities() ? EntityCapture.record() : List.of());
 			cmd = encoder.allocateAndBeginTransientCommandBuffer();
 			active.beginFrame(cmd, scene, ((GameRendererAccessor) mc.gameRenderer).refract$hud3DTarget(), frame);
 			if (active.hasWorldSlot()) {
@@ -314,6 +325,9 @@ public final class RefractRenderer {
 		frameStarted = true;
 		overlay = active.worldMode() && active.hasWorldSlot();
 		terrainDrawn = active.terrainDrawn();
+		if (active.entitiesDrawn()) {
+			EntityCapture.markDrawn();
+		}
 	}
 
 	/** Has the game's sky renderer draw into {@code target}, as the game does for its "improved fog" sky pass. */
@@ -350,6 +364,7 @@ public final class RefractRenderer {
 			overlay = false;
 			terrainDrawn = false;
 			TerrainCapture.endFrame();
+			EntityCapture.endFrame();
 		}
 	}
 

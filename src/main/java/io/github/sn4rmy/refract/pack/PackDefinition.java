@@ -1,6 +1,7 @@
 package io.github.sn4rmy.refract.pack;
 
 import java.util.List;
+import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -22,8 +23,13 @@ public record PackDefinition(
 	List<Pass> unusedPasses,
 	@Nullable String finalResource,
 	@Nullable String jitter,
-	List<BlockGroup> blockGroups
+	List<BlockGroup> blockGroups,
+	List<EntityGroup> entityGroups,
+	Set<String> hide
 ) {
+	/** Game elements a pack can turn off with {@code hide}. */
+	public static final Set<String> HIDEABLE = Set.of("entity_shadows", "clouds", "weather");
+
 	public static final String SCENE_COLOR = "scene_color";
 	public static final String SCENE_DEPTH = "scene_depth";
 	/** Depth written by the shadow pass (§4.5). Not a declared resource: it exists when the pack has a shadow pass. */
@@ -75,6 +81,15 @@ public record PackDefinition(
 	public record BlockGroup(String name, List<String> blocks) {}
 
 	/**
+	 * A named set of entity types and block entity types; entity shaders see {@code index + 1} as the entity id (0 for all others).
+	 * Entries are type ids ({@code minecraft:zombie}, {@code minecraft:chest}) or entity type tags ({@code #minecraft:skeletons}).
+	 */
+	public record EntityGroup(String name, List<String> types) {}
+
+	/** Vertex and fragment shader of a program inside a pass (e.g. the entity program of a terrain or shadow pass). */
+	public record Program(String vertex, String fragment) {}
+
+	/**
 	 * @param compare sample through a depth comparison sampler ({@code sampler2DShadow}), only for {@code shadow_depth}
 	 */
 	public record Input(String resource, boolean nearest, boolean compare) {
@@ -106,8 +121,20 @@ public record PackDefinition(
 		List<Input> inputs,
 		List<String> outputs,
 		@Nullable ShadowSettings shadow,
+		@Nullable Program entities,
 		int line
 	) {}
+
+	/** The entity program of the world pass of the given type, if the pack has that pass and the pass has one. */
+	public @Nullable Program entityProgram(PassType type) {
+		Pass pass = scheduled(type);
+		return pass != null ? pass.entities() : null;
+	}
+
+	/** True if the pack draws entities itself: world mode and an entity program in the terrain pass. */
+	public boolean drawsEntities() {
+		return worldMode() && entityProgram(PassType.TERRAIN) != null;
+	}
 
 	public boolean hasTerrain() {
 		return scheduled(PassType.TERRAIN) != null;

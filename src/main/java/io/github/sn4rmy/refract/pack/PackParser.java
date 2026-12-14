@@ -48,7 +48,7 @@ public final class PackParser {
 		}
 		Json.Value root = Json.parse(PACK_JSON, text);
 		Json.Obj obj = object(root, "pack.json root");
-		allowFields(obj, "format_version", "name", "description", "options", "resources", "passes", "final", "jitter", "block_groups");
+		allowFields(obj, "format_version", "name", "description", "options", "resources", "passes", "final", "jitter", "block_groups", "entity_groups", "hide");
 
 		Json.Value versionValue = required(obj, "format_version");
 		int version = integer(versionValue, "format_version");
@@ -83,9 +83,11 @@ public final class PackParser {
 
 		String jitter = parseJitter(obj.fields().get("jitter"), options);
 		List<PackDefinition.BlockGroup> blockGroups = parseBlockGroups(obj.fields().get("block_groups"), options);
+		List<PackDefinition.EntityGroup> entityGroups = parseEntityGroups(obj.fields().get("entity_groups"), options);
+		Set<String> hide = parseHide(obj.fields().get("hide"));
 		RenderGraph.Result graph = RenderGraph.build(passes, finalResource);
 		return new PackDefinition(source.id(), name, description, List.copyOf(options), List.copyOf(resources), List.copyOf(passes),
-			graph.schedule(), graph.unused(), finalResource, jitter, List.copyOf(blockGroups));
+			graph.schedule(), graph.unused(), finalResource, jitter, List.copyOf(blockGroups), List.copyOf(entityGroups), Set.copyOf(hide));
 	}
 
 	/** Block ids are 16 bits in some vertex formats (Sodium's). */
@@ -127,6 +129,62 @@ public final class PackParser {
 			groups.add(new PackDefinition.BlockGroup(name, List.copyOf(blocks)));
 		}
 		return groups;
+	}
+
+	/** Entity ids share the overlay coordinates of the game's vertices with the overlay itself: 22 bits, capped like block groups. */
+	private static final int MAX_ENTITY_GROUPS = 65535;
+
+	private static List<PackDefinition.EntityGroup> parseEntityGroups(Json.@Nullable Value value, List<Option> options) throws PackError {
+		List<PackDefinition.EntityGroup> groups = new ArrayList<>();
+		if (value == null) {
+			return groups;
+		}
+		Set<String> names = new HashSet<>();
+		Json.Arr items = array(value, "entity_groups");
+		if (items.items().size() > MAX_ENTITY_GROUPS) {
+			throw err(value, "at most " + MAX_ENTITY_GROUPS + " entity groups");
+		}
+		for (Json.Value item : items.items()) {
+			Json.Obj o = object(item, "entity group");
+			allowFields(o, "name", "types");
+			Json.Value nameValue = required(o, "name");
+			String name = string(nameValue, "name");
+			checkName(nameValue, name, "entity group name");
+			if (!names.add(name)) {
+				throw err(nameValue, "duplicate entity group '" + name + "'");
+			}
+			for (Option option : options) {
+				if (option.id().equals("entity_" + name)) {
+					throw err(nameValue, "entity group '" + name + "' clashes with option '" + option.id() + "' (both would be entity_" + name + " in shaders)");
+				}
+			}
+			List<String> types = new ArrayList<>();
+			for (Json.Value entry : array(required(o, "types"), "types").items()) {
+				String id = string(entry, "type");
+				String bare = id.startsWith("#") ? id.substring(1) : id;
+				if (!BLOCK_ID.matcher(bare).matches()) {
+					throw err(entry, "'" + id + "' is not an entity or block entity type id (namespace:path) or an entity type tag (#namespace:path)");
+				}
+				types.add(id);
+			}
+			groups.add(new PackDefinition.EntityGroup(name, List.copyOf(types)));
+		}
+		return groups;
+	}
+
+	private static Set<String> parseHide(Json.@Nullable Value value) throws PackError {
+		Set<String> hide = new HashSet<>();
+		if (value == null) {
+			return hide;
+		}
+		for (Json.Value entry : array(value, "hide").items()) {
+			String element = string(entry, "hide entry");
+			if (!PackDefinition.HIDEABLE.contains(element)) {
+				throw err(entry, "cannot hide '" + element + "' (known: " + String.join(", ", PackDefinition.HIDEABLE.stream().sorted().toList()) + ")");
+			}
+			hide.add(element);
+		}
+		return hide;
 	}
 
 	private static @Nullable String parseJitter(Json.@Nullable Value value, List<Option> options) throws PackError {
@@ -294,6 +352,7 @@ public final class PackParser {
 			String fragment = null;
 			String compute = null;
 			PackDefinition.ShadowSettings shadow = null;
+			PackDefinition.Program entities = null;
 			if (type == PassType.FULLSCREEN) {
 				allowFields(o, "name", "type", "vertex", "fragment", "inputs", "outputs");
 				if (o.fields().containsKey("vertex")) {
@@ -301,21 +360,23 @@ public final class PackParser {
 				}
 				fragment = shaderPath(required(o, "fragment"), source);
 			} else if (type == PassType.TERRAIN) {
-				allowFields(o, "name", "type", "vertex", "fragment", "inputs", "outputs");
+				allowFields(o, "name", "type", "vertex", "fragment", "entities", "inputs", "outputs");
 				if (terrainSeen) {
 					throw err(typeValue, "pass '" + name + "': only one terrain pass is allowed");
 				}
 				terrainSeen = true;
 				vertex = shaderPath(required(o, "vertex"), source);
 				fragment = shaderPath(required(o, "fragment"), source);
+				entities = program(o.fields().get("entities"), "entities", source);
 			} else if (type == PassType.SHADOW) {
-				allowFields(o, "name", "type", "vertex", "fragment", "inputs", "outputs", "resolution", "distance", "light_step");
+				allowFields(o, "name", "type", "vertex", "fragment", "entities", "inputs", "outputs", "resolution", "distance", "light_step");
 				if (shadowSeen) {
 					throw err(typeValue, "pass '" + name + "': only one shadow pass is allowed");
 				}
 				shadowSeen = true;
 				vertex = shaderPath(required(o, "vertex"), source);
 				fragment = shaderPath(required(o, "fragment"), source);
+				entities = program(o.fields().get("entities"), "entities", source);
 				shadow = new PackDefinition.ShadowSettings(
 					setting(o.fields().get("resolution"), "resolution", DEFAULT_SHADOW_RESOLUTION, MIN_SHADOW_RESOLUTION, MAX_SHADOW_RESOLUTION, true, options),
 					setting(o.fields().get("distance"), "distance", DEFAULT_SHADOW_DISTANCE, MIN_SHADOW_DISTANCE, MAX_SHADOW_DISTANCE, false, options),
@@ -418,7 +479,7 @@ public final class PackParser {
 					}
 				}
 			}
-			passes.add(new Pass(name, type, vertex, fragment, compute, List.copyOf(inputs), List.copyOf(outputs), shadow, o.line()));
+			passes.add(new Pass(name, type, vertex, fragment, compute, List.copyOf(inputs), List.copyOf(outputs), shadow, entities, o.line()));
 		}
 		return passes;
 	}
@@ -478,6 +539,15 @@ public final class PackParser {
 		}
 		boolean compare = o.fields().containsKey("compare") && bool(o.fields().get("compare"), "compare");
 		return new Input(resource, nearest, compare);
+	}
+
+	private static PackDefinition.@Nullable Program program(Json.@Nullable Value value, String what, PackSource source) throws PackError {
+		if (value == null || value instanceof Json.Null) {
+			return null;
+		}
+		Json.Obj o = object(value, what);
+		allowFields(o, "vertex", "fragment");
+		return new PackDefinition.Program(shaderPath(required(o, "vertex"), source), shaderPath(required(o, "fragment"), source));
 	}
 
 	private static String shaderPath(Json.Value value, PackSource source) throws PackError {

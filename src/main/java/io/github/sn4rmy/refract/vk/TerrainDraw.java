@@ -319,7 +319,8 @@ final class TerrainDraw {
 		int bx = (int) Math.floor(frame.cameraX);
 		int by = (int) Math.floor(frame.cameraY);
 		int bz = (int) Math.floor(frame.cameraZ);
-		b.putInt(128, bx).putInt(132, by).putInt(136, bz).putInt(140, 0);
+		// w: entity programs of the terrain pass use each draw's own model-view (the game's decal offsets); the shadow pass does not
+		b.putInt(128, bx).putInt(132, by).putInt(136, bz).putInt(140, this.shadow ? 0 : 1);
 		b.putFloat(144, (float) (bx - frame.cameraX)).putFloat(148, (float) (by - frame.cameraY)).putFloat(152, (float) (bz - frame.cameraZ)).putFloat(156, 0.0F);
 		vkCmdUpdateBuffer(cmd, this.uniformBuffer, 0, b);
 	}
