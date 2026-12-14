@@ -39,7 +39,7 @@ public final class PackParser {
 		}
 		Json.Value root = Json.parse(PACK_JSON, text);
 		Json.Obj obj = object(root, "pack.json root");
-		allowFields(obj, "format_version", "name", "description", "options", "resources", "passes", "final");
+		allowFields(obj, "format_version", "name", "description", "options", "resources", "passes", "final", "jitter");
 
 		Json.Value versionValue = required(obj, "format_version");
 		int version = integer(versionValue, "format_version");
@@ -72,7 +72,29 @@ public final class PackParser {
 			}
 		}
 
-		return new PackDefinition(source.id(), name, description, List.copyOf(options), List.copyOf(resources), List.copyOf(passes), finalResource);
+		String jitter = parseJitter(obj.fields().get("jitter"), options);
+		RenderGraph.Result graph = RenderGraph.build(passes, finalResource);
+		return new PackDefinition(source.id(), name, description, List.copyOf(options), List.copyOf(resources), List.copyOf(passes),
+			graph.schedule(), graph.unused(), finalResource, jitter);
+	}
+
+	private static @Nullable String parseJitter(Json.@Nullable Value value, List<Option> options) throws PackError {
+		if (value == null || value instanceof Json.Null) {
+			return null;
+		}
+		if (value instanceof Json.Bool b) {
+			return b.value() ? "" : null;
+		}
+		String id = string(value, "jitter");
+		for (Option option : options) {
+			if (option.id().equals(id)) {
+				if (option.type() != OptionType.BOOL) {
+					throw err(value, "'jitter' names option '" + id + "', which is not a bool option");
+				}
+				return id;
+			}
+		}
+		throw err(value, "'jitter' must be true, false or the id of a bool option; there is no option '" + id + "'");
 	}
 
 	private static List<Option> parseOptions(Json.@Nullable Value value) throws PackError {
@@ -291,7 +313,7 @@ public final class PackParser {
 					}
 				}
 			}
-			passes.add(new Pass(name, type, vertex, fragment, compute, List.copyOf(inputs), List.copyOf(outputs)));
+			passes.add(new Pass(name, type, vertex, fragment, compute, List.copyOf(inputs), List.copyOf(outputs), o.line()));
 		}
 		return passes;
 	}

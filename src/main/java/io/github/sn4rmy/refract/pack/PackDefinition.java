@@ -3,7 +3,14 @@ package io.github.sn4rmy.refract.pack;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 
-/** A validated pack.json (format version 0). */
+/**
+ * A validated pack.json (format version 0).
+ *
+ * @param passes passes as listed in pack.json
+ * @param schedule the passes that run, in execution order (see {@link RenderGraph})
+ * @param unusedPasses passes that contribute nothing to the image and are skipped
+ * @param jitter jitter mode: {@code null} for off, {@code ""} for always, otherwise the id of the bool option that enables it
+ */
 public record PackDefinition(
 	String id,
 	String name,
@@ -11,7 +18,10 @@ public record PackDefinition(
 	List<Option> options,
 	List<Resource> resources,
 	List<Pass> passes,
-	@Nullable String finalResource
+	List<Pass> schedule,
+	List<Pass> unusedPasses,
+	@Nullable String finalResource,
+	@Nullable String jitter
 ) {
 	public static final String SCENE_COLOR = "scene_color";
 	public static final String SCENE_DEPTH = "scene_depth";
@@ -46,8 +56,18 @@ public record PackDefinition(
 		@Nullable String fragment,
 		@Nullable String compute,
 		List<Input> inputs,
-		List<String> outputs
+		List<String> outputs,
+		int line
 	) {}
+
+	public @Nullable Option option(String id) {
+		for (Option option : this.options) {
+			if (option.id.equals(id)) {
+				return option;
+			}
+		}
+		return null;
+	}
 
 	public @Nullable Resource resource(String name) {
 		for (Resource resource : this.resources) {
