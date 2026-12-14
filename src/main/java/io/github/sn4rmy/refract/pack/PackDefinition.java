@@ -34,8 +34,14 @@ public record PackDefinition(
 
 	/**
 	 * A user option. {@code defaultValue} is Boolean, Integer (also the value index for enums) or Float.
+	 * {@code name} and {@code description} are for the options screen; {@code name} falls back to the id.
 	 */
-	public record Option(String id, OptionType type, Object defaultValue, @Nullable Double min, @Nullable Double max, List<String> values) {}
+	public record Option(String id, OptionType type, Object defaultValue, @Nullable Double min, @Nullable Double max, List<String> values,
+		@Nullable String name, @Nullable String description) {
+		public String displayName() {
+			return this.name != null ? this.name : this.id;
+		}
+	}
 
 	public record Resource(String name, TextureFormat format, float scale, boolean clear, boolean history) {}
 

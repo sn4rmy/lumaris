@@ -3,6 +3,7 @@ package io.github.sn4rmy.refract;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder;
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
+import io.github.sn4rmy.refract.pack.PackCatalog;
 import io.github.sn4rmy.refract.pack.PackDefinition;
 import io.github.sn4rmy.refract.pack.PackError;
 import io.github.sn4rmy.refract.pack.PackParser;
@@ -32,9 +33,6 @@ import static org.lwjgl.vulkan.VK10.vkEndCommandBuffer;
 
 /** Owns the active pack and runs it once per frame. Render thread only. */
 public final class RefractRenderer {
-	public static final String PACKS_DIR = "refractpacks";
-	/** Extra folder to look for packs in, set by development runs. */
-	private static final String EXTRA_PACK_DIR_PROPERTY = "refract.extraPackDir";
 
 	private static @Nullable Boolean vulkan;
 	private static @Nullable PackRuntime runtime;
@@ -70,6 +68,19 @@ public final class RefractRenderer {
 		load(false);
 	}
 
+	/** True when the game runs on Vulkan, so packs can be used at all. */
+	public static boolean isVulkan() {
+		return Boolean.TRUE.equals(vulkan);
+	}
+
+	/** Selects a pack (null for none), saves the config and loads it. Used by the pack screen. */
+	public static void selectPack(@Nullable String id) {
+		RefractConfig config = RefractConfig.load();
+		config.setPack(id);
+		config.save();
+		reload();
+	}
+
 	public static void reload() {
 		if (!Boolean.TRUE.equals(vulkan)) {
 			Notify.warn("Refract is inactive", "Shader packs need the Vulkan renderer.");
@@ -87,6 +98,12 @@ public final class RefractRenderer {
 	public static @Nullable String activePackId() {
 		PackRuntime active = runtime;
 		return active == null ? null : active.pack().id();
+	}
+
+	/** Display name of the loaded pack, or null. */
+	public static @Nullable String activePackName() {
+		PackRuntime active = runtime;
+		return active == null ? null : active.pack().name();
 	}
 
 	/** The error that disabled the last pack ("file:line: message"), or null if the last load succeeded. */
@@ -145,7 +162,7 @@ public final class RefractRenderer {
 			return;
 		}
 		try {
-			Path location = findPack(id);
+			Path location = PackCatalog.find(id);
 			PackSource source = PackSource.open(location);
 			PackDefinition pack = PackParser.parse(source);
 			ShaderCompiler compiler = new ShaderCompiler(source, pack, PackRuntime.terrainHeader());
@@ -185,32 +202,6 @@ public final class RefractRenderer {
 		if (BlockIds.install(groups)) {
 			Minecraft.getInstance().levelExtractor.allChanged();
 		}
-	}
-
-	private static Path findPack(String id) throws PackError {
-		List<Path> dirs = new ArrayList<>();
-		Path packsDir = FabricLoader.getInstance().getGameDir().resolve(PACKS_DIR);
-		try {
-			Files.createDirectories(packsDir);
-		} catch (IOException e) {
-			RefractClient.LOGGER.warn("Cannot create {}: {}", packsDir, e.getMessage());
-		}
-		dirs.add(packsDir);
-		String extra = System.getProperty(EXTRA_PACK_DIR_PROPERTY);
-		if (extra != null && !extra.isBlank()) {
-			dirs.add(Path.of(extra));
-		}
-		for (Path dir : dirs) {
-			Path folder = dir.resolve(id);
-			if (Files.isDirectory(folder)) {
-				return folder;
-			}
-			Path zip = dir.resolve(id + ".zip");
-			if (Files.isRegularFile(zip)) {
-				return zip;
-			}
-		}
-		throw new PackError(null, "pack '" + id + "' not found in " + dirs);
 	}
 
 	/** Runs the active pack. Called after the world, hand and vanilla post effects, before the GUI. */

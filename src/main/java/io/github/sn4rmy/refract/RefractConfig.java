@@ -17,11 +17,11 @@ import java.util.List;
 import net.fabricmc.loader.api.FabricLoader;
 import org.jspecify.annotations.Nullable;
 
-/** config/refract.json: the selected pack and per-pack option overrides. */
+/** config/refract.json: the selected pack and per-pack option overrides. Render thread only. */
 public final class RefractConfig {
 	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().serializeNulls().create();
 
-	private final @Nullable String pack;
+	private @Nullable String pack;
 	private final JsonObject options;
 
 	private RefractConfig(@Nullable String pack, JsonObject options) {
@@ -56,9 +56,13 @@ public final class RefractConfig {
 		}
 	}
 
-	private void save() {
+	public void save() {
 		JsonObject root = new JsonObject();
-		root.add("pack", null);
+		if (this.pack == null) {
+			root.add("pack", null);
+		} else {
+			root.addProperty("pack", this.pack);
+		}
 		root.add("options", this.options);
 		try {
 			Files.createDirectories(path().getParent());
@@ -70,6 +74,36 @@ public final class RefractConfig {
 
 	public @Nullable String pack() {
 		return this.pack;
+	}
+
+	public void setPack(@Nullable String pack) {
+		this.pack = pack;
+	}
+
+	/**
+	 * Stores an option value (Boolean, Integer, Float, or the value index for enums). A value equal to the default is removed, so the
+	 * file only lists what the player changed.
+	 */
+	public void setOption(String packId, Option option, Object value) {
+		JsonObject overrides = this.options.has(packId) && this.options.get(packId).isJsonObject() ? this.options.getAsJsonObject(packId) : new JsonObject();
+		if (value.equals(option.defaultValue())) {
+			overrides.remove(option.id());
+		} else {
+			switch (option.type()) {
+				case BOOL -> overrides.addProperty(option.id(), (Boolean) value);
+				case INT, FLOAT -> overrides.addProperty(option.id(), (Number) value);
+				case ENUM -> overrides.addProperty(option.id(), option.values().get((Integer) value));
+			}
+		}
+		if (overrides.isEmpty()) {
+			this.options.remove(packId);
+		} else {
+			this.options.add(packId, overrides);
+		}
+	}
+
+	public void resetOptions(String packId) {
+		this.options.remove(packId);
 	}
 
 	/** Option values for a pack: config overrides (clamped, type-checked) or defaults. Same order as the pack's options. */

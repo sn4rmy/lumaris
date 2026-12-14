@@ -147,7 +147,9 @@ public final class PackParser {
 		Set<String> ids = new HashSet<>();
 		for (Json.Value item : array(value, "options").items()) {
 			Json.Obj o = object(item, "option");
-			allowFields(o, "id", "type", "default", "min", "max", "values");
+			allowFields(o, "id", "type", "default", "min", "max", "values", "name", "description");
+			String displayName = o.fields().containsKey("name") ? string(o.fields().get("name"), "name") : null;
+			String description = o.fields().containsKey("description") ? string(o.fields().get("description"), "description") : null;
 			Json.Value idValue = required(o, "id");
 			String id = string(idValue, "id");
 			checkName(idValue, id, "option id");
@@ -172,17 +174,17 @@ public final class PackParser {
 					if (!(def instanceof Json.Bool b)) {
 						throw err(def, "option '" + id + "': default must be true or false");
 					}
-					options.add(new Option(id, OptionType.BOOL, b.value(), null, null, List.of()));
+					options.add(new Option(id, OptionType.BOOL, b.value(), null, null, List.of(), displayName, description));
 				}
 				case "int" -> {
 					noValues(o, id);
 					int d = integer(def, "default");
-					options.add(new Option(id, OptionType.INT, d, min, max, List.of()));
+					options.add(new Option(id, OptionType.INT, d, min, max, List.of(), displayName, description));
 				}
 				case "float" -> {
 					noValues(o, id);
 					double d = number(def, "default");
-					options.add(new Option(id, OptionType.FLOAT, (float) d, min, max, List.of()));
+					options.add(new Option(id, OptionType.FLOAT, (float) d, min, max, List.of(), displayName, description));
 				}
 				case "enum" -> {
 					noRange(o, id, min, max);
@@ -207,7 +209,7 @@ public final class PackParser {
 					if (index < 0) {
 						throw err(def, "option '" + id + "': default '" + d + "' is not one of " + values);
 					}
-					options.add(new Option(id, OptionType.ENUM, index, null, null, List.copyOf(values)));
+					options.add(new Option(id, OptionType.ENUM, index, null, null, List.copyOf(values), displayName, description));
 				}
 				default -> throw err(typeValue, "unknown option type '" + typeName + "' (expected bool, int, float or enum)");
 			}
