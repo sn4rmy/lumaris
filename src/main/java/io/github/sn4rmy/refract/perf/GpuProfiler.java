@@ -24,7 +24,8 @@ import static org.lwjgl.vulkan.VK10.vkGetPhysicalDeviceQueueFamilyProperties;
 /**
  * GPU timings for the F7 overlay, from timestamp queries: the start and end of the frame and of the game's opaque terrain (written
  * into the game's own command stream), the start of the pack and the end of each of its passes (written into Refract's command
- * buffer). Results are read four frames later, when the GPU is done with them, and averaged over half a second.
+ * buffer). Each frame of a ring of four has its own query pool; results are read when the frame comes round again, long after the
+ * GPU is done with it (the game keeps two submissions in flight), and averaged over half a second.
  * Costs nothing while the overlay is off.
  */
 public final class GpuProfiler {
@@ -42,8 +43,9 @@ public final class GpuProfiler {
 
 	private static boolean enabled;
 	private static boolean recording;
-	private static @Nullable GpuQueryPool pool;
-	private static long vkPool;
+	/** One pool per frame of the ring: a pool is reset on the host only when no submitted frame still uses it. */
+	private static final @Nullable GpuQueryPool[] pools = new GpuQueryPool[FRAMES];
+	private static final long[] vkPools = new long[FRAMES];
 	private static long validMask;
 	private static double nanosPerTick;
 	private static int region;
@@ -94,6 +96,17 @@ public final class GpuProfiler {
 		return publishedCpuMs;
 	}
 
+	public static void close() {
+		enabled = false;
+		recording = false;
+		for (int i = 0; i < FRAMES; i++) {
+			if (pools[i] != null) {
+				pools[i].close();
+				pools[i] = null;
+			}
+		}
+	}
+
 	/** True when the GPU has no usable timestamps on its graphics queue. */
 	public static boolean unsupported() {
 		return unsupported;
@@ -136,7 +149,7 @@ public final class GpuProfiler {
 	public static void markGame(String label) {
 		int index = slot(label);
 		if (index >= 0) {
-			RenderSystem.getDevice().createCommandEncoder().writeTimestamp(pool, index);
+			RenderSystem.getDevice().createCommandEncoder().writeTimestamp(pools[region], index);
 		}
 	}
 
@@ -144,7 +157,7 @@ public final class GpuProfiler {
 	public static void markGame(RenderPass renderPass, String label) {
 		int index = slot(label);
 		if (index >= 0) {
-			renderPass.writeTimestamp(pool, index);
+			renderPass.writeTimestamp(pools[region], index);
 		}
 	}
 
@@ -152,8 +165,8 @@ public final class GpuProfiler {
 	public static void mark(VkCommandBuffer cmd, String label) {
 		int index = slot(label);
 		if (index >= 0) {
-			VK12.vkResetQueryPool(cmd.getDevice(), vkPool, index, 1);
-			KHRSynchronization2.vkCmdWriteTimestamp2KHR(cmd, KHRSynchronization2.VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT_KHR, vkPool, index);
+			VK12.vkResetQueryPool(cmd.getDevice(), vkPools[region], index, 1);
+			KHRSynchronization2.vkCmdWriteTimestamp2KHR(cmd, KHRSynchronization2.VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT_KHR, vkPools[region], index);
 		}
 	}
 
@@ -163,11 +176,11 @@ public final class GpuProfiler {
 		}
 		int index = used[region]++;
 		labels[region][index] = label;
-		return region * SLOTS + index;
+		return index;
 	}
 
 	private static boolean ensurePool() {
-		if (pool != null) {
+		if (pools[0] != null) {
 			return true;
 		}
 		if (unsupported) {
@@ -185,8 +198,11 @@ public final class GpuProfiler {
 		}
 		validMask = bits >= 64 ? -1L : (1L << bits) - 1L;
 		nanosPerTick = RenderSystem.getDevice().getDeviceInfo().timestampPeriod();
-		pool = RenderSystem.getDevice().createTimestampQueryPool(FRAMES * SLOTS);
-		vkPool = ((VulkanQueryPoolAccessor) pool).refract$vkQueryPool();
+		for (int i = 0; i < FRAMES; i++) {
+			GpuQueryPool pool = RenderSystem.getDevice().createTimestampQueryPool(SLOTS);
+			pools[i] = pool;
+			vkPools[i] = ((VulkanQueryPoolAccessor) pool).refract$vkQueryPool();
+		}
 		return true;
 	}
 
@@ -211,10 +227,11 @@ public final class GpuProfiler {
 	private static void collect(int r) {
 		pending[r] = false;
 		int count = used[r];
+		GpuQueryPool pool = pools[r];
 		if (count == 0 || pool == null) {
 			return;
 		}
-		OptionalLong[] values = pool.getValues(r * SLOTS, count);
+		OptionalLong[] values = pool.getValues(0, count);
 		Map<String, Long> at = new LinkedHashMap<>();
 		List<String> passes = new ArrayList<>();
 		for (int i = 0; i < count; i++) {

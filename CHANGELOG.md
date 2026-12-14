@@ -28,6 +28,13 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - Pack options screen generated from `options` in pack.json: toggles, value cycles, sliders and text fields, reset to defaults; saved to `config/refract.json`.
 - Optional `name` and `description` on options for the options screen.
 - English and Russian translations.
+- Built-in `hand_depth`: depth of the first-person hand alone (0 elsewhere), usable as a hand mask.
+- `light_step` on the shadow pass: the shadow light direction moves in steps (default 0.5°), so shadow edges no longer crawl as the sun moves.
+- F7 overlay: FPS, frame time and GPU times from timestamp queries for the game's world, its opaque terrain, the whole pack, each pass and the GUI.
 
 ### Changed
 - Format version 0: passes no longer run in listed order; a resource can have only one writer per frame. The `_pad0` uniform became `historyValid`.
+
+### Fixed
+- The hand disappeared behind blocks with a terrain pass active when standing close to a wall: terrain targets now stay empty under the hand.
+- Vulkan objects of the active pack leaked when the game was closed (found with the validation layers).

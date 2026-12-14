@@ -25,6 +25,7 @@ public class RefractClient implements ClientModInitializer {
 		HudElementRegistry.addLast(Identifier.fromNamespaceAndPath(MOD_ID, "profiler"), new ProfilerOverlay());
 
 		ClientLifecycleEvents.CLIENT_STARTED.register(client -> RefractRenderer.onClientStarted());
+		ClientLifecycleEvents.CLIENT_STOPPING.register(client -> RefractRenderer.shutdown());
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
 			while (reloadKey.consumeClick()) {
 				RefractRenderer.reload();

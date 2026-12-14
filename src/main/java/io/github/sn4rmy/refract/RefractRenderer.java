@@ -9,6 +9,7 @@ import io.github.sn4rmy.refract.pack.PackDefinition;
 import io.github.sn4rmy.refract.pack.PackError;
 import io.github.sn4rmy.refract.pack.PackParser;
 import io.github.sn4rmy.refract.pack.PackSource;
+import io.github.sn4rmy.refract.perf.GpuProfiler;
 import io.github.sn4rmy.refract.shader.ShaderCompiler;
 import io.github.sn4rmy.refract.terrain.BlockIds;
 import io.github.sn4rmy.refract.terrain.TerrainCapture;
@@ -187,6 +188,16 @@ public final class RefractRenderer {
 		} catch (RuntimeException e) {
 			fail(id, new PackError("unexpected error while loading: " + e, e));
 		}
+	}
+
+	/** The game is closing: frees the pack's Vulkan objects while the device still exists. */
+	public static void shutdown() {
+		if (runtime != null) {
+			PackRuntime old = runtime;
+			runtime = null;
+			old.destroy();
+		}
+		GpuProfiler.close();
 	}
 
 	private static void unload() {
