@@ -1,12 +1,12 @@
 package io.github.sn4rmy.refract.vk;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
-import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.renderpearl.backend.vulkan.VulkanConst;
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
 import com.mojang.renderpearl.backend.vulkan.VulkanGpuTexture;
 import com.mojang.renderpearl.backend.vulkan.VulkanGpuTextureView;
+import io.github.sn4rmy.refract.RefractClient;
 import io.github.sn4rmy.refract.pack.PackDefinition;
 import io.github.sn4rmy.refract.pack.PackDefinition.Input;
 import io.github.sn4rmy.refract.pack.PackDefinition.Pass;
@@ -45,6 +45,9 @@ public final class PackRuntime {
 	private final PackDefinition pack;
 	private final ByteBuffer specData;
 	private final Set<String> storageResources = new HashSet<>();
+	/** Resources some scheduled pass or 'final' uses; unused ones are not allocated. */
+	private final Set<String> usedResources = new HashSet<>();
+	private final boolean jitter;
 
 	private final List<Runnable> staticDestroyers = new ArrayList<>();
 	private final List<Runnable> sizedDestroyers = new ArrayList<>();
@@ -57,15 +60,23 @@ public final class PackRuntime {
 	private final List<PassObjects> passes = new ArrayList<>();
 	private final ByteBuffer frameBytes;
 
-	// size-dependent state
-	private final Map<String, GpuImage> images = new LinkedHashMap<>();
-	private final Map<String, GpuImage> history = new LinkedHashMap<>();
+	// size-dependent state. A resource with history has two images that swap roles every frame (ping-pong).
+	private final Map<String, GpuImage[]> images = new LinkedHashMap<>();
 	private long frameSet;
 	private int screenWidth = -1;
 	private int screenHeight = -1;
 	private @Nullable GpuTextureView boundSceneColor;
 	private @Nullable GpuTextureView boundSceneDepth;
 	private boolean needsInit;
+	private boolean hasHistory;
+	/** Which image of each history pair is "current" this frame. */
+	private int parity;
+
+	private final Barriers barriers = new Barriers();
+	private final Barriers.State uniformSync = new Barriers.State();
+	private final Barriers.State sceneColorSync = new Barriers.State();
+	private final Barriers.State sceneDepthSync = new Barriers.State();
+	private boolean loggedSchedule;
 
 	private static final class PassObjects {
 		final Pass def;
@@ -75,9 +86,10 @@ public final class PackRuntime {
 		long pipeline;
 		long renderPass;
 		int[] localSize = {1, 1, 1};
-		long framebuffer;
-		long inputSet;
-		long outputSet;
+		// one per frame parity
+		final long[] framebuffer = new long[2];
+		final long[] inputSet = new long[2];
+		final long[] outputSet = new long[2];
 		int width;
 		int height;
 
@@ -108,10 +120,25 @@ public final class PackRuntime {
 					this.specData.putFloat(i * 4, f);
 				}
 			}
-			for (Pass pass : pack.passes()) {
+			for (Pass pass : pack.schedule()) {
 				if (pass.type() == PassType.COMPUTE) {
 					this.storageResources.addAll(pass.outputs());
 				}
+				for (Input input : pass.inputs()) {
+					this.usedResources.add(input.baseName());
+				}
+				this.usedResources.addAll(pass.outputs());
+			}
+			if (pack.finalResource() != null) {
+				this.usedResources.add(pack.finalResource());
+			}
+			String jitterOption = pack.jitter();
+			if (jitterOption == null) {
+				this.jitter = false;
+			} else if (jitterOption.isEmpty()) {
+				this.jitter = true;
+			} else {
+				this.jitter = Boolean.TRUE.equals(optionValues.get(pack.options().indexOf(pack.option(jitterOption))));
 			}
 			checkFormats();
 
@@ -127,16 +154,16 @@ public final class PackRuntime {
 			int storageCount = 0;
 			int setCount = 1;
 			int sceneFormat = VulkanConst.toVk(sceneTarget.getColorTexture().getFormat());
-			for (Pass pass : pack.passes()) {
+			for (Pass pass : pack.schedule()) {
 				PassObjects objects = new PassObjects(pass);
 				this.passes.add(objects);
 				objects.inputSetLayout = createSetLayout(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, pass.inputs().size(), VK_SHADER_STAGE_ALL);
-				samplerCount += pass.inputs().size();
-				setCount++;
+				samplerCount += 2 * pass.inputs().size();
+				setCount += 2;
 				if (pass.type() == PassType.COMPUTE) {
 					objects.outputSetLayout = createSetLayout(VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, pass.outputs().size(), VK_SHADER_STAGE_COMPUTE_BIT);
-					storageCount += pass.outputs().size();
-					setCount++;
+					storageCount += 2 * pass.outputs().size();
+					setCount += 2;
 					objects.pipelineLayout = createPipelineLayout(this.frameSetLayout, objects.inputSetLayout, objects.outputSetLayout);
 					createComputePipeline(objects, compiler);
 				} else {
@@ -158,12 +185,20 @@ public final class PackRuntime {
 		return this.pack;
 	}
 
+	/** Whether the pack asked for a sub-pixel jitter of the world projection (with its options as configured). */
+	public boolean jitter() {
+		return this.jitter;
+	}
+
 	// ---------------------------------------------------------------- creation
 
 	private void checkFormats() throws PackError {
 		int base = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_TRANSFER_SRC_BIT
 			| VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
 		for (Resource r : this.pack.resources()) {
+			if (!this.usedResources.contains(r.name())) {
+				continue;
+			}
 			int features = base;
 			if (this.storageResources.contains(r.name())) {
 				features |= VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT;
@@ -420,26 +455,28 @@ public final class PackRuntime {
 		}
 		destroyAll(this.sizedDestroyers);
 		this.images.clear();
-		this.history.clear();
 		this.boundSceneColor = null;
 		this.boundSceneDepth = null;
+		this.hasHistory = false;
 
 		int w = scene.width;
 		int h = scene.height;
 		for (Resource r : this.pack.resources()) {
+			if (!this.usedResources.contains(r.name())) {
+				continue;
+			}
 			int usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
 			if (this.storageResources.contains(r.name())) {
 				usage |= VK_IMAGE_USAGE_STORAGE_BIT;
 			}
-			GpuImage image = GpuImage.create(this.device, scaled(w, r.scale()), scaled(h, r.scale()), r.format().vkFormat(), usage);
-			this.images.put(r.name(), image);
-			this.sizedDestroyers.add(() -> image.destroy(this.device));
-			if (r.history()) {
-				GpuImage prev = GpuImage.create(this.device, image.width, image.height, image.format,
-					VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT);
-				this.history.put(r.name(), prev);
-				this.sizedDestroyers.add(() -> prev.destroy(this.device));
+			GpuImage[] pair = new GpuImage[r.history() ? 2 : 1];
+			for (int i = 0; i < pair.length; i++) {
+				GpuImage image = GpuImage.create(this.device, scaled(w, r.scale()), scaled(h, r.scale()), r.format().vkFormat(), usage);
+				pair[i] = image;
+				this.sizedDestroyers.add(() -> image.destroy(this.device));
 			}
+			this.images.put(r.name(), pair);
+			this.hasHistory |= r.history();
 		}
 
 		long sceneColorView = ((VulkanGpuTextureView) sceneColor).vkImageView();
@@ -454,68 +491,11 @@ public final class PackRuntime {
 		}
 
 		for (PassObjects p : this.passes) {
-			try (MemoryStack stack = MemoryStack.stackPush()) {
-				Pass pass = p.def;
-				p.inputSet = allocateSet(stack, p.inputSetLayout);
-				int inputCount = pass.inputs().size();
-				if (inputCount > 0) {
-					VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(inputCount, stack);
-					for (int i = 0; i < inputCount; i++) {
-						Input input = pass.inputs().get(i);
-						long view;
-						if (input.resource().equals(PackDefinition.SCENE_COLOR)) {
-							view = sceneColorView;
-						} else if (input.resource().equals(PackDefinition.SCENE_DEPTH)) {
-							view = sceneDepthView;
-						} else if (input.isPrevious()) {
-							view = this.history.get(input.baseName()).view;
-						} else {
-							view = this.images.get(input.resource()).view;
-						}
-						VkDescriptorImageInfo.Buffer imageInfo = VkDescriptorImageInfo.calloc(1, stack)
-							.sampler(input.nearest() ? this.samplerNearest : this.samplerLinear)
-							.imageView(view)
-							.imageLayout(VK_IMAGE_LAYOUT_GENERAL);
-						writes.get(i).sType$Default().dstSet(p.inputSet).dstBinding(i)
-							.descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(1).pImageInfo(imageInfo);
-					}
-					vkUpdateDescriptorSets(this.vk, writes, null);
-				}
-
-				String first = pass.outputs().getFirst();
-				p.width = first.equals(PackDefinition.SCENE_COLOR) ? w : this.images.get(first).width;
-				p.height = first.equals(PackDefinition.SCENE_COLOR) ? h : this.images.get(first).height;
-
-				if (pass.type() == PassType.COMPUTE) {
-					p.outputSet = allocateSet(stack, p.outputSetLayout);
-					int outputCount = pass.outputs().size();
-					VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(outputCount, stack);
-					for (int i = 0; i < outputCount; i++) {
-						VkDescriptorImageInfo.Buffer imageInfo = VkDescriptorImageInfo.calloc(1, stack)
-							.imageView(this.images.get(pass.outputs().get(i)).view)
-							.imageLayout(VK_IMAGE_LAYOUT_GENERAL);
-						writes.get(i).sType$Default().dstSet(p.outputSet).dstBinding(i)
-							.descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_IMAGE).descriptorCount(1).pImageInfo(imageInfo);
-					}
-					vkUpdateDescriptorSets(this.vk, writes, null);
-				} else {
-					LongBuffer attachments = stack.mallocLong(pass.outputs().size());
-					for (int i = 0; i < pass.outputs().size(); i++) {
-						String out = pass.outputs().get(i);
-						attachments.put(i, out.equals(PackDefinition.SCENE_COLOR) ? sceneColorView : this.images.get(out).view);
-					}
-					VkFramebufferCreateInfo info = VkFramebufferCreateInfo.calloc(stack).sType$Default()
-						.renderPass(p.renderPass)
-						.pAttachments(attachments)
-						.width(p.width)
-						.height(p.height)
-						.layers(1);
-					LongBuffer fb = stack.mallocLong(1);
-					VkBridge.check(vkCreateFramebuffer(this.vk, info, null, fb), "vkCreateFramebuffer");
-					long framebuffer = fb.get(0);
-					p.framebuffer = framebuffer;
-					this.sizedDestroyers.add(() -> vkDestroyFramebuffer(this.vk, framebuffer, null));
-				}
+			String first = p.def.outputs().getFirst();
+			p.width = first.equals(PackDefinition.SCENE_COLOR) ? w : this.images.get(first)[0].width;
+			p.height = first.equals(PackDefinition.SCENE_COLOR) ? h : this.images.get(first)[0].height;
+			for (int parity = 0; parity < 2; parity++) {
+				createPassBindings(p, parity, sceneColorView, sceneDepthView);
 			}
 		}
 
@@ -524,6 +504,71 @@ public final class PackRuntime {
 		this.boundSceneColor = sceneColor;
 		this.boundSceneDepth = sceneDepth;
 		this.needsInit = true;
+		this.parity = 0;
+	}
+
+	/** The image a pass sees under {@code name} in a frame of the given parity ({@code prev:x} is the other image of x's pair). */
+	private GpuImage image(String name, int parity) {
+		boolean previous = name.startsWith(PackDefinition.PREV_PREFIX);
+		GpuImage[] pair = this.images.get(previous ? name.substring(PackDefinition.PREV_PREFIX.length()) : name);
+		return pair[(parity + (previous ? 1 : 0)) % pair.length];
+	}
+
+	private void createPassBindings(PassObjects p, int parity, long sceneColorView, long sceneDepthView) {
+		Pass pass = p.def;
+		try (MemoryStack stack = MemoryStack.stackPush()) {
+			p.inputSet[parity] = allocateSet(stack, p.inputSetLayout);
+			int inputCount = pass.inputs().size();
+			if (inputCount > 0) {
+				VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(inputCount, stack);
+				for (int i = 0; i < inputCount; i++) {
+					Input input = pass.inputs().get(i);
+					long view = switch (input.resource()) {
+						case PackDefinition.SCENE_COLOR -> sceneColorView;
+						case PackDefinition.SCENE_DEPTH -> sceneDepthView;
+						default -> image(input.resource(), parity).view;
+					};
+					VkDescriptorImageInfo.Buffer imageInfo = VkDescriptorImageInfo.calloc(1, stack)
+						.sampler(input.nearest() ? this.samplerNearest : this.samplerLinear)
+						.imageView(view)
+						.imageLayout(VK_IMAGE_LAYOUT_GENERAL);
+					writes.get(i).sType$Default().dstSet(p.inputSet[parity]).dstBinding(i)
+						.descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(1).pImageInfo(imageInfo);
+				}
+				vkUpdateDescriptorSets(this.vk, writes, null);
+			}
+
+			if (pass.type() == PassType.COMPUTE) {
+				p.outputSet[parity] = allocateSet(stack, p.outputSetLayout);
+				int outputCount = pass.outputs().size();
+				VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(outputCount, stack);
+				for (int i = 0; i < outputCount; i++) {
+					VkDescriptorImageInfo.Buffer imageInfo = VkDescriptorImageInfo.calloc(1, stack)
+						.imageView(image(pass.outputs().get(i), parity).view)
+						.imageLayout(VK_IMAGE_LAYOUT_GENERAL);
+					writes.get(i).sType$Default().dstSet(p.outputSet[parity]).dstBinding(i)
+						.descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_IMAGE).descriptorCount(1).pImageInfo(imageInfo);
+				}
+				vkUpdateDescriptorSets(this.vk, writes, null);
+			} else {
+				LongBuffer attachments = stack.mallocLong(pass.outputs().size());
+				for (int i = 0; i < pass.outputs().size(); i++) {
+					String out = pass.outputs().get(i);
+					attachments.put(i, out.equals(PackDefinition.SCENE_COLOR) ? sceneColorView : image(out, parity).view);
+				}
+				VkFramebufferCreateInfo info = VkFramebufferCreateInfo.calloc(stack).sType$Default()
+					.renderPass(p.renderPass)
+					.pAttachments(attachments)
+					.width(p.width)
+					.height(p.height)
+					.layers(1);
+				LongBuffer fb = stack.mallocLong(1);
+				VkBridge.check(vkCreateFramebuffer(this.vk, info, null, fb), "vkCreateFramebuffer");
+				long framebuffer = fb.get(0);
+				p.framebuffer[parity] = framebuffer;
+				this.sizedDestroyers.add(() -> vkDestroyFramebuffer(this.vk, framebuffer, null));
+			}
+		}
 	}
 
 	private long allocateSet(MemoryStack stack, long layout) {
@@ -537,61 +582,76 @@ public final class PackRuntime {
 
 	// ---------------------------------------------------------------- per frame
 
+	private Barriers.State syncOf(String name, int parity) {
+		return switch (name) {
+			case PackDefinition.SCENE_COLOR -> this.sceneColorSync;
+			case PackDefinition.SCENE_DEPTH -> this.sceneDepthSync;
+			default -> image(name, parity).sync;
+		};
+	}
+
 	/** Records the whole pack into {@code cmd}. */
 	public void record(VkCommandBuffer cmd, RenderTarget scene, FrameData frame) {
 		ensureSized(scene);
-		GpuTexture sceneColorTexture = scene.getColorTexture();
-		long sceneColorImage = ((VulkanGpuTexture) sceneColorTexture).vkImage();
+		long sceneColorImage = ((VulkanGpuTexture) scene.getColorTexture()).vkImage();
+		int parity = this.parity;
 
 		try (MemoryStack stack = MemoryStack.stackPush()) {
+			// waits for the game's rendering of this frame and for our own work of the previous frames
 			VkBridge.fullBarrier(cmd);
+			frame.historyValid = !this.needsInit;
 			if (this.needsInit) {
 				initImages(cmd, stack);
 				this.needsInit = false;
+			}
+			this.uniformSync.reset();
+			this.sceneColorSync.reset();
+			this.sceneDepthSync.reset();
+			for (GpuImage[] pair : this.images.values()) {
+				for (GpuImage image : pair) {
+					image.sync.reset();
+				}
 			}
 
 			frame.width = this.screenWidth;
 			frame.height = this.screenHeight;
 			frame.write(this.frameBytes);
 			vkCmdUpdateBuffer(cmd, this.uniformBuffer, 0, this.frameBytes);
-
+			this.barriers.write(this.uniformSync, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
 			for (Resource r : this.pack.resources()) {
-				if (r.clear()) {
-					clearImage(cmd, stack, this.images.get(r.name()).image);
+				if (r.clear() && this.usedResources.contains(r.name())) {
+					GpuImage image = image(r.name(), parity);
+					this.barriers.write(image.sync, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
+					clearImage(cmd, stack, image.image);
 				}
 			}
-			VkBridge.fullBarrier(cmd);
+			this.barriers.read(this.uniformSync, VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT
+				| VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_UNIFORM_READ_BIT);
 
 			for (PassObjects p : this.passes) {
-				if (p.def.type() == PassType.COMPUTE) {
-					vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, p.pipeline);
-					vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, p.pipelineLayout, 0,
-						stack.longs(this.frameSet, p.inputSet, p.outputSet), null);
-					int gx = (p.width + p.localSize[0] - 1) / p.localSize[0];
-					int gy = (p.height + p.localSize[1] - 1) / p.localSize[1];
-					vkCmdDispatch(cmd, gx, gy, 1);
-				} else {
-					VkRenderPassBeginInfo begin = VkRenderPassBeginInfo.calloc(stack).sType$Default()
-						.renderPass(p.renderPass)
-						.framebuffer(p.framebuffer);
-					begin.renderArea().extent().set(p.width, p.height);
-					vkCmdBeginRenderPass(cmd, begin, VK_SUBPASS_CONTENTS_INLINE);
-					vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p.pipeline);
-					VkViewport.Buffer viewport = VkViewport.calloc(1, stack).x(0).y(0).width(p.width).height(p.height).minDepth(0).maxDepth(1);
-					vkCmdSetViewport(cmd, 0, viewport);
-					VkRect2D.Buffer scissor = VkRect2D.calloc(1, stack);
-					scissor.get(0).extent().set(p.width, p.height);
-					vkCmdSetScissor(cmd, 0, scissor);
-					vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p.pipelineLayout, 0, stack.longs(this.frameSet, p.inputSet), null);
-					vkCmdDraw(cmd, 3, 1, 0, 0);
-					vkCmdEndRenderPass(cmd);
+				boolean compute = p.def.type() == PassType.COMPUTE;
+				int readStages = compute ? VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT : VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+				for (Input input : p.def.inputs()) {
+					this.barriers.read(syncOf(input.resource(), parity), readStages, VK_ACCESS_SHADER_READ_BIT);
 				}
-				VkBridge.fullBarrier(cmd);
+				for (String out : p.def.outputs()) {
+					if (compute) {
+						this.barriers.write(syncOf(out, parity), VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
+					} else {
+						this.barriers.write(syncOf(out, parity), VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+							VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
+					}
+				}
+				this.barriers.flush(cmd, stack);
+				recordPass(cmd, stack, p, parity);
 			}
 
 			String finalName = this.pack.finalResource();
 			if (finalName != null) {
-				GpuImage src = this.images.get(finalName);
+				GpuImage src = image(finalName, parity);
+				this.barriers.read(src.sync, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT);
+				this.barriers.write(this.sceneColorSync, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
+				this.barriers.flush(cmd, stack);
 				VkImageBlit.Buffer region = VkImageBlit.calloc(1, stack);
 				region.srcSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);
 				region.srcOffsets(1).set(src.width, src.height, 1);
@@ -600,27 +660,57 @@ public final class PackRuntime {
 				boolean sameSize = src.width == this.screenWidth && src.height == this.screenHeight;
 				vkCmdBlitImage(cmd, src.image, VK_IMAGE_LAYOUT_GENERAL, sceneColorImage, VK_IMAGE_LAYOUT_GENERAL, region,
 					sameSize ? VK_FILTER_NEAREST : VK_FILTER_LINEAR);
-				VkBridge.fullBarrier(cmd);
 			}
 
-			if (!this.history.isEmpty()) {
-				for (Map.Entry<String, GpuImage> e : this.history.entrySet()) {
-					GpuImage src = this.images.get(e.getKey());
-					GpuImage dst = e.getValue();
-					VkImageCopy.Buffer region = VkImageCopy.calloc(1, stack);
-					region.srcSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);
-					region.dstSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);
-					region.extent().set(src.width, src.height, 1);
-					vkCmdCopyImage(cmd, src.image, VK_IMAGE_LAYOUT_GENERAL, dst.image, VK_IMAGE_LAYOUT_GENERAL, region);
-				}
-				VkBridge.fullBarrier(cmd);
+			// hands scene_color back to the game for the GUI
+			VkBridge.fullBarrier(cmd);
+		}
+
+		int barrierCount = this.barriers.takeEmittedCount();
+		if (!this.loggedSchedule) {
+			this.loggedSchedule = true;
+			List<String> names = new ArrayList<>();
+			for (PassObjects p : this.passes) {
+				names.add(p.def.name());
 			}
+			RefractClient.LOGGER.info("Pack '{}': pass order {}, {} barriers between passes", this.pack.id(), names, barrierCount);
+		}
+		if (this.hasHistory) {
+			this.parity ^= 1;
 		}
 	}
 
+	private void recordPass(VkCommandBuffer cmd, MemoryStack stack, PassObjects p, int parity) {
+		if (p.def.type() == PassType.COMPUTE) {
+			vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, p.pipeline);
+			vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, p.pipelineLayout, 0,
+				stack.longs(this.frameSet, p.inputSet[parity], p.outputSet[parity]), null);
+			int gx = (p.width + p.localSize[0] - 1) / p.localSize[0];
+			int gy = (p.height + p.localSize[1] - 1) / p.localSize[1];
+			vkCmdDispatch(cmd, gx, gy, 1);
+			return;
+		}
+		VkRenderPassBeginInfo begin = VkRenderPassBeginInfo.calloc(stack).sType$Default()
+			.renderPass(p.renderPass)
+			.framebuffer(p.framebuffer[parity]);
+		begin.renderArea().extent().set(p.width, p.height);
+		vkCmdBeginRenderPass(cmd, begin, VK_SUBPASS_CONTENTS_INLINE);
+		vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p.pipeline);
+		VkViewport.Buffer viewport = VkViewport.calloc(1, stack).x(0).y(0).width(p.width).height(p.height).minDepth(0).maxDepth(1);
+		vkCmdSetViewport(cmd, 0, viewport);
+		VkRect2D.Buffer scissor = VkRect2D.calloc(1, stack);
+		scissor.get(0).extent().set(p.width, p.height);
+		vkCmdSetScissor(cmd, 0, scissor);
+		vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p.pipelineLayout, 0, stack.longs(this.frameSet, p.inputSet[parity]), null);
+		vkCmdDraw(cmd, 3, 1, 0, 0);
+		vkCmdEndRenderPass(cmd);
+	}
+
 	private void initImages(VkCommandBuffer cmd, MemoryStack stack) {
-		List<GpuImage> all = new ArrayList<>(this.images.values());
-		all.addAll(this.history.values());
+		List<GpuImage> all = new ArrayList<>();
+		for (GpuImage[] pair : this.images.values()) {
+			all.addAll(List.of(pair));
+		}
 		if (all.isEmpty()) {
 			return;
 		}

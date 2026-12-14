@@ -19,6 +19,7 @@ public final class GpuImage {
 	public final long image;
 	public final long view;
 	private final long allocation;
+	final Barriers.State sync = new Barriers.State();
 
 	private GpuImage(int width, int height, int format, long image, long view, long allocation) {
 		this.width = width;
