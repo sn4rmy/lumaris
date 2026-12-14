@@ -1,0 +1,426 @@
+package io.github.sn4rmy.refract.pack;
+
+import io.github.sn4rmy.refract.pack.PackDefinition.Input;
+import io.github.sn4rmy.refract.pack.PackDefinition.Option;
+import io.github.sn4rmy.refract.pack.PackDefinition.OptionType;
+import io.github.sn4rmy.refract.pack.PackDefinition.Pass;
+import io.github.sn4rmy.refract.pack.PackDefinition.PassType;
+import io.github.sn4rmy.refract.pack.PackDefinition.Resource;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
+
+/** Parses and validates pack.json against format version 0. */
+public final class PackParser {
+	public static final String PACK_JSON = "pack.json";
+	public static final int FORMAT_VERSION = 0;
+
+	private static final Pattern NAME = Pattern.compile("[a-z][a-z0-9_]*");
+	private static final Set<String> GLSL_RESERVED = Set.of(
+		"bool", "int", "uint", "float", "double", "true", "false", "const", "in", "out", "inout", "uniform", "buffer", "shared",
+		"if", "else", "for", "while", "do", "switch", "case", "default", "break", "continue", "return", "discard", "void", "struct",
+		"layout", "main", "texture", "frame", "highp", "mediump", "lowp", "precision", "sampler2d", "image2d", "vec2", "vec3", "vec4",
+		"mat2", "mat3", "mat4", "ivec2", "ivec3", "ivec4", "bvec2", "bvec3", "bvec4", "uvec2", "uvec3", "uvec4"
+	);
+
+	private PackParser() {
+	}
+
+	public static PackDefinition parse(PackSource source) throws PackError {
+		String text;
+		try {
+			text = source.read(PACK_JSON);
+		} catch (PackError e) {
+			throw new PackError(PACK_JSON, "missing pack.json at the root of pack '" + source.id() + "'");
+		}
+		Json.Value root = Json.parse(PACK_JSON, text);
+		Json.Obj obj = object(root, "pack.json root");
+		allowFields(obj, "format_version", "name", "description", "options", "resources", "passes", "final");
+
+		Json.Value versionValue = required(obj, "format_version");
+		int version = integer(versionValue, "format_version");
+		if (version != FORMAT_VERSION) {
+			throw err(versionValue, "unsupported format_version " + version + " (this version of Refract reads format " + FORMAT_VERSION + ")");
+		}
+
+		String name = string(required(obj, "name"), "name");
+		String description = obj.fields().containsKey("description") ? string(obj.fields().get("description"), "description") : "";
+
+		List<Option> options = parseOptions(obj.fields().get("options"));
+		List<Resource> resources = parseResources(obj.fields().get("resources"));
+		Set<String> resourceNames = new HashSet<>();
+		for (Resource r : resources) {
+			resourceNames.add(r.name());
+		}
+
+		Json.Value passesValue = required(obj, "passes");
+		List<Pass> passes = parsePasses(passesValue, resources, resourceNames, source);
+		if (passes.isEmpty()) {
+			throw err(passesValue, "'passes' must contain at least one pass");
+		}
+
+		String finalResource = null;
+		Json.Value finalValue = obj.fields().get("final");
+		if (finalValue != null && !(finalValue instanceof Json.Null)) {
+			finalResource = string(finalValue, "final");
+			if (!resourceNames.contains(finalResource)) {
+				throw err(finalValue, "'final' must name a pack resource, '" + finalResource + "' is not one");
+			}
+		}
+
+		return new PackDefinition(source.id(), name, description, List.copyOf(options), List.copyOf(resources), List.copyOf(passes), finalResource);
+	}
+
+	private static List<Option> parseOptions(Json.@Nullable Value value) throws PackError {
+		List<Option> options = new ArrayList<>();
+		if (value == null) {
+			return options;
+		}
+		Set<String> ids = new HashSet<>();
+		for (Json.Value item : array(value, "options").items()) {
+			Json.Obj o = object(item, "option");
+			allowFields(o, "id", "type", "default", "min", "max", "values");
+			Json.Value idValue = required(o, "id");
+			String id = string(idValue, "id");
+			checkName(idValue, id, "option id");
+			if (GLSL_RESERVED.contains(id.toLowerCase())) {
+				throw err(idValue, "option id '" + id + "' is a GLSL keyword or reserved name");
+			}
+			if (!ids.add(id)) {
+				throw err(idValue, "duplicate option id '" + id + "'");
+			}
+			Json.Value typeValue = required(o, "type");
+			String typeName = string(typeValue, "type");
+			Json.Value def = required(o, "default");
+			Double min = o.fields().containsKey("min") ? number(o.fields().get("min"), "min") : null;
+			Double max = o.fields().containsKey("max") ? number(o.fields().get("max"), "max") : null;
+			if (min != null && max != null && min > max) {
+				throw err(o, "option '" + id + "': min is greater than max");
+			}
+			switch (typeName) {
+				case "bool" -> {
+					noRange(o, id, min, max);
+					noValues(o, id);
+					if (!(def instanceof Json.Bool b)) {
+						throw err(def, "option '" + id + "': default must be true or false");
+					}
+					options.add(new Option(id, OptionType.BOOL, b.value(), null, null, List.of()));
+				}
+				case "int" -> {
+					noValues(o, id);
+					int d = integer(def, "default");
+					options.add(new Option(id, OptionType.INT, d, min, max, List.of()));
+				}
+				case "float" -> {
+					noValues(o, id);
+					double d = number(def, "default");
+					options.add(new Option(id, OptionType.FLOAT, (float) d, min, max, List.of()));
+				}
+				case "enum" -> {
+					noRange(o, id, min, max);
+					Json.Value valuesValue = o.fields().get("values");
+					if (valuesValue == null) {
+						throw err(o, "option '" + id + "': enum options need 'values'");
+					}
+					List<String> values = new ArrayList<>();
+					for (Json.Value v : array(valuesValue, "values").items()) {
+						String s = string(v, "value");
+						checkName(v, s, "enum value");
+						if (values.contains(s)) {
+							throw err(v, "option '" + id + "': duplicate value '" + s + "'");
+						}
+						values.add(s);
+					}
+					if (values.isEmpty()) {
+						throw err(valuesValue, "option '" + id + "': 'values' is empty");
+					}
+					String d = string(def, "default");
+					int index = values.indexOf(d);
+					if (index < 0) {
+						throw err(def, "option '" + id + "': default '" + d + "' is not one of " + values);
+					}
+					options.add(new Option(id, OptionType.ENUM, index, null, null, List.copyOf(values)));
+				}
+				default -> throw err(typeValue, "unknown option type '" + typeName + "' (expected bool, int, float or enum)");
+			}
+		}
+		return options;
+	}
+
+	private static List<Resource> parseResources(Json.@Nullable Value value) throws PackError {
+		List<Resource> resources = new ArrayList<>();
+		if (value == null) {
+			return resources;
+		}
+		Set<String> names = new HashSet<>();
+		for (Json.Value item : array(value, "resources").items()) {
+			Json.Obj o = object(item, "resource");
+			allowFields(o, "name", "format", "scale", "clear", "history");
+			Json.Value nameValue = required(o, "name");
+			String name = string(nameValue, "name");
+			checkName(nameValue, name, "resource name");
+			if (name.equals(PackDefinition.SCENE_COLOR) || name.equals(PackDefinition.SCENE_DEPTH)) {
+				throw err(nameValue, "'" + name + "' is a built-in resource and cannot be declared");
+			}
+			if (!names.add(name)) {
+				throw err(nameValue, "duplicate resource '" + name + "'");
+			}
+			Json.Value formatValue = required(o, "format");
+			String formatName = string(formatValue, "format");
+			TextureFormat format = TextureFormat.byId(formatName);
+			if (format == null) {
+				throw err(formatValue, "unknown format '" + formatName + "' (expected one of: " + TextureFormat.allIds() + ")");
+			}
+			float scale = 1.0F;
+			if (o.fields().containsKey("scale")) {
+				Json.Value scaleValue = o.fields().get("scale");
+				scale = (float) number(scaleValue, "scale");
+				if (!(scale > 0.0F && scale <= 4.0F)) {
+					throw err(scaleValue, "scale must be in (0, 4], got " + scale);
+				}
+			}
+			boolean clear = o.fields().containsKey("clear") && bool(o.fields().get("clear"), "clear");
+			boolean history = o.fields().containsKey("history") && bool(o.fields().get("history"), "history");
+			resources.add(new Resource(name, format, scale, clear, history));
+		}
+		return resources;
+	}
+
+	private static List<Pass> parsePasses(Json.Value value, List<Resource> resources, Set<String> resourceNames, PackSource source) throws PackError {
+		List<Pass> passes = new ArrayList<>();
+		Set<String> passNames = new HashSet<>();
+		for (Json.Value item : array(value, "passes").items()) {
+			Json.Obj o = object(item, "pass");
+			Json.Value nameValue = required(o, "name");
+			String name = string(nameValue, "name");
+			if (name.isBlank()) {
+				throw err(nameValue, "pass name is empty");
+			}
+			if (!passNames.add(name)) {
+				throw err(nameValue, "duplicate pass name '" + name + "'");
+			}
+			Json.Value typeValue = required(o, "type");
+			String typeName = string(typeValue, "type");
+			PassType type = switch (typeName) {
+				case "fullscreen" -> PassType.FULLSCREEN;
+				case "compute" -> PassType.COMPUTE;
+				default -> throw err(typeValue, "pass '" + name + "': unknown type '" + typeName + "' (expected fullscreen or compute)");
+			};
+			String vertex = null;
+			String fragment = null;
+			String compute = null;
+			if (type == PassType.FULLSCREEN) {
+				allowFields(o, "name", "type", "vertex", "fragment", "inputs", "outputs");
+				if (o.fields().containsKey("vertex")) {
+					vertex = shaderPath(o.fields().get("vertex"), source);
+				}
+				fragment = shaderPath(required(o, "fragment"), source);
+			} else {
+				allowFields(o, "name", "type", "compute", "inputs", "outputs");
+				compute = shaderPath(required(o, "compute"), source);
+			}
+
+			List<Input> inputs = new ArrayList<>();
+			Set<String> inputNames = new HashSet<>();
+			if (o.fields().containsKey("inputs")) {
+				for (Json.Value in : array(o.fields().get("inputs"), "inputs").items()) {
+					Input input = parseInput(in);
+					String base = input.baseName();
+					boolean builtIn = base.equals(PackDefinition.SCENE_COLOR) || base.equals(PackDefinition.SCENE_DEPTH);
+					if (input.isPrevious()) {
+						Resource r = resourceNames.contains(base) ? find(resources, base) : null;
+						if (r == null) {
+							throw err(in, "pass '" + name + "': '" + input.resource() + "' needs a pack resource named '" + base + "'");
+						}
+						if (!r.history()) {
+							throw err(in, "pass '" + name + "': '" + input.resource() + "' needs \"history\": true on resource '" + base + "'");
+						}
+					} else if (!builtIn && !resourceNames.contains(base)) {
+						throw err(in, "pass '" + name + "': unknown input resource '" + base + "'");
+					}
+					if (!inputNames.add(input.resource())) {
+						throw err(in, "pass '" + name + "': input '" + input.resource() + "' listed twice");
+					}
+					if (base.equals(PackDefinition.SCENE_DEPTH)) {
+						input = new Input(input.resource(), true);
+					}
+					inputs.add(input);
+				}
+			}
+
+			Json.Value outputsValue = required(o, "outputs");
+			List<String> outputs = new ArrayList<>();
+			for (Json.Value out : array(outputsValue, "outputs").items()) {
+				String outName = string(out, "output");
+				if (outName.startsWith(PackDefinition.PREV_PREFIX)) {
+					throw err(out, "pass '" + name + "': cannot write history '" + outName + "'");
+				}
+				if (outName.equals(PackDefinition.SCENE_DEPTH)) {
+					throw err(out, "pass '" + name + "': scene_depth is read-only");
+				}
+				if (outName.equals(PackDefinition.SCENE_COLOR)) {
+					if (type == PassType.COMPUTE) {
+						throw err(out, "pass '" + name + "': compute passes cannot write scene_color (use a resource and 'final')");
+					}
+				} else if (!resourceNames.contains(outName)) {
+					throw err(out, "pass '" + name + "': unknown output resource '" + outName + "'");
+				} else if (type == PassType.COMPUTE && !find(resources, outName).format().storage()) {
+					throw err(out, "pass '" + name + "': compute passes cannot write format '" + find(resources, outName).format().id()
+						+ "' (storage formats: rgba8, rgba16f, rgba32f, r32f, rg32f)");
+				}
+				if (outputs.contains(outName)) {
+					throw err(out, "pass '" + name + "': output '" + outName + "' listed twice");
+				}
+				if (inputNames.contains(outName)) {
+					throw err(out, "pass '" + name + "': '" + outName + "' is both an input and an output");
+				}
+				outputs.add(outName);
+			}
+			if (outputs.isEmpty()) {
+				throw err(outputsValue, "pass '" + name + "': needs at least one output");
+			}
+			if (type == PassType.FULLSCREEN) {
+				float scale = outputScale(resources, outputs.getFirst());
+				for (String out : outputs) {
+					if (outputScale(resources, out) != scale) {
+						throw err(outputsValue, "pass '" + name + "': all outputs of a fullscreen pass must have the same scale");
+					}
+				}
+			}
+			passes.add(new Pass(name, type, vertex, fragment, compute, List.copyOf(inputs), List.copyOf(outputs)));
+		}
+		return passes;
+	}
+
+	private static float outputScale(List<Resource> resources, String name) {
+		return name.equals(PackDefinition.SCENE_COLOR) ? 1.0F : find(resources, name).scale();
+	}
+
+	private static Input parseInput(Json.Value value) throws PackError {
+		if (value instanceof Json.Str s) {
+			return new Input(s.value(), false);
+		}
+		Json.Obj o = object(value, "input");
+		allowFields(o, "resource", "filter");
+		String resource = string(required(o, "resource"), "resource");
+		boolean nearest = false;
+		if (o.fields().containsKey("filter")) {
+			Json.Value filterValue = o.fields().get("filter");
+			String filter = string(filterValue, "filter");
+			nearest = switch (filter) {
+				case "nearest" -> true;
+				case "linear" -> false;
+				default -> throw err(filterValue, "unknown filter '" + filter + "' (expected linear or nearest)");
+			};
+		}
+		return new Input(resource, nearest);
+	}
+
+	private static String shaderPath(Json.Value value, PackSource source) throws PackError {
+		String path = string(value, "shader path");
+		String normalized;
+		try {
+			normalized = PackSource.normalize(path);
+		} catch (PackError e) {
+			throw err(value, e.detail());
+		}
+		if (!source.exists(normalized)) {
+			throw err(value, "shader file not found: " + normalized);
+		}
+		return normalized;
+	}
+
+	private static Resource find(List<Resource> resources, String name) {
+		for (Resource r : resources) {
+			if (r.name().equals(name)) {
+				return r;
+			}
+		}
+		throw new IllegalStateException("resource " + name);
+	}
+
+	private static void noRange(Json.Obj o, String id, @Nullable Double min, @Nullable Double max) throws PackError {
+		if (min != null || max != null) {
+			throw err(o, "option '" + id + "': min/max are only allowed for int and float options");
+		}
+	}
+
+	private static void noValues(Json.Obj o, String id) throws PackError {
+		if (o.fields().containsKey("values")) {
+			throw err(o, "option '" + id + "': 'values' is only allowed for enum options");
+		}
+	}
+
+	private static void checkName(Json.Value value, String name, String what) throws PackError {
+		if (!NAME.matcher(name).matches()) {
+			throw err(value, what + " '" + name + "' must match [a-z][a-z0-9_]*");
+		}
+	}
+
+	private static void allowFields(Json.Obj o, String... allowed) throws PackError {
+		Set<String> set = Set.of(allowed);
+		for (Map.Entry<String, Integer> key : o.keyLines().entrySet()) {
+			if (!set.contains(key.getKey())) {
+				throw new PackError(PACK_JSON, key.getValue(), "unknown field '" + key.getKey() + "' (allowed: " + String.join(", ", allowed) + ")");
+			}
+		}
+	}
+
+	private static Json.Value required(Json.Obj o, String field) throws PackError {
+		Json.Value v = o.fields().get(field);
+		if (v == null) {
+			throw err(o, "missing required field '" + field + "'");
+		}
+		return v;
+	}
+
+	private static Json.Obj object(Json.Value v, String what) throws PackError {
+		if (v instanceof Json.Obj o) {
+			return o;
+		}
+		throw err(v, what + " must be an object");
+	}
+
+	private static Json.Arr array(Json.Value v, String what) throws PackError {
+		if (v instanceof Json.Arr a) {
+			return a;
+		}
+		throw err(v, "'" + what + "' must be an array");
+	}
+
+	private static String string(Json.Value v, String what) throws PackError {
+		if (v instanceof Json.Str s) {
+			return s.value();
+		}
+		throw err(v, "'" + what + "' must be a string");
+	}
+
+	private static double number(Json.Value v, String what) throws PackError {
+		if (v instanceof Json.Num n) {
+			return n.value();
+		}
+		throw err(v, "'" + what + "' must be a number");
+	}
+
+	private static int integer(Json.Value v, String what) throws PackError {
+		if (v instanceof Json.Num n && n.integral()) {
+			return (int) n.value();
+		}
+		throw err(v, "'" + what + "' must be an integer");
+	}
+
+	private static boolean bool(Json.Value v, String what) throws PackError {
+		if (v instanceof Json.Bool b) {
+			return b.value();
+		}
+		throw err(v, "'" + what + "' must be true or false");
+	}
+
+	private static PackError err(Json.Value at, String message) {
+		return new PackError(PACK_JSON, at.line(), message);
+	}
+}
