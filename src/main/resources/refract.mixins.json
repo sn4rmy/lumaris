@@ -3,8 +3,13 @@
 	"package": "io.github.sn4rmy.refract.mixin",
 	"compatibilityLevel": "JAVA_25",
 	"client": [
+		"ChunkSectionsToRenderMixin",
+		"DrawIndirectAccessor",
 		"FrontendGpuDeviceAccessor",
-		"GameRendererMixin"
+		"GameRendererMixin",
+		"SectionBufferBuilderMixin",
+		"SectionCompilerMixin",
+		"VulkanGpuSamplerAccessor"
 	],
 	"injectors": {
 		"defaultRequire": 1

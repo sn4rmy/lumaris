@@ -48,6 +48,7 @@ public final class PackRuntime {
 	/** Resources some scheduled pass or 'final' uses; unused ones are not allocated. */
 	private final Set<String> usedResources = new HashSet<>();
 	private final boolean jitter;
+	private @Nullable TerrainDraw terrain;
 
 	private final List<Runnable> staticDestroyers = new ArrayList<>();
 	private final List<Runnable> sizedDestroyers = new ArrayList<>();
@@ -96,6 +97,11 @@ public final class PackRuntime {
 		PassObjects(Pass def) {
 			this.def = def;
 		}
+	}
+
+	/** The built-in {@code <refract_terrain.glsl>} for the running game version. */
+	public static String terrainHeader() {
+		return TerrainDraw.header();
 	}
 
 	public PackRuntime(VulkanDevice device, PackDefinition pack, ShaderCompiler compiler, List<Object> optionValues, RenderTarget sceneTarget) throws PackError {
@@ -154,6 +160,7 @@ public final class PackRuntime {
 			int storageCount = 0;
 			int setCount = 1;
 			int sceneFormat = VulkanConst.toVk(sceneTarget.getColorTexture().getFormat());
+			int depthFormat = VulkanConst.toVk(sceneTarget.getDepthTexture().getFormat());
 			for (Pass pass : pack.schedule()) {
 				PassObjects objects = new PassObjects(pass);
 				this.passes.add(objects);
@@ -166,6 +173,17 @@ public final class PackRuntime {
 					setCount += 2;
 					objects.pipelineLayout = createPipelineLayout(this.frameSetLayout, objects.inputSetLayout, objects.outputSetLayout);
 					createComputePipeline(objects, compiler);
+				} else if (pass.type() == PassType.TERRAIN) {
+					TerrainDraw draw = new TerrainDraw(device, this.staticDestroyers);
+					this.terrain = draw;
+					objects.pipelineLayout = createPipelineLayout(this.frameSetLayout, objects.inputSetLayout, draw.setLayout);
+					List<Integer> formats = new ArrayList<>();
+					for (String out : pass.outputs()) {
+						formats.add(pack.resource(out).format().vkFormat());
+					}
+					objects.renderPass = draw.renderPass(formats, depthFormat, rp -> this.staticDestroyers.add(() -> vkDestroyRenderPass(this.vk, rp, null)));
+					draw.createPipelines(pass, compiler, objects.pipelineLayout, objects.renderPass, this.specData, pack.options().size(),
+						pipeline -> this.staticDestroyers.add(() -> vkDestroyPipeline(this.vk, pipeline, null)));
 				} else {
 					objects.pipelineLayout = createPipelineLayout(this.frameSetLayout, objects.inputSetLayout);
 					objects.renderPass = createRenderPass(pass, sceneFormat);
@@ -551,10 +569,14 @@ public final class PackRuntime {
 				}
 				vkUpdateDescriptorSets(this.vk, writes, null);
 			} else {
-				LongBuffer attachments = stack.mallocLong(pass.outputs().size());
+				boolean terrainPass = pass.type() == PassType.TERRAIN;
+				LongBuffer attachments = stack.mallocLong(pass.outputs().size() + (terrainPass ? 1 : 0));
 				for (int i = 0; i < pass.outputs().size(); i++) {
 					String out = pass.outputs().get(i);
 					attachments.put(i, out.equals(PackDefinition.SCENE_COLOR) ? sceneColorView : image(out, parity).view);
+				}
+				if (terrainPass) {
+					attachments.put(pass.outputs().size(), sceneDepthView);
 				}
 				VkFramebufferCreateInfo info = VkFramebufferCreateInfo.calloc(stack).sType$Default()
 					.renderPass(p.renderPass)
@@ -618,6 +640,11 @@ public final class PackRuntime {
 			frame.write(this.frameBytes);
 			vkCmdUpdateBuffer(cmd, this.uniformBuffer, 0, this.frameBytes);
 			this.barriers.write(this.uniformSync, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
+			if (this.terrain != null) {
+				this.terrain.uniformSync.reset();
+				this.terrain.updateUniforms(cmd, frame);
+				this.barriers.write(this.terrain.uniformSync, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
+			}
 			for (Resource r : this.pack.resources()) {
 				if (r.clear() && this.usedResources.contains(r.name())) {
 					GpuImage image = image(r.name(), parity);
@@ -630,6 +657,13 @@ public final class PackRuntime {
 
 			for (PassObjects p : this.passes) {
 				boolean compute = p.def.type() == PassType.COMPUTE;
+				if (p.def.type() == PassType.TERRAIN && this.terrain != null) {
+					this.barriers.read(this.terrain.uniformSync, VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+						VK_ACCESS_UNIFORM_READ_BIT);
+					// tested, never written; the render pass's store op still counts as a write for synchronisation
+					this.barriers.write(this.sceneDepthSync, VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
+						VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
+				}
 				int readStages = compute ? VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT : VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
 				for (Input input : p.def.inputs()) {
 					this.barriers.read(syncOf(input.resource(), parity), readStages, VK_ACCESS_SHADER_READ_BIT);
@@ -690,19 +724,28 @@ public final class PackRuntime {
 			vkCmdDispatch(cmd, gx, gy, 1);
 			return;
 		}
+		boolean terrainPass = p.def.type() == PassType.TERRAIN;
 		VkRenderPassBeginInfo begin = VkRenderPassBeginInfo.calloc(stack).sType$Default()
 			.renderPass(p.renderPass)
 			.framebuffer(p.framebuffer[parity]);
 		begin.renderArea().extent().set(p.width, p.height);
+		if (terrainPass) {
+			// terrain targets start empty every frame: 0 means "no terrain here"
+			begin.pClearValues(VkClearValue.calloc(p.def.outputs().size() + 1, stack));
+		}
 		vkCmdBeginRenderPass(cmd, begin, VK_SUBPASS_CONTENTS_INLINE);
-		vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p.pipeline);
 		VkViewport.Buffer viewport = VkViewport.calloc(1, stack).x(0).y(0).width(p.width).height(p.height).minDepth(0).maxDepth(1);
 		vkCmdSetViewport(cmd, 0, viewport);
 		VkRect2D.Buffer scissor = VkRect2D.calloc(1, stack);
 		scissor.get(0).extent().set(p.width, p.height);
 		vkCmdSetScissor(cmd, 0, scissor);
 		vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p.pipelineLayout, 0, stack.longs(this.frameSet, p.inputSet[parity]), null);
-		vkCmdDraw(cmd, 3, 1, 0, 0);
+		if (terrainPass && this.terrain != null) {
+			this.terrain.draw(cmd, stack, p.pipelineLayout, this.samplerLinear);
+		} else {
+			vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p.pipeline);
+			vkCmdDraw(cmd, 3, 1, 0, 0);
+		}
 		vkCmdEndRenderPass(cmd);
 	}
 

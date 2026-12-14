@@ -62,6 +62,100 @@ public final class ShaderCompiler {
 		#endif
 		""";
 
+	public static final String TERRAIN_HEADER_NAME = "refract_terrain.glsl";
+
+	/**
+	 * Decoding of the game's terrain vertex data. The game draws terrain by vertex pulling: per quad ("face") a few packed words in a
+	 * texel buffer, plus the model's quad corners ("baked quads") shared by all faces of a section. The layout is the game's
+	 * (SectionBufferBuilder, TerrainRenderPipelineVariant); this header keeps packs independent of it.
+	 */
+	public static String terrainHeader(int faceTexels, int bakedFaceTexels, int bakedCornerTexels) {
+		return """
+			#ifndef REFRACT_TERRAIN_GLSL
+			#define REFRACT_TERRAIN_GLSL
+			#define REFRACT_FACE_TEXELS %d
+			#define REFRACT_BAKED_FACE_TEXELS %d
+			#define REFRACT_BAKED_CORNER_TEXELS %d
+
+			// 0.0 for the solid layer, the game's cutout threshold for the cutout layer
+			layout(constant_id = 1000) const float terrainAlphaCutout = 0.0;
+
+			layout(set = 2, binding = 0) uniform usamplerBuffer refract_terrainData;
+			layout(set = 2, binding = 1) uniform sampler2D terrainAtlas;
+			layout(set = 2, binding = 2) uniform sampler2D terrainLightmap;
+			layout(set = 2, binding = 3, std140) uniform RefractTerrain {
+			    mat4  projection;           // the projection the game draws the world with this frame (jitter included)
+			    mat4  modelView;            // the game's terrain model-view (camera rotation)
+			    ivec4 cameraBlockPosition;  // xyz: floor(camera position)
+			    vec4  cameraOffset;         // xyz: cameraBlockPosition - camera position
+			} terrain;
+
+			struct TerrainVertex {
+			    vec3  position;    // relative to the camera, world axes, in blocks
+			    vec3  normal;      // world space, unit length, from the quad's corners
+			    vec3  tint;        // biome / block colour
+			    float shade;       // the game's directional shading times ambient occlusion
+			    vec2  uv;          // block atlas coordinates
+			    vec2  light;       // x: block light, y: sky light, 0..1
+			    int   blockId;     // 1 + index into block_groups, 0 if the block is in no group
+			    float visibility;  // < 1 while a freshly loaded chunk fades in
+			};
+
+			#ifdef REFRACT_VERTEX_SHADER
+			layout(location = 0) in ivec3 refract_chunkPosition;
+			layout(location = 1) in float refract_chunkVisibility;
+			layout(location = 2) in ivec2 refract_bufferOffsets;
+			invariant gl_Position;
+
+			vec3 refract_cornerPosition(int bakedIndex, int corner) {
+			    return uintBitsToFloat(texelFetch(refract_terrainData, bakedIndex + corner * REFRACT_BAKED_CORNER_TEXELS).xyz);
+			}
+
+			TerrainVertex terrainVertex() {
+			    int face = gl_VertexIndex >> 2;
+			    int corner = gl_VertexIndex & 3;
+			    int faceStart = refract_bufferOffsets.x + face * REFRACT_FACE_TEXELS;
+			    uvec4 word0 = texelFetch(refract_terrainData, faceStart);
+			    uvec4 word1 = texelFetch(refract_terrainData, faceStart + 1);
+
+			    vec3 cellOffset = vec3(ivec3(word0.x & 0xFFu, (word0.x >> 8) & 0xFFu, (word0.x >> 16) & 0xFFu) - 7) / 15.0;
+			    int bakedIndex = refract_bufferOffsets.y + int(word1.y) * REFRACT_BAKED_FACE_TEXELS;
+			    uvec4 cornerData = texelFetch(refract_terrainData, bakedIndex + corner * REFRACT_BAKED_CORNER_TEXELS);
+			    uint v = texelFetch(refract_terrainData, bakedIndex + corner * REFRACT_BAKED_CORNER_TEXELS + 1).x;
+
+			    TerrainVertex vertex;
+			    vec3 local = cellOffset + uintBitsToFloat(cornerData.xyz);
+			    vertex.position = local + vec3(refract_chunkPosition - terrain.cameraBlockPosition.xyz) + terrain.cameraOffset.xyz;
+
+			    vec3 c0 = refract_cornerPosition(bakedIndex, 0);
+			    vec3 n = cross(refract_cornerPosition(bakedIndex, 1) - c0, refract_cornerPosition(bakedIndex, 2) - c0);
+			    vertex.normal = dot(n, n) > 0.0 ? normalize(n) : vec3(0.0, 1.0, 0.0);
+
+			    vertex.tint = vec3((word0.y >> 8) & 0xFFu, (word0.y >> 16) & 0xFFu, (word0.y >> 24) & 0xFFu) / 255.0;
+			    vertex.shade = float((word0.z >> (8u * uint(corner))) & 0xFFu) / 255.0;
+			    vertex.uv = vec2(uintBitsToFloat(cornerData.w), uintBitsToFloat(v));
+			    uint lightPair = corner < 2 ? word0.w : word1.x;
+			    uint light = (lightPair >> (16u * uint(corner & 1))) & 0xFFFFu;
+			    vertex.light = clamp(vec2(light & 0xFFu, light >> 8) / 240.0, 0.0, 1.0);
+			    vertex.blockId = int(word1.z);
+			    vertex.visibility = refract_chunkVisibility;
+			    return vertex;
+			}
+
+			// The game's transform: use it for gl_Position so the depth matches the game's depth buffer.
+			vec4 terrainClipPosition(vec3 position) {
+			    return terrain.projection * terrain.modelView * vec4(position, 1.0);
+			}
+			#endif
+
+			// The game's lightmap colour for a light value (x: block, y: sky).
+			vec3 terrainLightmapColor(vec2 light) {
+			    return texture(terrainLightmap, (light * 15.0 + 0.5) / 16.0).rgb;
+			}
+			#endif
+			""".formatted(faceTexels, bakedFaceTexels, bakedCornerTexels);
+	}
+
 	static final String FULLSCREEN_VERTEX = """
 		#version 460
 		layout(location = 0) out vec2 uv;
@@ -74,19 +168,21 @@ public final class ShaderCompiler {
 
 	private final PackSource source;
 	private final String optionPreamble;
+	private final String terrainHeader;
 
-	public ShaderCompiler(PackSource source, PackDefinition pack) {
+	public ShaderCompiler(PackSource source, PackDefinition pack, String terrainHeader) {
 		this.source = source;
-		this.optionPreamble = buildOptionPreamble(pack.options());
+		this.optionPreamble = buildOptionPreamble(pack.options()) + buildBlockGroupPreamble(pack.blockGroups());
+		this.terrainHeader = terrainHeader;
 	}
 
 	/** Compiles a shader of the pack. The returned buffer is allocated with MemoryUtil and must be freed by the caller. */
 	public ByteBuffer compile(String path, Stage stage) throws PackError {
 		String text = path.equals(BUILTIN_FULLSCREEN_VERTEX) ? FULLSCREEN_VERTEX : this.source.read(path);
-		return compileSource(path, injectPreamble(path, text), stage);
+		return compileSource(path, injectPreamble(path, text, stage), stage);
 	}
 
-	private String injectPreamble(String path, String text) throws PackError {
+	private String injectPreamble(String path, String text, Stage stage) throws PackError {
 		String[] lines = text.split("\n", -1);
 		for (int i = 0; i < lines.length; i++) {
 			String trimmed = lines[i].trim();
@@ -100,6 +196,7 @@ public final class ShaderCompiler {
 			for (int j = 0; j <= i; j++) {
 				out.append(lines[j]).append('\n');
 			}
+			out.append("#define REFRACT_").append(stage.name()).append("_SHADER\n");
 			out.append(this.optionPreamble);
 			out.append("#line ").append(i + 2).append('\n');
 			for (int j = i + 1; j < lines.length; j++) {
@@ -133,6 +230,9 @@ public final class ShaderCompiler {
 				if (requested.equals(BUILTIN_HEADER)) {
 					resolvedName = "<" + BUILTIN_HEADER + ">";
 					content = FRAME_HEADER;
+				} else if (requested.equals(TERRAIN_HEADER_NAME)) {
+					resolvedName = "<" + TERRAIN_HEADER_NAME + ">";
+					content = this.terrainHeader;
 				} else {
 					resolvedName = PackSource.normalize(requested);
 					content = this.source.read(resolvedName);
@@ -217,6 +317,14 @@ public final class ShaderCompiler {
 			return -1;
 		}
 		return colon;
+	}
+
+	static String buildBlockGroupPreamble(List<PackDefinition.BlockGroup> groups) {
+		StringBuilder sb = new StringBuilder();
+		for (int i = 0; i < groups.size(); i++) {
+			sb.append("const int block_").append(groups.get(i).name()).append(" = ").append(i + 1).append(";\n");
+		}
+		return sb.toString();
 	}
 
 	static String buildOptionPreamble(List<Option> options) {

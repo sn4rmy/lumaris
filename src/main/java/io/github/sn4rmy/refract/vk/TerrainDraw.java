@@ -1,0 +1,395 @@
+package io.github.sn4rmy.refract.vk;
+
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
+import com.mojang.renderpearl.api.pipeline.IndexType;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
+import com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder;
+import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
+import com.mojang.renderpearl.backend.vulkan.VulkanGpuBuffer;
+import com.mojang.renderpearl.backend.vulkan.VulkanGpuTextureView;
+import io.github.sn4rmy.refract.RefractClient;
+import io.github.sn4rmy.refract.mixin.DrawIndirectAccessor;
+import io.github.sn4rmy.refract.mixin.VulkanGpuSamplerAccessor;
+import io.github.sn4rmy.refract.pack.PackDefinition.Pass;
+import io.github.sn4rmy.refract.pack.PackError;
+import io.github.sn4rmy.refract.shader.ShaderCompiler;
+import io.github.sn4rmy.refract.terrain.TerrainCapture;
+import java.nio.ByteBuffer;
+import java.nio.LongBuffer;
+import java.util.List;
+import java.util.function.Consumer;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
+import net.minecraft.client.renderer.chunk.ChunkSectionsToRender;
+import net.minecraft.client.renderer.pipeline.variant.TerrainRenderPipelineVariant;
+import org.lwjgl.PointerBuffer;
+import org.lwjgl.system.MemoryStack;
+import org.lwjgl.system.MemoryUtil;
+import org.lwjgl.util.vma.VmaAllocationCreateInfo;
+import org.lwjgl.vulkan.*;
+
+import static org.lwjgl.util.vma.Vma.*;
+import static org.lwjgl.vulkan.VK10.*;
+
+/**
+ * A pack's terrain pass: draws the opaque terrain sections the game drew this frame (same buffers, same indirect commands) with the
+ * pack's shaders into the pack's targets, depth-tested against the game's depth buffer without writing it.
+ */
+final class TerrainDraw {
+	/** std140 RefractTerrain: two mat4, ivec4, vec4. */
+	static final int UNIFORM_SIZE = 2 * 64 + 2 * 16;
+	/** Instance data per chunk section: ivec3 position, float visibility, ivec2 buffer offsets (DynamicGpuData.ChunkSectionInfo). */
+	private static final int SECTION_INFO_STRIDE = 24;
+	private static final int DRAW_COMMAND_STRIDE = 20;
+	private static final int TEXEL_SIZE = 16;
+	private static final int SPEC_ID_CUTOUT = 1000;
+	private static final ChunkSectionLayer[] LAYERS = {ChunkSectionLayer.SOLID, ChunkSectionLayer.CUTOUT};
+
+	private final VulkanDevice device;
+	private final VkDevice vk;
+	final long setLayout;
+	final long uniformBuffer;
+	final Barriers.State uniformSync = new Barriers.State();
+	private final ByteBuffer uniformBytes;
+	private final long[] pipelines = new long[LAYERS.length];
+	private static boolean warnedNoCapture;
+
+	static String header() {
+		TerrainRenderPipelineVariant v = TerrainRenderPipelineVariant.SOLID;
+		return ShaderCompiler.terrainHeader(v.vertexFaceSize() / TEXEL_SIZE, v.vertexBakedFaceSize() / TEXEL_SIZE, v.vertexBakedFaceSize() / 4 / TEXEL_SIZE);
+	}
+
+	TerrainDraw(VulkanDevice device, List<Runnable> destroyers) {
+		this.device = device;
+		this.vk = device.vkDevice();
+		this.uniformBytes = MemoryUtil.memCalloc(UNIFORM_SIZE);
+		destroyers.add(() -> MemoryUtil.memFree(this.uniformBytes));
+		try (MemoryStack stack = MemoryStack.stackPush()) {
+			VkDescriptorSetLayoutBinding.Buffer bindings = VkDescriptorSetLayoutBinding.calloc(4, stack);
+			bindings.get(0).binding(0).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER).descriptorCount(1).stageFlags(VK_SHADER_STAGE_VERTEX_BIT);
+			bindings.get(1).binding(1).descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(1).stageFlags(VK_SHADER_STAGE_ALL_GRAPHICS);
+			bindings.get(2).binding(2).descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(1).stageFlags(VK_SHADER_STAGE_ALL_GRAPHICS);
+			bindings.get(3).binding(3).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(1).stageFlags(VK_SHADER_STAGE_ALL_GRAPHICS);
+			VkDescriptorSetLayoutCreateInfo info = VkDescriptorSetLayoutCreateInfo.calloc(stack).sType$Default().pBindings(bindings);
+			LongBuffer out = stack.mallocLong(1);
+			VkBridge.check(vkCreateDescriptorSetLayout(this.vk, info, null, out), "vkCreateDescriptorSetLayout");
+			long layout = out.get(0);
+			this.setLayout = layout;
+			destroyers.add(() -> vkDestroyDescriptorSetLayout(this.vk, layout, null));
+
+			VkBufferCreateInfo bufferInfo = VkBufferCreateInfo.calloc(stack).sType$Default()
+				.size(UNIFORM_SIZE)
+				.usage(VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT)
+				.sharingMode(VK_SHARING_MODE_EXCLUSIVE);
+			VmaAllocationCreateInfo alloc = VmaAllocationCreateInfo.calloc(stack).usage(VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE);
+			LongBuffer buffer = stack.mallocLong(1);
+			PointerBuffer allocation = stack.mallocPointer(1);
+			VkBridge.check(vmaCreateBuffer(device.vma(), bufferInfo, alloc, buffer, allocation, null), "vmaCreateBuffer");
+			long b = buffer.get(0);
+			long a = allocation.get(0);
+			this.uniformBuffer = b;
+			destroyers.add(() -> vmaDestroyBuffer(device.vma(), b, a));
+		}
+	}
+
+	long renderPass(List<Integer> colorFormats, int depthFormat, Consumer<Long> register) {
+		try (MemoryStack stack = MemoryStack.stackPush()) {
+			int count = colorFormats.size();
+			VkAttachmentDescription.Buffer attachments = VkAttachmentDescription.calloc(count + 1, stack);
+			VkAttachmentReference.Buffer refs = VkAttachmentReference.calloc(count, stack);
+			for (int i = 0; i < count; i++) {
+				attachments.get(i)
+					.format(colorFormats.get(i))
+					.samples(VK_SAMPLE_COUNT_1_BIT)
+					.loadOp(VK_ATTACHMENT_LOAD_OP_CLEAR)
+					.storeOp(VK_ATTACHMENT_STORE_OP_STORE)
+					.stencilLoadOp(VK_ATTACHMENT_LOAD_OP_DONT_CARE)
+					.stencilStoreOp(VK_ATTACHMENT_STORE_OP_DONT_CARE)
+					.initialLayout(VK_IMAGE_LAYOUT_GENERAL)
+					.finalLayout(VK_IMAGE_LAYOUT_GENERAL);
+				refs.get(i).attachment(i).layout(VK_IMAGE_LAYOUT_GENERAL);
+			}
+			attachments.get(count)
+				.format(depthFormat)
+				.samples(VK_SAMPLE_COUNT_1_BIT)
+				.loadOp(VK_ATTACHMENT_LOAD_OP_LOAD)
+				.storeOp(VK_ATTACHMENT_STORE_OP_STORE)
+				.stencilLoadOp(VK_ATTACHMENT_LOAD_OP_DONT_CARE)
+				.stencilStoreOp(VK_ATTACHMENT_STORE_OP_DONT_CARE)
+				.initialLayout(VK_IMAGE_LAYOUT_GENERAL)
+				.finalLayout(VK_IMAGE_LAYOUT_GENERAL);
+			VkAttachmentReference depthRef = VkAttachmentReference.calloc(stack).attachment(count).layout(VK_IMAGE_LAYOUT_GENERAL);
+			VkSubpassDescription.Buffer subpass = VkSubpassDescription.calloc(1, stack);
+			subpass.get(0).pipelineBindPoint(VK_PIPELINE_BIND_POINT_GRAPHICS).colorAttachmentCount(count).pColorAttachments(refs).pDepthStencilAttachment(depthRef);
+			VkRenderPassCreateInfo info = VkRenderPassCreateInfo.calloc(stack).sType$Default().pAttachments(attachments).pSubpasses(subpass);
+			LongBuffer out = stack.mallocLong(1);
+			VkBridge.check(vkCreateRenderPass(this.vk, info, null, out), "vkCreateRenderPass");
+			long renderPass = out.get(0);
+			register.accept(renderPass);
+			return renderPass;
+		}
+	}
+
+	/** One pipeline per opaque layer; the cutout one gets the game's alpha threshold as specialization constant 1000. */
+	void createPipelines(Pass pass, ShaderCompiler compiler, long pipelineLayout, long renderPass, ByteBuffer optionSpecData, int optionCount,
+		Consumer<Long> register) throws PackError {
+		ByteBuffer vertexSpirv = compiler.compile(pass.vertex(), ShaderCompiler.Stage.VERTEX);
+		ByteBuffer fragmentSpirv = null;
+		long vertexModule = 0L;
+		long fragmentModule = 0L;
+		try {
+			fragmentSpirv = compiler.compile(pass.fragment(), ShaderCompiler.Stage.FRAGMENT);
+			vertexModule = shaderModule(vertexSpirv);
+			fragmentModule = shaderModule(fragmentSpirv);
+			for (int i = 0; i < LAYERS.length; i++) {
+				TerrainRenderPipelineVariant variant = LAYERS[i] == ChunkSectionLayer.CUTOUT ? TerrainRenderPipelineVariant.CUTOUT : TerrainRenderPipelineVariant.SOLID;
+				float cutout = variant.hasAlphaCutout() ? variant.alphaCutoutThreshold() : 0.0F;
+				this.pipelines[i] = createPipeline(pass, vertexModule, fragmentModule, pipelineLayout, renderPass, optionSpecData, optionCount, cutout);
+				register.accept(this.pipelines[i]);
+			}
+		} finally {
+			if (vertexModule != 0L) {
+				vkDestroyShaderModule(this.vk, vertexModule, null);
+			}
+			if (fragmentModule != 0L) {
+				vkDestroyShaderModule(this.vk, fragmentModule, null);
+			}
+			MemoryUtil.memFree(vertexSpirv);
+			if (fragmentSpirv != null) {
+				MemoryUtil.memFree(fragmentSpirv);
+			}
+		}
+	}
+
+	private long shaderModule(ByteBuffer spirv) {
+		try (MemoryStack stack = MemoryStack.stackPush()) {
+			VkShaderModuleCreateInfo info = VkShaderModuleCreateInfo.calloc(stack).sType$Default().pCode(spirv);
+			LongBuffer out = stack.mallocLong(1);
+			VkBridge.check(vkCreateShaderModule(this.vk, info, null, out), "vkCreateShaderModule");
+			return out.get(0);
+		}
+	}
+
+	private long createPipeline(Pass pass, long vertexModule, long fragmentModule, long pipelineLayout, long renderPass, ByteBuffer optionSpecData,
+		int optionCount, float cutout) throws PackError {
+		try (MemoryStack stack = MemoryStack.stackPush()) {
+			ByteBuffer specData = stack.calloc(4, optionCount * 4 + 4);
+			MemoryUtil.memCopy(MemoryUtil.memAddress(optionSpecData), MemoryUtil.memAddress(specData), optionCount * 4L);
+			specData.putFloat(optionCount * 4, cutout);
+			VkSpecializationMapEntry.Buffer entries = VkSpecializationMapEntry.calloc(optionCount + 1, stack);
+			for (int i = 0; i < optionCount; i++) {
+				entries.get(i).constantID(i).offset(i * 4).size(4);
+			}
+			entries.get(optionCount).constantID(SPEC_ID_CUTOUT).offset(optionCount * 4).size(4);
+			VkSpecializationInfo spec = VkSpecializationInfo.calloc(stack).pMapEntries(entries).pData(specData);
+
+			VkPipelineShaderStageCreateInfo.Buffer stages = VkPipelineShaderStageCreateInfo.calloc(2, stack);
+			stages.get(0).sType$Default().stage(VK_SHADER_STAGE_VERTEX_BIT).module(vertexModule).pName(stack.UTF8("main")).pSpecializationInfo(spec);
+			stages.get(1).sType$Default().stage(VK_SHADER_STAGE_FRAGMENT_BIT).module(fragmentModule).pName(stack.UTF8("main")).pSpecializationInfo(spec);
+
+			VkVertexInputBindingDescription.Buffer binding = VkVertexInputBindingDescription.calloc(1, stack);
+			binding.get(0).binding(0).stride(SECTION_INFO_STRIDE).inputRate(VK_VERTEX_INPUT_RATE_INSTANCE);
+			VkVertexInputAttributeDescription.Buffer attributes = VkVertexInputAttributeDescription.calloc(3, stack);
+			attributes.get(0).location(0).binding(0).format(VK_FORMAT_R32G32B32_SINT).offset(0);
+			attributes.get(1).location(1).binding(0).format(VK_FORMAT_R32_SFLOAT).offset(12);
+			attributes.get(2).location(2).binding(0).format(VK_FORMAT_R32G32_SINT).offset(16);
+			VkPipelineVertexInputStateCreateInfo vertexInput = VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default()
+				.pVertexBindingDescriptions(binding)
+				.pVertexAttributeDescriptions(attributes);
+			VkPipelineInputAssemblyStateCreateInfo assembly = VkPipelineInputAssemblyStateCreateInfo.calloc(stack).sType$Default()
+				.topology(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
+			VkPipelineViewportStateCreateInfo viewport = VkPipelineViewportStateCreateInfo.calloc(stack).sType$Default().viewportCount(1).scissorCount(1);
+			// same culling as the game's terrain; a small depth bias towards the camera so our depth wins ties against the game's
+			VkPipelineRasterizationStateCreateInfo raster = VkPipelineRasterizationStateCreateInfo.calloc(stack).sType$Default()
+				.polygonMode(VK_POLYGON_MODE_FILL)
+				.cullMode(VK_CULL_MODE_BACK_BIT)
+				.frontFace(VK_FRONT_FACE_CLOCKWISE)
+				.depthBiasEnable(true)
+				.depthBiasConstantFactor(4.0F)
+				.depthBiasSlopeFactor(0.5F)
+				.lineWidth(1.0F);
+			VkPipelineMultisampleStateCreateInfo multisample = VkPipelineMultisampleStateCreateInfo.calloc(stack).sType$Default()
+				.rasterizationSamples(VK_SAMPLE_COUNT_1_BIT);
+			VkPipelineDepthStencilStateCreateInfo depth = VkPipelineDepthStencilStateCreateInfo.calloc(stack).sType$Default()
+				.depthTestEnable(true)
+				.depthWriteEnable(false)
+				.depthCompareOp(VK_COMPARE_OP_GREATER_OR_EQUAL);
+			int count = pass.outputs().size();
+			VkPipelineColorBlendAttachmentState.Buffer blendAttachments = VkPipelineColorBlendAttachmentState.calloc(count, stack);
+			for (int i = 0; i < count; i++) {
+				blendAttachments.get(i).blendEnable(false).colorWriteMask(
+					VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT
+				);
+			}
+			VkPipelineColorBlendStateCreateInfo blend = VkPipelineColorBlendStateCreateInfo.calloc(stack).sType$Default().pAttachments(blendAttachments);
+			VkPipelineDynamicStateCreateInfo dynamic = VkPipelineDynamicStateCreateInfo.calloc(stack).sType$Default()
+				.pDynamicStates(stack.ints(VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR));
+
+			VkGraphicsPipelineCreateInfo.Buffer info = VkGraphicsPipelineCreateInfo.calloc(1, stack);
+			info.get(0).sType$Default()
+				.pStages(stages)
+				.pVertexInputState(vertexInput)
+				.pInputAssemblyState(assembly)
+				.pViewportState(viewport)
+				.pRasterizationState(raster)
+				.pMultisampleState(multisample)
+				.pDepthStencilState(depth)
+				.pColorBlendState(blend)
+				.pDynamicState(dynamic)
+				.layout(pipelineLayout)
+				.renderPass(renderPass)
+				.subpass(0);
+			LongBuffer out = stack.mallocLong(1);
+			int result = vkCreateGraphicsPipelines(this.vk, VK_NULL_HANDLE, info, null, out);
+			if (result != VK_SUCCESS) {
+				throw new PackError(pass.fragment(), "pass '" + pass.name() + "': vkCreateGraphicsPipelines failed (VkResult " + result + ")");
+			}
+			return out.get(0);
+		}
+	}
+
+	/** Records the terrain uniform update. Must happen outside a render pass. */
+	void updateUniforms(VkCommandBuffer cmd, FrameData frame) {
+		ByteBuffer b = this.uniformBytes;
+		frame.drawProjection.get(0, b);
+		frame.view.get(64, b);
+		int bx = (int) Math.floor(frame.cameraX);
+		int by = (int) Math.floor(frame.cameraY);
+		int bz = (int) Math.floor(frame.cameraZ);
+		b.putInt(128, bx).putInt(132, by).putInt(136, bz).putInt(140, 0);
+		b.putFloat(144, (float) (bx - frame.cameraX)).putFloat(148, (float) (by - frame.cameraY)).putFloat(152, (float) (bz - frame.cameraZ)).putFloat(156, 0.0F);
+		vkCmdUpdateBuffer(cmd, this.uniformBuffer, 0, b);
+	}
+
+	/**
+	 * Draws the captured terrain inside the already begun render pass. Returns false if there was nothing to draw from: the game did
+	 * not draw terrain this frame, or not through the multi-draw-indirect path.
+	 */
+	boolean draw(VkCommandBuffer cmd, MemoryStack stack, long pipelineLayout, long lightmapSampler) {
+		TerrainCapture.Frame captured = TerrainCapture.thisFrame();
+		if (captured == null || !(captured.sections() instanceof ChunkSectionsToRender.DrawIndirect indirect)) {
+			if (!warnedNoCapture) {
+				warnedNoCapture = true;
+				String reason;
+				if (FabricLoader.getInstance().isModLoaded("sodium")) {
+					reason = "Sodium draws terrain with its own renderer";
+				} else if (captured != null) {
+					reason = "the game draws terrain without multi-draw indirect";
+				} else {
+					reason = "the game's terrain draw was not seen this frame";
+				}
+				RefractClient.LOGGER.warn("Terrain pass is not supported here ({}): its targets stay empty and the pack sees the game's own image",
+					reason);
+			}
+			return false;
+		}
+		DrawIndirectAccessor access = (DrawIndirectAccessor) (Object) indirect;
+		GpuBufferSlice sectionInfos = access.refract$sectionInfos();
+		if (sectionInfos.buffer() == null) {
+			return true;
+		}
+		VulkanCommandEncoder encoder = VkBridge.encoder(this.device);
+		long atlasView = ((VulkanGpuTextureView) captured.atlas()).vkImageView();
+		long atlasSampler = ((VulkanGpuSamplerAccessor) (Object) captured.atlasSampler()).refract$vkSampler();
+		GpuTextureView lightmap = Minecraft.getInstance().gameRenderer.lightmap();
+		long lightmapView = ((VulkanGpuTextureView) lightmap).vkImageView();
+		int maxDrawCount = Math.max(1, RenderSystem.getDevice().getDeviceInfo().limits().maxDrawIndirectDrawCount());
+
+		int groups = 0;
+		for (ChunkSectionLayer layer : LAYERS) {
+			groups += access.refract$drawGroups().get(layer).size();
+		}
+		if (groups == 0) {
+			return true;
+		}
+		long pool = createFramePool(stack, groups);
+		encoder.queueForDestroy(() -> vkDestroyDescriptorPool(this.vk, pool, null));
+
+		vkCmdBindVertexBuffers(cmd, 0, stack.longs(((VulkanGpuBuffer) sectionInfos.buffer()).vkBuffer()), stack.longs(sectionInfos.offset()));
+		for (int l = 0; l < LAYERS.length; l++) {
+			vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, this.pipelines[l]);
+			for (ChunkSectionsToRender.GpuMultiDrawIndexedIndirect group : access.refract$drawGroups().get(LAYERS[l])) {
+				if (group.drawCount() <= 0) {
+					continue;
+				}
+				long set = allocateSet(stack, pool);
+				long texelView = createTexelView(stack, group.vertexBuffer());
+				encoder.queueForDestroy(() -> vkDestroyBufferView(this.vk, texelView, null));
+				writeSet(stack, set, texelView, atlasView, atlasSampler, lightmapView, lightmapSampler);
+				vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout, 2, stack.longs(set), null);
+
+				IndexType indexType;
+				long indexBuffer;
+				long indexOffset;
+				if (group.indexBuffer() != null) {
+					indexType = group.indexType();
+					indexBuffer = ((VulkanGpuBuffer) group.indexBuffer().buffer()).vkBuffer();
+					indexOffset = group.indexBuffer().offset();
+				} else {
+					RenderSystem.AutoStorageIndexBuffer quads = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
+					indexType = quads.type();
+					indexBuffer = ((VulkanGpuBuffer) quads.getBuffer()).vkBuffer();
+					indexOffset = 0L;
+				}
+				vkCmdBindIndexBuffer(cmd, indexBuffer, indexOffset, indexType == IndexType.INT ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16);
+
+				GpuBufferSlice commands = group.indirectCommandBuffer();
+				long commandBuffer = ((VulkanGpuBuffer) commands.buffer()).vkBuffer();
+				long offset = commands.offset();
+				int remaining = group.drawCount();
+				while (remaining > 0) {
+					int count = Math.min(remaining, maxDrawCount);
+					vkCmdDrawIndexedIndirect(cmd, commandBuffer, offset, count, DRAW_COMMAND_STRIDE);
+					remaining -= count;
+					offset += (long) count * DRAW_COMMAND_STRIDE;
+				}
+			}
+		}
+		return true;
+	}
+
+	private long createFramePool(MemoryStack stack, int sets) {
+		VkDescriptorPoolSize.Buffer sizes = VkDescriptorPoolSize.calloc(3, stack);
+		sizes.get(0).type(VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER).descriptorCount(sets);
+		sizes.get(1).type(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(2 * sets);
+		sizes.get(2).type(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(sets);
+		VkDescriptorPoolCreateInfo info = VkDescriptorPoolCreateInfo.calloc(stack).sType$Default().maxSets(sets).pPoolSizes(sizes);
+		LongBuffer out = stack.mallocLong(1);
+		VkBridge.check(vkCreateDescriptorPool(this.vk, info, null, out), "vkCreateDescriptorPool");
+		return out.get(0);
+	}
+
+	private long allocateSet(MemoryStack stack, long pool) {
+		VkDescriptorSetAllocateInfo info = VkDescriptorSetAllocateInfo.calloc(stack).sType$Default().descriptorPool(pool).pSetLayouts(stack.longs(this.setLayout));
+		LongBuffer out = stack.mallocLong(1);
+		VkBridge.check(vkAllocateDescriptorSets(this.vk, info, out), "vkAllocateDescriptorSets");
+		return out.get(0);
+	}
+
+	private long createTexelView(MemoryStack stack, GpuBufferSlice slice) {
+		VkBufferViewCreateInfo info = VkBufferViewCreateInfo.calloc(stack).sType$Default()
+			.buffer(((VulkanGpuBuffer) slice.buffer()).vkBuffer())
+			.format(VK_FORMAT_R32G32B32A32_UINT)
+			.offset(slice.offset())
+			.range(slice.length());
+		LongBuffer out = stack.mallocLong(1);
+		VkBridge.check(vkCreateBufferView(this.vk, info, null, out), "vkCreateBufferView");
+		return out.get(0);
+	}
+
+	private void writeSet(MemoryStack stack, long set, long texelView, long atlasView, long atlasSampler, long lightmapView, long lightmapSampler) {
+		VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(4, stack);
+		writes.get(0).sType$Default().dstSet(set).dstBinding(0).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER).descriptorCount(1)
+			.pTexelBufferView(stack.longs(texelView));
+		writes.get(1).sType$Default().dstSet(set).dstBinding(1).descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(1)
+			.pImageInfo(VkDescriptorImageInfo.calloc(1, stack).sampler(atlasSampler).imageView(atlasView).imageLayout(VK_IMAGE_LAYOUT_GENERAL));
+		writes.get(2).sType$Default().dstSet(set).dstBinding(2).descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(1)
+			.pImageInfo(VkDescriptorImageInfo.calloc(1, stack).sampler(lightmapSampler).imageView(lightmapView).imageLayout(VK_IMAGE_LAYOUT_GENERAL));
+		writes.get(3).sType$Default().dstSet(set).dstBinding(3).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(1)
+			.pBufferInfo(VkDescriptorBufferInfo.calloc(1, stack).buffer(this.uniformBuffer).offset(0).range(UNIFORM_SIZE));
+		vkUpdateDescriptorSets(this.vk, writes, null);
+	}
+}

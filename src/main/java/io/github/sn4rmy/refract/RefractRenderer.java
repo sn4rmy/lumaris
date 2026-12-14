@@ -8,6 +8,8 @@ import io.github.sn4rmy.refract.pack.PackError;
 import io.github.sn4rmy.refract.pack.PackParser;
 import io.github.sn4rmy.refract.pack.PackSource;
 import io.github.sn4rmy.refract.shader.ShaderCompiler;
+import io.github.sn4rmy.refract.terrain.BlockIds;
+import io.github.sn4rmy.refract.terrain.TerrainCapture;
 import io.github.sn4rmy.refract.vk.FrameData;
 import io.github.sn4rmy.refract.vk.PackRuntime;
 import io.github.sn4rmy.refract.vk.VkBridge;
@@ -40,6 +42,7 @@ public final class RefractRenderer {
 
 	private static final FrameData frame = new FrameData();
 	private static final Matrix4f capturedProjection = new Matrix4f();
+	private static final Matrix4f drawnProjection = new Matrix4f();
 	private static boolean projectionCaptured;
 	private static long startNanos;
 	private static long lastNanos;
@@ -99,6 +102,7 @@ public final class RefractRenderer {
 	/** Remembers the world projection for the frame uniforms and returns the projection the world is drawn with. */
 	public static Matrix4f captureProjection(Matrix4f projection) {
 		capturedProjection.set(projection);
+		drawnProjection.set(projection);
 		projectionCaptured = true;
 		jitterX = 0.0F;
 		jitterY = 0.0F;
@@ -111,7 +115,8 @@ public final class RefractRenderer {
 		jitterX = halton(sample, 2) - 0.5F;
 		jitterY = halton(sample, 3) - 0.5F;
 		// a clip-space translation scaled by w shifts the image by a constant amount in NDC
-		return new Matrix4f().translation(jitterX * 2.0F / target.width, jitterY * 2.0F / target.height, 0.0F).mul(projection);
+		new Matrix4f().translation(jitterX * 2.0F / target.width, jitterY * 2.0F / target.height, 0.0F).mul(projection, drawnProjection);
+		return new Matrix4f(drawnProjection);
 	}
 
 	private static float halton(int index, int base) {
@@ -143,7 +148,7 @@ public final class RefractRenderer {
 			Path location = findPack(id);
 			PackSource source = PackSource.open(location);
 			PackDefinition pack = PackParser.parse(source);
-			ShaderCompiler compiler = new ShaderCompiler(source, pack);
+			ShaderCompiler compiler = new ShaderCompiler(source, pack, PackRuntime.terrainHeader());
 			long start = System.nanoTime();
 			runtime = new PackRuntime(device, pack, compiler, config.optionValues(pack), Minecraft.getInstance().gameRenderer.mainRenderTarget());
 			startNanos = System.nanoTime();
@@ -151,6 +156,7 @@ public final class RefractRenderer {
 			frameIndex = 0;
 			havePrevious = false;
 			RefractClient.LOGGER.info("Loaded pack '{}' ({}) from {} in {} ms", id, pack.name(), location, (System.nanoTime() - start) / 1_000_000);
+			installBlockIds(pack.hasTerrain() ? pack.blockGroups() : List.of());
 			if (!pack.unusedPasses().isEmpty()) {
 				RefractClient.LOGGER.info("Pack '{}': skipping passes that do not reach the screen: {}", id,
 					pack.unusedPasses().stream().map(PackDefinition.Pass::name).toList());
@@ -170,6 +176,14 @@ public final class RefractRenderer {
 			PackRuntime old = runtime;
 			runtime = null;
 			old.destroy();
+		}
+		installBlockIds(List.of());
+	}
+
+	/** Block ids are baked into chunk meshes, so a different mapping means rebuilding them. */
+	private static void installBlockIds(List<PackDefinition.BlockGroup> groups) {
+		if (BlockIds.install(groups)) {
+			Minecraft.getInstance().levelExtractor.allChanged();
 		}
 	}
 
@@ -201,6 +215,14 @@ public final class RefractRenderer {
 
 	/** Runs the active pack. Called after the world, hand and vanilla post effects, before the GUI. */
 	public static void renderFrame() {
+		try {
+			renderActivePack();
+		} finally {
+			TerrainCapture.endFrame();
+		}
+	}
+
+	private static void renderActivePack() {
 		PackRuntime active = runtime;
 		Minecraft mc = Minecraft.getInstance();
 		if (active == null || mc.level == null) {
@@ -247,6 +269,10 @@ public final class RefractRenderer {
 		frame.view.set(camera.viewRotationMatrix);
 		frame.projection.set(projectionCaptured ? capturedProjection : camera.projectionMatrix);
 		frame.cameraPosition.set((float) camera.pos.x, (float) camera.pos.y, (float) camera.pos.z, 1.0F);
+		frame.drawProjection.set(projectionCaptured ? drawnProjection : camera.projectionMatrix);
+		frame.cameraX = camera.pos.x;
+		frame.cameraY = camera.pos.y;
+		frame.cameraZ = camera.pos.z;
 		cameraX = camera.pos.x;
 		cameraY = camera.pos.y;
 		cameraZ = camera.pos.z;

@@ -32,6 +32,13 @@ public final class FrameData {
 	public float farPlane;
 	public boolean historyValid;
 
+	// not part of the uniform block
+	/** The projection the game draws the world with this frame (jitter included). */
+	public final Matrix4f drawProjection = new Matrix4f();
+	public double cameraX;
+	public double cameraY;
+	public double cameraZ;
+
 	private final Matrix4f scratch = new Matrix4f();
 
 	public void write(ByteBuffer buffer) {

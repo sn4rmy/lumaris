@@ -20,6 +20,7 @@ public final class PackParser {
 	public static final int FORMAT_VERSION = 0;
 
 	private static final Pattern NAME = Pattern.compile("[a-z][a-z0-9_]*");
+	private static final Pattern BLOCK_ID = Pattern.compile("[a-z0-9_.-]+:[a-z0-9_./-]+");
 	private static final Set<String> GLSL_RESERVED = Set.of(
 		"bool", "int", "uint", "float", "double", "true", "false", "const", "in", "out", "inout", "uniform", "buffer", "shared",
 		"if", "else", "for", "while", "do", "switch", "case", "default", "break", "continue", "return", "discard", "void", "struct",
@@ -39,7 +40,7 @@ public final class PackParser {
 		}
 		Json.Value root = Json.parse(PACK_JSON, text);
 		Json.Obj obj = object(root, "pack.json root");
-		allowFields(obj, "format_version", "name", "description", "options", "resources", "passes", "final", "jitter");
+		allowFields(obj, "format_version", "name", "description", "options", "resources", "passes", "final", "jitter", "block_groups");
 
 		Json.Value versionValue = required(obj, "format_version");
 		int version = integer(versionValue, "format_version");
@@ -73,9 +74,44 @@ public final class PackParser {
 		}
 
 		String jitter = parseJitter(obj.fields().get("jitter"), options);
+		List<PackDefinition.BlockGroup> blockGroups = parseBlockGroups(obj.fields().get("block_groups"), options);
 		RenderGraph.Result graph = RenderGraph.build(passes, finalResource);
 		return new PackDefinition(source.id(), name, description, List.copyOf(options), List.copyOf(resources), List.copyOf(passes),
-			graph.schedule(), graph.unused(), finalResource, jitter);
+			graph.schedule(), graph.unused(), finalResource, jitter, List.copyOf(blockGroups));
+	}
+
+	private static List<PackDefinition.BlockGroup> parseBlockGroups(Json.@Nullable Value value, List<Option> options) throws PackError {
+		List<PackDefinition.BlockGroup> groups = new ArrayList<>();
+		if (value == null) {
+			return groups;
+		}
+		Set<String> names = new HashSet<>();
+		for (Json.Value item : array(value, "block_groups").items()) {
+			Json.Obj o = object(item, "block group");
+			allowFields(o, "name", "blocks");
+			Json.Value nameValue = required(o, "name");
+			String name = string(nameValue, "name");
+			checkName(nameValue, name, "block group name");
+			if (!names.add(name)) {
+				throw err(nameValue, "duplicate block group '" + name + "'");
+			}
+			for (Option option : options) {
+				if (option.id().equals("block_" + name)) {
+					throw err(nameValue, "block group '" + name + "' clashes with option '" + option.id() + "' (both would be block_" + name + " in shaders)");
+				}
+			}
+			List<String> blocks = new ArrayList<>();
+			for (Json.Value entry : array(required(o, "blocks"), "blocks").items()) {
+				String id = string(entry, "block");
+				String bare = id.startsWith("#") ? id.substring(1) : id;
+				if (!BLOCK_ID.matcher(bare).matches()) {
+					throw err(entry, "'" + id + "' is not a block id (namespace:path) or a tag (#namespace:path)");
+				}
+				blocks.add(id);
+			}
+			groups.add(new PackDefinition.BlockGroup(name, List.copyOf(blocks)));
+		}
+		return groups;
 	}
 
 	private static @Nullable String parseJitter(Json.@Nullable Value value, List<Option> options) throws PackError {
@@ -215,6 +251,7 @@ public final class PackParser {
 	private static List<Pass> parsePasses(Json.Value value, List<Resource> resources, Set<String> resourceNames, PackSource source) throws PackError {
 		List<Pass> passes = new ArrayList<>();
 		Set<String> passNames = new HashSet<>();
+		boolean terrainSeen = false;
 		for (Json.Value item : array(value, "passes").items()) {
 			Json.Obj o = object(item, "pass");
 			Json.Value nameValue = required(o, "name");
@@ -230,7 +267,8 @@ public final class PackParser {
 			PassType type = switch (typeName) {
 				case "fullscreen" -> PassType.FULLSCREEN;
 				case "compute" -> PassType.COMPUTE;
-				default -> throw err(typeValue, "pass '" + name + "': unknown type '" + typeName + "' (expected fullscreen or compute)");
+				case "terrain" -> PassType.TERRAIN;
+				default -> throw err(typeValue, "pass '" + name + "': unknown type '" + typeName + "' (expected fullscreen, compute or terrain)");
 			};
 			String vertex = null;
 			String fragment = null;
@@ -240,6 +278,14 @@ public final class PackParser {
 				if (o.fields().containsKey("vertex")) {
 					vertex = shaderPath(o.fields().get("vertex"), source);
 				}
+				fragment = shaderPath(required(o, "fragment"), source);
+			} else if (type == PassType.TERRAIN) {
+				allowFields(o, "name", "type", "vertex", "fragment", "inputs", "outputs");
+				if (terrainSeen) {
+					throw err(typeValue, "pass '" + name + "': only one terrain pass is allowed");
+				}
+				terrainSeen = true;
+				vertex = shaderPath(required(o, "vertex"), source);
 				fragment = shaderPath(required(o, "fragment"), source);
 			} else {
 				allowFields(o, "name", "type", "compute", "inputs", "outputs");
@@ -268,6 +314,9 @@ public final class PackParser {
 						throw err(in, "pass '" + name + "': input '" + input.resource() + "' listed twice");
 					}
 					if (base.equals(PackDefinition.SCENE_DEPTH)) {
+						if (type == PassType.TERRAIN) {
+							throw err(in, "pass '" + name + "': a terrain pass already tests against scene_depth and cannot sample it");
+						}
 						input = new Input(input.resource(), true);
 					}
 					inputs.add(input);
@@ -288,8 +337,13 @@ public final class PackParser {
 					if (type == PassType.COMPUTE) {
 						throw err(out, "pass '" + name + "': compute passes cannot write scene_color (use a resource and 'final')");
 					}
+					if (type == PassType.TERRAIN) {
+						throw err(out, "pass '" + name + "': terrain passes write pack resources (a gbuffer), not scene_color");
+					}
 				} else if (!resourceNames.contains(outName)) {
 					throw err(out, "pass '" + name + "': unknown output resource '" + outName + "'");
+				} else if (type == PassType.TERRAIN && find(resources, outName).scale() != 1.0F) {
+					throw err(out, "pass '" + name + "': terrain outputs must have scale 1.0 (they are drawn against scene_depth)");
 				} else if (type == PassType.COMPUTE && !find(resources, outName).format().storage()) {
 					throw err(out, "pass '" + name + "': compute passes cannot write format '" + find(resources, outName).format().id()
 						+ "' (storage formats: rgba8, rgba16f, rgba32f, r32f, rg32f)");
@@ -305,11 +359,11 @@ public final class PackParser {
 			if (outputs.isEmpty()) {
 				throw err(outputsValue, "pass '" + name + "': needs at least one output");
 			}
-			if (type == PassType.FULLSCREEN) {
+			if (type != PassType.COMPUTE) {
 				float scale = outputScale(resources, outputs.getFirst());
 				for (String out : outputs) {
 					if (outputScale(resources, out) != scale) {
-						throw err(outputsValue, "pass '" + name + "': all outputs of a fullscreen pass must have the same scale");
+						throw err(outputsValue, "pass '" + name + "': all outputs of a " + typeName + " pass must have the same scale");
 					}
 				}
 			}

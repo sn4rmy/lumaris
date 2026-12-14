@@ -21,7 +21,8 @@ public record PackDefinition(
 	List<Pass> schedule,
 	List<Pass> unusedPasses,
 	@Nullable String finalResource,
-	@Nullable String jitter
+	@Nullable String jitter,
+	List<BlockGroup> blockGroups
 ) {
 	public static final String SCENE_COLOR = "scene_color";
 	public static final String SCENE_DEPTH = "scene_depth";
@@ -36,7 +37,13 @@ public record PackDefinition(
 
 	public record Resource(String name, TextureFormat format, float scale, boolean clear, boolean history) {}
 
-	public enum PassType { FULLSCREEN, COMPUTE }
+	public enum PassType { FULLSCREEN, COMPUTE, TERRAIN }
+
+	/**
+	 * A named set of blocks; terrain shaders see {@code index + 1} as the block id of these blocks (0 for all others).
+	 * Entries are block ids ({@code minecraft:stone}) or block tags ({@code #minecraft:leaves}).
+	 */
+	public record BlockGroup(String name, List<String> blocks) {}
 
 	public record Input(String resource, boolean nearest) {
 		public boolean isPrevious() {
@@ -59,6 +66,15 @@ public record PackDefinition(
 		List<String> outputs,
 		int line
 	) {}
+
+	public boolean hasTerrain() {
+		for (Pass pass : this.schedule) {
+			if (pass.type == PassType.TERRAIN) {
+				return true;
+			}
+		}
+		return false;
+	}
 
 	public @Nullable Option option(String id) {
 		for (Option option : this.options) {
