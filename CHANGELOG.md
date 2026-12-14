@@ -35,6 +35,9 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - World mode: with a terrain pass, the pack draws the opaque terrain and the game's depth before the game's main pass; the game skips its own opaque terrain and sky, and `scene_color` becomes the overlay of what the game drew on top (premultiplied, coverage in alpha). The full example pack gains about 20% FPS.
 - Built-in `sky_color`: the game's sky alone, drawn only when a pass reads it.
 - Frame uniforms `thunder`, `moonPhase`, `starBrightness`, `skyColor`, `fogColor`, `sunsetColor`, `fogRange`.
+- Entity programs (`entities` in terrain and shadow passes): the pack draws mobs, block entities and items in the world into its gbuffer and the shadow map, through `<refract_entity.glsl>`; the game skips them.
+- `entity_groups` in pack.json: entity and block entity types mapped to ids that entity shaders read, as `entity_<name>` constants.
+- `hide` in pack.json: turn off the game's round entity shadows, clouds or weather.
 
 ### Changed
 - `block_groups` is limited to 65535 groups.

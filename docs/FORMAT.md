@@ -54,6 +54,8 @@ Press **F7** (rebindable) to show the timings overlay: FPS, frame time on the CP
 | `final` | string | no | A resource whose contents are copied into `scene_color` after all passes. Use it when the last pass cannot write `scene_color` directly (for example because it also reads it). |
 | `jitter` | bool or string | no | Sub-pixel jitter of the world for temporal anti-aliasing, §4.2. `true`, `false` (default) or the id of a `bool` option that turns it on. |
 | `block_groups` | array | no | Named groups of blocks whose id terrain shaders can read, §4.4. |
+| `entity_groups` | array | no | Named groups of entity and block entity types whose id entity shaders can read, §4.6. |
+| `hide` | array of strings | no | Game elements the pack replaces and the game should not draw: `"entity_shadows"` (the round shadow under mobs), `"clouds"`, `"weather"` (rain and snow). |
 
 Unknown fields are an error, so typos are caught.
 
@@ -144,6 +146,7 @@ Draws the world's opaque terrain (the solid and cutout layers: everything except
 |---|---|
 | `vertex` | Vertex shader path. Required; it decodes the game's vertex data with `<refract_terrain.glsl>` (§6.1). |
 | `fragment` | Fragment shader path. `outputs[i]` is `layout(location = i) out vec4`. |
+| `entities` | Optional `{ "vertex": ..., "fragment": ... }`: the entity program, §4.5. It draws entities, block entities and items in the world into the same outputs, after the terrain. |
 
 - At most one terrain pass per pack.
 - Outputs are pack resources with `scale` 1.0, never `scene_color`. They are cleared to 0 every frame, so a pixel no terrain covers reads as 0; write a non-zero alpha somewhere to tell terrain from the rest.
@@ -162,6 +165,7 @@ At most one shadow pass per pack. If nothing reads `shadow_depth`, the pass is s
 |---|---|
 | `vertex` | Vertex shader path. Required; it uses `<refract_terrain.glsl>` like a terrain pass (§6.1). |
 | `fragment` | Fragment shader path. Required; it writes no colour, only discards (alpha cutout). |
+| `entities` | Optional `{ "vertex": ..., "fragment": ... }`: an entity program (§4.5) for the models the camera sees this frame, so they cast shadows. |
 | `outputs` | Exactly `["shadow_depth"]`. |
 | `resolution` | Width and height of the map in texels, 256–8192, default 2048. A number or the id of an `int` option. |
 | `distance` | How far from the camera the map reaches, in blocks, 16–1024, default 128. A number or the id of an `int` or `float` option. |
@@ -177,7 +181,7 @@ How the map is built:
 - **Light steps:** the direction is quantised: the sun's and the moon's angles are rounded to multiples of `light_step` before the direction is computed. A map drawn from a slightly different direction every frame makes all shadow edges crawl and flicker as the sun moves; with steps, the map stays identical for a while and then jumps once. The sun moves about 0.3° per second, so the default 0.5° jumps every 1.7 seconds or so. `frame.shadowLightDirection` is the quantised direction (use it for lighting that should match the shadows); `frame.sunDirection` and `frame.moonDirection` stay exact.
 - **Chunk culling:** Refract picks the loaded chunk sections whose 16×16×16 bounds intersect that box, independently of what the camera sees, so sections behind the camera or out of view still cast their shadows. The game's occlusion culling is not used.
 - **Rasterisation:** no face culling (thin geometry casts shadows from both sides), depth test `LESS_OR_EQUAL`, depth written, no depth bias: bias belongs in the lookup (see below).
-- Only terrain is drawn: entities, block entities, particles, water and other translucent blocks cast no shadow yet.
+- Terrain is drawn, and with an `entities` program the models of §4.5 (only those the camera sees this frame: a mob just outside the view casts no shadow into it). Particles, water and other translucent blocks cast no shadow yet.
 - It works with the game's chunk renderer and with Sodium (§6.2). With any other chunk renderer, or a Sodium version Refract does not support, the map stays clear (everything lit) and a warning is logged once.
 
 Looking up the map. `frame.shadowViewMatrix` and `frame.shadowProjectionMatrix` take a camera-relative position (the `relative` of §7) to the shadow clip space; x and y map to the texture like screen positions (`uv = clip.xy * 0.5 + 0.5`), z is the depth to compare. With a comparison input, `texture()` on a `sampler2DShadow` returns 1 where the given depth is `<=` the stored one (lit) and 0 otherwise. With linear filtering, which is the default, the GPU blends the four nearest comparisons (2×2 PCF). Outside the map the sampler returns 1 (lit).
@@ -244,7 +248,7 @@ vec3 overlay = o.a > 0.0 ? srgbToLinear(o.rgb / o.a) * o.a : vec3(0.0);
 vec3 color = mine * (1.0 - o.a) + overlay;
 ```
 
-Where the gbuffer is empty there is no terrain: the pack draws its own sky there, or the game's from `sky_color`. Things the game drew are still lit by the game, not by the pack; later versions of the format give packs their own passes for them.
+Where the gbuffer is empty there is no terrain: the pack draws its own sky there, or the game's from `sky_color`. Things the game drew are still lit by the game, not by the pack. With an entity program (§4.5) the opaque models move from the overlay into the pack's gbuffer.
 
 Without world mode (no terrain pass) `scene_color` is the game's full image, and the pack works on top of it.
 
@@ -264,6 +268,27 @@ Every terrain face carries the id of the group its block belongs to: `1 + index`
 Every shader gets one constant per group, `const int block_<name> = <id>;`, so shaders compare with names rather than numbers: `if (v.blockId == block_foliage)`. A group's name must not make `block_<name>` clash with an option id.
 
 The ids are written into the chunk meshes when they are built. Loading a pack with different groups, or unloading it, rebuilds all chunks once.
+
+### 4.5 Entities
+
+With an `entities` program in the terrain pass, the pack also draws the opaque models of the frame: mobs, players, armour, armour stands, minecarts, block entities (chests, signs, beds, banners, heads...), items in item frames and on the ground, held items of mobs, blocks carried by entities. The game then skips them; they write the gbuffer and the game's depth like the terrain, so everything the game still draws is occluded by them.
+
+What stays with the game (drawn into the overlay, lit by the game): anything with blending (translucent parts, slime outer layer, armour trims and decals), enchantment glint, glowing parts (spider and enderman eyes), animated textures (charged creeper, wither armour), dissolving models, particles, text, name tags, leashes, the block outline, and items with glint. A pack can recognise game-drawn things in the overlay only by colour, so keep this list in mind.
+
+The entity program runs inside the terrain pass's render pass, with the same outputs, inputs (set 1) and depth. Its shaders use `<refract_entity.glsl>` (§6.3). Models carry the id of their entity or block entity type (§4.6); held and worn items get the id of the mob that holds them.
+
+Requires world mode (a terrain pass). In the shadow pass, an `entities` program draws the same models into `shadow_depth`.
+
+### 4.6 Entity groups
+
+```json
+"entity_groups": [
+  { "name": "glowing", "types": ["minecraft:blaze", "minecraft:magma_cube"] },
+  { "name": "storage", "types": ["minecraft:chest", "minecraft:barrel", "#minecraft:boat"] }
+]
+```
+
+Works like `block_groups` (§4.4): every vertex of a model carries `1 + index` of the first group containing its type, or 0. Entries are entity type ids, block entity type ids (`minecraft:chest`), or tags (`#namespace:path`, looked up among entity types and block entity types). Unknown ids are logged and ignored. Shaders get `const int entity_<name> = <id>;`. At most 65535 groups.
 
 ## 5. Options
 
@@ -304,8 +329,9 @@ const int tonemap_none = 2;
 - `#include "path/to/file.glsl"` is resolved relative to the pack root (quotes or angle brackets).
 - `#include <refract.glsl>` is built in and declares the frame uniforms (§7).
 - `#include <refract_terrain.glsl>` is built in and decodes terrain vertices (§6.1).
+- `#include <refract_entity.glsl>` is built in and decodes entity vertices (§6.3).
 - Each shader has `REFRACT_VERTEX_SHADER`, `REFRACT_FRAGMENT_SHADER` or `REFRACT_COMPUTE_SHADER` defined, so one file can serve several stages.
-- Options (§5) and block groups (§4.4) are declared before the first line; error line numbers still refer to the file as written.
+- Options (§5), block groups (§4.4) and entity groups (§4.6) are declared before the first line; error line numbers still refer to the file as written.
 
 ### Binding convention
 
@@ -315,6 +341,7 @@ const int tonemap_none = 2;
 | 1 | *i* | `inputs[i]`: `uniform sampler2D` | all |
 | 2 | *i* | `outputs[i]`: `uniform writeonly image2D` with a format qualifier (table in §3) | compute only |
 | 2 | 0–3 | terrain data, declared by `<refract_terrain.glsl>` (§6.1) | terrain and shadow passes |
+| 2 | 0–4 | entity data, declared by `<refract_entity.glsl>` (§6.3) | entity programs |
 
 Fullscreen outputs are `layout(location = i) out vec4` in the fragment shader.
 
@@ -425,6 +452,70 @@ When Sodium is installed, it builds and draws the chunks instead of the game. Re
 - `REFRACT_SODIUM` is defined, for the rare case where a pack wants to know.
 - While a pack with a terrain or shadow pass is active, Sodium's chunk vertices are 32 bytes instead of 20 (normal, tint, shade and block id are added for the pack), so chunk meshes take about 60% more video memory. Loading or unloading such a pack rebuilds all chunks once; until the rebuild has happened (usually the next frame), the terrain targets stay 0.
 - Sodium versions are checked at startup: Refract reads Sodium internals that are not an API. With a version it does not know, terrain and shadow passes draw nothing and a warning is logged, as with any other chunk renderer.
+
+### 6.3 Entity shaders
+
+`<refract_entity.glsl>` hides the game's model vertex formats. In the vertex shader of an entity program it provides:
+
+```glsl
+struct EntityVertex {
+    vec3  position;   // relative to the camera, world axes, in blocks
+    vec3  normal;     // world space, unit length; (0, 0, 0) for models without normals (blocks carried by entities)
+    vec4  color;      // vertex colour (tint, dyed leather, ...)
+    vec2  uv;         // coordinates in entityTexture
+    vec2  light;      // x: block light, y: sky light, 0..1
+    ivec2 overlay;    // texel of entityOverlayTexture (hurt flash, creeper flash)
+    int   entityId;   // entity group id (§4.6)
+};
+
+EntityVertex entityVertex();               // the current vertex
+vec4 entityClipPosition(vec3 position);    // the game's transform; use it for gl_Position
+```
+
+and in both stages:
+
+| Name | Meaning |
+|---|---|
+| `entityTexture` | `sampler2D`, the texture of the current draw (a mob skin, the item or block atlas...) with the game's sampler. |
+| `entityOverlayTexture`, `entityOverlayColor(ivec2)` | The game's overlay: red while a mob is hurt, white while a creeper is about to explode. Apply it like the game: `albedo.rgb = mix(o.rgb, albedo.rgb, o.a)`. |
+| `entityLightmap`, `entityLightmapColor(vec2 light)` | The game's lightmap, as for terrain. |
+| `entityAlphaCutout` | `float` specialization constant: 0 for solid models, the game's threshold (0.1, 0.5 for carried blocks) otherwise. Discard below it. |
+| `entityPass.projection`, `entityPass.modelView` | The pass's matrices, as `terrain.*` in §6.1 (shadow matrices in a shadow pass). |
+
+Many models are drawn without back-face culling (capes, wings, armour); use `gl_FrontFacing` to flip the normal of back faces. Models without normals give a zero normal: compute one from the surface, `normalize(cross(dFdx(p), dFdy(p)))` with the position passed from the vertex shader. A minimal gbuffer program:
+
+```glsl
+// entity.vert
+#version 460
+#include <refract.glsl>
+#include <refract_entity.glsl>
+layout(location = 0) out vec2 uv;
+layout(location = 1) out vec4 color;
+layout(location = 2) out vec3 normal;
+void main() {
+    EntityVertex v = entityVertex();
+    gl_Position = entityClipPosition(v.position);
+    uv = v.uv;
+    color = v.color;
+    normal = v.normal;
+}
+
+// entity.frag
+#version 460
+#include <refract.glsl>
+#include <refract_entity.glsl>
+layout(location = 0) in vec2 uv;
+layout(location = 1) in vec4 color;
+layout(location = 2) in vec3 normal;
+layout(location = 0) out vec4 outAlbedo;
+layout(location = 1) out vec4 outNormal;
+void main() {
+    vec4 albedo = texture(entityTexture, uv) * color;
+    if (albedo.a < entityAlphaCutout) discard;
+    outAlbedo = vec4(albedo.rgb, 1.0);
+    outNormal = vec4(gl_FrontFacing ? normal : -normal, 0.0);
+}
+```
 
 ## 7. Frame uniforms
 
