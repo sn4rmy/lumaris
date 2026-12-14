@@ -151,7 +151,7 @@ Draws the world's opaque terrain (the solid and cutout layers: everything except
 - It sees the same chunks the game drew this frame, with the same culling and the same (jittered) projection.
 - `inputs` are allowed (set 1, as usual).
 
-The terrain pass needs the game's own terrain renderer with multi-draw indirect (the default on Vulkan). When terrain is drawn some other way, for example by Sodium, the pass draws nothing: its outputs stay 0 and a warning is logged once. A pack can handle that like any pixel without terrain.
+The terrain pass works with the game's own terrain renderer and with Sodium (§6.2). With any other chunk renderer, or with a Sodium version Refract does not support, the pass draws nothing: its outputs stay 0 and a warning is logged once. A pack can handle that like any pixel without terrain.
 
 ### `shadow`
 
@@ -178,7 +178,7 @@ How the map is built:
 - **Chunk culling:** Refract picks the loaded chunk sections whose 16×16×16 bounds intersect that box, independently of what the camera sees, so sections behind the camera or out of view still cast their shadows. The game's occlusion culling is not used.
 - **Rasterisation:** no face culling (thin geometry casts shadows from both sides), depth test `LESS_OR_EQUAL`, depth written, no depth bias: bias belongs in the lookup (see below).
 - Only terrain is drawn: entities, block entities, particles, water and other translucent blocks cast no shadow yet.
-- Like the terrain pass, it needs the game's own chunk renderer. With Sodium the map stays clear (everything lit) and a warning is logged once.
+- It needs the game's own chunk renderer for now. With Sodium the map stays clear (everything lit).
 
 Looking up the map. `frame.shadowViewMatrix` and `frame.shadowProjectionMatrix` take a camera-relative position (the `relative` of §7) to the shadow clip space; x and y map to the texture like screen positions (`uv = clip.xy * 0.5 + 0.5`), z is the depth to compare. With a comparison input, `texture()` on a `sampler2DShadow` returns 1 where the given depth is `<=` the stored one (lit) and 0 otherwise. With linear filtering, which is the default, the GPU blends the four nearest comparisons (2×2 PCF). Outside the map the sampler returns 1 (lit).
 
@@ -242,7 +242,7 @@ The hand moves with the camera and is never jittered, so temporal passes should 
 ]
 ```
 
-Every terrain face carries the id of the group its block belongs to: `1 + index` in `block_groups`, or 0 if it is in no group. When a block is in several groups, the first one wins. Entries are block ids (`namespace:path`) or block tags (`#namespace:path`). Unknown block ids are logged and ignored, so a pack can list blocks from mods that may be missing.
+Every terrain face carries the id of the group its block belongs to: `1 + index` in `block_groups`, or 0 if it is in no group. At most 65535 groups. When a block is in several groups, the first one wins. Entries are block ids (`namespace:path`) or block tags (`#namespace:path`). Unknown block ids are logged and ignored, so a pack can list blocks from mods that may be missing.
 
 Every shader gets one constant per group, `const int block_<name> = <id>;`, so shaders compare with names rather than numbers: `if (v.blockId == block_foliage)`. A group's name must not make `block_<name>` clash with an option id.
 
@@ -399,6 +399,16 @@ void main() {
     outNormal = vec4(normal, 0.0);
 }
 ```
+
+### 6.2 With Sodium
+
+When Sodium is installed, it builds and draws the chunks instead of the game. Refract then draws the same sections from Sodium's meshes, and the pack's terrain shaders do not change: `<refract_terrain.glsl>` decodes Sodium's vertices into the same `TerrainVertex`, and `terrainClipPosition`, the atlas and lightmap helpers work the same. The differences a pack may notice:
+
+- `visibility` is always 1 (Sodium's chunk fade-in is not passed on yet).
+- `REFRACT_SODIUM` is defined, for the rare case where a pack wants to know.
+- While a pack with a terrain or shadow pass is active, Sodium's chunk vertices are 32 bytes instead of 20 (normal, tint, shade and block id are added for the pack), so chunk meshes take about 60% more video memory. Loading or unloading such a pack rebuilds all chunks once; until the rebuild has happened (usually the next frame), the terrain targets stay 0.
+- Sodium versions are checked at startup: Refract reads Sodium internals that are not an API. With a version it does not know, terrain and shadow passes draw nothing and a warning is logged, as with any other chunk renderer.
+- The shadow pass does not draw Sodium's terrain yet (planned).
 
 ## 7. Frame uniforms
 

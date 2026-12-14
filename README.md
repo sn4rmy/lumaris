@@ -14,7 +14,7 @@ Packs are written for Refract: GLSL 460 (Vulkan dialect) compiled to SPIR-V, des
 - Vulkan renderer (the default in 26.4). On the OpenGL fallback Refract stays inactive.
 - Client only
 
-Sodium: the game runs and post-processing works, but terrain passes draw nothing while Sodium renders the terrain (packs fall back to the game's image).
+Sodium 0.9.4: supported for terrain passes (the gbuffer is drawn from Sodium's chunk meshes). Shadow passes do not draw Sodium's terrain yet.
 
 ## Using a pack
 
