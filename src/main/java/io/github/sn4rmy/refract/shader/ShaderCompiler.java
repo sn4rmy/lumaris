@@ -7,6 +7,7 @@ import io.github.sn4rmy.refract.pack.PackSource;
 import java.nio.ByteBuffer;
 import java.util.List;
 import java.util.Locale;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.util.shaderc.ShadercIncludeResolve;
 import org.lwjgl.util.shaderc.ShadercIncludeResult;
@@ -173,7 +174,7 @@ public final class ShaderCompiler {
 			""".formatted(faceTexels, bakedFaceTexels, bakedCornerTexels);
 	}
 
-	static final String FULLSCREEN_VERTEX = """
+	public static final String FULLSCREEN_VERTEX = """
 		#version 460
 		layout(location = 0) out vec2 uv;
 		void main() {
@@ -183,7 +184,7 @@ public final class ShaderCompiler {
 		}
 		""";
 
-	private final PackSource source;
+	private final @Nullable PackSource source;
 	private final String optionPreamble;
 	private final String terrainHeader;
 
@@ -197,6 +198,17 @@ public final class ShaderCompiler {
 	public ByteBuffer compile(String path, Stage stage) throws PackError {
 		String text = path.equals(BUILTIN_FULLSCREEN_VERTEX) ? FULLSCREEN_VERTEX : this.source.read(path);
 		return compileSource(path, injectPreamble(path, text, stage), stage);
+	}
+
+	/** Compiles one of Refract's own shaders: no pack options or includes. Free the result with MemoryUtil. */
+	public static ByteBuffer compileInternal(String name, String text, Stage stage) throws PackError {
+		return new ShaderCompiler(null, "", "").compileSource(name, text, stage);
+	}
+
+	private ShaderCompiler(@Nullable PackSource source, String optionPreamble, String terrainHeader) {
+		this.source = source;
+		this.optionPreamble = optionPreamble;
+		this.terrainHeader = terrainHeader;
 	}
 
 	private String injectPreamble(String path, String text, Stage stage) throws PackError {

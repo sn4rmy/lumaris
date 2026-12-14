@@ -153,7 +153,7 @@ public final class RenderGraph {
 	}
 
 	private static boolean isBuiltIn(String name) {
-		return name.equals(PackDefinition.SCENE_COLOR) || name.equals(PackDefinition.SCENE_DEPTH);
+		return PackDefinition.isGameResource(name);
 	}
 
 	private static void addEdge(List<List<Integer>> next, int[] incoming, int from, int to) {

@@ -89,7 +89,8 @@ Compute passes can only write the "storage" formats: the game's Vulkan device do
 | Name | Contents | Read | Write |
 |---|---|---|---|
 | `scene_color` | The rendered world, including the hand and vanilla post effects; GUI not yet drawn. `rgba8`, sRGB-encoded values in a UNORM texture (sample → you get the sRGB value; decode yourself). | yes | fullscreen passes only, and only if the pass does not also read it |
-| `scene_depth` | Depth of the world and hand, `D32_FLOAT`. **Reverse-Z**: 1.0 at the near plane, 0.0 at the far plane / sky. Always sampled with nearest filtering. | yes | no |
+| `scene_depth` | Depth of the world and hand, `D32_FLOAT`. **Reverse-Z**: 1.0 at the near plane, 0.0 at the far plane / sky. Always sampled with nearest filtering. Where the hand is, it holds the hand's depth, which is in the hand's own projection (see `hand_depth`) and does not give a world position. | yes | no |
+| `hand_depth` | Depth of the first-person hand and held items alone, `D32_FLOAT`, reverse-Z, **0 where there is no hand**. Use it as a hand mask: `texelFetch(handDepth, pixel, 0).r > 0.0`. The values are in the hand's projection (its own field of view), not comparable with world depth. Always sampled with nearest filtering. | yes | no |
 | `shadow_depth` | The shadow map, `D32_FLOAT`, square, written by the pack's shadow pass (§4, `shadow`). **Not** reverse-Z: 0.0 nearest to the light, cleared to 1.0. Exists only when the pack has a shadow pass. Sampled with nearest filtering, or through a comparison sampler with `"compare": true`. | yes | shadow pass only |
 
 ### 3.1 History
@@ -143,7 +144,8 @@ Draws the world's opaque terrain (the solid and cutout layers: everything except
 
 - At most one terrain pass per pack.
 - Outputs are pack resources with `scale` 1.0, never `scene_color`. They are cleared to 0 every frame, so a pixel no terrain covers reads as 0; write a non-zero alpha somewhere to tell terrain from the rest.
-- The terrain is depth-tested against `scene_depth` without writing it, so it appears only where it is visible in the game's image: entities, the hand, water and particles in front of it keep their pixels free. The pass cannot sample `scene_depth` itself; later passes can.
+- The terrain is depth-tested against `scene_depth` without writing it, so it appears only where it is visible in the game's image: entities, water and particles in front of it keep their pixels free. The pass cannot sample `scene_depth` itself; later passes can.
+- Where the hand is (`hand_depth > 0`), the outputs stay 0 as well, even when a block is closer to the eye than the hand model (standing against a wall). The game draws the hand on top of everything, so the hand always wins.
 - It sees the same chunks the game drew this frame, with the same culling and the same (jittered) projection.
 - `inputs` are allowed (set 1, as usual).
 
@@ -223,7 +225,9 @@ Without a pass that accumulates frames, jitter makes the image shake. Tie it to 
 
 ### 4.3 Terrain and the game's image
 
-`scene_color` still contains the game's own rendering of the terrain. A deferred pack replaces it where its gbuffer has terrain and keeps `scene_color` elsewhere (sky, entities, water, particles); see `examples/basic/shaders/lighting.frag`.
+`scene_color` still contains the game's own rendering of the terrain. A deferred pack replaces it where its gbuffer has terrain and keeps `scene_color` elsewhere (sky, entities, water, particles, the hand); see `examples/basic/shaders/lighting.frag`.
+
+The hand moves with the camera and is never jittered, so temporal passes should not reproject it: use the current colour where `hand_depth > 0`, leave hand pixels out of neighbourhood clamping, and mark them in the history (for example in alpha) so that the world does not pull the hand's old colour out of the history when the hand moves. The example pack's `taa.frag` does all three.
 
 ### 4.4 Block groups
 

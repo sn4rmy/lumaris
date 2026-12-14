@@ -28,7 +28,14 @@ public record PackDefinition(
 	public static final String SCENE_DEPTH = "scene_depth";
 	/** Depth written by the shadow pass (§4.5). Not a declared resource: it exists when the pack has a shadow pass. */
 	public static final String SHADOW_DEPTH = "shadow_depth";
+	/** Depth of the first-person hand alone, before the game merges it into scene_depth; 0 where there is no hand. */
+	public static final String HAND_DEPTH = "hand_depth";
 	public static final String PREV_PREFIX = "prev:";
+
+	/** Built-in resources the game provides: readable by every pass, never written by the pack. */
+	public static boolean isGameResource(String name) {
+		return name.equals(SCENE_COLOR) || name.equals(SCENE_DEPTH) || name.equals(HAND_DEPTH);
+	}
 
 	public enum OptionType { BOOL, INT, FLOAT, ENUM }
 

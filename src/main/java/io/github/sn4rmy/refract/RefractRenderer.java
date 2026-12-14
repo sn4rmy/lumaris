@@ -3,6 +3,7 @@ package io.github.sn4rmy.refract;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder;
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
+import io.github.sn4rmy.refract.mixin.GameRendererAccessor;
 import io.github.sn4rmy.refract.pack.PackCatalog;
 import io.github.sn4rmy.refract.pack.PackDefinition;
 import io.github.sn4rmy.refract.pack.PackError;
@@ -232,7 +233,7 @@ public final class RefractRenderer {
 		VulkanCommandEncoder encoder = VkBridge.encoder(device);
 		VkCommandBuffer cmd = encoder.allocateAndBeginTransientCommandBuffer();
 		try {
-			active.record(cmd, scene, frame);
+			active.record(cmd, scene, ((GameRendererAccessor) mc.gameRenderer).refract$hud3DTarget(), frame);
 			VkBridge.check(vkEndCommandBuffer(cmd), "vkEndCommandBuffer");
 		} catch (RuntimeException e) {
 			// the command buffer is never submitted; its pool is reset by the game two frames later

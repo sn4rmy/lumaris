@@ -78,6 +78,9 @@ public final class PackRuntime {
 	private int screenHeight = -1;
 	private @Nullable GpuTextureView boundSceneColor;
 	private @Nullable GpuTextureView boundSceneDepth;
+	private @Nullable GpuTextureView boundHandDepth;
+	/** The terrain pass's view of hand_depth, for clearing its targets under the hand. */
+	private long handSet;
 	private boolean needsInit;
 	private boolean hasHistory;
 	/** Which image of each history pair is "current" this frame. */
@@ -87,6 +90,7 @@ public final class PackRuntime {
 	private final Barriers.State uniformSync = new Barriers.State();
 	private final Barriers.State sceneColorSync = new Barriers.State();
 	private final Barriers.State sceneDepthSync = new Barriers.State();
+	private final Barriers.State handDepthSync = new Barriers.State();
 	private boolean loggedSchedule;
 
 	private static final class PassObjects {
@@ -214,6 +218,10 @@ public final class PackRuntime {
 					objects.renderPass = createRenderPass(pass, sceneFormat);
 					createFullscreenPipeline(objects, compiler);
 				}
+			}
+			if (this.terrain != null) {
+				setCount++;
+				samplerCount++;
 			}
 			this.descriptorPool = createDescriptorPool(setCount, samplerCount, storageCount);
 			ok = true;
@@ -508,10 +516,11 @@ public final class PackRuntime {
 	}
 
 	/** (Re)creates the screen-sized resources when the window size or the game's main target changed. */
-	private void ensureSized(RenderTarget scene) {
+	private void ensureSized(RenderTarget scene, RenderTarget hand) {
 		GpuTextureView sceneColor = scene.getColorTextureView();
 		GpuTextureView sceneDepth = scene.getDepthTextureView();
-		if (sceneColor == this.boundSceneColor && sceneDepth == this.boundSceneDepth
+		GpuTextureView handDepth = hand.getDepthTextureView();
+		if (sceneColor == this.boundSceneColor && sceneDepth == this.boundSceneDepth && handDepth == this.boundHandDepth
 			&& scene.width == this.screenWidth && scene.height == this.screenHeight) {
 			return;
 		}
@@ -522,6 +531,7 @@ public final class PackRuntime {
 		this.images.clear();
 		this.boundSceneColor = null;
 		this.boundSceneDepth = null;
+		this.boundHandDepth = null;
 		this.hasHistory = false;
 
 		int w = scene.width;
@@ -552,6 +562,8 @@ public final class PackRuntime {
 
 		long sceneColorView = ((VulkanGpuTextureView) sceneColor).vkImageView();
 		long sceneDepthView = ((VulkanGpuTextureView) sceneDepth).vkImageView();
+		long handDepthView = ((VulkanGpuTextureView) handDepth).vkImageView();
+		this.handDepthView = handDepthView;
 		VkBridge.check(vkResetDescriptorPool(this.vk, this.descriptorPool, 0), "vkResetDescriptorPool");
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			this.frameSet = allocateSet(stack, this.frameSetLayout);
@@ -559,6 +571,13 @@ public final class PackRuntime {
 			VkWriteDescriptorSet.Buffer write = VkWriteDescriptorSet.calloc(1, stack);
 			write.get(0).sType$Default().dstSet(this.frameSet).dstBinding(0).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(1).pBufferInfo(bufferInfo);
 			vkUpdateDescriptorSets(this.vk, write, null);
+			if (this.terrain != null) {
+				this.handSet = allocateSet(stack, this.terrain.handSetLayout);
+				VkWriteDescriptorSet.Buffer handWrite = VkWriteDescriptorSet.calloc(1, stack);
+				handWrite.get(0).sType$Default().dstSet(this.handSet).dstBinding(0).descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(1)
+					.pImageInfo(VkDescriptorImageInfo.calloc(1, stack).sampler(this.samplerNearest).imageView(handDepthView).imageLayout(VK_IMAGE_LAYOUT_GENERAL));
+				vkUpdateDescriptorSets(this.vk, handWrite, null);
+			}
 		}
 
 		for (PassObjects p : this.passes) {
@@ -574,11 +593,14 @@ public final class PackRuntime {
 		this.screenHeight = h;
 		this.boundSceneColor = sceneColor;
 		this.boundSceneDepth = sceneDepth;
+		this.boundHandDepth = handDepth;
 		this.needsInit = true;
 		this.parity = 0;
 	}
 
 	/** The image a pass sees under {@code name} in a frame of the given parity ({@code prev:x} is the other image of x's pair). */
+	private long handDepthView;
+
 	private GpuImage image(String name, int parity) {
 		boolean previous = name.startsWith(PackDefinition.PREV_PREFIX);
 		GpuImage[] pair = this.images.get(previous ? name.substring(PackDefinition.PREV_PREFIX.length()) : name);
@@ -597,6 +619,7 @@ public final class PackRuntime {
 					long view = switch (input.resource()) {
 						case PackDefinition.SCENE_COLOR -> sceneColorView;
 						case PackDefinition.SCENE_DEPTH -> sceneDepthView;
+						case PackDefinition.HAND_DEPTH -> this.handDepthView;
 						default -> image(input.resource(), parity).view;
 					};
 					long sampler = input.compare() ? this.samplerShadow : input.nearest() ? this.samplerNearest : this.samplerLinear;
@@ -662,13 +685,14 @@ public final class PackRuntime {
 		return switch (name) {
 			case PackDefinition.SCENE_COLOR -> this.sceneColorSync;
 			case PackDefinition.SCENE_DEPTH -> this.sceneDepthSync;
+			case PackDefinition.HAND_DEPTH -> this.handDepthSync;
 			default -> image(name, parity).sync;
 		};
 	}
 
 	/** Records the whole pack into {@code cmd}. */
-	public void record(VkCommandBuffer cmd, RenderTarget scene, FrameData frame) {
-		ensureSized(scene);
+	public void record(VkCommandBuffer cmd, RenderTarget scene, RenderTarget hand, FrameData frame) {
+		ensureSized(scene, hand);
 		long sceneColorImage = ((VulkanGpuTexture) scene.getColorTexture()).vkImage();
 		int parity = this.parity;
 
@@ -683,6 +707,7 @@ public final class PackRuntime {
 			this.uniformSync.reset();
 			this.sceneColorSync.reset();
 			this.sceneDepthSync.reset();
+			this.handDepthSync.reset();
 			for (GpuImage[] pair : this.images.values()) {
 				for (GpuImage image : pair) {
 					image.sync.reset();
@@ -823,7 +848,9 @@ public final class PackRuntime {
 		vkCmdSetScissor(cmd, 0, scissor);
 		vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p.pipelineLayout, 0, stack.longs(this.frameSet, p.inputSet[parity]), null);
 		if (terrainPass && this.terrain != null) {
-			this.terrain.drawCaptured(cmd, stack, p.pipelineLayout, this.samplerLinear);
+			if (this.terrain.drawCaptured(cmd, stack, p.pipelineLayout, this.samplerLinear)) {
+				this.terrain.drawHandCutout(cmd, stack, this.handSet);
+			}
 		} else if (shadowPass) {
 			if (this.shadow != null && preparedShadow != null) {
 				this.shadow.drawShadow(cmd, stack, p.pipelineLayout, this.samplerLinear, preparedShadow);

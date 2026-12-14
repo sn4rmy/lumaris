@@ -229,7 +229,7 @@ public final class PackParser {
 			Json.Value nameValue = required(o, "name");
 			String name = string(nameValue, "name");
 			checkName(nameValue, name, "resource name");
-			if (name.equals(PackDefinition.SCENE_COLOR) || name.equals(PackDefinition.SCENE_DEPTH) || name.equals(PackDefinition.SHADOW_DEPTH)) {
+			if (PackDefinition.isGameResource(name) || name.equals(PackDefinition.SHADOW_DEPTH)) {
 				throw err(nameValue, "'" + name + "' is a built-in resource and cannot be declared");
 			}
 			if (!names.add(name)) {
@@ -322,8 +322,7 @@ public final class PackParser {
 				for (Json.Value in : array(o.fields().get("inputs"), "inputs").items()) {
 					Input input = parseInput(in);
 					String base = input.baseName();
-					boolean builtIn = base.equals(PackDefinition.SCENE_COLOR) || base.equals(PackDefinition.SCENE_DEPTH)
-						|| base.equals(PackDefinition.SHADOW_DEPTH);
+					boolean builtIn = PackDefinition.isGameResource(base) || base.equals(PackDefinition.SHADOW_DEPTH);
 					if (input.isPrevious()) {
 						Resource r = resourceNames.contains(base) ? find(resources, base) : null;
 						if (r == null) {
@@ -344,6 +343,9 @@ public final class PackParser {
 						}
 						input = new Input(input.resource(), true, false);
 					}
+					if (base.equals(PackDefinition.HAND_DEPTH)) {
+						input = new Input(input.resource(), true, false);
+					}
 					if (input.compare() && !input.resource().equals(PackDefinition.SHADOW_DEPTH)) {
 						throw err(in, "pass '" + name + "': \"compare\" is only allowed for shadow_depth");
 					}
@@ -362,8 +364,8 @@ public final class PackParser {
 				if (outName.startsWith(PackDefinition.PREV_PREFIX)) {
 					throw err(out, "pass '" + name + "': cannot write history '" + outName + "'");
 				}
-				if (outName.equals(PackDefinition.SCENE_DEPTH)) {
-					throw err(out, "pass '" + name + "': scene_depth is read-only");
+				if (outName.equals(PackDefinition.SCENE_DEPTH) || outName.equals(PackDefinition.HAND_DEPTH)) {
+					throw err(out, "pass '" + name + "': " + outName + " is read-only");
 				}
 				if (type == PassType.SHADOW || outName.equals(PackDefinition.SHADOW_DEPTH)) {
 					if (type != PassType.SHADOW) {
