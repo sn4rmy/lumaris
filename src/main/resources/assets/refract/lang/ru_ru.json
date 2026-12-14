@@ -1,6 +1,7 @@
 {
 	"key.category.refract.main": "Refract",
 	"key.refract.reload": "Перезагрузить шейдерпак",
+	"key.refract.profiler": "Оверлей времени GPU",
 	"refract.video.header": "Шейдерпаки",
 	"refract.video.button": "Шейдерпак: %s",
 	"refract.packs.title": "Шейдерпаки",

@@ -12,7 +12,8 @@
 		"VideoSettingsScreenMixin",
 		"SectionBufferBuilderMixin",
 		"SectionCompilerMixin",
-		"VulkanGpuSamplerAccessor"
+		"VulkanGpuSamplerAccessor",
+		"VulkanQueryPoolAccessor"
 	],
 	"injectors": {
 		"defaultRequire": 1

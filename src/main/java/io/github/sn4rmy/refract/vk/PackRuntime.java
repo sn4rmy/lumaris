@@ -8,6 +8,7 @@ import com.mojang.renderpearl.backend.vulkan.VulkanGpuTexture;
 import com.mojang.renderpearl.backend.vulkan.VulkanGpuTextureView;
 import io.github.sn4rmy.refract.RefractClient;
 import io.github.sn4rmy.refract.pack.PackDefinition;
+import io.github.sn4rmy.refract.perf.GpuProfiler;
 import io.github.sn4rmy.refract.pack.PackDefinition.Input;
 import io.github.sn4rmy.refract.pack.PackDefinition.Pass;
 import io.github.sn4rmy.refract.pack.PackDefinition.PassType;
@@ -708,6 +709,7 @@ public final class PackRuntime {
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			// waits for the game's rendering of this frame and for our own work of the previous frames
 			VkBridge.fullBarrier(cmd);
+			GpuProfiler.mark(cmd, GpuProfiler.PACK);
 			frame.historyValid = !this.needsInit;
 			if (this.needsInit) {
 				initImages(cmd, stack);
@@ -785,6 +787,7 @@ public final class PackRuntime {
 				}
 				this.barriers.flush(cmd, stack);
 				recordPass(cmd, stack, p, parity, frame);
+				GpuProfiler.mark(cmd, GpuProfiler.PASS_PREFIX + p.def.name());
 			}
 
 			String finalName = this.pack.finalResource();
@@ -803,6 +806,7 @@ public final class PackRuntime {
 					sameSize ? VK_FILTER_NEAREST : VK_FILTER_LINEAR);
 			}
 
+			GpuProfiler.mark(cmd, GpuProfiler.PACK_END);
 			// hands scene_color back to the game for the GUI
 			VkBridge.fullBarrier(cmd);
 		}

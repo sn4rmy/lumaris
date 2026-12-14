@@ -26,6 +26,8 @@ The active pack is chosen in the game: **Options → Video Settings → Shader P
 
 Press **F6** (rebindable, category *Refract*) to reload the config and the active pack from disk.
 
+Press **F7** (rebindable) to show the timings overlay: FPS, frame time on the CPU, and GPU times from timestamp queries, averaged over half a second: the whole frame, the game's part (world and hand, and its opaque terrain inside that), the pack in total and each of its passes, and the GUI. Pass times are measured from the end of the previous pass, so passes the GPU runs side by side share their time.
+
 ## 2. `pack.json`
 
 ```json

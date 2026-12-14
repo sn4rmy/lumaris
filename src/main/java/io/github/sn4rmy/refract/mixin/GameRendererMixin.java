@@ -5,6 +5,7 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import io.github.sn4rmy.refract.RefractRenderer;
+import io.github.sn4rmy.refract.perf.GpuProfiler;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.ProjectionMatrixBuffer;
 import org.joml.Matrix4f;
@@ -31,6 +32,16 @@ abstract class GameRendererMixin {
 	@ModifyExpressionValue(method = "renderLevel", at = @At(value = "INVOKE", target = "Ljava/util/List;isEmpty()Z"))
 	private boolean refract$keepSceneDepth(boolean noPostEffects) {
 		return noPostEffects && !RefractRenderer.isActive();
+	}
+
+	@Inject(method = "render", at = @At("HEAD"))
+	private void refract$frameStart(CallbackInfo ci) {
+		GpuProfiler.beginFrame();
+	}
+
+	@Inject(method = "render", at = @At("RETURN"))
+	private void refract$frameEnd(CallbackInfo ci) {
+		GpuProfiler.endFrame();
 	}
 
 	@Inject(method = "render", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/GameRenderer;applyPostEffects()V", shift = At.Shift.AFTER))
