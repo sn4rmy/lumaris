@@ -21,6 +21,9 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - `<refract_terrain.glsl>`: decoded terrain vertices (position, normal, tint, shade/AO, uv, light, block id), atlas and lightmap.
 - `block_groups` in pack.json: block ids and tags mapped to ids that terrain shaders read, as `block_<name>` constants.
 - `REFRACT_VERTEX_SHADER` / `REFRACT_FRAGMENT_SHADER` / `REFRACT_COMPUTE_SHADER` defines.
+- `shadow` pass: the opaque terrain drawn from the sun (or the moon at night) into the built-in `shadow_depth`, with its own chunk culling against the shadow box. Resolution and distance can be set by options.
+- `"compare": true` on a `shadow_depth` input: depth comparison sampler (`sampler2DShadow`, hardware 2x2 PCF).
+- Shadow uniforms: `shadowViewMatrix`, `shadowProjectionMatrix`, `shadowLightDirection`, `shadowMapSize`, `shadowDistance`.
 
 ### Changed
 - Format version 0: passes no longer run in listed order; a resource can have only one writer per frame. The `_pad0` uniform became `historyValid`.

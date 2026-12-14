@@ -90,6 +90,7 @@ Compute passes can only write the "storage" formats: the game's Vulkan device do
 |---|---|---|---|
 | `scene_color` | The rendered world, including the hand and vanilla post effects; GUI not yet drawn. `rgba8`, sRGB-encoded values in a UNORM texture (sample → you get the sRGB value; decode yourself). | yes | fullscreen passes only, and only if the pass does not also read it |
 | `scene_depth` | Depth of the world and hand, `D32_FLOAT`. **Reverse-Z**: 1.0 at the near plane, 0.0 at the far plane / sky. Always sampled with nearest filtering. | yes | no |
+| `shadow_depth` | The shadow map, `D32_FLOAT`, square, written by the pack's shadow pass (§4, `shadow`). **Not** reverse-Z: 0.0 nearest to the light, cleared to 1.0. Exists only when the pack has a shadow pass. Sampled with nearest filtering, or through a comparison sampler with `"compare": true`. | yes | shadow pass only |
 
 ### 3.1 History
 
@@ -108,9 +109,9 @@ Common fields:
 | Field | Type | Meaning |
 |---|---|---|
 | `name` | string | Unique, used in error messages. |
-| `type` | string | `"fullscreen"`, `"compute"` or `"terrain"`. |
-| `inputs` | array | Resources to sample. Each entry is a name (`"bloom_0"`, `"prev:taa"`, `"scene_depth"`) or an object `{ "resource": "bloom_0", "filter": "nearest" }`. `filter` is `"linear"` (default) or `"nearest"`; addressing is always clamp-to-edge. |
-| `outputs` | array of names | Resources written by the pass. At least one. Built-in `scene_depth` and `prev:` names are not allowed. |
+| `type` | string | `"fullscreen"`, `"compute"`, `"terrain"` or `"shadow"`. |
+| `inputs` | array | Resources to sample. Each entry is a name (`"bloom_0"`, `"prev:taa"`, `"scene_depth"`) or an object `{ "resource": "bloom_0", "filter": "nearest" }`. `filter` is `"linear"` (default) or `"nearest"`; addressing is always clamp-to-edge. `"compare": true` (only for `shadow_depth`) binds a depth comparison sampler (see `shadow` below). |
+| `outputs` | array of names | Resources written by the pass. At least one. Built-in `scene_depth` and `prev:` names are not allowed; `shadow_depth` only for the shadow pass. |
 
 A pass may not list the same resource as both input and output.
 
@@ -147,6 +148,51 @@ Draws the world's opaque terrain (the solid and cutout layers: everything except
 - `inputs` are allowed (set 1, as usual).
 
 The terrain pass needs the game's own terrain renderer with multi-draw indirect (the default on Vulkan). When terrain is drawn some other way, for example by Sodium, the pass draws nothing: its outputs stay 0 and a warning is logged once. A pack can handle that like any pixel without terrain.
+
+### `shadow`
+
+Draws the opaque terrain (solid and cutout layers) from the point of view of the light into `shadow_depth`: a shadow map for the sun by day and the moon by night.
+At most one shadow pass per pack. If nothing reads `shadow_depth`, the pass is skipped like any unused pass.
+
+| Field | Meaning |
+|---|---|
+| `vertex` | Vertex shader path. Required; it uses `<refract_terrain.glsl>` like a terrain pass (§6.1). |
+| `fragment` | Fragment shader path. Required; it writes no colour, only discards (alpha cutout). |
+| `outputs` | Exactly `["shadow_depth"]`. |
+| `resolution` | Width and height of the map in texels, 256–8192, default 2048. A number or the id of an `int` option. |
+| `distance` | How far from the camera the map reaches, in blocks, 16–1024, default 128. A number or the id of an `int` or `float` option. |
+| `inputs` | Allowed (set 1), like any pass. |
+
+Option values outside the ranges are clamped when the pack loads; the resolution is also limited by the GPU. Changing either option needs a reload (F6), like any option.
+
+How the map is built:
+
+- **Projection:** orthographic, looking along `frame.shadowLightDirection` (§7). It covers a square of `2 × distance` blocks around the camera, and reaches from `distance` behind the camera to `distance + 256` blocks towards the light, so tall casters above the covered area are included.
+- **Texel snapping:** the square moves with the camera in steps of whole texels, so shadow edges do not shimmer while walking. (They still move slowly with the sun.)
+- **Chunk culling:** Refract picks the loaded chunk sections whose 16×16×16 bounds intersect that box, independently of what the camera sees, so sections behind the camera or out of view still cast their shadows. The game's occlusion culling is not used.
+- **Rasterisation:** no face culling (thin geometry casts shadows from both sides), depth test `LESS_OR_EQUAL`, depth written, no depth bias: bias belongs in the lookup (see below).
+- Only terrain is drawn: entities, block entities, particles, water and other translucent blocks cast no shadow yet.
+- Like the terrain pass, it needs the game's own chunk renderer. With Sodium the map stays clear (everything lit) and a warning is logged once.
+
+Looking up the map. `frame.shadowViewMatrix` and `frame.shadowProjectionMatrix` take a camera-relative position (the `relative` of §7) to the shadow clip space; x and y map to the texture like screen positions (`uv = clip.xy * 0.5 + 0.5`), z is the depth to compare. With a comparison input, `texture()` on a `sampler2DShadow` returns 1 where the given depth is `<=` the stored one (lit) and 0 otherwise. With linear filtering, which is the default, the GPU blends the four nearest comparisons (2×2 PCF). Outside the map the sampler returns 1 (lit).
+
+```glsl
+layout(set = 1, binding = 5) uniform sampler2DShadow shadowMap;   // { "resource": "shadow_depth", "compare": true }
+
+float sunShadow(vec3 relative, vec3 normal) {
+    float texelBlocks = 2.0 * frame.shadowDistance * frame.shadowMapSize.z;
+    vec3 p = relative + normal * texelBlocks * 1.5;                 // normal offset against self-shadowing ("acne")
+    vec3 s = (frame.shadowProjectionMatrix * frame.shadowViewMatrix * vec4(p, 1.0)).xyz;
+    vec2 uv = s.xy * 0.5 + 0.5;
+    float lit = 0.0;
+    for (int y = 0; y < 4; y++)                                       // 4x4 taps of 2x2 PCF
+        for (int x = 0; x < 4; x++)
+            lit += texture(shadowMap, vec3(uv + (vec2(x, y) - 1.5) * frame.shadowMapSize.zw, s.z - 0.0005));
+    return lit / 16.0;
+}
+```
+
+In the shadow pass, `terrain.projection` and `terrain.modelView` hold the shadow matrices, so `terrainClipPosition()` gives the shadow clip position and a pack can share code with its terrain shaders. `TerrainVertex.visibility` is always 1 there.
 
 ### 4.1 Execution order
 
@@ -240,7 +286,7 @@ const int tonemap_none = 2;
 | 0 | 0 | `RefractFrame` uniform block (§7) | all |
 | 1 | *i* | `inputs[i]`: `uniform sampler2D` | all |
 | 2 | *i* | `outputs[i]`: `uniform writeonly image2D` with a format qualifier (table in §3) | compute only |
-| 2 | 0–3 | terrain data, declared by `<refract_terrain.glsl>` (§6.1) | terrain only |
+| 2 | 0–3 | terrain data, declared by `<refract_terrain.glsl>` (§6.1) | terrain and shadow passes |
 
 Fullscreen outputs are `layout(location = i) out vec4` in the fragment shader.
 
@@ -280,7 +326,7 @@ void main() {
 
 ### 6.1 Terrain shaders
 
-`<refract_terrain.glsl>` hides the game's vertex format, which can change between game versions. In the vertex shader of a terrain pass it provides:
+`<refract_terrain.glsl>` hides the game's vertex format, which can change between game versions. In the vertex shader of a terrain or shadow pass it provides:
 
 ```glsl
 struct TerrainVertex {
@@ -306,7 +352,7 @@ and in both stages:
 | `terrainSampleAtlas(vec2 uv)` | Fragment shader only. Samples the atlas the way the game shows blocks: texels stay sharp up close, only their borders are smoothed. Plain `texture(terrainAtlas, uv)` is bilinear and blurs magnified blocks. |
 | `terrainLightmap` | `sampler2D`, the game's lightmap; `terrainLightmapColor(vec2 light)` looks it up. |
 | `terrainAlphaCutout` | `float` specialization constant: 0 when drawing the solid layer, the game's threshold (0.5) for the cutout layer. Discard below it. |
-| `terrain.projection`, `terrain.modelView` | The matrices the game draws terrain with this frame (projection jittered when `jitter` is on). |
+| `terrain.projection`, `terrain.modelView` | The matrices the game draws terrain with this frame (projection jittered when `jitter` is on). In a shadow pass: the shadow matrices (§4, `shadow`). |
 
 `gl_Position` must come from `terrainClipPosition(v.position)` unchanged; the terrain is depth-tested against the game's depth and any other transform makes it disappear or flicker. Vertex outputs and fragment inputs are up to the pack. A minimal gbuffer:
 
@@ -370,6 +416,11 @@ layout(set = 0, binding = 0, std140) uniform RefractFrame {
     float nearPlane;
     float farPlane;
     int   historyValid;            // 0 when prev: resources were just (re)created and hold zeros, 1 otherwise
+    mat4  shadowViewMatrix;        // camera-relative position -> shadow view (§4, shadow pass); identity without a shadow pass
+    mat4  shadowProjectionMatrix;  // shadow view -> shadow clip: orthographic, z in [0, 1], 0 nearest to the light
+    vec4  shadowLightDirection;    // xyz: unit vector towards the light that casts shadows: the sun, or the moon while the sun is below the horizon
+    vec4  shadowMapSize;           // resolution, resolution, 1/resolution, 1/resolution; 0 without a shadow pass
+    float shadowDistance;          // reach of the shadow map in blocks (half the side of the covered square)
 } frame;
 ```
 
