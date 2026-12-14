@@ -17,6 +17,10 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - Synchronisation between passes derived from their inputs and outputs instead of a full barrier after every pass.
 - History resources are ping-pong pairs (no copy per frame); `frame.historyValid` tells when `prev:` is empty.
 - `jitter` in pack.json: sub-pixel jitter of the world projection for temporal anti-aliasing; `frame.jitter` and `frame.cameraMotion` uniforms.
+- `terrain` passes: the opaque terrain redrawn with pack shaders into several targets at once (gbuffer), depth-tested against the game's depth.
+- `<refract_terrain.glsl>`: decoded terrain vertices (position, normal, tint, shade/AO, uv, light, block id), atlas and lightmap.
+- `block_groups` in pack.json: block ids and tags mapped to ids that terrain shaders read, as `block_<name>` constants.
+- `REFRACT_VERTEX_SHADER` / `REFRACT_FRAGMENT_SHADER` / `REFRACT_COMPUTE_SHADER` defines.
 
 ### Changed
 - Format version 0: passes no longer run in listed order; a resource can have only one writer per frame. The `_pad0` uniform became `historyValid`.

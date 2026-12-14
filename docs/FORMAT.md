@@ -51,6 +51,7 @@ Press **F6** (rebindable, category *Refract*) to reload the config and the activ
 | `passes` | array | yes | Passes, §4. The order in which they run is derived from their inputs and outputs (§4.1). |
 | `final` | string | no | A resource whose contents are copied into `scene_color` after all passes. Use it when the last pass cannot write `scene_color` directly (for example because it also reads it). |
 | `jitter` | bool or string | no | Sub-pixel jitter of the world for temporal anti-aliasing, §4.2. `true`, `false` (default) or the id of a `bool` option that turns it on. |
+| `block_groups` | array | no | Named groups of blocks whose id terrain shaders can read, §4.4. |
 
 Unknown fields are an error, so typos are caught.
 
@@ -107,7 +108,7 @@ Common fields:
 | Field | Type | Meaning |
 |---|---|---|
 | `name` | string | Unique, used in error messages. |
-| `type` | string | `"fullscreen"` or `"compute"`. |
+| `type` | string | `"fullscreen"`, `"compute"` or `"terrain"`. |
 | `inputs` | array | Resources to sample. Each entry is a name (`"bloom_0"`, `"prev:taa"`, `"scene_depth"`) or an object `{ "resource": "bloom_0", "filter": "nearest" }`. `filter` is `"linear"` (default) or `"nearest"`; addressing is always clamp-to-edge. |
 | `outputs` | array of names | Resources written by the pass. At least one. Built-in `scene_depth` and `prev:` names are not allowed. |
 
@@ -129,6 +130,23 @@ All outputs must have the same size. The viewport covers the whole output. `outp
 | `compute` | Compute shader path. |
 
 The shader declares its own `local_size_x/y` (`local_size_z` must be 1). The dispatch covers the size of `outputs[0]`: `ceil(width / local_size_x) × ceil(height / local_size_y) × 1`. Shaders must bounds-check (`imageSize`).
+
+### `terrain`
+
+Draws the world's opaque terrain (the solid and cutout layers: everything except water and other translucent blocks) a second time with the pack's shaders, into pack resources. This is how a pack builds a gbuffer for deferred lighting.
+
+| Field | Meaning |
+|---|---|
+| `vertex` | Vertex shader path. Required; it decodes the game's vertex data with `<refract_terrain.glsl>` (§6.1). |
+| `fragment` | Fragment shader path. `outputs[i]` is `layout(location = i) out vec4`. |
+
+- At most one terrain pass per pack.
+- Outputs are pack resources with `scale` 1.0, never `scene_color`. They are cleared to 0 every frame, so a pixel no terrain covers reads as 0; write a non-zero alpha somewhere to tell terrain from the rest.
+- The terrain is depth-tested against `scene_depth` without writing it, so it appears only where it is visible in the game's image: entities, the hand, water and particles in front of it keep their pixels free. The pass cannot sample `scene_depth` itself; later passes can.
+- It sees the same chunks the game drew this frame, with the same culling and the same (jittered) projection.
+- `inputs` are allowed (set 1, as usual).
+
+The terrain pass needs the game's own terrain renderer with multi-draw indirect (the default on Vulkan). When terrain is drawn some other way, for example by Sodium, the pass draws nothing: its outputs stay 0 and a warning is logged once. A pack can handle that like any pixel without terrain.
 
 ### 4.1 Execution order
 
@@ -156,6 +174,25 @@ Synchronisation between passes is derived from the same information: a pass wait
 With `jitter` on, the world is drawn with a different sub-pixel offset every frame (a Halton (2, 3) sequence of 8 offsets within ±0.5 pixel). A temporal pass that blends frames then averages several samples per pixel: temporal anti-aliasing. The offset is applied to the world projection only. The hand, the GUI and the matrices in the frame uniforms are not jittered; `frame.jitter` (§7) gives the offset.
 
 Without a pass that accumulates frames, jitter makes the image shake. Tie it to the option that enables the temporal pass: `"jitter": "taa"`.
+
+### 4.3 Terrain and the game's image
+
+`scene_color` still contains the game's own rendering of the terrain. A deferred pack replaces it where its gbuffer has terrain and keeps `scene_color` elsewhere (sky, entities, water, particles); see `examples/basic/shaders/lighting.frag`.
+
+### 4.4 Block groups
+
+```json
+"block_groups": [
+  { "name": "foliage",  "blocks": ["#minecraft:leaves", "minecraft:short_grass", "minecraft:vine"] },
+  { "name": "emissive", "blocks": ["minecraft:glowstone", "minecraft:torch"] }
+]
+```
+
+Every terrain face carries the id of the group its block belongs to: `1 + index` in `block_groups`, or 0 if it is in no group. When a block is in several groups, the first one wins. Entries are block ids (`namespace:path`) or block tags (`#namespace:path`). Unknown block ids are logged and ignored, so a pack can list blocks from mods that may be missing.
+
+Every shader gets one constant per group, `const int block_<name> = <id>;`, so shaders compare with names rather than numbers: `if (v.blockId == block_foliage)`. A group's name must not make `block_<name>` clash with an option id.
+
+The ids are written into the chunk meshes when they are built. Loading a pack with different groups, or unloading it, rebuilds all chunks once.
 
 ## 5. Options
 
@@ -192,6 +229,9 @@ const int tonemap_none = 2;
 - Compiled to SPIR-V (Vulkan 1.2) by shaderc when the pack loads. Errors are reported as `file:line: message`.
 - `#include "path/to/file.glsl"` is resolved relative to the pack root (quotes or angle brackets).
 - `#include <refract.glsl>` is built in and declares the frame uniforms (§7).
+- `#include <refract_terrain.glsl>` is built in and decodes terrain vertices (§6.1).
+- Each shader has `REFRACT_VERTEX_SHADER`, `REFRACT_FRAGMENT_SHADER` or `REFRACT_COMPUTE_SHADER` defined, so one file can serve several stages.
+- Options (§5) and block groups (§4.4) are declared before the first line; error line numbers still refer to the file as written.
 
 ### Binding convention
 
@@ -200,6 +240,7 @@ const int tonemap_none = 2;
 | 0 | 0 | `RefractFrame` uniform block (§7) | all |
 | 1 | *i* | `inputs[i]`: `uniform sampler2D` | all |
 | 2 | *i* | `outputs[i]`: `uniform writeonly image2D` with a format qualifier (table in §3) | compute only |
+| 2 | 0–3 | terrain data, declared by `<refract_terrain.glsl>` (§6.1) | terrain only |
 
 Fullscreen outputs are `layout(location = i) out vec4` in the fragment shader.
 
@@ -234,6 +275,70 @@ void main() {
     if (p.x >= size.x || p.y >= size.y) return;
     vec2 uv = (vec2(p) + 0.5) / vec2(size);
     imageStore(dst, p, texture(src, uv));
+}
+```
+
+### 6.1 Terrain shaders
+
+`<refract_terrain.glsl>` hides the game's vertex format, which can change between game versions. In the vertex shader of a terrain pass it provides:
+
+```glsl
+struct TerrainVertex {
+    vec3  position;    // relative to the camera, world axes, in blocks
+    vec3  normal;      // world space, unit length (flat, per face)
+    vec3  tint;        // biome / block colour (grass, leaves, water...)
+    float shade;       // the game's directional shading times ambient occlusion, 0..1
+    vec2  uv;          // block atlas coordinates
+    vec2  light;       // x: block light, y: sky light, 0..1
+    int   blockId;     // block group id (§4.4)
+    float visibility;  // < 1 while a freshly loaded chunk fades in
+};
+
+TerrainVertex terrainVertex();               // the current vertex
+vec4 terrainClipPosition(vec3 position);     // the game's transform; use it for gl_Position
+```
+
+and in both stages:
+
+| Name | Meaning |
+|---|---|
+| `terrainAtlas` | `sampler2D`, the block texture atlas with the game's sampler (mipmaps as set in video options). |
+| `terrainLightmap` | `sampler2D`, the game's lightmap; `terrainLightmapColor(vec2 light)` looks it up. |
+| `terrainAlphaCutout` | `float` specialization constant: 0 when drawing the solid layer, the game's threshold (0.5) for the cutout layer. Discard below it. |
+| `terrain.projection`, `terrain.modelView` | The matrices the game draws terrain with this frame (projection jittered when `jitter` is on). |
+
+`gl_Position` must come from `terrainClipPosition(v.position)` unchanged; the terrain is depth-tested against the game's depth and any other transform makes it disappear or flicker. Vertex outputs and fragment inputs are up to the pack. A minimal gbuffer:
+
+```glsl
+// gbuffer.vert
+#version 460
+#include <refract.glsl>
+#include <refract_terrain.glsl>
+layout(location = 0) out vec2 uv;
+layout(location = 1) out vec3 normal;
+layout(location = 2) out vec3 tint;
+void main() {
+    TerrainVertex v = terrainVertex();
+    gl_Position = terrainClipPosition(v.position);
+    uv = v.uv;
+    normal = v.normal;
+    tint = v.tint;
+}
+
+// gbuffer.frag
+#version 460
+#include <refract.glsl>
+#include <refract_terrain.glsl>
+layout(location = 0) in vec2 uv;
+layout(location = 1) in vec3 normal;
+layout(location = 2) in vec3 tint;
+layout(location = 0) out vec4 outAlbedo;   // outputs[0]
+layout(location = 1) out vec4 outNormal;   // outputs[1]
+void main() {
+    vec4 albedo = texture(terrainAtlas, uv);
+    if (albedo.a < terrainAlphaCutout) discard;
+    outAlbedo = vec4(albedo.rgb * tint, 1.0);
+    outNormal = vec4(normal, 0.0);
 }
 ```
 
