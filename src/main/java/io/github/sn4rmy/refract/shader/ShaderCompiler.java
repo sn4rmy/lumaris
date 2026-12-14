@@ -1,0 +1,240 @@
+package io.github.sn4rmy.refract.shader;
+
+import io.github.sn4rmy.refract.pack.PackDefinition;
+import io.github.sn4rmy.refract.pack.PackDefinition.Option;
+import io.github.sn4rmy.refract.pack.PackError;
+import io.github.sn4rmy.refract.pack.PackSource;
+import java.nio.ByteBuffer;
+import java.util.List;
+import java.util.Locale;
+import org.lwjgl.system.MemoryUtil;
+import org.lwjgl.util.shaderc.ShadercIncludeResolve;
+import org.lwjgl.util.shaderc.ShadercIncludeResult;
+import org.lwjgl.util.shaderc.ShadercIncludeResultRelease;
+
+import static org.lwjgl.util.shaderc.Shaderc.*;
+
+/**
+ * Compiles pack GLSL to SPIR-V with shaderc (shipped with the game through LWJGL).
+ */
+public final class ShaderCompiler {
+	public enum Stage {
+		VERTEX(shaderc_vertex_shader),
+		FRAGMENT(shaderc_fragment_shader),
+		COMPUTE(shaderc_compute_shader);
+
+		final int kind;
+
+		Stage(int kind) {
+			this.kind = kind;
+		}
+	}
+
+	public static final String BUILTIN_HEADER = "refract.glsl";
+	public static final String BUILTIN_FULLSCREEN_VERTEX = "<refract:fullscreen.vert>";
+
+	static final String FRAME_HEADER = """
+		#ifndef REFRACT_GLSL
+		#define REFRACT_GLSL
+		layout(set = 0, binding = 0, std140) uniform RefractFrame {
+		    mat4  viewMatrix;
+		    mat4  projectionMatrix;
+		    mat4  viewMatrixInverse;
+		    mat4  projectionMatrixInverse;
+		    mat4  prevViewMatrix;
+		    mat4  prevProjectionMatrix;
+		    vec4  cameraPosition;
+		    vec4  prevCameraPosition;
+		    vec4  sunDirection;
+		    vec4  moonDirection;
+		    vec4  screenSize;
+		    float time;
+		    float deltaTime;
+		    int   frameIndex;
+		    float rain;
+		    float dayFactor;
+		    float nearPlane;
+		    float farPlane;
+		    float _pad0;
+		} frame;
+		#endif
+		""";
+
+	static final String FULLSCREEN_VERTEX = """
+		#version 460
+		layout(location = 0) out vec2 uv;
+		void main() {
+		    vec2 position = vec2(float((gl_VertexIndex << 1) & 2), float(gl_VertexIndex & 2)) * 2.0 - 1.0;
+		    gl_Position = vec4(position, 0.0, 1.0);
+		    uv = position * 0.5 + 0.5;
+		}
+		""";
+
+	private final PackSource source;
+	private final String optionPreamble;
+
+	public ShaderCompiler(PackSource source, PackDefinition pack) {
+		this.source = source;
+		this.optionPreamble = buildOptionPreamble(pack.options());
+	}
+
+	/** Compiles a shader of the pack. The returned buffer is allocated with MemoryUtil and must be freed by the caller. */
+	public ByteBuffer compile(String path, Stage stage) throws PackError {
+		String text = path.equals(BUILTIN_FULLSCREEN_VERTEX) ? FULLSCREEN_VERTEX : this.source.read(path);
+		return compileSource(path, injectPreamble(path, text), stage);
+	}
+
+	private String injectPreamble(String path, String text) throws PackError {
+		String[] lines = text.split("\n", -1);
+		for (int i = 0; i < lines.length; i++) {
+			String trimmed = lines[i].trim();
+			if (trimmed.isEmpty() || trimmed.startsWith("//")) {
+				continue;
+			}
+			if (!trimmed.startsWith("#version")) {
+				throw new PackError(path, i + 1, "the first statement must be '#version 460'");
+			}
+			StringBuilder out = new StringBuilder();
+			for (int j = 0; j <= i; j++) {
+				out.append(lines[j]).append('\n');
+			}
+			out.append(this.optionPreamble);
+			out.append("#line ").append(i + 2).append('\n');
+			for (int j = i + 1; j < lines.length; j++) {
+				out.append(lines[j]);
+				if (j < lines.length - 1) {
+					out.append('\n');
+				}
+			}
+			return out.toString();
+		}
+		throw new PackError(path, 1, "empty shader, expected '#version 460'");
+	}
+
+	private ByteBuffer compileSource(String name, String text, Stage stage) throws PackError {
+		long compiler = shaderc_compiler_initialize();
+		long options = shaderc_compile_options_initialize();
+		if (compiler == 0L || options == 0L) {
+			throw new PackError(name, "cannot initialize shaderc");
+		}
+		ShadercIncludeResultRelease release = ShadercIncludeResultRelease.create((userData, resultPtr) -> {
+			ShadercIncludeResult result = ShadercIncludeResult.create(resultPtr);
+			MemoryUtil.memFree(result.source_name());
+			MemoryUtil.memFree(result.content());
+			result.free();
+		});
+		ShadercIncludeResolve resolve = ShadercIncludeResolve.create((userData, requestedSource, type, requestingSource, includeDepth) -> {
+			String requested = MemoryUtil.memUTF8(requestedSource);
+			String resolvedName;
+			String content;
+			try {
+				if (requested.equals(BUILTIN_HEADER)) {
+					resolvedName = "<" + BUILTIN_HEADER + ">";
+					content = FRAME_HEADER;
+				} else {
+					resolvedName = PackSource.normalize(requested);
+					content = this.source.read(resolvedName);
+				}
+			} catch (PackError e) {
+				// shaderc convention: an empty source name signals an error, the content is the message
+				resolvedName = "";
+				content = "cannot include '" + requested + "': " + e.detail();
+			}
+			ShadercIncludeResult result = ShadercIncludeResult.calloc();
+			result.source_name(MemoryUtil.memUTF8(resolvedName, false));
+			result.content(MemoryUtil.memUTF8(content, false));
+			return result.address();
+		});
+		ByteBuffer sourceBuffer = MemoryUtil.memUTF8(text, false);
+		ByteBuffer nameBuffer = MemoryUtil.memUTF8(name);
+		ByteBuffer entryBuffer = MemoryUtil.memUTF8("main");
+		long result = 0L;
+		try {
+			shaderc_compile_options_set_target_env(options, shaderc_target_env_vulkan, shaderc_env_version_vulkan_1_2);
+			shaderc_compile_options_set_optimization_level(options, shaderc_optimization_level_performance);
+			shaderc_compile_options_set_include_callbacks(options, resolve, release, 0L);
+			result = shaderc_compile_into_spv(compiler, sourceBuffer, stage.kind, nameBuffer, entryBuffer, options);
+			if (result == 0L) {
+				throw new PackError(name, "shaderc returned no result");
+			}
+			if (shaderc_result_get_compilation_status(result) != shaderc_compilation_status_success) {
+				String message = shaderc_result_get_error_message(result);
+				throw firstError(name, message == null ? "unknown compile error" : message);
+			}
+			ByteBuffer spirv = shaderc_result_get_bytes(result);
+			if (spirv == null) {
+				throw new PackError(name, "shaderc produced no SPIR-V");
+			}
+			ByteBuffer copy = MemoryUtil.memAlloc(spirv.remaining());
+			MemoryUtil.memCopy(spirv, copy);
+			return copy;
+		} finally {
+			if (result != 0L) {
+				shaderc_result_release(result);
+			}
+			shaderc_compile_options_release(options);
+			shaderc_compiler_release(compiler);
+			resolve.free();
+			release.free();
+			MemoryUtil.memFree(sourceBuffer);
+			MemoryUtil.memFree(nameBuffer);
+			MemoryUtil.memFree(entryBuffer);
+		}
+	}
+
+	/**
+	 * Turns shaderc output ("file:line: error: ...", possibly several lines) into an error pointing at the first problem.
+	 * The full message is kept as detail so the log shows every error.
+	 */
+	static PackError firstError(String fallbackFile, String message) {
+		String trimmed = message.strip();
+		for (String line : trimmed.split("\n")) {
+			int colon = findLineSeparator(line);
+			if (colon > 0) {
+				String file = line.substring(0, colon);
+				int end = line.indexOf(':', colon + 1);
+				if (end > colon) {
+					try {
+						int lineNumber = Integer.parseInt(line.substring(colon + 1, end).trim());
+						String text = line.substring(end + 1).strip();
+						String rest = trimmed.equals(line.strip()) ? "" : "\n" + trimmed;
+						return new PackError(file, lineNumber, text + rest);
+					} catch (NumberFormatException ignored) {
+						// not a file:line: prefix, keep looking
+					}
+				}
+			}
+		}
+		return new PackError(fallbackFile, trimmed);
+	}
+
+	private static int findLineSeparator(String line) {
+		// file names never contain ':' (absolute paths are rejected), so the first ':' ends the file name
+		int colon = line.indexOf(':');
+		if (colon <= 0 || colon + 1 >= line.length() || !Character.isDigit(line.charAt(colon + 1))) {
+			return -1;
+		}
+		return colon;
+	}
+
+	static String buildOptionPreamble(List<Option> options) {
+		StringBuilder sb = new StringBuilder();
+		for (int i = 0; i < options.size(); i++) {
+			Option option = options.get(i);
+			String head = "layout(constant_id = " + i + ") const ";
+			switch (option.type()) {
+				case BOOL -> sb.append(head).append("bool ").append(option.id()).append(" = ").append(option.defaultValue()).append(";\n");
+				case INT -> sb.append(head).append("int ").append(option.id()).append(" = ").append(option.defaultValue()).append(";\n");
+				case FLOAT -> sb.append(head).append("float ").append(option.id()).append(" = ")
+					.append(String.format(Locale.ROOT, "%.9g", (Float) option.defaultValue())).append(";\n");
+				case ENUM -> {
+					sb.append(head).append("int ").append(option.id()).append(" = ").append(option.defaultValue()).append(";\n");
+					for (int v = 0; v < option.values().size(); v++) {
+						sb.append("const int ").append(option.id()).append('_').append(option.values().get(v)).append(" = ").append(v).append(";\n");
+					}
+				}
+			}
+		}
+		return sb.toString();
+	}
+}
