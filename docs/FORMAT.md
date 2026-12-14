@@ -36,7 +36,8 @@ Press **F6** (rebindable, category *Refract*) to reload the config and the activ
   "options": [ ... ],
   "resources": [ ... ],
   "passes": [ ... ],
-  "final": "composite"
+  "final": "composite",
+  "jitter": "taa"
 }
 ```
 
@@ -47,8 +48,9 @@ Press **F6** (rebindable, category *Refract*) to reload the config and the activ
 | `description` | string | no | Free text. |
 | `options` | array | no | User options, §5. |
 | `resources` | array | no | Textures owned by the pack, §3. |
-| `passes` | array | yes | Passes in execution order, §4. |
+| `passes` | array | yes | Passes, §4. The order in which they run is derived from their inputs and outputs (§4.1). |
 | `final` | string | no | A resource whose contents are copied into `scene_color` after all passes. Use it when the last pass cannot write `scene_color` directly (for example because it also reads it). |
+| `jitter` | bool or string | no | Sub-pixel jitter of the world for temporal anti-aliasing, §4.2. `true`, `false` (default) or the id of a `bool` option that turns it on. |
 
 Unknown fields are an error, so typos are caught.
 
@@ -64,7 +66,7 @@ Unknown fields are an error, so typos are caught.
 | `format` | string | — | See the table below. |
 | `scale` | number | `1.0` | Size relative to the screen, `0 < scale ≤ 4`. Width and height are `max(1, floor(screen * scale))`. Resources are recreated when the window size changes. |
 | `clear` | bool | `false` | Clear to zero at the start of every frame. |
-| `history` | bool | `false` | Keep a copy of the previous frame's contents, readable as `prev:<name>`. |
+| `history` | bool | `false` | Keep the previous frame's contents, readable as `prev:<name>` (§3.1). |
 
 Formats:
 
@@ -88,11 +90,17 @@ Compute passes can only write the "storage" formats: the game's Vulkan device do
 | `scene_color` | The rendered world, including the hand and vanilla post effects; GUI not yet drawn. `rgba8`, sRGB-encoded values in a UNORM texture (sample → you get the sRGB value; decode yourself). | yes | fullscreen passes only, and only if the pass does not also read it |
 | `scene_depth` | Depth of the world and hand, `D32_FLOAT`. **Reverse-Z**: 1.0 at the near plane, 0.0 at the far plane / sky. Always sampled with nearest filtering. | yes | no |
 
-`prev:<name>` reads the previous frame's copy of a resource that has `history: true`. On the first frame (and after a reload or resize) it is zero.
+### 3.1 History
+
+A resource with `history: true` has two images that swap roles every frame (ping-pong): this frame's pass writes one, and `prev:<name>` reads the other, which holds what was written last frame. Nothing is copied.
+
+- The pass that writes the resource should write every pixel: pixels it skips keep the contents from **two** frames ago (unless `clear` is set).
+- On the first frame after the pack loads, the window is resized or the game recreates its render target, `prev:<name>` is zero and `frame.historyValid` is `0` (§7). Temporal effects should then use the current frame only.
+- `prev:<name>` needs a pass that writes `<name>`; reading `prev:` adds no ordering constraint (§4.1).
 
 ## 4. Passes
 
-A pass reads its `inputs` and writes its `outputs`. In format 0 passes run in the order they are listed.
+A pass reads its `inputs` and writes its `outputs`. The order is computed from them (§4.1), so passes may be listed in any order.
 
 Common fields:
 
@@ -121,6 +129,33 @@ All outputs must have the same size. The viewport covers the whole output. `outp
 | `compute` | Compute shader path. |
 
 The shader declares its own `local_size_x/y` (`local_size_z` must be 1). The dispatch covers the size of `outputs[0]`: `ceil(width / local_size_x) × ceil(height / local_size_y) × 1`. Shaders must bounds-check (`imageSize`).
+
+### 4.1 Execution order
+
+Refract builds a graph from the inputs and outputs:
+
+- Every resource, including `scene_color`, is written by **at most one** pass per frame.
+- A pass that reads a resource runs after the pass that writes it.
+- Reading `scene_color` means reading the game's image. The pass that writes `scene_color` therefore runs after every pass that reads it.
+- `prev:<name>` reads last frame's image and does not order anything, which is how a pass can use its own previous output.
+- Passes that do not contribute to what reaches the screen (`scene_color` or `final`) are skipped and listed in the log.
+- When several passes could run next, the one listed first in `pack.json` runs first. A pack listed in a valid order keeps it.
+
+These are errors, reported with the line of the pass:
+
+- two passes write the same resource;
+- a pass reads a resource that no pass writes;
+- passes depend on each other in a cycle (the message lists the cycle; break it with a history resource and `prev:`);
+- nothing reaches the screen: no pass writes `scene_color` and `final` is not set;
+- a pass writes `scene_color` and `final` is set as well.
+
+Synchronisation between passes is derived from the same information: a pass waits only for the passes whose results it reads or overwrites. Independent passes may overlap on the GPU.
+
+### 4.2 Jitter
+
+With `jitter` on, the world is drawn with a different sub-pixel offset every frame (a Halton (2, 3) sequence of 8 offsets within ±0.5 pixel). A temporal pass that blends frames then averages several samples per pixel: temporal anti-aliasing. The offset is applied to the world projection only. The hand, the GUI and the matrices in the frame uniforms are not jittered; `frame.jitter` (§7) gives the offset.
+
+Without a pass that accumulates frames, jitter makes the image shake. Tie it to the option that enables the temporal pass: `"jitter": "taa"`.
 
 ## 5. Options
 
@@ -209,16 +244,18 @@ void main() {
 ```glsl
 layout(set = 0, binding = 0, std140) uniform RefractFrame {
     mat4  viewMatrix;              // world-relative-to-camera -> view (rotation only)
-    mat4  projectionMatrix;        // view -> clip; reverse-Z, z in [0, 1]
+    mat4  projectionMatrix;        // view -> clip; reverse-Z, z in [0, 1]; without jitter
     mat4  viewMatrixInverse;
     mat4  projectionMatrixInverse;
     mat4  prevViewMatrix;          // previous frame
     mat4  prevProjectionMatrix;
     vec4  cameraPosition;          // xyz: camera position in world space (blocks)
     vec4  prevCameraPosition;      // xyz: previous frame
+    vec4  cameraMotion;            // xyz: cameraPosition - prevCameraPosition, computed in double precision
     vec4  sunDirection;            // xyz: unit vector towards the sun, world space
     vec4  moonDirection;           // xyz: unit vector towards the moon, world space
     vec4  screenSize;              // width, height, 1/width, 1/height
+    vec4  jitter;                  // xy: this frame's jitter in pixels, zw: last frame's; 0 without jitter (§4.2)
     float time;                    // seconds since the pack was loaded
     float deltaTime;               // seconds since the previous frame
     int   frameIndex;              // frames since the pack was loaded, from 0
@@ -226,7 +263,7 @@ layout(set = 0, binding = 0, std140) uniform RefractFrame {
     float dayFactor;               // 1 = day, 0 = night (from sun height), smooth around sunrise/sunset
     float nearPlane;
     float farPlane;
-    float _pad0;
+    int   historyValid;            // 0 when prev: resources were just (re)created and hold zeros, 1 otherwise
 } frame;
 ```
 
@@ -237,6 +274,16 @@ vec4 clip = vec4(uv * 2.0 - 1.0, depth, 1.0);
 vec4 view = frame.projectionMatrixInverse * clip;
 vec3 relative = (frame.viewMatrixInverse * vec4(view.xyz / view.w, 1.0)).xyz;
 vec3 world = relative + frame.cameraPosition.xyz;
+```
+
+With jitter on, subtract it from `uv` first: `uv - frame.jitter.xy * frame.screenSize.zw`.
+
+To find where a surface was on the screen last frame (reprojection), use `cameraMotion` rather than subtracting the two camera positions: far from the world origin the difference of two large floats loses precision.
+
+```glsl
+vec3 prevRelative = relative + frame.cameraMotion.xyz;
+vec4 prevClip = frame.prevProjectionMatrix * (frame.prevViewMatrix * vec4(prevRelative, 1.0));
+vec2 prevUv = prevClip.xy / prevClip.w * 0.5 + 0.5;
 ```
 
 ### Orientation

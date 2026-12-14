@@ -13,3 +13,10 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - Packs from folders or zips in `.minecraft/refractpacks/`, selected in `config/refract.json`; F6 reloads.
 - Errors in a pack disable it and are reported in chat/toast and the log with file and line; the game keeps running as vanilla.
 - Refract stays inactive on the OpenGL backend and says so once.
+- Render graph: pass order computed from inputs and outputs, unused passes skipped, errors for cycles, missing writers and resources with two writers.
+- Synchronisation between passes derived from their inputs and outputs instead of a full barrier after every pass.
+- History resources are ping-pong pairs (no copy per frame); `frame.historyValid` tells when `prev:` is empty.
+- `jitter` in pack.json: sub-pixel jitter of the world projection for temporal anti-aliasing; `frame.jitter` and `frame.cameraMotion` uniforms.
+
+### Changed
+- Format version 0: passes no longer run in listed order; a resource can have only one writer per frame. The `_pad0` uniform became `historyValid`.
