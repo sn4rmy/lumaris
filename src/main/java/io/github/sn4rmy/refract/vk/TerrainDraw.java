@@ -470,9 +470,9 @@ final class TerrainDraw {
 		return true;
 	}
 
-	/** True if the terrain pass draws another mod's terrain: call {@link #prepareExternal} and {@link #drawExternal}. */
+	/** True if the pass draws another mod's terrain: call {@link #prepareExternal} and {@link #drawExternal}. */
 	boolean usesExternal() {
-		return this.external != null && !this.shadow;
+		return this.external != null;
 	}
 
 	/** Sections sharing a vertex buffer: {@code count} indirect commands from {@code firstCommand}. */
@@ -481,15 +481,17 @@ final class TerrainDraw {
 	record PreparedExternal(long buffer, ByteBuffer data, long commandOffset, List<ExternalGroup> groups) {}
 
 	/**
-	 * Terrain pass with an external renderer, before the render pass begins: one instance record and one indirect command per section
-	 * the renderer drew this frame. Null while its meshes are not in the extended format yet (right after a pack was loaded).
+	 * Pass with an external renderer, before the render pass begins: one instance record and one indirect command per section. The
+	 * terrain pass takes the sections the renderer drew this frame, the shadow pass every loaded section inside
+	 * {@code shadowViewProjection}. Null while the meshes are not in the extended format yet (right after a pack was loaded).
 	 */
-	@Nullable PreparedExternal prepareExternal(FrameData frame) {
+	@Nullable PreparedExternal prepareExternal(FrameData frame, @Nullable Matrix4f shadowViewProjection) {
 		ExternalTerrain external = this.external;
 		if (external == null || !external.extendedMeshesReady()) {
 			if (external != null && !this.loggedExternalWait) {
 				this.loggedExternalWait = true;
-				RefractClient.LOGGER.info("Terrain pass: waiting for {} to rebuild its chunks with Refract's vertex data", external.name());
+				RefractClient.LOGGER.info("{} pass: waiting for {} to rebuild its chunks with Refract's vertex data", this.shadow ? "Shadow" : "Terrain",
+					external.name());
 			}
 			return null;
 		}
@@ -504,7 +506,7 @@ final class TerrainDraw {
 		int[] maxIndexCount = {0};
 		for (int layer = 0; layer < LAYERS.length; layer++) {
 			Map<Long, IntArrayList> byBuffer = new LinkedHashMap<>();
-			external.collect(layer, bx, by, bz, (vertexBuffer, baseVertex, vertexCount, x, y, z) -> {
+			ExternalTerrain.SectionSink sink = (vertexBuffer, baseVertex, vertexCount, x, y, z) -> {
 				int instance = instances.size() / 4;
 				instances.add(x);
 				instances.add(y);
@@ -518,11 +520,20 @@ final class TerrainDraw {
 				list.add(0);
 				list.add(baseVertex);
 				list.add(instance);
-			});
+			};
+			if (shadowViewProjection != null) {
+				external.collectShadow(layer, shadowViewProjection, frame.cameraX, frame.cameraY, frame.cameraZ, sink);
+			} else {
+				external.collect(layer, bx, by, bz, sink);
+			}
 			for (Map.Entry<Long, IntArrayList> entry : byBuffer.entrySet()) {
 				groups.add(new ExternalGroup(layer, entry.getKey(), commands.size() / 5, entry.getValue().size() / 5));
 				commands.addAll(entry.getValue());
 			}
+		}
+		if (this.shadow && !this.loggedShadowSections && !instances.isEmpty()) {
+			this.loggedShadowSections = true;
+			RefractClient.LOGGER.info("Shadow pass: {} {} sections in the shadow frustum", instances.size() / 4, external.name());
 		}
 		if (groups.isEmpty()) {
 			return new PreparedExternal(0L, ByteBuffer.allocate(0), 0L, List.of());
@@ -545,7 +556,7 @@ final class TerrainDraw {
 		return new PreparedExternal(slot.buffer(), data, commandOffset, groups);
 	}
 
-	/** Terrain pass: draws what {@link #prepareExternal} collected, inside the already begun render pass. */
+	/** Draws what {@link #prepareExternal} collected, inside the already begun render pass. */
 	void drawExternal(VkCommandBuffer cmd, MemoryStack stack, long pipelineLayout, long linearSampler, PreparedExternal prepared) {
 		if (prepared.groups().isEmpty()) {
 			return;
@@ -611,6 +622,14 @@ final class TerrainDraw {
 	/** Shadow pass, before the render pass begins: the sections inside the shadow frustum and their draw commands. */
 	@Nullable PreparedShadow prepareShadow(Matrix4f shadowViewProjection, FrameData frame) {
 		ShadowSections sections = this.shadowSections;
+		if (FabricLoader.getInstance().isModLoaded("sodium")) {
+			// a Sodium version without the Sodium path: the game's chunk storage is empty
+			if (!warnedNoShadowTerrain) {
+				warnedNoShadowTerrain = true;
+				RefractClient.LOGGER.warn("Shadow pass has no terrain to draw (Sodium draws terrain with its own renderer): shadow_depth stays clear");
+			}
+			return null;
+		}
 		if (!RenderSystem.isMultidrawIndirectAvailable() || !sections.collect(shadowViewProjection, frame.cameraX, frame.cameraY, frame.cameraZ)) {
 			if (!warnedNoShadowTerrain) {
 				warnedNoShadowTerrain = true;

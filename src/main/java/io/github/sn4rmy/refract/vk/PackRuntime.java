@@ -838,12 +838,16 @@ public final class PackRuntime {
 		boolean terrainPass = p.def.type() == PassType.TERRAIN;
 		boolean shadowPass = p.def.type() == PassType.SHADOW;
 		TerrainDraw.PreparedShadow preparedShadow = null;
+		TerrainDraw.PreparedExternal preparedExternal = null;
 		if (shadowPass && this.shadow != null) {
-			preparedShadow = this.shadow.prepareShadow(this.shadowViewProjection, frame);
+			if (this.shadow.usesExternal()) {
+				preparedExternal = this.shadow.prepareExternal(frame, this.shadowViewProjection);
+			} else {
+				preparedShadow = this.shadow.prepareShadow(this.shadowViewProjection, frame);
+			}
 		}
-		TerrainDraw.PreparedExternal preparedTerrain = null;
 		if (terrainPass && this.terrain != null && this.terrain.usesExternal()) {
-			preparedTerrain = this.terrain.prepareExternal(frame);
+			preparedExternal = this.terrain.prepareExternal(frame, null);
 		}
 		VkRenderPassBeginInfo begin = VkRenderPassBeginInfo.calloc(stack).sType$Default()
 			.renderPass(p.renderPass)
@@ -867,9 +871,9 @@ public final class PackRuntime {
 		if (terrainPass && this.terrain != null) {
 			boolean drawn;
 			if (this.terrain.usesExternal()) {
-				drawn = preparedTerrain != null;
+				drawn = preparedExternal != null;
 				if (drawn) {
-					this.terrain.drawExternal(cmd, stack, p.pipelineLayout, this.samplerLinear, preparedTerrain);
+					this.terrain.drawExternal(cmd, stack, p.pipelineLayout, this.samplerLinear, preparedExternal);
 				}
 			} else {
 				drawn = this.terrain.drawCaptured(cmd, stack, p.pipelineLayout, this.samplerLinear);
@@ -878,7 +882,9 @@ public final class PackRuntime {
 				this.terrain.drawHandCutout(cmd, stack, this.handSet);
 			}
 		} else if (shadowPass) {
-			if (this.shadow != null && preparedShadow != null) {
+			if (this.shadow != null && preparedExternal != null) {
+				this.shadow.drawExternal(cmd, stack, p.pipelineLayout, this.samplerLinear, preparedExternal);
+			} else if (this.shadow != null && preparedShadow != null) {
 				this.shadow.drawShadow(cmd, stack, p.pipelineLayout, this.samplerLinear, preparedShadow);
 			}
 		} else {

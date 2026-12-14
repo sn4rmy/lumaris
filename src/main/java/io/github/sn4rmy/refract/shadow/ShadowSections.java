@@ -168,16 +168,24 @@ public final class ShadowSections {
 	}
 
 	/** Whether a 16³ section at a camera-relative position touches the clip box (x, y in [-1, 1], z in [0, 1]) of an affine transform. */
-	static boolean intersects(Matrix4f m, float x, float y, float z) {
-		float cx = x + 8.0F;
-		float cy = y + 8.0F;
-		float cz = z + 8.0F;
+	public static boolean intersects(Matrix4f m, float x, float y, float z) {
+		return intersects(m, x, y, z, 16.0F, 16.0F, 16.0F);
+	}
+
+	/** Same for an axis-aligned box of the given size whose minimum corner is at the camera-relative position. */
+	public static boolean intersects(Matrix4f m, float x, float y, float z, float sizeX, float sizeY, float sizeZ) {
+		float hx = sizeX * 0.5F;
+		float hy = sizeY * 0.5F;
+		float hz = sizeZ * 0.5F;
+		float cx = x + hx;
+		float cy = y + hy;
+		float cz = z + hz;
 		float px = m.m00() * cx + m.m10() * cy + m.m20() * cz + m.m30();
 		float py = m.m01() * cx + m.m11() * cy + m.m21() * cz + m.m31();
 		float pz = m.m02() * cx + m.m12() * cy + m.m22() * cz + m.m32();
-		float ex = 8.0F * (Math.abs(m.m00()) + Math.abs(m.m10()) + Math.abs(m.m20()));
-		float ey = 8.0F * (Math.abs(m.m01()) + Math.abs(m.m11()) + Math.abs(m.m21()));
-		float ez = 8.0F * (Math.abs(m.m02()) + Math.abs(m.m12()) + Math.abs(m.m22()));
+		float ex = hx * Math.abs(m.m00()) + hy * Math.abs(m.m10()) + hz * Math.abs(m.m20());
+		float ey = hx * Math.abs(m.m01()) + hy * Math.abs(m.m11()) + hz * Math.abs(m.m21());
+		float ez = hx * Math.abs(m.m02()) + hy * Math.abs(m.m12()) + hz * Math.abs(m.m22());
 		return px + ex >= -1.0F && px - ex <= 1.0F && py + ey >= -1.0F && py - ey <= 1.0F && pz + ez >= 0.0F && pz - ez <= 1.0F;
 	}
 }
