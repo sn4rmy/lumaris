@@ -24,6 +24,10 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - `shadow` pass: the opaque terrain drawn from the sun (or the moon at night) into the built-in `shadow_depth`, with its own chunk culling against the shadow box. Resolution and distance can be set by options.
 - `"compare": true` on a `shadow_depth` input: depth comparison sampler (`sampler2DShadow`, hardware 2x2 PCF).
 - Shadow uniforms: `shadowViewMatrix`, `shadowProjectionMatrix`, `shadowLightDirection`, `shadowMapSize`, `shadowDistance`.
+- Shader pack screen in Video Settings: lists the packs in `refractpacks/` (with parse errors), selects one, opens the pack folder.
+- Pack options screen generated from `options` in pack.json: toggles, value cycles, sliders and text fields, reset to defaults; saved to `config/refract.json`.
+- Optional `name` and `description` on options for the options screen.
+- English and Russian translations.
 
 ### Changed
 - Format version 0: passes no longer run in listed order; a resource can have only one writer per frame. The `_pad0` uniform became `historyValid`.

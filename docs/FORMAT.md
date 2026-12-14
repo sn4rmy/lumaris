@@ -13,7 +13,7 @@ Packs live in `.minecraft/refractpacks/`. A pack is either
 
 `<id>` (the folder or file name without `.zip`) identifies the pack. All paths inside `pack.json` and in `#include` are relative to the pack root, use `/`, and may not leave the pack (`..` is rejected).
 
-The active pack is chosen in `config/refract.json`:
+The active pack is chosen in the game: **Options → Video Settings → Shader Pack** lists the packs found in `refractpacks/`, and **Pack Options…** there edits the pack's options (§5). Both are saved to `config/refract.json`, which can also be edited by hand:
 
 ```json
 {
@@ -22,7 +22,7 @@ The active pack is chosen in `config/refract.json`:
 }
 ```
 
-`"pack": null` (or no config file) means no pack: the game renders exactly as vanilla. `options` holds per-pack overrides of option defaults (see §5).
+`"pack": null` (or no config file) means no pack: the game renders exactly as vanilla. `options` holds per-pack overrides of option defaults (see §5); the options screen writes only values that differ from the default.
 
 Press **F6** (rebindable, category *Refract*) to reload the config and the active pack from disk.
 
@@ -163,7 +163,7 @@ At most one shadow pass per pack. If nothing reads `shadow_depth`, the pass is s
 | `distance` | How far from the camera the map reaches, in blocks, 16–1024, default 128. A number or the id of an `int` or `float` option. |
 | `inputs` | Allowed (set 1), like any pass. |
 
-Option values outside the ranges are clamped when the pack loads; the resolution is also limited by the GPU. Changing either option needs a reload (F6), like any option.
+Option values outside the ranges are clamped when the pack loads; the resolution is also limited by the GPU. Changing either option reloads the pack, like any option.
 
 How the map is built:
 
@@ -244,8 +244,8 @@ The ids are written into the chunk meshes when they are built. Loading a pack wi
 
 ```json
 "options": [
-  { "id": "bloom",          "type": "bool",  "default": true },
-  { "id": "bloom_strength", "type": "float", "default": 0.6, "min": 0.0, "max": 2.0 },
+  { "id": "bloom",          "type": "bool",  "default": true, "name": "Bloom", "description": "Glow around bright light." },
+  { "id": "bloom_strength", "type": "float", "default": 0.6, "min": 0.0, "max": 2.0, "name": "Bloom Strength" },
   { "id": "blur_steps",     "type": "int",   "default": 4,   "min": 1,   "max": 8 },
   { "id": "tonemap",        "type": "enum",  "values": ["aces", "reinhard", "none"], "default": "aces" }
 ]
@@ -253,7 +253,10 @@ The ids are written into the chunk meshes when they are built. Loading a pack wi
 
 - `id`: `[a-z][a-z0-9_]*`, unique, not a GLSL keyword.
 - `min`/`max` are optional for `int` and `float`; values outside are clamped.
+- `name` (optional): the label on the options screen; without it the `id` is shown. `description` (optional): its tooltip.
 - Values come from `config/refract.json` (`options.<pack id>.<option id>`), falling back to `default`.
+
+The options screen shows options in the listed order: `bool` and `enum` as buttons that cycle through the values, `int` and `float` with both `min` and `max` as sliders, `int` and `float` without a full range as text fields. A `float` slider moves in decimal steps of about 1/100 of the range (0.01 for 0–1, 1 for 0–256). Changes are saved and the pack reloaded when the screen is closed with **Done**.
 
 Options reach shaders as **specialization constants**. Refract declares them for you right after the `#version` line of every shader:
 
