@@ -1,0 +1,26 @@
+{
+	"schemaVersion": 1,
+	"id": "refract",
+	"version": "${version}",
+	"name": "Refract",
+	"description": "Native Vulkan shader pack runtime with its own pack format.",
+	"authors": [
+		"sn4rmy"
+	],
+	"contact": {
+		"sources": "https://github.com/sn4rmy/refract"
+	},
+	"icon": "assets/refract/icon.png",
+	"environment": "client",
+	"entrypoints": {
+		"client": [
+			"io.github.sn4rmy.refract.RefractClient"
+		]
+	},
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "~26.4",
+		"java": ">=25",
+		"fabric-api": "*"
+	}
+}

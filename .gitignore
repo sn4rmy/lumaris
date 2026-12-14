@@ -1,0 +1,32 @@
+# gradle
+.gradle/
+build/
+out/
+classes/
+
+# idea
+.idea/
+*.iml
+*.ipr
+*.iws
+
+# eclipse / vscode
+*.launch
+.settings/
+.vscode/
+bin/
+.classpath
+.project
+
+# minecraft run folders
+run/
+
+# os
+.DS_Store
+Thumbs.db
+
+# java
+hs_err_*.log
+replay_*.log
+*.hprof
+*.jfr
