@@ -31,7 +31,7 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - Built-in `hand_depth`: depth of the first-person hand alone (0 elsewhere), usable as a hand mask.
 - `light_step` on the shadow pass: the shadow light direction moves in steps (default 0.5°), so shadow edges no longer crawl as the sun moves.
 - F7 overlay: FPS, frame time and GPU times from timestamp queries for the game's world, its opaque terrain, the whole pack, each pass and the GUI.
-- Terrain passes work with Sodium 0.9.4: the gbuffer is drawn from Sodium's chunk meshes, with block ids, normals, tint and shade, through the same `<refract_terrain.glsl>` functions. Sodium is optional and not bundled.
+- Terrain and shadow passes work with Sodium 0.9.4: they draw from Sodium's chunk meshes, with block ids, normals, tint and shade, through the same `<refract_terrain.glsl>` functions. Sodium is optional and not bundled.
 
 ### Changed
 - `block_groups` is limited to 65535 groups.

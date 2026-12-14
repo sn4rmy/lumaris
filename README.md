@@ -14,7 +14,7 @@ Packs are written for Refract: GLSL 460 (Vulkan dialect) compiled to SPIR-V, des
 - Vulkan renderer (the default in 26.4). On the OpenGL fallback Refract stays inactive.
 - Client only
 
-Sodium 0.9.4: supported for terrain passes (the gbuffer is drawn from Sodium's chunk meshes). Shadow passes do not draw Sodium's terrain yet.
+Sodium 0.9.4: supported. Terrain and shadow passes draw from Sodium's chunk meshes; packs look the same with and without it.
 
 ## Using a pack
 
