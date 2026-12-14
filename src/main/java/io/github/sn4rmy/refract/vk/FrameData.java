@@ -7,7 +7,7 @@ import org.joml.Vector4f;
 
 /** Contents of the RefractFrame uniform block (std140, see docs/FORMAT.md §7). */
 public final class FrameData {
-	public static final int SIZE = 6 * 64 + 7 * 16 + 8 * 4;
+	public static final int SIZE = 8 * 64 + 9 * 16 + 8 * 4 + 16;
 
 	public final Matrix4f view = new Matrix4f();
 	public final Matrix4f projection = new Matrix4f();
@@ -31,6 +31,14 @@ public final class FrameData {
 	public float nearPlane;
 	public float farPlane;
 	public boolean historyValid;
+	/** Camera-relative world position to shadow view; identity without a shadow pass. */
+	public final Matrix4f shadowView = new Matrix4f();
+	public final Matrix4f shadowProjection = new Matrix4f();
+	/** Towards the light that casts the shadows: the sun, or the moon while the sun is below the horizon. */
+	public final Vector3f shadowLightDirection = new Vector3f(0.0F, 1.0F, 0.0F);
+	/** Shadow map size in texels, 0 without a shadow pass. */
+	public int shadowResolution;
+	public float shadowDistance;
 
 	// not part of the uniform block
 	/** The projection the game draws the world with this frame (jitter included). */
@@ -77,5 +85,16 @@ public final class FrameData {
 		buffer.putFloat(o + 20, this.nearPlane);
 		buffer.putFloat(o + 24, this.farPlane);
 		buffer.putInt(o + 28, this.historyValid ? 1 : 0);
+		o += 32;
+		this.shadowView.get(o, buffer);
+		o += 64;
+		this.shadowProjection.get(o, buffer);
+		o += 64;
+		new Vector4f(this.shadowLightDirection, 0.0F).get(o, buffer);
+		o += 16;
+		float inverse = this.shadowResolution > 0 ? 1.0F / this.shadowResolution : 0.0F;
+		new Vector4f(this.shadowResolution, this.shadowResolution, inverse, inverse).get(o, buffer);
+		o += 16;
+		buffer.putFloat(o, this.shadowDistance);
 	}
 }

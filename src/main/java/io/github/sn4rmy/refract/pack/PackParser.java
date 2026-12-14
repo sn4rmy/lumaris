@@ -18,6 +18,12 @@ import org.jspecify.annotations.Nullable;
 public final class PackParser {
 	public static final String PACK_JSON = "pack.json";
 	public static final int FORMAT_VERSION = 0;
+	public static final int DEFAULT_SHADOW_RESOLUTION = 2048;
+	public static final int MIN_SHADOW_RESOLUTION = 256;
+	public static final int MAX_SHADOW_RESOLUTION = 8192;
+	public static final double DEFAULT_SHADOW_DISTANCE = 128.0;
+	public static final double MIN_SHADOW_DISTANCE = 16.0;
+	public static final double MAX_SHADOW_DISTANCE = 1024.0;
 
 	private static final Pattern NAME = Pattern.compile("[a-z][a-z0-9_]*");
 	private static final Pattern BLOCK_ID = Pattern.compile("[a-z0-9_.-]+:[a-z0-9_./-]+");
@@ -59,7 +65,7 @@ public final class PackParser {
 		}
 
 		Json.Value passesValue = required(obj, "passes");
-		List<Pass> passes = parsePasses(passesValue, resources, resourceNames, source);
+		List<Pass> passes = parsePasses(passesValue, resources, resourceNames, options, source);
 		if (passes.isEmpty()) {
 			throw err(passesValue, "'passes' must contain at least one pass");
 		}
@@ -221,7 +227,7 @@ public final class PackParser {
 			Json.Value nameValue = required(o, "name");
 			String name = string(nameValue, "name");
 			checkName(nameValue, name, "resource name");
-			if (name.equals(PackDefinition.SCENE_COLOR) || name.equals(PackDefinition.SCENE_DEPTH)) {
+			if (name.equals(PackDefinition.SCENE_COLOR) || name.equals(PackDefinition.SCENE_DEPTH) || name.equals(PackDefinition.SHADOW_DEPTH)) {
 				throw err(nameValue, "'" + name + "' is a built-in resource and cannot be declared");
 			}
 			if (!names.add(name)) {
@@ -248,10 +254,12 @@ public final class PackParser {
 		return resources;
 	}
 
-	private static List<Pass> parsePasses(Json.Value value, List<Resource> resources, Set<String> resourceNames, PackSource source) throws PackError {
+	private static List<Pass> parsePasses(Json.Value value, List<Resource> resources, Set<String> resourceNames, List<Option> options,
+		PackSource source) throws PackError {
 		List<Pass> passes = new ArrayList<>();
 		Set<String> passNames = new HashSet<>();
 		boolean terrainSeen = false;
+		boolean shadowSeen = false;
 		for (Json.Value item : array(value, "passes").items()) {
 			Json.Obj o = object(item, "pass");
 			Json.Value nameValue = required(o, "name");
@@ -268,11 +276,13 @@ public final class PackParser {
 				case "fullscreen" -> PassType.FULLSCREEN;
 				case "compute" -> PassType.COMPUTE;
 				case "terrain" -> PassType.TERRAIN;
-				default -> throw err(typeValue, "pass '" + name + "': unknown type '" + typeName + "' (expected fullscreen, compute or terrain)");
+				case "shadow" -> PassType.SHADOW;
+				default -> throw err(typeValue, "pass '" + name + "': unknown type '" + typeName + "' (expected fullscreen, compute, terrain or shadow)");
 			};
 			String vertex = null;
 			String fragment = null;
 			String compute = null;
+			PackDefinition.ShadowSettings shadow = null;
 			if (type == PassType.FULLSCREEN) {
 				allowFields(o, "name", "type", "vertex", "fragment", "inputs", "outputs");
 				if (o.fields().containsKey("vertex")) {
@@ -287,6 +297,18 @@ public final class PackParser {
 				terrainSeen = true;
 				vertex = shaderPath(required(o, "vertex"), source);
 				fragment = shaderPath(required(o, "fragment"), source);
+			} else if (type == PassType.SHADOW) {
+				allowFields(o, "name", "type", "vertex", "fragment", "inputs", "outputs", "resolution", "distance");
+				if (shadowSeen) {
+					throw err(typeValue, "pass '" + name + "': only one shadow pass is allowed");
+				}
+				shadowSeen = true;
+				vertex = shaderPath(required(o, "vertex"), source);
+				fragment = shaderPath(required(o, "fragment"), source);
+				shadow = new PackDefinition.ShadowSettings(
+					setting(o.fields().get("resolution"), "resolution", DEFAULT_SHADOW_RESOLUTION, MIN_SHADOW_RESOLUTION, MAX_SHADOW_RESOLUTION, true, options),
+					setting(o.fields().get("distance"), "distance", DEFAULT_SHADOW_DISTANCE, MIN_SHADOW_DISTANCE, MAX_SHADOW_DISTANCE, false, options)
+				);
 			} else {
 				allowFields(o, "name", "type", "compute", "inputs", "outputs");
 				compute = shaderPath(required(o, "compute"), source);
@@ -298,7 +320,8 @@ public final class PackParser {
 				for (Json.Value in : array(o.fields().get("inputs"), "inputs").items()) {
 					Input input = parseInput(in);
 					String base = input.baseName();
-					boolean builtIn = base.equals(PackDefinition.SCENE_COLOR) || base.equals(PackDefinition.SCENE_DEPTH);
+					boolean builtIn = base.equals(PackDefinition.SCENE_COLOR) || base.equals(PackDefinition.SCENE_DEPTH)
+						|| base.equals(PackDefinition.SHADOW_DEPTH);
 					if (input.isPrevious()) {
 						Resource r = resourceNames.contains(base) ? find(resources, base) : null;
 						if (r == null) {
@@ -317,7 +340,14 @@ public final class PackParser {
 						if (type == PassType.TERRAIN) {
 							throw err(in, "pass '" + name + "': a terrain pass already tests against scene_depth and cannot sample it");
 						}
-						input = new Input(input.resource(), true);
+						input = new Input(input.resource(), true, false);
+					}
+					if (input.compare() && !input.resource().equals(PackDefinition.SHADOW_DEPTH)) {
+						throw err(in, "pass '" + name + "': \"compare\" is only allowed for shadow_depth");
+					}
+					if (input.resource().equals(PackDefinition.SHADOW_DEPTH) && !input.compare()) {
+						// depth is read as is: filtering depth values makes no sense
+						input = new Input(input.resource(), true, false);
 					}
 					inputs.add(input);
 				}
@@ -333,7 +363,14 @@ public final class PackParser {
 				if (outName.equals(PackDefinition.SCENE_DEPTH)) {
 					throw err(out, "pass '" + name + "': scene_depth is read-only");
 				}
-				if (outName.equals(PackDefinition.SCENE_COLOR)) {
+				if (type == PassType.SHADOW || outName.equals(PackDefinition.SHADOW_DEPTH)) {
+					if (type != PassType.SHADOW) {
+						throw err(out, "pass '" + name + "': only a shadow pass writes shadow_depth");
+					}
+					if (!outName.equals(PackDefinition.SHADOW_DEPTH)) {
+						throw err(out, "pass '" + name + "': a shadow pass writes exactly one output, shadow_depth");
+					}
+				} else if (outName.equals(PackDefinition.SCENE_COLOR)) {
 					if (type == PassType.COMPUTE) {
 						throw err(out, "pass '" + name + "': compute passes cannot write scene_color (use a resource and 'final')");
 					}
@@ -359,7 +396,7 @@ public final class PackParser {
 			if (outputs.isEmpty()) {
 				throw err(outputsValue, "pass '" + name + "': needs at least one output");
 			}
-			if (type != PassType.COMPUTE) {
+			if (type != PassType.COMPUTE && type != PassType.SHADOW) {
 				float scale = outputScale(resources, outputs.getFirst());
 				for (String out : outputs) {
 					if (outputScale(resources, out) != scale) {
@@ -367,7 +404,7 @@ public final class PackParser {
 					}
 				}
 			}
-			passes.add(new Pass(name, type, vertex, fragment, compute, List.copyOf(inputs), List.copyOf(outputs), o.line()));
+			passes.add(new Pass(name, type, vertex, fragment, compute, List.copyOf(inputs), List.copyOf(outputs), shadow, o.line()));
 		}
 		return passes;
 	}
@@ -376,12 +413,44 @@ public final class PackParser {
 		return name.equals(PackDefinition.SCENE_COLOR) ? 1.0F : find(resources, name).scale();
 	}
 
+	/**
+	 * A number, or the id of an int/float option (int only when {@code integral}). Literal values must lie in [min, max];
+	 * option values are clamped to it when the pack loads.
+	 */
+	private static PackDefinition.Setting setting(Json.@Nullable Value value, String field, double fallback, double min, double max, boolean integral,
+		List<Option> options) throws PackError {
+		if (value == null) {
+			return new PackDefinition.Setting(fallback, null);
+		}
+		if (value instanceof Json.Str s) {
+			for (Option option : options) {
+				if (option.id().equals(s.value())) {
+					boolean fits = option.type() == OptionType.INT || (!integral && option.type() == OptionType.FLOAT);
+					if (!fits) {
+						throw err(value, "'" + field + "' names option '" + s.value() + "', which is not " + (integral ? "an int" : "an int or float") + " option");
+					}
+					return new PackDefinition.Setting(fallback, s.value());
+				}
+			}
+			throw err(value, "'" + field + "' must be a number or the id of an option; there is no option '" + s.value() + "'");
+		}
+		double number = integral ? integer(value, field) : number(value, field);
+		if (number < min || number > max) {
+			throw err(value, "'" + field + "' must be in [" + fmt(min) + ", " + fmt(max) + "], got " + fmt(number));
+		}
+		return new PackDefinition.Setting(number, null);
+	}
+
+	private static String fmt(double v) {
+		return v == Math.rint(v) ? Long.toString((long) v) : Double.toString(v);
+	}
+
 	private static Input parseInput(Json.Value value) throws PackError {
 		if (value instanceof Json.Str s) {
-			return new Input(s.value(), false);
+			return new Input(s.value(), false, false);
 		}
 		Json.Obj o = object(value, "input");
-		allowFields(o, "resource", "filter");
+		allowFields(o, "resource", "filter", "compare");
 		String resource = string(required(o, "resource"), "resource");
 		boolean nearest = false;
 		if (o.fields().containsKey("filter")) {
@@ -393,7 +462,8 @@ public final class PackParser {
 				default -> throw err(filterValue, "unknown filter '" + filter + "' (expected linear or nearest)");
 			};
 		}
-		return new Input(resource, nearest);
+		boolean compare = o.fields().containsKey("compare") && bool(o.fields().get("compare"), "compare");
+		return new Input(resource, nearest, compare);
 	}
 
 	private static String shaderPath(Json.Value value, PackSource source) throws PackError {

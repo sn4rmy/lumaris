@@ -13,8 +13,10 @@ import io.github.sn4rmy.refract.pack.PackDefinition.Pass;
 import io.github.sn4rmy.refract.pack.PackDefinition.PassType;
 import io.github.sn4rmy.refract.pack.PackDefinition.Resource;
 import io.github.sn4rmy.refract.pack.PackError;
+import io.github.sn4rmy.refract.pack.PackParser;
 import io.github.sn4rmy.refract.shader.ShaderCompiler;
 import io.github.sn4rmy.refract.shader.SpirvInfo;
+import io.github.sn4rmy.refract.shadow.ShadowFrustum;
 import java.nio.ByteBuffer;
 import java.nio.LongBuffer;
 import java.util.ArrayList;
@@ -23,6 +25,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.joml.Matrix4f;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
@@ -49,12 +52,19 @@ public final class PackRuntime {
 	private final Set<String> usedResources = new HashSet<>();
 	private final boolean jitter;
 	private @Nullable TerrainDraw terrain;
+	private @Nullable TerrainDraw shadow;
+	/** Shadow map size in texels and reach in blocks, resolved from the pass and the options; 0 without a shadow pass. */
+	private int shadowResolution;
+	private float shadowDistance;
+	private final Matrix4f shadowViewProjection = new Matrix4f();
 
 	private final List<Runnable> staticDestroyers = new ArrayList<>();
 	private final List<Runnable> sizedDestroyers = new ArrayList<>();
 
 	private final long samplerLinear;
 	private final long samplerNearest;
+	/** Depth comparison sampler for {@code compare} inputs of shadow_depth. */
+	private final long samplerShadow;
 	private final long frameSetLayout;
 	private final long uniformBuffer;
 	private final long descriptorPool;
@@ -147,11 +157,18 @@ public final class PackRuntime {
 				this.jitter = Boolean.TRUE.equals(optionValues.get(pack.options().indexOf(pack.option(jitterOption))));
 			}
 			checkFormats();
+			Pass shadowPass = pack.scheduled(PassType.SHADOW);
+			if (shadowPass != null) {
+				resolveShadowSettings(shadowPass, optionValues);
+			}
 
 			this.samplerLinear = VkBridge.createSampler(this.vk, false);
 			this.staticDestroyers.add(() -> vkDestroySampler(this.vk, this.samplerLinear, null));
 			this.samplerNearest = VkBridge.createSampler(this.vk, true);
 			this.staticDestroyers.add(() -> vkDestroySampler(this.vk, this.samplerNearest, null));
+			this.samplerShadow = VkBridge.createShadowSampler(this.vk,
+				!VkBridge.hasFormatFeatures(this.vk, VK_FORMAT_D32_SFLOAT, VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT));
+			this.staticDestroyers.add(() -> vkDestroySampler(this.vk, this.samplerShadow, null));
 
 			this.uniformBuffer = createUniformBuffer();
 			this.frameSetLayout = createSetLayout(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_ALL);
@@ -174,7 +191,7 @@ public final class PackRuntime {
 					objects.pipelineLayout = createPipelineLayout(this.frameSetLayout, objects.inputSetLayout, objects.outputSetLayout);
 					createComputePipeline(objects, compiler);
 				} else if (pass.type() == PassType.TERRAIN) {
-					TerrainDraw draw = new TerrainDraw(device, this.staticDestroyers);
+					TerrainDraw draw = new TerrainDraw(device, this.staticDestroyers, false);
 					this.terrain = draw;
 					objects.pipelineLayout = createPipelineLayout(this.frameSetLayout, objects.inputSetLayout, draw.setLayout);
 					List<Integer> formats = new ArrayList<>();
@@ -182,6 +199,14 @@ public final class PackRuntime {
 						formats.add(pack.resource(out).format().vkFormat());
 					}
 					objects.renderPass = draw.renderPass(formats, depthFormat, rp -> this.staticDestroyers.add(() -> vkDestroyRenderPass(this.vk, rp, null)));
+					draw.createPipelines(pass, compiler, objects.pipelineLayout, objects.renderPass, this.specData, pack.options().size(),
+						pipeline -> this.staticDestroyers.add(() -> vkDestroyPipeline(this.vk, pipeline, null)));
+				} else if (pass.type() == PassType.SHADOW) {
+					TerrainDraw draw = new TerrainDraw(device, this.staticDestroyers, true);
+					this.shadow = draw;
+					objects.pipelineLayout = createPipelineLayout(this.frameSetLayout, objects.inputSetLayout, draw.setLayout);
+					objects.renderPass = draw.renderPass(List.of(), VK_FORMAT_D32_SFLOAT,
+						rp -> this.staticDestroyers.add(() -> vkDestroyRenderPass(this.vk, rp, null)));
 					draw.createPipelines(pass, compiler, objects.pipelineLayout, objects.renderPass, this.specData, pack.options().size(),
 						pipeline -> this.staticDestroyers.add(() -> vkDestroyPipeline(this.vk, pipeline, null)));
 				} else {
@@ -209,6 +234,28 @@ public final class PackRuntime {
 	}
 
 	// ---------------------------------------------------------------- creation
+
+	private void resolveShadowSettings(Pass pass, List<Object> optionValues) {
+		PackDefinition.ShadowSettings settings = pass.shadow();
+		int maxSize;
+		try (MemoryStack stack = MemoryStack.stackPush()) {
+			VkPhysicalDeviceProperties props = VkPhysicalDeviceProperties.malloc(stack);
+			vkGetPhysicalDeviceProperties(this.vk.getPhysicalDevice(), props);
+			maxSize = Math.min(props.limits().maxImageDimension2D(), Math.min(props.limits().maxFramebufferWidth(), props.limits().maxFramebufferHeight()));
+		}
+		double resolution = settingValue(settings.resolution(), optionValues);
+		double distance = settingValue(settings.distance(), optionValues);
+		this.shadowResolution = (int) Math.clamp(resolution, PackParser.MIN_SHADOW_RESOLUTION, Math.min(PackParser.MAX_SHADOW_RESOLUTION, maxSize));
+		this.shadowDistance = (float) Math.clamp(distance, PackParser.MIN_SHADOW_DISTANCE, PackParser.MAX_SHADOW_DISTANCE);
+	}
+
+	private double settingValue(PackDefinition.Setting setting, List<Object> optionValues) {
+		if (setting.option() == null) {
+			return setting.value();
+		}
+		Object value = optionValues.get(this.pack.options().indexOf(this.pack.option(setting.option())));
+		return ((Number) value).doubleValue();
+	}
 
 	private void checkFormats() throws PackError {
 		int base = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_TRANSFER_SRC_BIT
@@ -496,6 +543,12 @@ public final class PackRuntime {
 			this.images.put(r.name(), pair);
 			this.hasHistory |= r.history();
 		}
+		if (this.shadow != null) {
+			GpuImage depth = GpuImage.create(this.device, this.shadowResolution, this.shadowResolution, VK_FORMAT_D32_SFLOAT,
+				VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT);
+			this.sizedDestroyers.add(() -> depth.destroy(this.device));
+			this.images.put(PackDefinition.SHADOW_DEPTH, new GpuImage[] {depth});
+		}
 
 		long sceneColorView = ((VulkanGpuTextureView) sceneColor).vkImageView();
 		long sceneDepthView = ((VulkanGpuTextureView) sceneDepth).vkImageView();
@@ -546,8 +599,9 @@ public final class PackRuntime {
 						case PackDefinition.SCENE_DEPTH -> sceneDepthView;
 						default -> image(input.resource(), parity).view;
 					};
+					long sampler = input.compare() ? this.samplerShadow : input.nearest() ? this.samplerNearest : this.samplerLinear;
 					VkDescriptorImageInfo.Buffer imageInfo = VkDescriptorImageInfo.calloc(1, stack)
-						.sampler(input.nearest() ? this.samplerNearest : this.samplerLinear)
+						.sampler(sampler)
 						.imageView(view)
 						.imageLayout(VK_IMAGE_LAYOUT_GENERAL);
 					writes.get(i).sType$Default().dstSet(p.inputSet[parity]).dstBinding(i)
@@ -637,13 +691,24 @@ public final class PackRuntime {
 
 			frame.width = this.screenWidth;
 			frame.height = this.screenHeight;
+			if (this.shadow != null) {
+				ShadowFrustum.update(frame, this.shadowResolution, this.shadowDistance);
+				frame.shadowProjection.mul(frame.shadowView, this.shadowViewProjection);
+			} else {
+				ShadowFrustum.disable(frame);
+			}
 			frame.write(this.frameBytes);
 			vkCmdUpdateBuffer(cmd, this.uniformBuffer, 0, this.frameBytes);
 			this.barriers.write(this.uniformSync, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
 			if (this.terrain != null) {
 				this.terrain.uniformSync.reset();
-				this.terrain.updateUniforms(cmd, frame);
+				this.terrain.updateUniforms(cmd, frame.drawProjection, frame.view, frame);
 				this.barriers.write(this.terrain.uniformSync, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
+			}
+			if (this.shadow != null) {
+				this.shadow.uniformSync.reset();
+				this.shadow.updateUniforms(cmd, frame.shadowProjection, frame.shadowView, frame);
+				this.barriers.write(this.shadow.uniformSync, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
 			}
 			for (Resource r : this.pack.resources()) {
 				if (r.clear() && this.usedResources.contains(r.name())) {
@@ -657,6 +722,11 @@ public final class PackRuntime {
 
 			for (PassObjects p : this.passes) {
 				boolean compute = p.def.type() == PassType.COMPUTE;
+				boolean shadowPass = p.def.type() == PassType.SHADOW;
+				if (shadowPass && this.shadow != null) {
+					this.barriers.read(this.shadow.uniformSync, VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+						VK_ACCESS_UNIFORM_READ_BIT);
+				}
 				if (p.def.type() == PassType.TERRAIN && this.terrain != null) {
 					this.barriers.read(this.terrain.uniformSync, VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
 						VK_ACCESS_UNIFORM_READ_BIT);
@@ -671,13 +741,16 @@ public final class PackRuntime {
 				for (String out : p.def.outputs()) {
 					if (compute) {
 						this.barriers.write(syncOf(out, parity), VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
+					} else if (shadowPass) {
+						this.barriers.write(syncOf(out, parity), VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
+							VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
 					} else {
 						this.barriers.write(syncOf(out, parity), VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
 							VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
 					}
 				}
 				this.barriers.flush(cmd, stack);
-				recordPass(cmd, stack, p, parity);
+				recordPass(cmd, stack, p, parity, frame);
 			}
 
 			String finalName = this.pack.finalResource();
@@ -714,7 +787,7 @@ public final class PackRuntime {
 		}
 	}
 
-	private void recordPass(VkCommandBuffer cmd, MemoryStack stack, PassObjects p, int parity) {
+	private void recordPass(VkCommandBuffer cmd, MemoryStack stack, PassObjects p, int parity, FrameData frame) {
 		if (p.def.type() == PassType.COMPUTE) {
 			vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, p.pipeline);
 			vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, p.pipelineLayout, 0,
@@ -725,6 +798,11 @@ public final class PackRuntime {
 			return;
 		}
 		boolean terrainPass = p.def.type() == PassType.TERRAIN;
+		boolean shadowPass = p.def.type() == PassType.SHADOW;
+		TerrainDraw.PreparedShadow preparedShadow = null;
+		if (shadowPass && this.shadow != null) {
+			preparedShadow = this.shadow.prepareShadow(this.shadowViewProjection, frame);
+		}
 		VkRenderPassBeginInfo begin = VkRenderPassBeginInfo.calloc(stack).sType$Default()
 			.renderPass(p.renderPass)
 			.framebuffer(p.framebuffer[parity]);
@@ -732,6 +810,10 @@ public final class PackRuntime {
 		if (terrainPass) {
 			// terrain targets start empty every frame: 0 means "no terrain here"
 			begin.pClearValues(VkClearValue.calloc(p.def.outputs().size() + 1, stack));
+		} else if (shadowPass) {
+			VkClearValue.Buffer clear = VkClearValue.calloc(1, stack);
+			clear.get(0).depthStencil().depth(1.0F);
+			begin.pClearValues(clear);
 		}
 		vkCmdBeginRenderPass(cmd, begin, VK_SUBPASS_CONTENTS_INLINE);
 		VkViewport.Buffer viewport = VkViewport.calloc(1, stack).x(0).y(0).width(p.width).height(p.height).minDepth(0).maxDepth(1);
@@ -741,7 +823,11 @@ public final class PackRuntime {
 		vkCmdSetScissor(cmd, 0, scissor);
 		vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p.pipelineLayout, 0, stack.longs(this.frameSet, p.inputSet[parity]), null);
 		if (terrainPass && this.terrain != null) {
-			this.terrain.draw(cmd, stack, p.pipelineLayout, this.samplerLinear);
+			this.terrain.drawCaptured(cmd, stack, p.pipelineLayout, this.samplerLinear);
+		} else if (shadowPass) {
+			if (this.shadow != null && preparedShadow != null) {
+				this.shadow.drawShadow(cmd, stack, p.pipelineLayout, this.samplerLinear, preparedShadow);
+			}
 		} else {
 			vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p.pipeline);
 			vkCmdDraw(cmd, 3, 1, 0, 0);
@@ -766,12 +852,19 @@ public final class PackRuntime {
 				.newLayout(VK_IMAGE_LAYOUT_GENERAL)
 				.srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
 				.dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
-				.image(all.get(i).image)
-				.subresourceRange(r -> r.aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).levelCount(1).layerCount(1));
+				.image(all.get(i).image);
+			int aspect = all.get(i).aspect;
+			barriers.get(i).subresourceRange(r -> r.aspectMask(aspect).levelCount(1).layerCount(1));
 		}
 		vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, null, null, barriers);
 		for (GpuImage image : all) {
-			clearImage(cmd, stack, image.image);
+			if (image.aspect == VK_IMAGE_ASPECT_DEPTH_BIT) {
+				VkClearDepthStencilValue depth = VkClearDepthStencilValue.calloc(stack).depth(1.0F);
+				VkImageSubresourceRange range = VkImageSubresourceRange.calloc(stack).aspectMask(VK_IMAGE_ASPECT_DEPTH_BIT).levelCount(1).layerCount(1);
+				vkCmdClearDepthStencilImage(cmd, image.image, VK_IMAGE_LAYOUT_GENERAL, depth, range);
+			} else {
+				clearImage(cmd, stack, image.image);
+			}
 		}
 		VkBridge.fullBarrier(cmd);
 	}

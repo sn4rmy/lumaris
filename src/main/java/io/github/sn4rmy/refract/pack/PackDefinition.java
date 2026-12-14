@@ -26,6 +26,8 @@ public record PackDefinition(
 ) {
 	public static final String SCENE_COLOR = "scene_color";
 	public static final String SCENE_DEPTH = "scene_depth";
+	/** Depth written by the shadow pass (§4.5). Not a declared resource: it exists when the pack has a shadow pass. */
+	public static final String SHADOW_DEPTH = "shadow_depth";
 	public static final String PREV_PREFIX = "prev:";
 
 	public enum OptionType { BOOL, INT, FLOAT, ENUM }
@@ -37,7 +39,7 @@ public record PackDefinition(
 
 	public record Resource(String name, TextureFormat format, float scale, boolean clear, boolean history) {}
 
-	public enum PassType { FULLSCREEN, COMPUTE, TERRAIN }
+	public enum PassType { FULLSCREEN, COMPUTE, TERRAIN, SHADOW }
 
 	/**
 	 * A named set of blocks; terrain shaders see {@code index + 1} as the block id of these blocks (0 for all others).
@@ -45,7 +47,10 @@ public record PackDefinition(
 	 */
 	public record BlockGroup(String name, List<String> blocks) {}
 
-	public record Input(String resource, boolean nearest) {
+	/**
+	 * @param compare sample through a depth comparison sampler ({@code sampler2DShadow}), only for {@code shadow_depth}
+	 */
+	public record Input(String resource, boolean nearest, boolean compare) {
 		public boolean isPrevious() {
 			return this.resource.startsWith(PREV_PREFIX);
 		}
@@ -56,6 +61,12 @@ public record PackDefinition(
 		}
 	}
 
+	/** A number in pack.json that may instead name an int or float option, whose configured value is then used. */
+	public record Setting(double value, @Nullable String option) {}
+
+	/** Shadow pass settings: map size in texels and how far from the camera (in blocks) shadows reach. */
+	public record ShadowSettings(Setting resolution, Setting distance) {}
+
 	public record Pass(
 		String name,
 		PassType type,
@@ -64,16 +75,22 @@ public record PackDefinition(
 		@Nullable String compute,
 		List<Input> inputs,
 		List<String> outputs,
+		@Nullable ShadowSettings shadow,
 		int line
 	) {}
 
 	public boolean hasTerrain() {
+		return scheduled(PassType.TERRAIN) != null;
+	}
+
+	/** The scheduled pass of a type that occurs at most once (terrain, shadow), or null. */
+	public @Nullable Pass scheduled(PassType type) {
 		for (Pass pass : this.schedule) {
-			if (pass.type == PassType.TERRAIN) {
-				return true;
+			if (pass.type == type) {
+				return pass;
 			}
 		}
-		return false;
+		return null;
 	}
 
 	public @Nullable Option option(String id) {

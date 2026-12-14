@@ -45,11 +45,11 @@ public final class ShaderCompiler {
 		    mat4  prevProjectionMatrix;
 		    vec4  cameraPosition;
 		    vec4  prevCameraPosition;
-	    vec4  cameraMotion;
+		    vec4  cameraMotion;
 		    vec4  sunDirection;
 		    vec4  moonDirection;
 		    vec4  screenSize;
-	    vec4  jitter;
+		    vec4  jitter;
 		    float time;
 		    float deltaTime;
 		    int   frameIndex;
@@ -58,6 +58,11 @@ public final class ShaderCompiler {
 		    float nearPlane;
 		    float farPlane;
 		    int   historyValid;
+		    mat4  shadowViewMatrix;
+		    mat4  shadowProjectionMatrix;
+		    vec4  shadowLightDirection;
+		    vec4  shadowMapSize;
+		    float shadowDistance;
 		} frame;
 		#endif
 		""";

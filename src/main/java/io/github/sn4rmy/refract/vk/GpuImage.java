@@ -11,22 +11,25 @@ import org.lwjgl.vulkan.VkImageViewCreateInfo;
 import static org.lwjgl.util.vma.Vma.*;
 import static org.lwjgl.vulkan.VK10.*;
 
-/** A 2D color image owned by Refract, allocated from the game's VMA allocator. Lives in VK_IMAGE_LAYOUT_GENERAL once initialized. */
+/** A 2D color or depth image owned by Refract, allocated from the game's VMA allocator. Lives in VK_IMAGE_LAYOUT_GENERAL once initialized. */
 public final class GpuImage {
 	public final int width;
 	public final int height;
 	public final int format;
 	public final long image;
 	public final long view;
+	/** VK_IMAGE_ASPECT_COLOR_BIT or VK_IMAGE_ASPECT_DEPTH_BIT. */
+	public final int aspect;
 	private final long allocation;
 	final Barriers.State sync = new Barriers.State();
 
-	private GpuImage(int width, int height, int format, long image, long view, long allocation) {
+	private GpuImage(int width, int height, int format, long image, long view, int aspect, long allocation) {
 		this.width = width;
 		this.height = height;
 		this.format = format;
 		this.image = image;
 		this.view = view;
+		this.aspect = aspect;
 		this.allocation = allocation;
 	}
 
@@ -54,14 +57,15 @@ public final class GpuImage {
 				.image(image)
 				.viewType(VK_IMAGE_VIEW_TYPE_2D)
 				.format(format);
-			viewInfo.subresourceRange().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).levelCount(1).layerCount(1);
+			int aspect = format == VK_FORMAT_D32_SFLOAT ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
+			viewInfo.subresourceRange().aspectMask(aspect).levelCount(1).layerCount(1);
 			LongBuffer viewOut = stack.mallocLong(1);
 			int result = vkCreateImageView(device.vkDevice(), viewInfo, null, viewOut);
 			if (result != VK_SUCCESS) {
 				vmaDestroyImage(device.vma(), image, allocation);
 				VkBridge.check(result, "vkCreateImageView");
 			}
-			return new GpuImage(width, height, format, image, viewOut.get(0), allocation);
+			return new GpuImage(width, height, format, image, viewOut.get(0), aspect, allocation);
 		}
 	}
 

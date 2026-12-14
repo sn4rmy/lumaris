@@ -290,6 +290,7 @@ public final class RefractRenderer {
 		new Matrix4f().rotateY((float) Math.toRadians(-90.0)).rotateX(sky.moonAngle).transformDirection(new Vector3f(0.0F, 1.0F, 0.0F), frame.moonDirection);
 		frame.sunDirection.normalize();
 		frame.moonDirection.normalize();
+		frame.shadowLightDirection.set(frame.sunDirection.y >= 0.0F ? frame.sunDirection : frame.moonDirection);
 
 		long now = System.nanoTime();
 		frame.time = (now - startNanos) / 1.0e9F;

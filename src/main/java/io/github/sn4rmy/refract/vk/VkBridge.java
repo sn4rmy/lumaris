@@ -65,6 +65,30 @@ public final class VkBridge {
 		}
 	}
 
+	/**
+	 * Depth comparison sampler for shadow maps: returns 1 where {@code reference <= stored depth}. Linear filtering blends four
+	 * comparisons (hardware 2x2 PCF). Outside the map the border is depth 1.0, so everything there compares as lit.
+	 */
+	public static long createShadowSampler(VkDevice device, boolean nearest) {
+		try (MemoryStack stack = MemoryStack.stackPush()) {
+			int filter = nearest ? VK_FILTER_NEAREST : VK_FILTER_LINEAR;
+			var info = org.lwjgl.vulkan.VkSamplerCreateInfo.calloc(stack).sType$Default()
+				.magFilter(filter)
+				.minFilter(filter)
+				.mipmapMode(VK_SAMPLER_MIPMAP_MODE_NEAREST)
+				.addressModeU(VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER)
+				.addressModeV(VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER)
+				.addressModeW(VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER)
+				.borderColor(VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE)
+				.compareEnable(true)
+				.compareOp(VK_COMPARE_OP_LESS_OR_EQUAL)
+				.maxLod(0.0F);
+			LongBuffer out = stack.mallocLong(1);
+			check(vkCreateSampler(device, info, null, out), "vkCreateSampler");
+			return out.get(0);
+		}
+	}
+
 	public static boolean hasFormatFeatures(VkDevice device, int format, int features) {
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			var props = org.lwjgl.vulkan.VkFormatProperties.malloc(stack);
