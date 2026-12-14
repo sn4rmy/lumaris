@@ -8,3 +8,8 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 ### Added
 - Fabric project skeleton for Minecraft 26.4 (client-only mod, Java 25).
 - CI build on GitHub Actions.
+- Pack format version 0 (`docs/FORMAT.md`): `pack.json` with resources, fullscreen and compute passes, options, built-in `scene_color`/`scene_depth`, frame uniforms.
+- Pack runtime on raw Vulkan: GLSL 460 compiled with shaderc at load time, options as specialization constants, passes recorded into the game's frame submission.
+- Packs from folders or zips in `.minecraft/refractpacks/`, selected in `config/refract.json`; F6 reloads.
+- Errors in a pack disable it and are reported in chat/toast and the log with file and line; the game keeps running as vanilla.
+- Refract stays inactive on the OpenGL backend and says so once.

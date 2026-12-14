@@ -32,7 +32,7 @@ import static org.lwjgl.vulkan.VK10.vkEndCommandBuffer;
 /** Owns the active pack and runs it once per frame. Render thread only. */
 public final class RefractRenderer {
 	public static final String PACKS_DIR = "refractpacks";
-	/** Extra folder to look for packs in, used by the dev run to load examples/ directly. */
+	/** Extra folder to look for packs in, set by development runs. */
 	private static final String EXTRA_PACK_DIR_PROPERTY = "refract.extraPackDir";
 
 	private static @Nullable Boolean vulkan;

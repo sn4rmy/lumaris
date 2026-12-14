@@ -2,7 +2,7 @@
 
 Native shader pack runtime for Minecraft on the Vulkan backend, with its own pack format.
 
-**Status: experimental.** Nothing usable yet; the pack format is not stable.
+**Status: experimental.** Post-processing packs work (format version 0); the format is not stable yet.
 
 Refract is not compatible with OptiFine or Iris shader packs and does not translate legacy OpenGL GLSL.
 Packs are written for Refract: GLSL 460 (Vulkan dialect) compiled to SPIR-V, described by a `pack.json`.
@@ -13,6 +13,12 @@ Packs are written for Refract: GLSL 460 (Vulkan dialect) compiled to SPIR-V, des
 - Fabric Loader 0.20.1+ and Fabric API
 - Vulkan renderer (the default in 26.4). On the OpenGL fallback Refract stays inactive.
 - Client only
+
+## Using a pack
+
+1. Put the pack folder or zip into `.minecraft/refractpacks/`.
+2. Set `"pack"` in `config/refract.json` to the pack's folder name (without `.zip`), e.g. `{ "pack": "basic" }`.
+3. Press **F6** in game to (re)load. Errors are shown in chat with file and line; the game keeps running without the pack.
 
 ## Building
 

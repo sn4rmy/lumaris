@@ -12,6 +12,11 @@ base {
 repositories {
 }
 
+// optional local development setup, not part of the repository
+if (file('dev.gradle').exists()) {
+	apply from: 'dev.gradle'
+}
+
 dependencies {
 	minecraft "com.mojang:minecraft:${project.minecraft_version}"
 	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
