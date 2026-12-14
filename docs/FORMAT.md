@@ -90,8 +90,9 @@ Compute passes can only write the "storage" formats: the game's Vulkan device do
 
 | Name | Contents | Read | Write |
 |---|---|---|---|
-| `scene_color` | The rendered world, including the hand and vanilla post effects; GUI not yet drawn. `rgba8`, sRGB-encoded values in a UNORM texture (sample → you get the sRGB value; decode yourself). | yes | fullscreen passes only, and only if the pass does not also read it |
-| `scene_depth` | Depth of the world and hand, `D32_FLOAT`. **Reverse-Z**: 1.0 at the near plane, 0.0 at the far plane / sky. Always sampled with nearest filtering. Where the hand is, it holds the hand's depth, which is in the hand's own projection (see `hand_depth`) and does not give a world position. | yes | no |
+| `scene_color` | The game's image: the world, the hand and vanilla post effects; GUI not yet drawn. `rgba8`, sRGB-encoded values in a UNORM texture (sample → you get the sRGB value; decode yourself). **In world mode (§4.3) it holds only what the game drew on top of the pack's terrain, premultiplied, with its coverage in alpha.** | yes | fullscreen passes only, and only if the pass does not also read it |
+| `scene_depth` | Depth of the world and hand, `D32_FLOAT`. **Reverse-Z**: 1.0 at the near plane, 0.0 at the far plane / sky. Always sampled with nearest filtering. Where the hand is, it holds the hand's depth, which is in the hand's own projection (see `hand_depth`) and does not give a world position. In world mode the opaque terrain in it is the one the pack's terrain pass drew. | yes | no |
+| `sky_color` | The game's sky alone (sky colour, sunrise glow, sun, moon, stars, the end sky), `rgba8`, sRGB-encoded like `scene_color`, `a` = 1. Where the game draws no sky (under water or lava, blindness, thick fog), the fog colour. Only drawn when a pass reads it. | yes | no |
 | `hand_depth` | Depth of the first-person hand and held items alone, `D32_FLOAT`, reverse-Z, **0 where there is no hand**. Use it as a hand mask: `texelFetch(handDepth, pixel, 0).r > 0.0`. The values are in the hand's projection (its own field of view), not comparable with world depth. Always sampled with nearest filtering. | yes | no |
 | `shadow_depth` | The shadow map, `D32_FLOAT`, square, written by the pack's shadow pass (§4, `shadow`). **Not** reverse-Z: 0.0 nearest to the light, cleared to 1.0. Exists only when the pack has a shadow pass. Sampled with nearest filtering, or through a comparison sampler with `"compare": true`. | yes | shadow pass only |
 
@@ -137,7 +138,7 @@ The shader declares its own `local_size_x/y` (`local_size_z` must be 1). The dis
 
 ### `terrain`
 
-Draws the world's opaque terrain (the solid and cutout layers: everything except water and other translucent blocks) a second time with the pack's shaders, into pack resources. This is how a pack builds a gbuffer for deferred lighting.
+Draws the world's opaque terrain (the solid and cutout layers: everything except water and other translucent blocks) with the pack's shaders, into pack resources, instead of the game. This is how a pack builds a gbuffer for deferred lighting.
 
 | Field | Meaning |
 |---|---|
@@ -146,12 +147,11 @@ Draws the world's opaque terrain (the solid and cutout layers: everything except
 
 - At most one terrain pass per pack.
 - Outputs are pack resources with `scale` 1.0, never `scene_color`. They are cleared to 0 every frame, so a pixel no terrain covers reads as 0; write a non-zero alpha somewhere to tell terrain from the rest.
-- The terrain is depth-tested against `scene_depth` without writing it, so it appears only where it is visible in the game's image: entities, water and particles in front of it keep their pixels free. The pass cannot sample `scene_depth` itself; later passes can.
-- Where the hand is (`hand_depth > 0`), the outputs stay 0 as well, even when a block is closer to the eye than the hand model (standing against a wall). The game draws the hand on top of everything, so the hand always wins.
-- It sees the same chunks the game drew this frame, with the same culling and the same (jittered) projection.
-- `inputs` are allowed (set 1, as usual).
+- A pack with a terrain pass is in **world mode** (§4.3): the pass runs before the game draws the rest of the frame and writes the game's depth buffer, and the game does not draw its own opaque terrain. Entities, water, particles and the hand are then drawn by the game against the pack's terrain depth.
+- It sees the chunks the game is about to draw this frame, with the same culling and the same (jittered) projection.
+- `inputs` are allowed (set 1, as usual), with the limits of §4.1: no `scene_color`, `scene_depth`, `hand_depth` or results of passes that run after the game's frame.
 
-The terrain pass works with the game's own terrain renderer and with Sodium (§6.2). With any other chunk renderer, or with a Sodium version Refract does not support, the pass draws nothing: its outputs stay 0 and a warning is logged once. A pack can handle that like any pixel without terrain.
+The terrain pass works with the game's own terrain renderer and with Sodium (§6.2). With any other chunk renderer, or with a Sodium version Refract does not support, the pass draws nothing: its outputs stay 0, the game draws its own terrain into `scene_color` as without a pack, and a warning is logged once.
 
 ### `shadow`
 
@@ -210,6 +210,7 @@ Refract builds a graph from the inputs and outputs:
 - `prev:<name>` reads last frame's image and does not order anything, which is how a pass can use its own previous output.
 - Passes that do not contribute to what reaches the screen (`scene_color` or `final`) are skipped and listed in the log.
 - When several passes could run next, the one listed first in `pack.json` runs first. A pack listed in a valid order keeps it.
+- `terrain` and `shadow` passes run in the **world slot**, inside the game's frame before it draws entities, water, particles and the hand; every other pass runs after the frame (and its vanilla post effects), before the GUI. So a terrain or shadow pass can read only `sky_color`, `shadow_depth` (terrain), resources written by the other world pass, and `prev:` resources; reading the game's image or depth, or a resource a later pass writes, is an error.
 
 These are errors, reported with the line of the pass:
 
@@ -227,9 +228,25 @@ With `jitter` on, the world is drawn with a different sub-pixel offset every fra
 
 Without a pass that accumulates frames, jitter makes the image shake. Tie it to the option that enables the temporal pass: `"jitter": "taa"`.
 
-### 4.3 Terrain and the game's image
+### 4.3 World mode and the game's image
 
-`scene_color` still contains the game's own rendering of the terrain. A deferred pack replaces it where its gbuffer has terrain and keeps `scene_color` elsewhere (sky, entities, water, particles, the hand); see `examples/basic/shaders/lighting.frag`.
+A pack with a terrain pass is in world mode. Then, every frame:
+
+1. the world slot runs: shadow and terrain passes; the terrain pass writes the pack's gbuffer and the game's depth;
+2. the game draws everything else (entities, block entities, water and other translucent blocks, particles, weather, clouds, the block outline, the hand, its post effects) against that depth, onto a **transparent** image instead of over its own terrain and sky. It skips its opaque terrain and its sky, and its "improved transparency" setting is ignored;
+3. the remaining passes run; `scene_color` is that overlay.
+
+The overlay is premultiplied by its coverage: `rgb` is the game's sRGB-encoded colour times `a`, and `a` is how much of the pixel the game covered (0 where it drew nothing, between 0 and 1 for water, glass or smoke, 1 for an entity). To put it over the pack's own colour in linear space:
+
+```glsl
+vec4 o = texelFetch(sceneColor, pixel, 0);
+vec3 overlay = o.a > 0.0 ? srgbToLinear(o.rgb / o.a) * o.a : vec3(0.0);
+vec3 color = mine * (1.0 - o.a) + overlay;
+```
+
+Where the gbuffer is empty there is no terrain: the pack draws its own sky there, or the game's from `sky_color`. Things the game drew are still lit by the game, not by the pack; later versions of the format give packs their own passes for them.
+
+Without world mode (no terrain pass) `scene_color` is the game's full image, and the pack works on top of it.
 
 The hand moves with the camera and is never jittered, so temporal passes should not reproject it: use the current colour where `hand_depth > 0`, leave hand pixels out of neighbourhood clamping, and mark them in the history (for example in alpha) so that the world does not pull the hand's old colour out of the history when the hand moves. The example pack's `taa.frag` does all three.
 
@@ -441,6 +458,14 @@ layout(set = 0, binding = 0, std140) uniform RefractFrame {
     vec4  shadowLightDirection;    // xyz: unit vector towards the light that casts shadows: the sun, or the moon while the sun is below the horizon; moves in steps of light_step (§4, shadow)
     vec4  shadowMapSize;           // resolution, resolution, 1/resolution, 1/resolution; 0 without a shadow pass
     float shadowDistance;          // reach of the shadow map in blocks (half the side of the covered square)
+    float thunder;                 // 0 = no thunderstorm, 1 = full thunderstorm
+    int   moonPhase;               // 0 = full moon ... 4 = new moon ... 7, as the game counts
+    float starBrightness;          // 0..1, as the game draws the stars
+    vec4  skyColor;                // rgb: the colour the game gives the sky above the camera (sRGB-encoded), a = 1
+    vec4  fogColor;                // rgba: the game's fog colour (sRGB-encoded); a scales how much fog applies
+    vec4  sunsetColor;             // rgb: the sunrise/sunset glow near the horizon (sRGB-encoded), a: its strength; 0 when there is none
+    vec4  fogRange;                // x, y: render-distance fog start and end (blocks, cylindrical distance);
+                                   // z, w: environmental fog (water, lava, blindness, ...) start and end (blocks, spherical distance)
 } frame;
 ```
 

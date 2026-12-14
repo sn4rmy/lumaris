@@ -32,10 +32,15 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - `light_step` on the shadow pass: the shadow light direction moves in steps (default 0.5°), so shadow edges no longer crawl as the sun moves.
 - F7 overlay: FPS, frame time and GPU times from timestamp queries for the game's world, its opaque terrain, the whole pack, each pass and the GUI.
 - Terrain and shadow passes work with Sodium 0.9.4: they draw from Sodium's chunk meshes, with block ids, normals, tint and shade, through the same `<refract_terrain.glsl>` functions. Sodium is optional and not bundled.
+- World mode: with a terrain pass, the pack draws the opaque terrain and the game's depth before the game's main pass; the game skips its own opaque terrain and sky, and `scene_color` becomes the overlay of what the game drew on top (premultiplied, coverage in alpha). The full example pack gains about 20% FPS.
+- Built-in `sky_color`: the game's sky alone, drawn only when a pass reads it.
+- Frame uniforms `thunder`, `moonPhase`, `starBrightness`, `skyColor`, `fogColor`, `sunsetColor`, `fogRange`.
 
 ### Changed
 - `block_groups` is limited to 65535 groups.
 - Format version 0: passes no longer run in listed order; a resource can have only one writer per frame. The `_pad0` uniform became `historyValid`.
+- Terrain and shadow passes run before the game's main pass and cannot read `scene_color`, `scene_depth`, `hand_depth` or results of later passes.
+- The game's "improved transparency" is off while a pack with a terrain pass is active.
 
 ### Fixed
 - The hand disappeared behind blocks with a terrain pass active when standing close to a wall: terrain targets now stay empty under the hand.
