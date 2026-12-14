@@ -5,23 +5,37 @@ import com.mojang.renderpearl.api.textures.GpuTextureView;
 import net.minecraft.client.renderer.chunk.ChunkSectionsToRender;
 import org.jspecify.annotations.Nullable;
 
-/** What the game drew opaque terrain with in the current frame, recorded when it draws it. Render thread only. */
+/**
+ * What the game is about to draw the opaque terrain with in the current frame: the chunk draws it prepared for the main pass, and the
+ * atlas and sampler of the main pass. Recorded before the main pass draws anything. Render thread only.
+ */
 public final class TerrainCapture {
 	public record Frame(ChunkSectionsToRender sections, GpuSampler atlasSampler, GpuTextureView atlas) {}
 
+	private static @Nullable ChunkSectionsToRender sections;
 	private static @Nullable Frame frame;
+	private static long sectionsIn = -1;
 	private static long capturedIn = -1;
 	private static long currentFrame;
 
 	private TerrainCapture() {
 	}
 
-	public static void capture(ChunkSectionsToRender sections, GpuSampler sampler, GpuTextureView atlas) {
-		frame = new Frame(sections, sampler, atlas);
-		capturedIn = currentFrame;
+	/** The game's main pass was set up with these chunk draws (vanilla's own, or another renderer's subclass). */
+	public static void captureSections(ChunkSectionsToRender prepared) {
+		sections = prepared;
+		sectionsIn = currentFrame;
 	}
 
-	/** The terrain drawn in this frame, or null if the vanilla terrain renderer did not run (e.g. replaced by another mod). */
+	/** The main pass is about to start: its atlas and terrain sampler are known now. */
+	public static void captureTextures(GpuSampler sampler, GpuTextureView atlas) {
+		if (sectionsIn == currentFrame && sections != null) {
+			frame = new Frame(sections, sampler, atlas);
+			capturedIn = currentFrame;
+		}
+	}
+
+	/** The terrain of this frame, or null if the game's main pass has not been set up (yet) in this frame. */
 	public static @Nullable Frame thisFrame() {
 		return capturedIn == currentFrame ? frame : null;
 	}
@@ -30,5 +44,6 @@ public final class TerrainCapture {
 	public static void endFrame() {
 		currentFrame++;
 		frame = null;
+		sections = null;
 	}
 }

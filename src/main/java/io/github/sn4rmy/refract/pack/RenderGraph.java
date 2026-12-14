@@ -58,6 +58,20 @@ public final class RenderGraph {
 				}
 			}
 		}
+		// terrain and shadow passes run inside the game's frame, before every other pass (the world slot)
+		for (Pass pass : passes) {
+			if (!pass.type().world()) {
+				continue;
+			}
+			for (Input input : pass.inputs()) {
+				Integer w = writer.get(input.baseName());
+				if (!input.isPrevious() && w != null && !passes.get(w).type().world()) {
+					throw new PackError(PackParser.PACK_JSON, pass.line(), "pass '" + pass.name() + "' reads '" + input.resource() + "', which pass '"
+						+ passes.get(w).name() + "' writes after the game's frame; terrain and shadow passes run before it (read 'prev:"
+						+ input.baseName() + "' for last frame's result)");
+				}
+			}
+		}
 		if (finalResource != null && !writer.containsKey(finalResource)) {
 			throw new PackError(PackParser.PACK_JSON, passes.getFirst().line(), "'final' names '" + finalResource + "', but no pass writes it");
 		}

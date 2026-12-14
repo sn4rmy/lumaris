@@ -1,9 +1,16 @@
 package io.github.sn4rmy.refract;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.blaze3d.pipeline.TextureTarget;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.renderpearl.api.commands.CommandEncoder;
+import com.mojang.renderpearl.api.commands.RenderPass;
+import com.mojang.renderpearl.api.textures.GpuSampler;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder;
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
 import io.github.sn4rmy.refract.mixin.GameRendererAccessor;
+import io.github.sn4rmy.refract.mixin.LevelRendererAccessor;
 import io.github.sn4rmy.refract.pack.PackCatalog;
 import io.github.sn4rmy.refract.pack.PackDefinition;
 import io.github.sn4rmy.refract.pack.PackError;
@@ -22,13 +29,21 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.LevelRenderer;
+import net.minecraft.client.renderer.RenderPassLayouts;
+import net.minecraft.client.renderer.SkyRenderer;
+import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.client.renderer.state.level.LevelRenderState;
 import net.minecraft.client.renderer.state.level.SkyRenderState;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
+import org.joml.Vector3fc;
+import org.joml.Vector4f;
+import org.joml.Vector4fc;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.vulkan.VkCommandBuffer;
 
@@ -56,6 +71,13 @@ public final class RefractRenderer {
 	private static float jitterX;
 	private static float jitterY;
 	private static final int JITTER_SAMPLES = 8;
+	/** This frame's Refract work has begun (frame uniforms written), in the world slot or, without one, in the post slot. */
+	private static boolean frameStarted;
+	/** The world slot ran: the game's main pass draws onto transparent colour and keeps the pack's depth. */
+	private static boolean overlay;
+	private static boolean terrainDrawn;
+	/** Set while Refract asks the game whether it would draw the sky, past its own world-mode answer. */
+	private static boolean queryingSky;
 
 	private RefractRenderer() {
 	}
@@ -95,6 +117,27 @@ public final class RefractRenderer {
 	/** True while a pack is loaded and the world is being rendered. */
 	public static boolean isActive() {
 		return runtime != null && Minecraft.getInstance().level != null;
+	}
+
+	/** A pack in world mode is loaded and a world is rendered: the pack draws the opaque world itself (docs/FORMAT.md §4.5). */
+	public static boolean worldMode() {
+		PackRuntime active = runtime;
+		return active != null && active.worldMode() && Minecraft.getInstance().level != null;
+	}
+
+	/** The world slot ran this frame: the game's main pass loads the pack's depth and clears colour to transparent. */
+	public static boolean overlayThisFrame() {
+		return overlay;
+	}
+
+	/** The game must not draw its sky into its own image (world mode); Refract still asks for the real answer. */
+	public static boolean hidesGameSky() {
+		return !queryingSky && worldMode();
+	}
+
+	/** The pack's terrain pass drew this frame's opaque terrain: the game skips its own. */
+	public static boolean packDrewTerrain() {
+		return terrainDrawn;
 	}
 
 	/** Id of the loaded pack, or null when none is loaded (none selected, or disabled by an error). */
@@ -226,10 +269,86 @@ public final class RefractRenderer {
 	}
 
 	/** Runs the active pack. Called after the world, hand and vanilla post effects, before the GUI. */
+	/**
+	 * The world slot: called inside the game's main pass before its render pass opens. Writes the frame uniforms, draws the game's sky
+	 * into sky_color if a pass reads it, and runs the pack's shadow and terrain passes.
+	 */
+	public static void beforeMainPass(LevelRenderer levelRenderer) {
+		PackRuntime active = runtime;
+		Minecraft mc = Minecraft.getInstance();
+		if (active == null || mc.level == null || frameStarted) {
+			return;
+		}
+		VulkanDevice device = VkBridge.device();
+		RenderTarget scene = mc.gameRenderer.mainRenderTarget();
+		if (device == null || scene.getColorTexture() == null || scene.getDepthTexture() == null) {
+			return;
+		}
+		GpuSampler sampler = ((LevelRendererAccessor) levelRenderer).refract$chunkLayerSampler();
+		GpuTextureView atlas = mc.getTextureManager().getTexture(TextureAtlas.LOCATION_BLOCKS).textureView();
+		if (sampler != null) {
+			TerrainCapture.captureTextures(sampler, atlas);
+		}
+		VulkanCommandEncoder encoder = VkBridge.encoder(device);
+		VkCommandBuffer cmd = null;
+		try {
+			updateFrameData(mc);
+			TextureTarget sky = active.skyTarget(scene.width, scene.height);
+			if (sky != null) {
+				drawGameSky(levelRenderer, sky);
+			}
+			cmd = encoder.allocateAndBeginTransientCommandBuffer();
+			active.beginFrame(cmd, scene, ((GameRendererAccessor) mc.gameRenderer).refract$hud3DTarget(), frame);
+			if (active.hasWorldSlot()) {
+				active.recordWorld(cmd, frame);
+			}
+			VkBridge.check(vkEndCommandBuffer(cmd), "vkEndCommandBuffer");
+		} catch (RuntimeException e) {
+			// the command buffer is never submitted; its pool is reset by the game two frames later
+			String id = active.pack().id();
+			unload();
+			fail(id, new PackError("error while rendering: " + e, e));
+			return;
+		}
+		encoder.execute(cmd);
+		frameStarted = true;
+		overlay = active.worldMode() && active.hasWorldSlot();
+		terrainDrawn = active.terrainDrawn();
+	}
+
+	/** Has the game's sky renderer draw into {@code target}, as the game does for its "improved fog" sky pass. */
+	private static void drawGameSky(LevelRenderer levelRenderer, TextureTarget target) {
+		LevelRenderState state = Minecraft.getInstance().gameRenderer.gameRenderState().levelRenderState;
+		Vector4f fogColor = state.cameraRenderState.fogData.color;
+		boolean visible;
+		queryingSky = true;
+		try {
+			visible = ((LevelRendererAccessor) levelRenderer).refract$shouldRenderSky();
+		} finally {
+			queryingSky = false;
+		}
+		SkyRenderer sky = levelRenderer.skyRenderer();
+		CommandEncoder encoder = RenderSystem.getDevice().createCommandEncoder();
+		if (!visible || sky == null) {
+			encoder.clearColorTexture(target.getColorTexture(), fogColor);
+			return;
+		}
+		sky.prepare(state.skyRenderState);
+		try (RenderPass pass = encoder.createRenderPass(() -> "Refract: game sky", RenderPassLayouts.COLOR_ONLY, target.getColorTextureView(),
+			Optional.of(fogColor))) {
+			RenderSystem.bindDefaultUniforms(pass);
+			sky.render(state.skyRenderState, pass, fogColor);
+		}
+	}
+
+	/** Runs the active pack. Called after the world, hand and vanilla post effects, before the GUI. */
 	public static void renderFrame() {
 		try {
 			renderActivePack();
 		} finally {
+			frameStarted = false;
+			overlay = false;
+			terrainDrawn = false;
 			TerrainCapture.endFrame();
 		}
 	}
@@ -248,12 +367,16 @@ public final class RefractRenderer {
 		if (scene.getColorTexture() == null || scene.getDepthTexture() == null) {
 			return;
 		}
-		updateFrameData(mc);
 
 		VulkanCommandEncoder encoder = VkBridge.encoder(device);
 		VkCommandBuffer cmd = encoder.allocateAndBeginTransientCommandBuffer();
 		try {
-			active.record(cmd, scene, ((GameRendererAccessor) mc.gameRenderer).refract$hud3DTarget(), frame);
+			if (!frameStarted) {
+				// the game's main pass did not run (or the pack was loaded during the frame): nothing was drawn before it
+				updateFrameData(mc);
+				active.beginFrame(cmd, scene, ((GameRendererAccessor) mc.gameRenderer).refract$hud3DTarget(), frame);
+			}
+			active.recordPost(cmd, scene, frame);
 			VkBridge.check(vkEndCommandBuffer(cmd), "vkEndCommandBuffer");
 		} catch (RuntimeException e) {
 			// the command buffer is never submitted; its pool is reset by the game two frames later
@@ -324,5 +447,20 @@ public final class RefractRenderer {
 		frame.dayFactor = t * t * (3.0F - 2.0F * t);
 		frame.nearPlane = 0.05F;
 		frame.farPlane = camera.depthFar;
+
+		frame.thunder = Minecraft.getInstance().level != null ? Minecraft.getInstance().level.getThunderLevel(level.worldPartialTicks) : 0.0F;
+		frame.moonPhase = sky.moonPhase.index();
+		frame.starBrightness = sky.starBrightness;
+		Vector3fc skyColor = sky.skyColor;
+		frame.skyColor.set(skyColor != null ? skyColor.x() : 0.0F, skyColor != null ? skyColor.y() : 0.0F, skyColor != null ? skyColor.z() : 0.0F, 1.0F);
+		frame.fogColor.set(camera.fogData.color);
+		Vector4fc sunset = sky.sunriseAndSunsetColor;
+		if (sunset != null) {
+			frame.sunsetColor.set(sunset);
+		} else {
+			frame.sunsetColor.set(0.0F);
+		}
+		frame.fogRange.set(camera.fogData.renderDistanceStart, camera.fogData.renderDistanceEnd, camera.fogData.environmentalStart,
+			camera.fogData.environmentalEnd);
 	}
 }

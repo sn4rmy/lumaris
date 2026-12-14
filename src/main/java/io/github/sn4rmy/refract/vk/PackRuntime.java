@@ -1,6 +1,8 @@
 package io.github.sn4rmy.refract.vk;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.blaze3d.pipeline.TextureTarget;
+import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.renderpearl.backend.vulkan.VulkanConst;
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
@@ -82,9 +84,12 @@ public final class PackRuntime {
 	private @Nullable GpuTextureView boundSceneColor;
 	private @Nullable GpuTextureView boundSceneDepth;
 	private @Nullable GpuTextureView boundHandDepth;
-	/** The terrain pass's view of hand_depth, for clearing its targets under the hand. */
-	private long handSet;
+	private @Nullable GpuTextureView boundSky;
+	/** The game draws its sky into this when a pass reads sky_color; created with the screen-sized resources. */
+	private @Nullable TextureTarget skyTarget;
 	private boolean needsInit;
+	/** The terrain pass drew this frame's terrain, so the game must not draw its own. */
+	private boolean terrainDrawn;
 	private boolean hasHistory;
 	/** Which image of each history pair is "current" this frame. */
 	private int parity;
@@ -94,6 +99,7 @@ public final class PackRuntime {
 	private final Barriers.State sceneColorSync = new Barriers.State();
 	private final Barriers.State sceneDepthSync = new Barriers.State();
 	private final Barriers.State handDepthSync = new Barriers.State();
+	private final Barriers.State skySync = new Barriers.State();
 	private boolean loggedSchedule;
 
 	private static final class PassObjects {
@@ -222,10 +228,6 @@ public final class PackRuntime {
 					createFullscreenPipeline(objects, compiler);
 				}
 			}
-			if (this.terrain != null) {
-				setCount++;
-				samplerCount++;
-			}
 			this.descriptorPool = createDescriptorPool(setCount, samplerCount, storageCount);
 			ok = true;
 		} finally {
@@ -242,6 +244,44 @@ public final class PackRuntime {
 	/** Angle step of the shadow light direction in radians: 0 without a shadow pass or when the pack wants it continuous. */
 	public float shadowLightStep() {
 		return this.shadowLightStep;
+	}
+
+	/** World mode: the pack draws the opaque world before the game's main pass (docs/FORMAT.md §4.5). */
+	public boolean worldMode() {
+		return this.pack.worldMode();
+	}
+
+	/** True if the pack has passes that run before the game's main pass (terrain, shadow). */
+	public boolean hasWorldSlot() {
+		for (PassObjects p : this.passes) {
+			if (p.def.type().world()) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** True if a pass reads sky_color, so the game's sky must be drawn into {@link #skyTarget}. */
+	public boolean needsSky() {
+		return this.pack.reads(PackDefinition.SKY_COLOR);
+	}
+
+	/** The target for the game's sky this frame, sized like the screen; null unless {@link #needsSky()}. */
+	public @Nullable TextureTarget skyTarget(int width, int height) {
+		if (!needsSky()) {
+			return null;
+		}
+		if (this.skyTarget == null) {
+			this.skyTarget = new TextureTarget("refract_sky", width, height, GpuFormat.RGBA8_UNORM, null);
+		} else if (this.skyTarget.width != width || this.skyTarget.height != height) {
+			this.skyTarget.resize(width, height);
+		}
+		return this.skyTarget;
+	}
+
+	/** Whether the pack's terrain pass drew this frame's opaque terrain (the game then skips its own). */
+	public boolean terrainDrawn() {
+		return this.terrainDrawn;
 	}
 
 	/** Whether the pack asked for a sub-pixel jitter of the world projection (with its options as configured). */
@@ -530,7 +570,8 @@ public final class PackRuntime {
 		GpuTextureView sceneColor = scene.getColorTextureView();
 		GpuTextureView sceneDepth = scene.getDepthTextureView();
 		GpuTextureView handDepth = hand.getDepthTextureView();
-		if (sceneColor == this.boundSceneColor && sceneDepth == this.boundSceneDepth && handDepth == this.boundHandDepth
+		GpuTextureView sky = this.skyTarget != null ? this.skyTarget.getColorTextureView() : null;
+		if (sceneColor == this.boundSceneColor && sceneDepth == this.boundSceneDepth && handDepth == this.boundHandDepth && sky == this.boundSky
 			&& scene.width == this.screenWidth && scene.height == this.screenHeight) {
 			return;
 		}
@@ -542,6 +583,7 @@ public final class PackRuntime {
 		this.boundSceneColor = null;
 		this.boundSceneDepth = null;
 		this.boundHandDepth = null;
+		this.boundSky = null;
 		this.hasHistory = false;
 
 		int w = scene.width;
@@ -574,6 +616,7 @@ public final class PackRuntime {
 		long sceneDepthView = ((VulkanGpuTextureView) sceneDepth).vkImageView();
 		long handDepthView = ((VulkanGpuTextureView) handDepth).vkImageView();
 		this.handDepthView = handDepthView;
+		this.skyView = sky != null ? ((VulkanGpuTextureView) sky).vkImageView() : 0L;
 		VkBridge.check(vkResetDescriptorPool(this.vk, this.descriptorPool, 0), "vkResetDescriptorPool");
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			this.frameSet = allocateSet(stack, this.frameSetLayout);
@@ -581,13 +624,6 @@ public final class PackRuntime {
 			VkWriteDescriptorSet.Buffer write = VkWriteDescriptorSet.calloc(1, stack);
 			write.get(0).sType$Default().dstSet(this.frameSet).dstBinding(0).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(1).pBufferInfo(bufferInfo);
 			vkUpdateDescriptorSets(this.vk, write, null);
-			if (this.terrain != null) {
-				this.handSet = allocateSet(stack, this.terrain.handSetLayout);
-				VkWriteDescriptorSet.Buffer handWrite = VkWriteDescriptorSet.calloc(1, stack);
-				handWrite.get(0).sType$Default().dstSet(this.handSet).dstBinding(0).descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(1)
-					.pImageInfo(VkDescriptorImageInfo.calloc(1, stack).sampler(this.samplerNearest).imageView(handDepthView).imageLayout(VK_IMAGE_LAYOUT_GENERAL));
-				vkUpdateDescriptorSets(this.vk, handWrite, null);
-			}
 		}
 
 		for (PassObjects p : this.passes) {
@@ -604,13 +640,15 @@ public final class PackRuntime {
 		this.boundSceneColor = sceneColor;
 		this.boundSceneDepth = sceneDepth;
 		this.boundHandDepth = handDepth;
+		this.boundSky = sky;
 		this.needsInit = true;
 		this.parity = 0;
 	}
 
-	/** The image a pass sees under {@code name} in a frame of the given parity ({@code prev:x} is the other image of x's pair). */
 	private long handDepthView;
+	private long skyView;
 
+	/** The image a pass sees under {@code name} in a frame of the given parity ({@code prev:x} is the other image of x's pair). */
 	private GpuImage image(String name, int parity) {
 		boolean previous = name.startsWith(PackDefinition.PREV_PREFIX);
 		GpuImage[] pair = this.images.get(previous ? name.substring(PackDefinition.PREV_PREFIX.length()) : name);
@@ -630,6 +668,7 @@ public final class PackRuntime {
 						case PackDefinition.SCENE_COLOR -> sceneColorView;
 						case PackDefinition.SCENE_DEPTH -> sceneDepthView;
 						case PackDefinition.HAND_DEPTH -> this.handDepthView;
+						case PackDefinition.SKY_COLOR -> this.skyView;
 						default -> image(input.resource(), parity).view;
 					};
 					long sampler = input.compare() ? this.samplerShadow : input.nearest() ? this.samplerNearest : this.samplerLinear;
@@ -696,35 +735,28 @@ public final class PackRuntime {
 			case PackDefinition.SCENE_COLOR -> this.sceneColorSync;
 			case PackDefinition.SCENE_DEPTH -> this.sceneDepthSync;
 			case PackDefinition.HAND_DEPTH -> this.handDepthSync;
+			case PackDefinition.SKY_COLOR -> this.skySync;
 			default -> image(name, parity).sync;
 		};
 	}
 
-	/** Records the whole pack into {@code cmd}. */
-	public void record(VkCommandBuffer cmd, RenderTarget scene, RenderTarget hand, FrameData frame) {
+	/**
+	 * First Refract work of a frame, at the start of {@code cmd}: (re)creates sized resources, clears what must be cleared and uploads the
+	 * frame uniforms. Then {@link #recordWorld} and/or {@link #recordPost} follow, in the same or in later command buffers.
+	 */
+	public void beginFrame(VkCommandBuffer cmd, RenderTarget scene, RenderTarget hand, FrameData frame) {
 		ensureSized(scene, hand);
-		long sceneColorImage = ((VulkanGpuTexture) scene.getColorTexture()).vkImage();
 		int parity = this.parity;
-
+		this.terrainDrawn = false;
 		try (MemoryStack stack = MemoryStack.stackPush()) {
-			// waits for the game's rendering of this frame and for our own work of the previous frames
+			// waits for the game's work so far and for our own work of the previous frames
 			VkBridge.fullBarrier(cmd);
-			GpuProfiler.mark(cmd, GpuProfiler.PACK);
 			frame.historyValid = !this.needsInit;
 			if (this.needsInit) {
 				initImages(cmd, stack);
 				this.needsInit = false;
 			}
-			this.uniformSync.reset();
-			this.sceneColorSync.reset();
-			this.sceneDepthSync.reset();
-			this.handDepthSync.reset();
-			for (GpuImage[] pair : this.images.values()) {
-				for (GpuImage image : pair) {
-					image.sync.reset();
-				}
-			}
-
+			resetSyncs();
 			frame.width = this.screenWidth;
 			frame.height = this.screenHeight;
 			if (this.shadow != null) {
@@ -735,59 +767,49 @@ public final class PackRuntime {
 			}
 			frame.write(this.frameBytes);
 			vkCmdUpdateBuffer(cmd, this.uniformBuffer, 0, this.frameBytes);
-			this.barriers.write(this.uniformSync, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
 			if (this.terrain != null) {
-				this.terrain.uniformSync.reset();
 				this.terrain.updateUniforms(cmd, frame.drawProjection, frame.view, frame);
-				this.barriers.write(this.terrain.uniformSync, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
 			}
 			if (this.shadow != null) {
-				this.shadow.uniformSync.reset();
 				this.shadow.updateUniforms(cmd, frame.shadowProjection, frame.shadowView, frame);
-				this.barriers.write(this.shadow.uniformSync, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
 			}
 			for (Resource r : this.pack.resources()) {
 				if (r.clear() && this.usedResources.contains(r.name())) {
-					GpuImage image = image(r.name(), parity);
-					this.barriers.write(image.sync, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
-					clearImage(cmd, stack, image.image);
+					clearImage(cmd, stack, image(r.name(), parity).image);
 				}
 			}
-			this.barriers.read(this.uniformSync, VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT
-				| VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_UNIFORM_READ_BIT);
+			VkBridge.fullBarrier(cmd);
+		}
+	}
 
+	/** The world slot, inside the game's frame before its main pass: shadow and terrain passes. Ends with a full barrier. */
+	public void recordWorld(VkCommandBuffer cmd, FrameData frame) {
+		try (MemoryStack stack = MemoryStack.stackPush()) {
+			GpuProfiler.mark(cmd, GpuProfiler.WORLD);
+			resetSyncs();
 			for (PassObjects p : this.passes) {
-				boolean compute = p.def.type() == PassType.COMPUTE;
-				boolean shadowPass = p.def.type() == PassType.SHADOW;
-				if (shadowPass && this.shadow != null) {
-					this.barriers.read(this.shadow.uniformSync, VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
-						VK_ACCESS_UNIFORM_READ_BIT);
+				if (p.def.type().world()) {
+					runPass(cmd, stack, p, frame);
 				}
-				if (p.def.type() == PassType.TERRAIN && this.terrain != null) {
-					this.barriers.read(this.terrain.uniformSync, VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
-						VK_ACCESS_UNIFORM_READ_BIT);
-					// tested, never written; the render pass's store op still counts as a write for synchronisation
-					this.barriers.write(this.sceneDepthSync, VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
-						VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
+			}
+			GpuProfiler.mark(cmd, GpuProfiler.WORLD_END);
+			// hands the game's depth (and our targets) over to the game's main pass
+			VkBridge.fullBarrier(cmd);
+		}
+	}
+
+	/** The post slot, after the game's world, hand and post effects: every other pass and the final copy into scene_color. */
+	public void recordPost(VkCommandBuffer cmd, RenderTarget scene, FrameData frame) {
+		long sceneColorImage = ((VulkanGpuTexture) scene.getColorTexture()).vkImage();
+		int parity = this.parity;
+		try (MemoryStack stack = MemoryStack.stackPush()) {
+			VkBridge.fullBarrier(cmd);
+			GpuProfiler.mark(cmd, GpuProfiler.PACK);
+			resetSyncs();
+			for (PassObjects p : this.passes) {
+				if (!p.def.type().world()) {
+					runPass(cmd, stack, p, frame);
 				}
-				int readStages = compute ? VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT : VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
-				for (Input input : p.def.inputs()) {
-					this.barriers.read(syncOf(input.resource(), parity), readStages, VK_ACCESS_SHADER_READ_BIT);
-				}
-				for (String out : p.def.outputs()) {
-					if (compute) {
-						this.barriers.write(syncOf(out, parity), VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
-					} else if (shadowPass) {
-						this.barriers.write(syncOf(out, parity), VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
-							VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
-					} else {
-						this.barriers.write(syncOf(out, parity), VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-							VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
-					}
-				}
-				this.barriers.flush(cmd, stack);
-				recordPass(cmd, stack, p, parity, frame);
-				GpuProfiler.mark(cmd, GpuProfiler.PASS_PREFIX + p.def.name());
 			}
 
 			String finalName = this.pack.finalResource();
@@ -814,15 +836,59 @@ public final class PackRuntime {
 		int barrierCount = this.barriers.takeEmittedCount();
 		if (!this.loggedSchedule) {
 			this.loggedSchedule = true;
-			List<String> names = new ArrayList<>();
+			List<String> world = new ArrayList<>();
+			List<String> post = new ArrayList<>();
 			for (PassObjects p : this.passes) {
-				names.add(p.def.name());
+				(p.def.type().world() ? world : post).add(p.def.name());
 			}
-			RefractClient.LOGGER.info("Pack '{}': pass order {}, {} barriers between passes", this.pack.id(), names, barrierCount);
+			RefractClient.LOGGER.info("Pack '{}': {}pass order {}, {} barriers between passes", this.pack.id(),
+				world.isEmpty() ? "" : "before the game's main pass " + world + ", after the frame ", post, barrierCount);
 		}
 		if (this.hasHistory) {
 			this.parity ^= 1;
 		}
+	}
+
+	/** Every command buffer of ours starts after a full barrier, so nothing written before it needs tracking. */
+	private void resetSyncs() {
+		this.uniformSync.reset();
+		this.sceneColorSync.reset();
+		this.sceneDepthSync.reset();
+		this.handDepthSync.reset();
+		this.skySync.reset();
+		for (GpuImage[] pair : this.images.values()) {
+			for (GpuImage image : pair) {
+				image.sync.reset();
+			}
+		}
+	}
+
+	private void runPass(VkCommandBuffer cmd, MemoryStack stack, PassObjects p, FrameData frame) {
+		int parity = this.parity;
+		boolean compute = p.def.type() == PassType.COMPUTE;
+		boolean shadowPass = p.def.type() == PassType.SHADOW;
+		if (p.def.type() == PassType.TERRAIN) {
+			this.barriers.write(this.sceneDepthSync, VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
+				VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
+		}
+		int readStages = compute ? VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT : VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+		for (Input input : p.def.inputs()) {
+			this.barriers.read(syncOf(input.resource(), parity), readStages, VK_ACCESS_SHADER_READ_BIT);
+		}
+		for (String out : p.def.outputs()) {
+			if (compute) {
+				this.barriers.write(syncOf(out, parity), VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
+			} else if (shadowPass) {
+				this.barriers.write(syncOf(out, parity), VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
+					VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
+			} else {
+				this.barriers.write(syncOf(out, parity), VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+					VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
+			}
+		}
+		this.barriers.flush(cmd, stack);
+		recordPass(cmd, stack, p, parity, frame);
+		GpuProfiler.mark(cmd, GpuProfiler.PASS_PREFIX + p.def.name());
 	}
 
 	private void recordPass(VkCommandBuffer cmd, MemoryStack stack, PassObjects p, int parity, FrameData frame) {
@@ -854,7 +920,7 @@ public final class PackRuntime {
 			.framebuffer(p.framebuffer[parity]);
 		begin.renderArea().extent().set(p.width, p.height);
 		if (terrainPass) {
-			// terrain targets start empty every frame: 0 means "no terrain here"
+			// terrain targets start empty every frame (0 means "no terrain here"), and so does the game's depth (0 is the far plane)
 			begin.pClearValues(VkClearValue.calloc(p.def.outputs().size() + 1, stack));
 		} else if (shadowPass) {
 			VkClearValue.Buffer clear = VkClearValue.calloc(1, stack);
@@ -878,9 +944,7 @@ public final class PackRuntime {
 			} else {
 				drawn = this.terrain.drawCaptured(cmd, stack, p.pipelineLayout, this.samplerLinear);
 			}
-			if (drawn) {
-				this.terrain.drawHandCutout(cmd, stack, this.handSet);
-			}
+			this.terrainDrawn = drawn;
 		} else if (shadowPass) {
 			if (this.shadow != null && preparedExternal != null) {
 				this.shadow.drawExternal(cmd, stack, p.pipelineLayout, this.samplerLinear, preparedExternal);
@@ -941,6 +1005,10 @@ public final class PackRuntime {
 		vkDeviceWaitIdle(this.vk);
 		destroyAll(this.sizedDestroyers);
 		destroyAll(this.staticDestroyers);
+		if (this.skyTarget != null) {
+			this.skyTarget.destroyBuffers();
+			this.skyTarget = null;
+		}
 	}
 
 	private static void destroyAll(List<Runnable> destroyers) {

@@ -47,8 +47,8 @@ import static org.lwjgl.vulkan.VK10.*;
 /**
  * Draws the game's opaque terrain with a pack's shaders, from the game's own chunk buffers. Two uses:
  * <ul>
- * <li>terrain pass: replays the indirect draws the game recorded for the camera this frame, into the pack's targets, depth-tested
- * against the game's depth buffer without writing it;</li>
+ * <li>terrain pass: replays the indirect draws the game prepared for the camera this frame, into the pack's targets and the game's
+ * depth buffer, before the game's main pass (which then skips its own opaque terrain);</li>
  * <li>shadow pass: draws the sections inside the shadow frustum (own list and indirect commands, see {@link ShadowSections}) into
  * {@code shadow_depth}.</li>
  * </ul>
@@ -78,10 +78,6 @@ final class TerrainDraw {
 	private final ByteBuffer uniformBytes;
 	private final long[] pipelines = new long[LAYERS.length];
 	private final List<Runnable> destroyers;
-	/** Terrain pass only: clears the targets where the first-person hand is (see {@link #drawHandCutout}). */
-	long handSetLayout;
-	private long handPipelineLayout;
-	private long handPipeline;
 	/** Instance data and indirect commands built on the CPU each frame: shadow pass, and terrain pass with an external renderer. */
 	private @Nullable HostRing shadowBuffers;
 	private final @Nullable ExternalTerrain external;
@@ -145,8 +141,8 @@ final class TerrainDraw {
 	}
 
 	/**
-	 * Terrain pass: the color targets are cleared, the game's depth is loaded and tested. Shadow pass: no color targets, the depth
-	 * target is cleared and written.
+	 * Terrain pass: the color targets and the game's depth are cleared (depth to 0, reverse-Z), then written. Shadow pass: no color
+	 * targets, the depth target is cleared to 1 and written.
 	 */
 	long renderPass(List<Integer> colorFormats, int depthFormat, Consumer<Long> register) {
 		try (MemoryStack stack = MemoryStack.stackPush()) {
@@ -168,7 +164,7 @@ final class TerrainDraw {
 			attachments.get(count)
 				.format(depthFormat)
 				.samples(VK_SAMPLE_COUNT_1_BIT)
-				.loadOp(this.shadow ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD)
+				.loadOp(VK_ATTACHMENT_LOAD_OP_CLEAR)
 				.storeOp(VK_ATTACHMENT_STORE_OP_STORE)
 				.stencilLoadOp(VK_ATTACHMENT_LOAD_OP_DONT_CARE)
 				.stencilStoreOp(VK_ATTACHMENT_STORE_OP_DONT_CARE)
@@ -206,9 +202,6 @@ final class TerrainDraw {
 				this.pipelines[i] = createPipeline(pass, vertexModule, fragmentModule, pipelineLayout, renderPass, optionSpecData, optionCount, cutout);
 				register.accept(this.pipelines[i]);
 			}
-			if (!this.shadow) {
-				createHandCutout(pass.outputs().size(), renderPass);
-			}
 		} finally {
 			if (vertexModule != 0L) {
 				vkDestroyShaderModule(this.vk, vertexModule, null);
@@ -221,95 +214,6 @@ final class TerrainDraw {
 				MemoryUtil.memFree(fragmentSpirv);
 			}
 		}
-	}
-
-	/**
-	 * The game draws the hand with its own projection and then writes its depth into the main depth buffer, so the hand's depth is
-	 * not comparable to the terrain's: a block closer to the eye than the hand model passes the depth test and covers the hand.
-	 * A full-screen draw after the terrain therefore resets every target to 0 where the hand's own depth buffer has the hand.
-	 */
-	private void createHandCutout(int outputs, long renderPass) throws PackError {
-		StringBuilder fragment = new StringBuilder("""
-			#version 460
-			layout(set = 0, binding = 0) uniform sampler2D handDepth;
-			""");
-		for (int i = 0; i < outputs; i++) {
-			fragment.append("layout(location = ").append(i).append(") out vec4 out").append(i).append(";\n");
-		}
-		fragment.append("void main() {\n    if (texelFetch(handDepth, ivec2(gl_FragCoord.xy), 0).r == 0.0) discard;\n");
-		for (int i = 0; i < outputs; i++) {
-			fragment.append("    out").append(i).append(" = vec4(0.0);\n");
-		}
-		fragment.append("}\n");
-
-		ByteBuffer vertexSpirv = ShaderCompiler.compileInternal("<refract:fullscreen.vert>", ShaderCompiler.FULLSCREEN_VERTEX, ShaderCompiler.Stage.VERTEX);
-		ByteBuffer fragmentSpirv = null;
-		long vertexModule = 0L;
-		long fragmentModule = 0L;
-		try (MemoryStack stack = MemoryStack.stackPush()) {
-			fragmentSpirv = ShaderCompiler.compileInternal("<refract:hand_cutout.frag>", fragment.toString(), ShaderCompiler.Stage.FRAGMENT);
-			vertexModule = shaderModule(vertexSpirv);
-			fragmentModule = shaderModule(fragmentSpirv);
-
-			VkDescriptorSetLayoutBinding.Buffer binding = VkDescriptorSetLayoutBinding.calloc(1, stack);
-			binding.get(0).binding(0).descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(1).stageFlags(VK_SHADER_STAGE_FRAGMENT_BIT);
-			LongBuffer out = stack.mallocLong(1);
-			VkBridge.check(vkCreateDescriptorSetLayout(this.vk, VkDescriptorSetLayoutCreateInfo.calloc(stack).sType$Default().pBindings(binding), null, out),
-				"vkCreateDescriptorSetLayout");
-			long setLayout = out.get(0);
-			this.handSetLayout = setLayout;
-			this.destroyers.add(() -> vkDestroyDescriptorSetLayout(this.vk, setLayout, null));
-			VkBridge.check(vkCreatePipelineLayout(this.vk, VkPipelineLayoutCreateInfo.calloc(stack).sType$Default().pSetLayouts(stack.longs(setLayout)), null, out),
-				"vkCreatePipelineLayout");
-			long layout = out.get(0);
-			this.handPipelineLayout = layout;
-			this.destroyers.add(() -> vkDestroyPipelineLayout(this.vk, layout, null));
-
-			VkPipelineShaderStageCreateInfo.Buffer stages = VkPipelineShaderStageCreateInfo.calloc(2, stack);
-			stages.get(0).sType$Default().stage(VK_SHADER_STAGE_VERTEX_BIT).module(vertexModule).pName(stack.UTF8("main"));
-			stages.get(1).sType$Default().stage(VK_SHADER_STAGE_FRAGMENT_BIT).module(fragmentModule).pName(stack.UTF8("main"));
-			VkPipelineColorBlendAttachmentState.Buffer blendAttachments = VkPipelineColorBlendAttachmentState.calloc(outputs, stack);
-			for (int i = 0; i < outputs; i++) {
-				blendAttachments.get(i).colorWriteMask(VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT);
-			}
-			VkGraphicsPipelineCreateInfo.Buffer info = VkGraphicsPipelineCreateInfo.calloc(1, stack);
-			info.get(0).sType$Default()
-				.pStages(stages)
-				.pVertexInputState(VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default())
-				.pInputAssemblyState(VkPipelineInputAssemblyStateCreateInfo.calloc(stack).sType$Default().topology(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST))
-				.pViewportState(VkPipelineViewportStateCreateInfo.calloc(stack).sType$Default().viewportCount(1).scissorCount(1))
-				.pRasterizationState(VkPipelineRasterizationStateCreateInfo.calloc(stack).sType$Default()
-					.polygonMode(VK_POLYGON_MODE_FILL).cullMode(VK_CULL_MODE_NONE).lineWidth(1.0F))
-				.pMultisampleState(VkPipelineMultisampleStateCreateInfo.calloc(stack).sType$Default().rasterizationSamples(VK_SAMPLE_COUNT_1_BIT))
-				.pDepthStencilState(VkPipelineDepthStencilStateCreateInfo.calloc(stack).sType$Default())
-				.pColorBlendState(VkPipelineColorBlendStateCreateInfo.calloc(stack).sType$Default().pAttachments(blendAttachments))
-				.pDynamicState(VkPipelineDynamicStateCreateInfo.calloc(stack).sType$Default().pDynamicStates(stack.ints(VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR)))
-				.layout(layout)
-				.renderPass(renderPass)
-				.subpass(0);
-			VkBridge.check(vkCreateGraphicsPipelines(this.vk, VK_NULL_HANDLE, info, null, out), "vkCreateGraphicsPipelines (hand cutout)");
-			long pipeline = out.get(0);
-			this.handPipeline = pipeline;
-			this.destroyers.add(() -> vkDestroyPipeline(this.vk, pipeline, null));
-		} finally {
-			if (vertexModule != 0L) {
-				vkDestroyShaderModule(this.vk, vertexModule, null);
-			}
-			if (fragmentModule != 0L) {
-				vkDestroyShaderModule(this.vk, fragmentModule, null);
-			}
-			MemoryUtil.memFree(vertexSpirv);
-			if (fragmentSpirv != null) {
-				MemoryUtil.memFree(fragmentSpirv);
-			}
-		}
-	}
-
-	/** Terrain pass, after the terrain draws and inside the same render pass: see {@link #createHandCutout}. */
-	void drawHandCutout(VkCommandBuffer cmd, MemoryStack stack, long handSet) {
-		vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, this.handPipeline);
-		vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, this.handPipelineLayout, 0, stack.longs(handSet), null);
-		vkCmdDraw(cmd, 3, 1, 0, 0);
 	}
 
 	private long shaderModule(ByteBuffer spirv) {
@@ -364,13 +268,9 @@ final class TerrainDraw {
 				raster.cullMode(VK_CULL_MODE_NONE).frontFace(VK_FRONT_FACE_CLOCKWISE);
 				depth.depthWriteEnable(true).depthCompareOp(VK_COMPARE_OP_LESS_OR_EQUAL);
 			} else {
-				// same culling as the game's terrain; a small depth bias towards the camera so our depth wins ties against the game's
-				raster.cullMode(VK_CULL_MODE_BACK_BIT)
-					.frontFace(VK_FRONT_FACE_CLOCKWISE)
-					.depthBiasEnable(true)
-					.depthBiasConstantFactor(4.0F)
-					.depthBiasSlopeFactor(0.5F);
-				depth.depthWriteEnable(false).depthCompareOp(VK_COMPARE_OP_GREATER_OR_EQUAL);
+				// same culling and depth test as the game's terrain (reverse-Z); this depth is what the game draws everything else against
+				raster.cullMode(VK_CULL_MODE_BACK_BIT).frontFace(VK_FRONT_FACE_CLOCKWISE);
+				depth.depthWriteEnable(true).depthCompareOp(VK_COMPARE_OP_GREATER_OR_EQUAL);
 			}
 			VkPipelineMultisampleStateCreateInfo multisample = VkPipelineMultisampleStateCreateInfo.calloc(stack).sType$Default()
 				.rasterizationSamples(VK_SAMPLE_COUNT_1_BIT);
@@ -426,7 +326,7 @@ final class TerrainDraw {
 
 	/**
 	 * Terrain pass: draws the captured camera terrain inside the already begun render pass. Returns false if there was nothing to
-	 * draw from: the game did not draw terrain this frame, or not through the multi-draw-indirect path.
+	 * draw from (the game did not prepare terrain this frame, or not for the multi-draw-indirect path): the game then draws its own.
 	 */
 	boolean drawCaptured(VkCommandBuffer cmd, MemoryStack stack, long pipelineLayout, long lightmapSampler) {
 		TerrainCapture.Frame captured = TerrainCapture.thisFrame();
@@ -439,9 +339,9 @@ final class TerrainDraw {
 				} else if (captured != null) {
 					reason = "the game draws terrain without multi-draw indirect";
 				} else {
-					reason = "the game's terrain draw was not seen this frame";
+					reason = "the game's terrain draws were not seen this frame";
 				}
-				RefractClient.LOGGER.warn("Terrain pass is not supported here ({}): its targets stay empty and the pack sees the game's own image",
+				RefractClient.LOGGER.warn("Terrain pass is not supported here ({}): its targets stay empty and the game draws its own terrain",
 					reason);
 			}
 			return false;

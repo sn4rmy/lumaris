@@ -33,6 +33,8 @@ public final class GpuProfiler {
 	public static final String FRAME_END = "frame_end";
 	public static final String TERRAIN = "terrain";
 	public static final String TERRAIN_END = "terrain_end";
+	public static final String WORLD = "world";
+	public static final String WORLD_END = "world_end";
 	public static final String PACK = "pack";
 	public static final String PACK_END = "pack_end";
 	public static final String PASS_PREFIX = "pass:";
@@ -233,27 +235,32 @@ public final class GpuProfiler {
 		}
 		OptionalLong[] values = pool.getValues(0, count);
 		Map<String, Long> at = new LinkedHashMap<>();
-		List<String> passes = new ArrayList<>();
 		for (int i = 0; i < count; i++) {
 			if (values[i].isEmpty()) {
 				return;
 			}
 			at.put(labels[r][i], values[i].getAsLong());
-			if (labels[r][i].startsWith(PASS_PREFIX)) {
-				passes.add(labels[r][i]);
-			}
 		}
 		add(at, "GPU frame", FRAME, FRAME_END);
 		add(at, "game: world + hand", FRAME, at.containsKey(PACK) ? PACK : FRAME_END);
 		add(at, "game: opaque terrain", TERRAIN, TERRAIN_END);
+		if (at.containsKey(WORLD)) {
+			add(at, "pack: before the game's world", WORLD, WORLD_END);
+		}
 		if (at.containsKey(PACK)) {
 			add(at, "pack", PACK, PACK_END);
-			String previous = PACK;
-			for (String pass : passes) {
-				add(at, pass, previous, pass);
-				previous = pass;
-			}
 			add(at, "game: GUI", PACK_END, FRAME_END);
+		}
+		// a pass is timed from the previous mark of its slot
+		String previous = null;
+		for (int i = 0; i < count; i++) {
+			String label = labels[r][i];
+			if (label.equals(WORLD) || label.equals(PACK)) {
+				previous = label;
+			} else if (label.startsWith(PASS_PREFIX) && previous != null) {
+				add(at, label, previous, label);
+				previous = label;
+			}
 		}
 	}
 

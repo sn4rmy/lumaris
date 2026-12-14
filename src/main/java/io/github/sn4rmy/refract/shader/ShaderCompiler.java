@@ -64,6 +64,13 @@ public final class ShaderCompiler {
 		    vec4  shadowLightDirection;
 		    vec4  shadowMapSize;
 		    float shadowDistance;
+		    float thunder;
+		    int   moonPhase;
+		    float starBrightness;
+		    vec4  skyColor;
+		    vec4  fogColor;
+		    vec4  sunsetColor;
+		    vec4  fogRange;
 		} frame;
 		#endif
 		""";

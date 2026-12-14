@@ -30,10 +30,17 @@ public record PackDefinition(
 	public static final String SHADOW_DEPTH = "shadow_depth";
 	/** Depth of the first-person hand alone, before the game merges it into scene_depth; 0 where there is no hand. */
 	public static final String HAND_DEPTH = "hand_depth";
+	/** The game's sky alone (sun, moon, stars, sunset, fog colour), drawn by the game into a texture of Refract's when a pass reads it. */
+	public static final String SKY_COLOR = "sky_color";
 	public static final String PREV_PREFIX = "prev:";
 
 	/** Built-in resources the game provides: readable by every pass, never written by the pack. */
 	public static boolean isGameResource(String name) {
+		return name.equals(SCENE_COLOR) || name.equals(SCENE_DEPTH) || name.equals(HAND_DEPTH) || name.equals(SKY_COLOR);
+	}
+
+	/** Built-in resources that are complete only after the game has drawn the frame: passes of the world slot cannot read them. */
+	public static boolean isFrameResource(String name) {
 		return name.equals(SCENE_COLOR) || name.equals(SCENE_DEPTH) || name.equals(HAND_DEPTH);
 	}
 
@@ -52,7 +59,14 @@ public record PackDefinition(
 
 	public record Resource(String name, TextureFormat format, float scale, boolean clear, boolean history) {}
 
-	public enum PassType { FULLSCREEN, COMPUTE, TERRAIN, SHADOW }
+	public enum PassType {
+		FULLSCREEN, COMPUTE, TERRAIN, SHADOW;
+
+		/** Passes that run inside the game's frame, before its main pass (the world slot), rather than after it. */
+		public boolean world() {
+			return this == TERRAIN || this == SHADOW;
+		}
+	}
 
 	/**
 	 * A named set of blocks; terrain shaders see {@code index + 1} as the block id of these blocks (0 for all others).
@@ -97,6 +111,26 @@ public record PackDefinition(
 
 	public boolean hasTerrain() {
 		return scheduled(PassType.TERRAIN) != null;
+	}
+
+	/**
+	 * World mode: the pack draws the opaque world itself, before the game's main pass, and the game draws everything else on a
+	 * transparent {@code scene_color} (docs/FORMAT.md §4.5).
+	 */
+	public boolean worldMode() {
+		return hasTerrain();
+	}
+
+	/** True if some scheduled pass reads {@code name} (also as {@code prev:name}). */
+	public boolean reads(String name) {
+		for (Pass pass : this.schedule) {
+			for (Input input : pass.inputs()) {
+				if (input.baseName().equals(name)) {
+					return true;
+				}
+			}
+		}
+		return false;
 	}
 
 	/** The scheduled pass of a type that occurs at most once (terrain, shadow), or null. */

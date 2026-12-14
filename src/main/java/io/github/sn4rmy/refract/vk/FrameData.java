@@ -7,7 +7,7 @@ import org.joml.Vector4f;
 
 /** Contents of the RefractFrame uniform block (std140, see docs/FORMAT.md §7). */
 public final class FrameData {
-	public static final int SIZE = 8 * 64 + 9 * 16 + 8 * 4 + 16;
+	public static final int SIZE = 8 * 64 + 13 * 16 + 8 * 4 + 16;
 
 	public final Matrix4f view = new Matrix4f();
 	public final Matrix4f projection = new Matrix4f();
@@ -39,6 +39,17 @@ public final class FrameData {
 	/** Shadow map size in texels, 0 without a shadow pass. */
 	public int shadowResolution;
 	public float shadowDistance;
+	public float thunder;
+	/** 0 = full moon … 7, as the game counts. */
+	public int moonPhase;
+	public float starBrightness;
+	/** rgb: the game's sky colour above the camera (sRGB-encoded, as the game outputs it), a = 1. */
+	public final Vector4f skyColor = new Vector4f();
+	public final Vector4f fogColor = new Vector4f();
+	/** rgba: the sunrise/sunset glow the game draws near the horizon, a its strength; 0 when there is none. */
+	public final Vector4f sunsetColor = new Vector4f();
+	/** x, y: render-distance fog start and end in blocks; z, w: environmental fog (water, lava, blindness...) start and end. */
+	public final Vector4f fogRange = new Vector4f();
 
 	// not part of the uniform block
 	/** The projection the game draws the world with this frame (jitter included). */
@@ -96,5 +107,16 @@ public final class FrameData {
 		new Vector4f(this.shadowResolution, this.shadowResolution, inverse, inverse).get(o, buffer);
 		o += 16;
 		buffer.putFloat(o, this.shadowDistance);
+		buffer.putFloat(o + 4, this.thunder);
+		buffer.putInt(o + 8, this.moonPhase);
+		buffer.putFloat(o + 12, this.starBrightness);
+		o += 16;
+		this.skyColor.get(o, buffer);
+		o += 16;
+		this.fogColor.get(o, buffer);
+		o += 16;
+		this.sunsetColor.get(o, buffer);
+		o += 16;
+		this.fogRange.get(o, buffer);
 	}
 }

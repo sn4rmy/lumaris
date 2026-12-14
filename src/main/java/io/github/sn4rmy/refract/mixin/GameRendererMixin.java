@@ -1,6 +1,7 @@
 package io.github.sn4rmy.refract.mixin;
 
 import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
+import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
@@ -32,6 +33,12 @@ abstract class GameRendererMixin {
 	@ModifyExpressionValue(method = "renderLevel", at = @At(value = "INVOKE", target = "Ljava/util/List;isEmpty()Z"))
 	private boolean refract$keepSceneDepth(boolean noPostEffects) {
 		return noPostEffects && !RefractRenderer.isActive();
+	}
+
+	/** World mode: the game's order-independent transparency would composite onto the overlay in ways a pack cannot undo. */
+	@ModifyReturnValue(method = "useImprovedTransparency", at = @At("RETURN"))
+	private boolean refract$noOitInWorldMode(boolean original) {
+		return original && !RefractRenderer.worldMode();
 	}
 
 	@Inject(method = "render", at = @At("HEAD"))

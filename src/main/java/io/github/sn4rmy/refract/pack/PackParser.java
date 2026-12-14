@@ -347,10 +347,10 @@ public final class PackParser {
 					if (!inputNames.add(input.resource())) {
 						throw err(in, "pass '" + name + "': input '" + input.resource() + "' listed twice");
 					}
+					if (type.world() && PackDefinition.isFrameResource(base)) {
+						throw err(in, "pass '" + name + "': " + typeName + " passes run before the game draws the rest of the frame and cannot read " + base);
+					}
 					if (base.equals(PackDefinition.SCENE_DEPTH)) {
-						if (type == PassType.TERRAIN) {
-							throw err(in, "pass '" + name + "': a terrain pass already tests against scene_depth and cannot sample it");
-						}
 						input = new Input(input.resource(), true, false);
 					}
 					if (base.equals(PackDefinition.HAND_DEPTH)) {
@@ -394,7 +394,7 @@ public final class PackParser {
 				} else if (!resourceNames.contains(outName)) {
 					throw err(out, "pass '" + name + "': unknown output resource '" + outName + "'");
 				} else if (type == PassType.TERRAIN && find(resources, outName).scale() != 1.0F) {
-					throw err(out, "pass '" + name + "': terrain outputs must have scale 1.0 (they are drawn against scene_depth)");
+					throw err(out, "pass '" + name + "': terrain outputs must have scale 1.0 (they share the game's depth buffer)");
 				} else if (type == PassType.COMPUTE && !find(resources, outName).format().storage()) {
 					throw err(out, "pass '" + name + "': compute passes cannot write format '" + find(resources, outName).format().id()
 						+ "' (storage formats: rgba8, rgba16f, rgba32f, r32f, rg32f)");
