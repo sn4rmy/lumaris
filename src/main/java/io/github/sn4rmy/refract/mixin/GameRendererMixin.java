@@ -15,14 +15,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(GameRenderer.class)
 abstract class GameRendererMixin {
-	/** Captures the level projection as actually used (with view bobbing and nausea applied). */
+	/** Captures the level projection as actually used (with view bobbing and nausea applied) and applies the pack's jitter, if any. */
 	@WrapOperation(
 		method = "renderLevel",
 		at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/ProjectionMatrixBuffer;getBuffer(Lorg/joml/Matrix4f;)Lcom/mojang/renderpearl/api/buffers/GpuBufferSlice;")
 	)
 	private GpuBufferSlice refract$captureProjection(ProjectionMatrixBuffer buffer, Matrix4f projection, Operation<GpuBufferSlice> original) {
-		RefractRenderer.captureProjection(projection);
-		return original.call(buffer, projection);
+		return original.call(buffer, RefractRenderer.captureProjection(projection));
 	}
 
 	/**

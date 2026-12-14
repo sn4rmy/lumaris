@@ -22,7 +22,6 @@ import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.client.renderer.state.level.LevelRenderState;
 import net.minecraft.client.renderer.state.level.SkyRenderState;
 import org.joml.Matrix4f;
-import org.joml.Matrix4fc;
 import org.joml.Vector3f;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.vulkan.VkCommandBuffer;
@@ -46,6 +45,13 @@ public final class RefractRenderer {
 	private static long lastNanos;
 	private static int frameIndex;
 	private static boolean havePrevious;
+	private static double cameraX;
+	private static double cameraY;
+	private static double cameraZ;
+	/** Jitter (pixels) applied to the projection of the frame being rendered. */
+	private static float jitterX;
+	private static float jitterY;
+	private static final int JITTER_SAMPLES = 8;
 
 	private RefractRenderer() {
 	}
@@ -90,9 +96,32 @@ public final class RefractRenderer {
 		Notify.packError(packId, error);
 	}
 
-	public static void captureProjection(Matrix4fc projection) {
+	/** Remembers the world projection for the frame uniforms and returns the projection the world is drawn with. */
+	public static Matrix4f captureProjection(Matrix4f projection) {
 		capturedProjection.set(projection);
 		projectionCaptured = true;
+		jitterX = 0.0F;
+		jitterY = 0.0F;
+		PackRuntime active = runtime;
+		RenderTarget target = Minecraft.getInstance().gameRenderer.mainRenderTarget();
+		if (active == null || !active.jitter() || target.width <= 0 || target.height <= 0) {
+			return projection;
+		}
+		int sample = frameIndex % JITTER_SAMPLES + 1;
+		jitterX = halton(sample, 2) - 0.5F;
+		jitterY = halton(sample, 3) - 0.5F;
+		// a clip-space translation scaled by w shifts the image by a constant amount in NDC
+		return new Matrix4f().translation(jitterX * 2.0F / target.width, jitterY * 2.0F / target.height, 0.0F).mul(projection);
+	}
+
+	private static float halton(int index, int base) {
+		float result = 0.0F;
+		float fraction = 1.0F;
+		for (int i = index; i > 0; i /= base) {
+			fraction /= base;
+			result += fraction * (i % base);
+		}
+		return result;
 	}
 
 	private static void load(boolean userTriggered) {
@@ -122,6 +151,10 @@ public final class RefractRenderer {
 			frameIndex = 0;
 			havePrevious = false;
 			RefractClient.LOGGER.info("Loaded pack '{}' ({}) from {} in {} ms", id, pack.name(), location, (System.nanoTime() - start) / 1_000_000);
+			if (!pack.unusedPasses().isEmpty()) {
+				RefractClient.LOGGER.info("Pack '{}': skipping passes that do not reach the screen: {}", id,
+					pack.unusedPasses().stream().map(PackDefinition.Pass::name).toList());
+			}
 			if (userTriggered) {
 				Notify.info("Refract", "Loaded pack '" + pack.name() + "'");
 			}
@@ -208,14 +241,21 @@ public final class RefractRenderer {
 			frame.prevView.set(frame.view);
 			frame.prevProjection.set(frame.projection);
 			frame.prevCameraPosition.set(frame.cameraPosition);
+			frame.cameraMotion.set((float) (camera.pos.x - cameraX), (float) (camera.pos.y - cameraY), (float) (camera.pos.z - cameraZ), 0.0F);
+			frame.jitter.set(jitterX, jitterY, frame.jitter.x, frame.jitter.y);
 		}
 		frame.view.set(camera.viewRotationMatrix);
 		frame.projection.set(projectionCaptured ? capturedProjection : camera.projectionMatrix);
 		frame.cameraPosition.set((float) camera.pos.x, (float) camera.pos.y, (float) camera.pos.z, 1.0F);
+		cameraX = camera.pos.x;
+		cameraY = camera.pos.y;
+		cameraZ = camera.pos.z;
 		if (!havePrevious) {
 			frame.prevView.set(frame.view);
 			frame.prevProjection.set(frame.projection);
 			frame.prevCameraPosition.set(frame.cameraPosition);
+			frame.cameraMotion.set(0.0F);
+			frame.jitter.set(jitterX, jitterY, jitterX, jitterY);
 			havePrevious = true;
 		}
 
