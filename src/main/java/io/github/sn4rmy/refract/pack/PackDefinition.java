@@ -77,8 +77,11 @@ public record PackDefinition(
 	/** A number in pack.json that may instead name an int or float option, whose configured value is then used. */
 	public record Setting(double value, @Nullable String option) {}
 
-	/** Shadow pass settings: map size in texels and how far from the camera (in blocks) shadows reach. */
-	public record ShadowSettings(Setting resolution, Setting distance) {}
+	/**
+	 * Shadow pass settings: map size in texels, how far from the camera (in blocks) shadows reach, and the step (in degrees) in which
+	 * the light direction moves.
+	 */
+	public record ShadowSettings(Setting resolution, Setting distance, Setting lightStep) {}
 
 	public record Pass(
 		String name,

@@ -163,14 +163,16 @@ At most one shadow pass per pack. If nothing reads `shadow_depth`, the pass is s
 | `outputs` | Exactly `["shadow_depth"]`. |
 | `resolution` | Width and height of the map in texels, 256–8192, default 2048. A number or the id of an `int` option. |
 | `distance` | How far from the camera the map reaches, in blocks, 16–1024, default 128. A number or the id of an `int` or `float` option. |
+| `light_step` | Step in degrees in which the light direction follows the sun and moon, 0–10, default 0.5. `0` follows them every frame. A number or the id of an `int` or `float` option. |
 | `inputs` | Allowed (set 1), like any pass. |
 
-Option values outside the ranges are clamped when the pack loads; the resolution is also limited by the GPU. Changing either option reloads the pack, like any option.
+Option values outside the ranges are clamped when the pack loads; the resolution is also limited by the GPU. Changing any of these options reloads the pack, like any option.
 
 How the map is built:
 
 - **Projection:** orthographic, looking along `frame.shadowLightDirection` (§7). It covers a square of `2 × distance` blocks around the camera, and reaches from `distance` behind the camera to `distance + 256` blocks towards the light, so tall casters above the covered area are included.
-- **Texel snapping:** the square moves with the camera in steps of whole texels, so shadow edges do not shimmer while walking. (They still move slowly with the sun.)
+- **Texel snapping:** the square moves with the camera in steps of whole texels, so shadow edges do not shimmer while walking.
+- **Light steps:** the direction is quantised: the sun's and the moon's angles are rounded to multiples of `light_step` before the direction is computed. A map drawn from a slightly different direction every frame makes all shadow edges crawl and flicker as the sun moves; with steps, the map stays identical for a while and then jumps once. The sun moves about 0.3° per second, so the default 0.5° jumps every 1.7 seconds or so. `frame.shadowLightDirection` is the quantised direction (use it for lighting that should match the shadows); `frame.sunDirection` and `frame.moonDirection` stay exact.
 - **Chunk culling:** Refract picks the loaded chunk sections whose 16×16×16 bounds intersect that box, independently of what the camera sees, so sections behind the camera or out of view still cast their shadows. The game's occlusion culling is not used.
 - **Rasterisation:** no face culling (thin geometry casts shadows from both sides), depth test `LESS_OR_EQUAL`, depth written, no depth bias: bias belongs in the lookup (see below).
 - Only terrain is drawn: entities, block entities, particles, water and other translucent blocks cast no shadow yet.
@@ -425,7 +427,7 @@ layout(set = 0, binding = 0, std140) uniform RefractFrame {
     int   historyValid;            // 0 when prev: resources were just (re)created and hold zeros, 1 otherwise
     mat4  shadowViewMatrix;        // camera-relative position -> shadow view (§4, shadow pass); identity without a shadow pass
     mat4  shadowProjectionMatrix;  // shadow view -> shadow clip: orthographic, z in [0, 1], 0 nearest to the light
-    vec4  shadowLightDirection;    // xyz: unit vector towards the light that casts shadows: the sun, or the moon while the sun is below the horizon
+    vec4  shadowLightDirection;    // xyz: unit vector towards the light that casts shadows: the sun, or the moon while the sun is below the horizon; moves in steps of light_step (§4, shadow)
     vec4  shadowMapSize;           // resolution, resolution, 1/resolution, 1/resolution; 0 without a shadow pass
     float shadowDistance;          // reach of the shadow map in blocks (half the side of the covered square)
 } frame;

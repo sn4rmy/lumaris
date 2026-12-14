@@ -246,6 +246,15 @@ public final class RefractRenderer {
 		frameIndex++;
 	}
 
+	private static float quantize(float angle, float step) {
+		return step > 0.0F ? Math.round(angle / step) * step : angle;
+	}
+
+	/** Same rotation the sky renderer applies to the sun and moon quads (SkyRenderer.renderSunMoonAndStars). */
+	private static Vector3f celestialDirection(float angle) {
+		return new Matrix4f().rotateY((float) Math.toRadians(-90.0)).rotateX(angle).transformDirection(new Vector3f(0.0F, 1.0F, 0.0F)).normalize();
+	}
+
 	private static void updateFrameData(Minecraft mc) {
 		LevelRenderState level = mc.gameRenderer.gameRenderState().levelRenderState;
 		CameraRenderState camera = level.cameraRenderState;
@@ -277,12 +286,13 @@ public final class RefractRenderer {
 			havePrevious = true;
 		}
 
-		// same rotation the sky renderer applies to the sun and moon quads (SkyRenderer.renderSunMoonAndStars)
-		new Matrix4f().rotateY((float) Math.toRadians(-90.0)).rotateX(sky.sunAngle).transformDirection(new Vector3f(0.0F, 1.0F, 0.0F), frame.sunDirection);
-		new Matrix4f().rotateY((float) Math.toRadians(-90.0)).rotateX(sky.moonAngle).transformDirection(new Vector3f(0.0F, 1.0F, 0.0F), frame.moonDirection);
-		frame.sunDirection.normalize();
-		frame.moonDirection.normalize();
-		frame.shadowLightDirection.set(frame.sunDirection.y >= 0.0F ? frame.sunDirection : frame.moonDirection);
+		frame.sunDirection.set(celestialDirection(sky.sunAngle));
+		frame.moonDirection.set(celestialDirection(sky.moonAngle));
+		// shadows follow the light in steps: a map rendered from a slightly different direction every frame makes edges crawl
+		PackRuntime active = runtime;
+		float step = active != null ? active.shadowLightStep() : 0.0F;
+		Vector3f sun = celestialDirection(quantize(sky.sunAngle, step));
+		frame.shadowLightDirection.set(sun.y >= 0.0F ? sun : celestialDirection(quantize(sky.moonAngle, step)));
 
 		long now = System.nanoTime();
 		frame.time = (now - startNanos) / 1.0e9F;

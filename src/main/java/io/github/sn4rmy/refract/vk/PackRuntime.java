@@ -56,6 +56,8 @@ public final class PackRuntime {
 	/** Shadow map size in texels and reach in blocks, resolved from the pass and the options; 0 without a shadow pass. */
 	private int shadowResolution;
 	private float shadowDistance;
+	/** Step of the shadow light's angle in radians, 0 for continuous. */
+	private float shadowLightStep;
 	private final Matrix4f shadowViewProjection = new Matrix4f();
 
 	private final List<Runnable> staticDestroyers = new ArrayList<>();
@@ -236,6 +238,11 @@ public final class PackRuntime {
 		return this.pack;
 	}
 
+	/** Angle step of the shadow light direction in radians: 0 without a shadow pass or when the pack wants it continuous. */
+	public float shadowLightStep() {
+		return this.shadowLightStep;
+	}
+
 	/** Whether the pack asked for a sub-pixel jitter of the world projection (with its options as configured). */
 	public boolean jitter() {
 		return this.jitter;
@@ -255,6 +262,8 @@ public final class PackRuntime {
 		double distance = settingValue(settings.distance(), optionValues);
 		this.shadowResolution = (int) Math.clamp(resolution, PackParser.MIN_SHADOW_RESOLUTION, Math.min(PackParser.MAX_SHADOW_RESOLUTION, maxSize));
 		this.shadowDistance = (float) Math.clamp(distance, PackParser.MIN_SHADOW_DISTANCE, PackParser.MAX_SHADOW_DISTANCE);
+		double step = settingValue(settings.lightStep(), optionValues);
+		this.shadowLightStep = (float) Math.toRadians(Math.clamp(step, 0.0, PackParser.MAX_SHADOW_LIGHT_STEP));
 	}
 
 	private double settingValue(PackDefinition.Setting setting, List<Object> optionValues) {

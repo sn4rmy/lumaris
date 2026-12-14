@@ -24,6 +24,8 @@ public final class PackParser {
 	public static final double DEFAULT_SHADOW_DISTANCE = 128.0;
 	public static final double MIN_SHADOW_DISTANCE = 16.0;
 	public static final double MAX_SHADOW_DISTANCE = 1024.0;
+	public static final double DEFAULT_SHADOW_LIGHT_STEP = 0.5;
+	public static final double MAX_SHADOW_LIGHT_STEP = 10.0;
 
 	private static final Pattern NAME = Pattern.compile("[a-z][a-z0-9_]*");
 	private static final Pattern BLOCK_ID = Pattern.compile("[a-z0-9_.-]+:[a-z0-9_./-]+");
@@ -300,7 +302,7 @@ public final class PackParser {
 				vertex = shaderPath(required(o, "vertex"), source);
 				fragment = shaderPath(required(o, "fragment"), source);
 			} else if (type == PassType.SHADOW) {
-				allowFields(o, "name", "type", "vertex", "fragment", "inputs", "outputs", "resolution", "distance");
+				allowFields(o, "name", "type", "vertex", "fragment", "inputs", "outputs", "resolution", "distance", "light_step");
 				if (shadowSeen) {
 					throw err(typeValue, "pass '" + name + "': only one shadow pass is allowed");
 				}
@@ -309,7 +311,8 @@ public final class PackParser {
 				fragment = shaderPath(required(o, "fragment"), source);
 				shadow = new PackDefinition.ShadowSettings(
 					setting(o.fields().get("resolution"), "resolution", DEFAULT_SHADOW_RESOLUTION, MIN_SHADOW_RESOLUTION, MAX_SHADOW_RESOLUTION, true, options),
-					setting(o.fields().get("distance"), "distance", DEFAULT_SHADOW_DISTANCE, MIN_SHADOW_DISTANCE, MAX_SHADOW_DISTANCE, false, options)
+					setting(o.fields().get("distance"), "distance", DEFAULT_SHADOW_DISTANCE, MIN_SHADOW_DISTANCE, MAX_SHADOW_DISTANCE, false, options),
+					setting(o.fields().get("light_step"), "light_step", DEFAULT_SHADOW_LIGHT_STEP, 0.0, MAX_SHADOW_LIGHT_STEP, false, options)
 				);
 			} else {
 				allowFields(o, "name", "type", "compute", "inputs", "outputs");
