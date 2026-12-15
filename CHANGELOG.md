@@ -46,6 +46,8 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - `particles`, `weather` and `clouds` programs in the translucent pass: the pack draws the game's particles, rain, snow and clouds into its translucent layer, lit like the rest of its world.
 - `<refract_game.glsl>`: the game's sky, particle, weather and cloud vertices in one form, with `gameElement()` telling what is drawn.
 - Frame uniform `fogEnd`: the distances at which the game fades the sky into the fog and clouds out, so packs can fade far clouds like the game.
+- Cascaded shadow maps: `cascades` (1–4), `cascade_fit` (`view` around what the camera sees, or `camera` squares), `cascade_distances` and `cascade_split` on the shadow pass, all of them bindable to options. `shadow_depth` is then a 2D array with a layer per cascade; per-cascade matrices, sizes and ends in the frame uniforms; `shadowCascade` in the terrain and entity uniforms.
+- `<refract_shadow.glsl>`: picking the cascade for a position, fading between cascades, texel size and depth scale per cascade.
 
 ### Changed
 - `block_groups` is limited to 65535 groups.

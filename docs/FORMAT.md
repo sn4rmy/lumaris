@@ -172,21 +172,25 @@ At most one shadow pass per pack. If nothing reads `shadow_depth`, the pass is s
 | `resolution` | Width and height of the map in texels, 256–8192, default 2048. A number or the id of an `int` option. |
 | `distance` | How far from the camera the map reaches, in blocks, 16–1024, default 128. A number or the id of an `int` or `float` option. |
 | `light_step` | Step in degrees in which the light direction follows the sun and moon, 0–10, default 0.5. `0` follows them every frame. A number or the id of an `int` or `float` option. |
+| `cascades` | Number of cascades, 1–4. A number or the id of an `int` option. With this field, `shadow_depth` is a 2D **array** with one layer per cascade (see "Cascades" below); without it, a plain 2D map. |
+| `cascade_fit` | `"view"` (default) or `"camera"`: how cascades are placed. Or the id of an `enum` option whose values are among these two. Only with `cascades`. |
+| `cascade_distances` | Optional array of 1–3 distances in blocks (numbers or ids of `int`/`float` options): where cascade 1, 2, 3 end. The last cascade always ends at `distance`. Missing entries come from `cascade_split`. Only with `cascades`. |
+| `cascade_split` | 0–1, default 0.75: how the distances are spread when not given. 1 is logarithmic (more detail near the camera), 0 even. A number or the id of a `float` option. Only with `cascades`. |
 | `inputs` | Allowed (set 1), like any pass. |
 
 Option values outside the ranges are clamped when the pack loads; the resolution is also limited by the GPU. Changing any of these options reloads the pack, like any option.
 
 How the map is built:
 
-- **Projection:** orthographic, looking along `frame.shadowLightDirection` (§7). It covers a square of `2 × distance` blocks around the camera, and reaches from `distance` behind the camera to `distance + 256` blocks towards the light, so tall casters above the covered area are included.
-- **Texel snapping:** the square moves with the camera in steps of whole texels, so shadow edges do not shimmer while walking.
+- **Projection:** orthographic, looking along `frame.shadowLightDirection` (§7). Without `cascades` it covers a square of `2 × distance` blocks around the camera, and reaches from `distance` behind the camera to `distance + 256` blocks towards the light, so tall casters above the covered area are included. Cascades are described below.
+- **Texel snapping:** the square (each cascade's square) moves with the camera in steps of whole texels, so shadow edges do not shimmer while walking.
 - **Light steps:** the direction is quantised: the sun's and the moon's angles are rounded to multiples of `light_step` before the direction is computed. A map drawn from a slightly different direction every frame makes all shadow edges crawl and flicker as the sun moves; with steps, the map stays identical for a while and then jumps once. The sun moves about 0.3° per second, so the default 0.5° jumps every 1.7 seconds or so. `frame.shadowLightDirection` is the quantised direction (use it for lighting that should match the shadows); `frame.sunDirection` and `frame.moonDirection` stay exact.
 - **Chunk culling:** Refract picks the loaded chunk sections whose 16×16×16 bounds intersect that box, independently of what the camera sees, so sections behind the camera or out of view still cast their shadows. The game's occlusion culling is not used.
 - **Rasterisation:** no face culling (thin geometry casts shadows from both sides), depth test `LESS_OR_EQUAL`, depth written, no depth bias: bias belongs in the lookup (see below).
 - Terrain is drawn, and with an `entities` program the models of §4.5 (only those the camera sees this frame: a mob just outside the view casts no shadow into it). Particles, water and other translucent blocks cast no shadow yet.
 - It works with the game's chunk renderer and with Sodium (§6.2). With any other chunk renderer, or a Sodium version Refract does not support, the map stays clear (everything lit) and a warning is logged once.
 
-Looking up the map. `frame.shadowViewMatrix` and `frame.shadowProjectionMatrix` take a camera-relative position (the `relative` of §7) to the shadow clip space; x and y map to the texture like screen positions (`uv = clip.xy * 0.5 + 0.5`), z is the depth to compare. With a comparison input, `texture()` on a `sampler2DShadow` returns 1 where the given depth is `<=` the stored one (lit) and 0 otherwise. With linear filtering, which is the default, the GPU blends the four nearest comparisons (2×2 PCF). Outside the map the sampler returns 1 (lit).
+Looking up the map (without `cascades`). `frame.shadowViewMatrix` and `frame.shadowProjectionMatrix` take a camera-relative position (the `relative` of §7) to the shadow clip space; x and y map to the texture like screen positions (`uv = clip.xy * 0.5 + 0.5`), z is the depth to compare. With a comparison input, `texture()` on a `sampler2DShadow` returns 1 where the given depth is `<=` the stored one (lit) and 0 otherwise. With linear filtering, which is the default, the GPU blends the four nearest comparisons (2×2 PCF). Outside the map the sampler returns 1 (lit).
 
 ```glsl
 layout(set = 1, binding = 5) uniform sampler2DShadow shadowMap;   // { "resource": "shadow_depth", "compare": true }
@@ -204,7 +208,58 @@ float sunShadow(vec3 relative, vec3 normal) {
 }
 ```
 
-In the shadow pass, `terrain.projection` and `terrain.modelView` hold the shadow matrices, so `terrainClipPosition()` gives the shadow clip position and a pack can share code with its terrain shaders. `TerrainVertex.visibility` is always 1 there.
+In the shadow pass, `terrain.projection` and `terrain.modelView` hold the shadow matrices (of the cascade being drawn), so `terrainClipPosition()` gives the shadow clip position and a pack can share code with its terrain shaders. `TerrainVertex.visibility` is always 1 there.
+
+#### Cascades
+
+One map over a long distance is blurry near the camera: 2048 texels over 256 blocks is a quarter block per texel. Cascades are several maps of the same resolution over growing areas: the first covers the surroundings of the camera with fine texels, the last reaches `distance`. A lookup takes the smallest cascade that contains the point.
+
+- `shadow_depth` becomes a `sampler2DArrayShadow` (with `"compare": true`) or `sampler2DArray`: layer *i* is cascade *i*. This holds for any value of `cascades`, 1 included, so a pack whose cascade count is an option has one shader for all values. A pack without the field keeps the plain 2D map.
+- Each cascade is drawn with its own section culling and its own matrices; terrain and entity programs run once per cascade. `terrain.shadowCascade.x` / `entityPass.shadowCascade.x` (§6.1, §6.3) tell them which one, for packs that want to, for example, skip small details in far cascades. The cost of the pass grows with the number of cascades (F7 shows it).
+- **Fit `"view"`:** cascade *i* covers the slice of the camera's view between where cascade *i − 1* ends and where cascade *i* ends (view depth, blocks), through the smallest sphere around that slice. The sphere's size depends only on the field of view, so turning the camera does not change the texel size and shadows do not shimmer when looking around; its square is snapped to texels like a single map. Each map covers only what can be seen, so texels are finer than with `"camera"`, but a cascade's square ends where the view ends: behind the camera only the first cascades reach.
+- **Fit `"camera"`:** nested squares centred on the camera, of half side equal to where each cascade ends. They cover all directions (useful for reflections, or a third-person view looking back), with coarser texels for the same resolution. `distance` keeps its single-map meaning.
+- Every cascade reaches 256 blocks past its square towards the light, as the single map does.
+- Distances: `cascade_distances` where given, otherwise a blend of a logarithmic and an even split from 1 block to `distance` (`cascade_split`). With 4 cascades, `distance` 256 and the default split, they end at about 19, 44, 96 and 256 blocks. Distances are kept increasing and below `distance`.
+
+Frame uniforms (§7): `shadowCascadeCount`, `shadowCascadeViewProjection[i]` (camera-relative position to that cascade's clip space), `shadowCascadeSize[i]` (half side of its square, blocks) and `shadowCascadeSplit[i]` (where it ends). `shadowViewMatrix` / `shadowProjectionMatrix` describe cascade 0. A texel of cascade *i* is `2 × shadowCascadeSize[i] / resolution` blocks, so normal offsets and depth biases should scale per cascade.
+
+`#include <refract_shadow.glsl>` (built in) has the usual steps; sampling stays with the pack, which declares the map as it likes:
+
+| Function | Returns |
+|---|---|
+| `vec3 shadowCascadeCoord(vec3 relative, int cascade)` | xy: texture coordinates in the cascade's layer, z: depth to compare |
+| `bool shadowCascadeContains(vec3 coord, float margin)` | the coordinate is inside the map, at least `margin` (texture units) from the edges |
+| `int shadowCascadeFor(vec3 relative, float margin)` | the smallest cascade that contains the position, -1 if none |
+| `float shadowCascadeFade(vec3 coord, float margin, float band)` | 0 inside, rising to 1 over the last `band` (texture units) before the edge: how much of the next cascade to mix in, so there is no seam |
+| `float shadowCascadeTexel(int cascade)` | texel size in blocks |
+| `float shadowCascadeDepthPerBlock(int cascade)` | depth units per block along the light, for a bias in blocks |
+
+```glsl
+#include <refract_shadow.glsl>
+layout(set = 1, binding = 5) uniform sampler2DArrayShadow shadowMap;   // { "resource": "shadow_depth", "compare": true }
+
+float cascadeShadow(vec3 relative, vec3 normal, int cascade) {
+    float texel = shadowCascadeTexel(cascade);
+    vec3 s = shadowCascadeCoord(relative + normal * texel * 1.5, cascade);
+    return texture(shadowMap, vec4(s.xy, float(cascade), s.z - texel * shadowCascadeDepthPerBlock(cascade)));
+}
+
+float sunShadow(vec3 relative, vec3 normal) {
+    float margin = 2.0 * frame.shadowMapSize.z;                      // room for the filter
+    int cascade = shadowCascadeFor(relative, margin);
+    if (cascade < 0) {
+        return 1.0;                                                  // beyond the last cascade
+    }
+    float lit = cascadeShadow(relative, normal, cascade);
+    float fade = shadowCascadeFade(shadowCascadeCoord(relative, cascade), margin, 0.1);
+    if (fade > 0.0 && cascade + 1 < frame.shadowCascadeCount) {
+        lit = mix(lit, cascadeShadow(relative, normal, cascade + 1), fade);
+    }
+    return lit;
+}
+```
+
+The example pack's debug view `cascades` colours the scene by cascade.
 
 ### 4.1 Execution order
 
@@ -422,6 +477,7 @@ const int tonemap_none = 2;
 - `#include <refract.glsl>` is built in and declares the frame uniforms (§7).
 - `#include <refract_terrain.glsl>` is built in and decodes terrain vertices (§6.1).
 - `#include <refract_entity.glsl>` is built in and decodes entity vertices (§6.3).
+- `#include <refract_shadow.glsl>` is built in and finds positions in the shadow cascades (§4, shadow).
 - Each shader has `REFRACT_VERTEX_SHADER`, `REFRACT_FRAGMENT_SHADER` or `REFRACT_COMPUTE_SHADER` defined, so one file can serve several stages.
 - Options (§5), block groups (§4.4) and entity groups (§4.6) are declared before the first line; error line numbers still refer to the file as written.
 
@@ -500,6 +556,7 @@ and in both stages:
 | `terrainLightmap` | `sampler2D`, the game's lightmap; `terrainLightmapColor(vec2 light)` looks it up. |
 | `terrainAlphaCutout` | `float` specialization constant: 0 when drawing the solid layer, the game's threshold (0.5) for the cutout layer. Discard below it. |
 | `terrain.projection`, `terrain.modelView` | The matrices the game draws terrain with this frame (projection jittered when `jitter` is on). In a shadow pass: the shadow matrices (§4, `shadow`). |
+| `terrain.shadowCascade.x` | In a shadow pass: the cascade being drawn (0 without cascades). 0 elsewhere. |
 
 `gl_Position` must come from `terrainClipPosition(v.position)` unchanged; the terrain is depth-tested against the game's depth and any other transform makes it disappear or flicker. Vertex outputs and fragment inputs are up to the pack. A minimal gbuffer:
 
@@ -573,6 +630,7 @@ and in both stages:
 | `entityLightmap`, `entityLightmapColor(vec2 light)` | The game's lightmap, as for terrain. |
 | `entityAlphaCutout` | `float` specialization constant: 0 for solid models, the game's threshold (0.1, 0.5 for carried blocks) otherwise. Discard below it. |
 | `entityPass.projection`, `entityPass.modelView` | The pass's matrices, as `terrain.*` in §6.1 (shadow matrices in a shadow pass, the hand's projection in a hand program). |
+| `entityPass.shadowCascade.x` | In a shadow pass: the cascade being drawn, as `terrain.shadowCascade` in §6.1. |
 
 Many models are drawn without back-face culling (capes, wings, armour); use `gl_FrontFacing` to flip the normal of back faces. Models without normals give a zero normal: compute one from the surface, `normalize(cross(dFdx(p), dFdy(p)))` with the position passed from the vertex shader. A minimal gbuffer program:
 
@@ -694,7 +752,7 @@ layout(set = 0, binding = 0, std140) uniform RefractFrame {
     float nearPlane;
     float farPlane;
     int   historyValid;            // 0 when prev: resources were just (re)created and hold zeros, 1 otherwise
-    mat4  shadowViewMatrix;        // camera-relative position -> shadow view (§4, shadow pass); identity without a shadow pass
+    mat4  shadowViewMatrix;        // camera-relative position -> shadow view (§4, shadow pass; cascade 0); identity without a shadow pass
     mat4  shadowProjectionMatrix;  // shadow view -> shadow clip: orthographic, z in [0, 1], 0 nearest to the light
     vec4  shadowLightDirection;    // xyz: unit vector towards the light that casts shadows: the sun, or the moon while the sun is below the horizon; moves in steps of light_step (§4, shadow)
     vec4  shadowMapSize;           // resolution, resolution, 1/resolution, 1/resolution; 0 without a shadow pass
@@ -711,6 +769,11 @@ layout(set = 0, binding = 0, std140) uniform RefractFrame {
     mat4  handProjectionMatrixInverse;
     vec4  fogEnd;                  // x: distance at which the game fades the sky fully into the fog colour, y: distance at which it
                                    // fades clouds out (alpha 0); blocks, spherical distance. Clouds reach far beyond the render distance.
+    mat4  shadowCascadeViewProjection[4]; // camera-relative position -> clip space of each shadow cascade (§4, shadow); [0] is
+                                   // shadowProjectionMatrix * shadowViewMatrix; unused entries are identity
+    vec4  shadowCascadeSize;       // per cascade: half the side of its square, blocks; 0 for unused cascades
+    vec4  shadowCascadeSplit;      // per cascade: where it ends (view depth for the "view" fit, half side for "camera"), blocks
+    int   shadowCascadeCount;      // cascades of the shadow pass; 1 without "cascades"; 0 without a shadow pass
 } frame;
 ```
 
