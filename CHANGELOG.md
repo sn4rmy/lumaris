@@ -51,6 +51,7 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - Coloured and translucent shadows: resources with `"size": "shadow"` as colour outputs of the shadow pass (cleared to white, layered with cascades), a `translucent` program for the translucent layer (`"blend": "replace"` or `"multiply"`), and the built-in `shadow_depth_opaque` (depth before the translucent layer).
 - Fullscreen and compute passes whose results a world pass reads run in the world slot too (shadowcomp-style processing of the shadow targets); compute passes over layered resources dispatch one z slice per cascade.
 - The player casts a shadow in first person, and so do entities and block entities outside the camera's view (with an `entities` program in the shadow pass; `entity_distance` limits it).
+- Option profiles: `profiles` in pack.json are presets of option values with a button on the options screen.
 
 ### Changed
 - Cascades with `cascade_fit: "view"` draw only casters that can shadow something in view: with Sodium up to 65% fewer chunk sections and about 20% more FPS in the example pack.

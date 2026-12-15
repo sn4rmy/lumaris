@@ -49,6 +49,7 @@ Press **F7** (rebindable) to show the timings overlay: FPS, frame time on the CP
 | `name` | string | yes | Display name. |
 | `description` | string | no | Free text. |
 | `options` | array | no | User options, §5. |
+| `profiles` | array | no | Presets of option values, §5.1. |
 | `resources` | array | no | Textures owned by the pack, §3. |
 | `passes` | array | yes | Passes, §4. The order in which they run is derived from their inputs and outputs (§4.1). |
 | `final` | string | no | A resource whose contents are copied into `scene_color` after all passes. Use it when the last pass cannot write `scene_color` directly (for example because it also reads it). |
@@ -499,6 +500,30 @@ const int tonemap_none = 2;
 ```
 
 `constant_id` is the option's index in the `options` array. An enum is an `int` holding the index of the selected value, plus one `const int <id>_<value>` per value. Do not declare these yourself. Changing an option rebuilds the pipelines (reload).
+
+### 5.1 Profiles
+
+Presets of option values ("Low", "High"...) that the player switches with one button at the top of the options screen.
+
+```json
+"profiles": [
+  { "id": "low",    "name": "Low",    "description": "For slow GPUs.", "options": { "shadow_resolution": 1024, "bloom": false } },
+  { "id": "medium", "name": "Medium", "inherits": "low", "options": { "bloom": true } },
+  { "id": "high",   "name": "High" }
+]
+```
+
+| Field | Type | Required | Meaning |
+|---|---|---|---|
+| `id` | string | yes | `[a-z][a-z0-9_]*`, unique among the profiles. |
+| `name`, `description` | string | no | Label and tooltip of the button; without `name` the `id` is shown. |
+| `inherits` | string | no | The id of a profile listed earlier: start from what it sets. |
+| `options` | object | no | Option id to value: `true`/`false`, a number inside the option's range, or the name of an enum value. |
+
+- The options that at least one profile names belong to the profiles. Choosing a profile sets **all** of them: to its own value, else the inherited one, else the option's `default`. A profile without `options`, like `high` above, is the defaults.
+- Options that no profile names (exposure, a debug view...) are the player's own: profiles never change them.
+- The order in the file is the order of the button. Two profiles with the same values are an error, as is a list of profiles that names no option.
+- Only option values are saved, not the profile. The button shows the profile whose values match the current ones, and "Custom" when none does. If an update of the pack changes a profile, players who had chosen it see "Custom". Give one profile the default values, or new players start with "Custom".
 
 ## 6. Shaders
 
