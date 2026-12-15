@@ -296,7 +296,7 @@ public final class PackParser {
 			Json.Value nameValue = required(o, "name");
 			String name = string(nameValue, "name");
 			checkName(nameValue, name, "resource name");
-			if (PackDefinition.isGameResource(name) || name.equals(PackDefinition.SHADOW_DEPTH)) {
+			if (PackDefinition.isGameResource(name) || name.equals(PackDefinition.SHADOW_DEPTH) || name.equals(PackDefinition.TRANSLUCENT_DEPTH)) {
 				throw err(nameValue, "'" + name + "' is a built-in resource and cannot be declared");
 			}
 			if (!names.add(name)) {
@@ -329,6 +329,7 @@ public final class PackParser {
 		Set<String> passNames = new HashSet<>();
 		boolean terrainSeen = false;
 		boolean shadowSeen = false;
+		Json.Value translucentType = null;
 		for (Json.Value item : array(value, "passes").items()) {
 			Json.Obj o = object(item, "pass");
 			Json.Value nameValue = required(o, "name");
@@ -346,7 +347,9 @@ public final class PackParser {
 				case "compute" -> PassType.COMPUTE;
 				case "terrain" -> PassType.TERRAIN;
 				case "shadow" -> PassType.SHADOW;
-				default -> throw err(typeValue, "pass '" + name + "': unknown type '" + typeName + "' (expected fullscreen, compute, terrain or shadow)");
+				case "translucent" -> PassType.TRANSLUCENT;
+				default -> throw err(typeValue, "pass '" + name + "': unknown type '" + typeName
+					+ "' (expected fullscreen, compute, terrain, shadow or translucent)");
 			};
 			String vertex = null;
 			String fragment = null;
@@ -366,6 +369,16 @@ public final class PackParser {
 					throw err(typeValue, "pass '" + name + "': only one terrain pass is allowed");
 				}
 				terrainSeen = true;
+				vertex = shaderPath(required(o, "vertex"), source);
+				fragment = shaderPath(required(o, "fragment"), source);
+				entities = program(o.fields().get("entities"), "entities", source);
+				hand = program(o.fields().get("hand"), "hand", source);
+			} else if (type == PassType.TRANSLUCENT) {
+				allowFields(o, "name", "type", "vertex", "fragment", "entities", "hand", "inputs", "outputs");
+				if (translucentType != null) {
+					throw err(typeValue, "pass '" + name + "': only one translucent pass is allowed");
+				}
+				translucentType = typeValue;
 				vertex = shaderPath(required(o, "vertex"), source);
 				fragment = shaderPath(required(o, "fragment"), source);
 				entities = program(o.fields().get("entities"), "entities", source);
@@ -395,7 +408,8 @@ public final class PackParser {
 				for (Json.Value in : array(o.fields().get("inputs"), "inputs").items()) {
 					Input input = parseInput(in);
 					String base = input.baseName();
-					boolean builtIn = PackDefinition.isGameResource(base) || base.equals(PackDefinition.SHADOW_DEPTH);
+					boolean builtIn = PackDefinition.isGameResource(base) || base.equals(PackDefinition.SHADOW_DEPTH)
+						|| base.equals(PackDefinition.TRANSLUCENT_DEPTH);
 					if (input.isPrevious()) {
 						Resource r = resourceNames.contains(base) ? find(resources, base) : null;
 						if (r == null) {
@@ -416,7 +430,7 @@ public final class PackParser {
 					if (base.equals(PackDefinition.SCENE_DEPTH)) {
 						input = new Input(input.resource(), true, false);
 					}
-					if (base.equals(PackDefinition.HAND_DEPTH)) {
+					if (base.equals(PackDefinition.HAND_DEPTH) || base.equals(PackDefinition.TRANSLUCENT_DEPTH)) {
 						input = new Input(input.resource(), true, false);
 					}
 					if (input.compare() && !input.resource().equals(PackDefinition.SHADOW_DEPTH)) {
@@ -440,7 +454,11 @@ public final class PackParser {
 				if (outName.equals(PackDefinition.SCENE_DEPTH) || outName.equals(PackDefinition.HAND_DEPTH)) {
 					throw err(out, "pass '" + name + "': " + outName + " is read-only");
 				}
-				if (type == PassType.SHADOW || outName.equals(PackDefinition.SHADOW_DEPTH)) {
+				if (outName.equals(PackDefinition.TRANSLUCENT_DEPTH)) {
+					if (type != PassType.TRANSLUCENT) {
+						throw err(out, "pass '" + name + "': only the translucent pass writes translucent_depth");
+					}
+				} else if (type == PassType.SHADOW || outName.equals(PackDefinition.SHADOW_DEPTH)) {
 					if (type != PassType.SHADOW) {
 						throw err(out, "pass '" + name + "': only a shadow pass writes shadow_depth");
 					}
@@ -454,10 +472,13 @@ public final class PackParser {
 					if (type == PassType.TERRAIN) {
 						throw err(out, "pass '" + name + "': terrain passes write pack resources (a gbuffer), not scene_color");
 					}
+					if (type == PassType.TRANSLUCENT) {
+						throw err(out, "pass '" + name + "': translucent passes write pack resources (a layer the pack composites), not scene_color");
+					}
 				} else if (!resourceNames.contains(outName)) {
 					throw err(out, "pass '" + name + "': unknown output resource '" + outName + "'");
-				} else if (type == PassType.TERRAIN && find(resources, outName).scale() != 1.0F) {
-					throw err(out, "pass '" + name + "': terrain outputs must have scale 1.0 (they share the game's depth buffer)");
+				} else if ((type == PassType.TERRAIN || type == PassType.TRANSLUCENT) && find(resources, outName).scale() != 1.0F) {
+					throw err(out, "pass '" + name + "': " + typeName + " outputs must have scale 1.0 (they share the game's depth buffer)");
 				} else if (type == PassType.COMPUTE && !find(resources, outName).format().storage()) {
 					throw err(out, "pass '" + name + "': compute passes cannot write format '" + find(resources, outName).format().id()
 						+ "' (storage formats: rgba8, rgba16f, rgba32f, r32f, rg32f)");
@@ -473,15 +494,22 @@ public final class PackParser {
 			if (outputs.isEmpty()) {
 				throw err(outputsValue, "pass '" + name + "': needs at least one output");
 			}
+			if (type == PassType.TRANSLUCENT && outputs.equals(List.of(PackDefinition.TRANSLUCENT_DEPTH))) {
+				throw err(outputsValue, "pass '" + name + "': needs at least one output resource besides translucent_depth");
+			}
 			if (type != PassType.COMPUTE && type != PassType.SHADOW) {
-				float scale = outputScale(resources, outputs.getFirst());
-				for (String out : outputs) {
+				List<String> colorOutputs = outputs.stream().filter(out -> !out.equals(PackDefinition.TRANSLUCENT_DEPTH)).toList();
+				float scale = outputScale(resources, colorOutputs.getFirst());
+				for (String out : colorOutputs) {
 					if (outputScale(resources, out) != scale) {
 						throw err(outputsValue, "pass '" + name + "': all outputs of a " + typeName + " pass must have the same scale");
 					}
 				}
 			}
 			passes.add(new Pass(name, type, vertex, fragment, compute, List.copyOf(inputs), List.copyOf(outputs), shadow, entities, hand, o.line()));
+		}
+		if (translucentType != null && !terrainSeen) {
+			throw err(translucentType, "a translucent pass needs a terrain pass: it draws over the world the terrain pass drew");
 		}
 		return passes;
 	}

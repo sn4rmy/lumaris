@@ -1,11 +1,13 @@
 package io.github.sn4rmy.refract.mixin;
 
+import io.github.sn4rmy.refract.entity.EntityPipelines.Takes;
 import com.llamalad7.mixinextras.sugar.Local;
 import io.github.sn4rmy.refract.RefractRenderer;
 import io.github.sn4rmy.refract.entity.EntityPipelines;
 import io.github.sn4rmy.refract.entity.EntityTags;
 import net.minecraft.client.renderer.SubmitNodeCollection;
 import net.minecraft.client.renderer.item.ItemStackRenderState;
+import net.minecraft.client.resources.model.geometry.ItemQuads;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -19,16 +21,22 @@ abstract class SubmitNodeCollectionMixin {
 	@ModifyVariable(method = "submitModel", at = @At("HEAD"), argsOnly = true, ordinal = 1)
 	private int refract$tagModel(int overlayCoords, @Local(argsOnly = true) RenderType renderType) {
 		if (EntityTags.active() && EntityTags.current() != 0
-			&& EntityPipelines.kindOf(((RenderTypeAccessor) renderType).refract$nonOitPipeline(), EntityTags.skins()) != null) {
+			&& EntityPipelines.taken(((RenderTypeAccessor) renderType).refract$nonOitPipeline(), EntityTags.takes())) {
 			return EntityTags.encodeOverlay(overlayCoords);
 		}
 		return overlayCoords;
 	}
 
-	/** Solid item quads without glint use the item cutout pipeline, which the pack draws. */
+	/**
+	 * Item quads without glint use the item cutout (solid quads) or translucent pipeline; both parts share the overlay, so it carries the
+	 * id only when the pack draws every part (the game's item shader reads the overlay texture at these coordinates).
+	 */
 	@ModifyVariable(method = "submitItem", at = @At("HEAD"), argsOnly = true, ordinal = 1)
-	private int refract$tagItem(int overlayCoords, @Local(argsOnly = true) ItemStackRenderState.FoilType foilType) {
-		if (EntityTags.active() && EntityTags.current() != 0 && foilType == ItemStackRenderState.FoilType.NONE) {
+	private int refract$tagItem(int overlayCoords, @Local(argsOnly = true) ItemStackRenderState.FoilType foilType,
+		@Local(argsOnly = true) ItemQuads quads) {
+		Takes takes = EntityTags.takes();
+		if (EntityTags.active() && EntityTags.current() != 0 && foilType == ItemStackRenderState.FoilType.NONE
+			&& (quads.solid().isEmpty() || takes.opaque()) && (quads.translucent().isEmpty() || takes.translucent())) {
 			return EntityTags.encodeOverlay(overlayCoords);
 		}
 		return overlayCoords;

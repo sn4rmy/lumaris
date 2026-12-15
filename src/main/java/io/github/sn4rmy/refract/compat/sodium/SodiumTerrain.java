@@ -31,7 +31,7 @@ import static org.lwjgl.vulkan.VK10.*;
  * Sodium's region buffers. Needs the meshes in {@link ExtendedChunkVertex}, which Sodium builds while a pack asks for them.
  */
 public final class SodiumTerrain implements ExternalTerrain {
-	private static final TerrainRenderPass[] LAYERS = {DefaultTerrainRenderPasses.SOLID, DefaultTerrainRenderPasses.CUTOUT};
+	private static final TerrainRenderPass[] LAYERS = {DefaultTerrainRenderPasses.SOLID, DefaultTerrainRenderPasses.CUTOUT, DefaultTerrainRenderPasses.TRANSLUCENT};
 
 	private static volatile boolean requested;
 	/** What the current RenderSectionManager was built with: set when Sodium (re)creates it, which is when the format may change. */
@@ -86,19 +86,22 @@ public final class SodiumTerrain implements ExternalTerrain {
 			return;
 		}
 		TerrainRenderPass pass = LAYERS[layer];
-		Iterator<ChunkRenderList> lists = manager.getRenderLists().iterator(false);
+		// translucent sections back to front, as Sodium draws them
+		boolean reverse = pass.isTranslucent();
+		Iterator<ChunkRenderList> lists = manager.getRenderLists().iterator(reverse);
 		while (lists.hasNext()) {
 			ChunkRenderList list = lists.next();
 			RenderRegion region = list.getRegion();
 			SectionRenderDataStorage storage = region.getStorage(pass);
 			RenderRegion.DeviceResources resources = region.getResources();
-			ByteIterator sections = list.sectionsWithGeometryIterator(false);
+			ByteIterator sections = list.sectionsWithGeometryIterator(reverse);
 			if (storage == null || resources == null || sections == null || resources.getGeometryBuffer() == null) {
 				continue;
 			}
 			long buffer = ((VulkanGpuBuffer) resources.getGeometryBuffer()).vkBuffer();
+			long indexBuffer = resources.getIndexBuffer() != null ? ((VulkanGpuBuffer) resources.getIndexBuffer()).vkBuffer() : 0L;
 			while (sections.hasNext()) {
-				emit(region, storage, buffer, sections.nextByteAsInt(), cameraBlockX, cameraBlockY, cameraBlockZ, sink);
+				emit(region, storage, buffer, indexBuffer, sections.nextByteAsInt(), cameraBlockX, cameraBlockY, cameraBlockZ, sink);
 			}
 		}
 	}
@@ -134,29 +137,48 @@ public final class SodiumTerrain implements ExternalTerrain {
 					|| !ShadowSections.intersects(shadowViewProjection, (float) (originX - cameraX), (float) (originY - cameraY), (float) (originZ - cameraZ))) {
 					continue;
 				}
-				emit(region, storage, buffer, index, bx, by, bz, sink);
+				emit(region, storage, buffer, 0L, index, bx, by, bz, sink);
 			}
 		}
 	}
 
-	private static void emit(RenderRegion region, SectionRenderDataStorage storage, long buffer, int index, int cameraBlockX, int cameraBlockY,
-		int cameraBlockZ, SectionSink sink) {
+	/**
+	 * One section. Opaque sections index through the shared quad buffer; sorted translucent ones have their own indices in the region's
+	 * index buffer ({@code indexBuffer}, 0 when the caller has none), one run per facing, as Sodium draws them.
+	 */
+	private static void emit(RenderRegion region, SectionRenderDataStorage storage, long buffer, long indexBuffer, int index, int cameraBlockX,
+		int cameraBlockY, int cameraBlockZ, SectionSink sink) {
 		long data = storage.getDataPointer(index);
-		// opaque layers always index through the shared sequential quad buffer; anything else is not ours to draw
-		if (SectionRenderDataUnsafe.getSliceMask(data) == 0 || SectionRenderDataUnsafe.isLocalIndex(data)) {
+		if (SectionRenderDataUnsafe.getSliceMask(data) == 0) {
+			return;
+		}
+		int x = ((region.getChunkX() + LocalSectionIndex.unpackX(index)) << 4) - cameraBlockX;
+		int y = ((region.getChunkY() + LocalSectionIndex.unpackY(index)) << 4) - cameraBlockY;
+		int z = ((region.getChunkZ() + LocalSectionIndex.unpackZ(index)) << 4) - cameraBlockZ;
+		long baseVertex = SectionRenderDataUnsafe.getBaseVertex(data);
+		if (SectionRenderDataUnsafe.isLocalIndex(data)) {
+			if (indexBuffer == 0L) {
+				return;
+			}
+			long firstIndex = SectionRenderDataUnsafe.getBaseElement(data);
+			for (int facing = 0; facing < ModelQuadFacing.COUNT; facing++) {
+				long vertices = SectionRenderDataUnsafe.getVertexCount(data, facing);
+				long indices = (vertices >> 2) * 6;
+				if (vertices > 0) {
+					sink.section(buffer, indexBuffer, (int) firstIndex, (int) indices, (int) baseVertex, x, y, z);
+				}
+				baseVertex += vertices;
+				firstIndex += indices;
+			}
 			return;
 		}
 		long vertices = 0;
 		for (int facing = 0; facing < ModelQuadFacing.COUNT; facing++) {
 			vertices += SectionRenderDataUnsafe.getVertexCount(data, facing);
 		}
-		if (vertices == 0) {
-			return;
+		if (vertices > 0) {
+			sink.section(buffer, 0L, 0, (int) ((vertices >> 2) * 6), (int) baseVertex, x, y, z);
 		}
-		sink.section(buffer, (int) SectionRenderDataUnsafe.getBaseVertex(data), (int) vertices,
-			((region.getChunkX() + LocalSectionIndex.unpackX(index)) << 4) - cameraBlockX,
-			((region.getChunkY() + LocalSectionIndex.unpackY(index)) << 4) - cameraBlockY,
-			((region.getChunkZ() + LocalSectionIndex.unpackZ(index)) << 4) - cameraBlockZ);
 	}
 
 	@Override

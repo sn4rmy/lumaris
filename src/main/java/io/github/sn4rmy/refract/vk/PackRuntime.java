@@ -20,6 +20,7 @@ import io.github.sn4rmy.refract.pack.PackParser;
 import io.github.sn4rmy.refract.shader.ShaderCompiler;
 import io.github.sn4rmy.refract.shader.SpirvInfo;
 import io.github.sn4rmy.refract.entity.EntityCapture;
+import io.github.sn4rmy.refract.entity.EntityPipelines.Takes;
 import io.github.sn4rmy.refract.shadow.ShadowFrustum;
 import java.nio.ByteBuffer;
 import java.nio.LongBuffer;
@@ -63,8 +64,19 @@ public final class PackRuntime {
 	/** Hand program of the terrain pass, drawn in the hand slot. */
 	private @Nullable HandDraw hand;
 	private @Nullable PassObjects terrainObjects;
+	/** Programs of the translucent pass (docs/FORMAT.md §4.8). */
+	private @Nullable TerrainDraw translucentTerrain;
+	private @Nullable EntityDraw translucentEntities;
+	private @Nullable HandDraw translucentHand;
+	private @Nullable PassObjects translucentObjects;
 	/** The game's opaque models of this frame, set before {@link #recordWorld}. */
 	private List<EntityCapture.Draw> entityDraws = List.of();
+	/** The game's translucent models of this frame (level, hand), drawn by the translucent pass. */
+	private List<EntityCapture.Draw> translucentDraws = List.of();
+	private List<EntityCapture.Draw> handDraws = List.of();
+	private List<EntityCapture.Draw> handTranslucentDraws = List.of();
+	private final int depthFormat;
+	private long sceneDepthImage;
 	private boolean entitiesDrawn;
 	/** Shadow map size in texels and reach in blocks, resolved from the pass and the options; 0 without a shadow pass. */
 	private int shadowResolution;
@@ -201,6 +213,7 @@ public final class PackRuntime {
 			int setCount = 1;
 			int sceneFormat = VulkanConst.toVk(sceneTarget.getColorTexture().getFormat());
 			int depthFormat = VulkanConst.toVk(sceneTarget.getDepthTexture().getFormat());
+			this.depthFormat = depthFormat;
 			for (Pass pass : pack.schedule()) {
 				PassObjects objects = new PassObjects(pass);
 				this.passes.add(objects);
@@ -214,7 +227,7 @@ public final class PackRuntime {
 					objects.pipelineLayout = createPipelineLayout(this.frameSetLayout, objects.inputSetLayout, objects.outputSetLayout);
 					createComputePipeline(objects, compiler);
 				} else if (pass.type() == PassType.TERRAIN) {
-					TerrainDraw draw = new TerrainDraw(device, this.staticDestroyers, false);
+					TerrainDraw draw = new TerrainDraw(device, this.staticDestroyers, TerrainDraw.Mode.TERRAIN);
 					this.terrain = draw;
 					objects.pipelineLayout = createPipelineLayout(this.frameSetLayout, objects.inputSetLayout, draw.setLayout);
 					List<Integer> formats = new ArrayList<>();
@@ -227,15 +240,15 @@ public final class PackRuntime {
 					this.terrainObjects = objects;
 					if (pass.hand() != null) {
 						this.hand = new HandDraw(device, this.staticDestroyers, pass, pass.hand(), compiler, this.frameSetLayout, objects.inputSetLayout, formats,
-							sceneFormat, this.specData, pack.options().size());
+							sceneFormat, this.specData, pack.options().size(), false);
 					}
 					if (pass.entities() != null) {
-						this.entities = new EntityDraw(device, this.staticDestroyers, false, this.frameSetLayout, objects.inputSetLayout);
+						this.entities = new EntityDraw(device, this.staticDestroyers, EntityDraw.Mode.GBUFFER, this.frameSetLayout, objects.inputSetLayout);
 						this.entities.createPipelines(pass, pass.entities(), compiler, objects.renderPass, this.specData, pack.options().size(),
 							pipeline -> this.staticDestroyers.add(() -> vkDestroyPipeline(this.vk, pipeline, null)));
 					}
 				} else if (pass.type() == PassType.SHADOW) {
-					TerrainDraw draw = new TerrainDraw(device, this.staticDestroyers, true);
+					TerrainDraw draw = new TerrainDraw(device, this.staticDestroyers, TerrainDraw.Mode.SHADOW);
 					this.shadow = draw;
 					objects.pipelineLayout = createPipelineLayout(this.frameSetLayout, objects.inputSetLayout, draw.setLayout);
 					objects.renderPass = draw.renderPass(List.of(), VK_FORMAT_D32_SFLOAT,
@@ -243,9 +256,34 @@ public final class PackRuntime {
 					draw.createPipelines(pass, compiler, objects.pipelineLayout, objects.renderPass, this.specData, pack.options().size(),
 						pipeline -> this.staticDestroyers.add(() -> vkDestroyPipeline(this.vk, pipeline, null)));
 					if (pass.entities() != null) {
-						this.shadowEntities = new EntityDraw(device, this.staticDestroyers, true, this.frameSetLayout, objects.inputSetLayout);
+						this.shadowEntities = new EntityDraw(device, this.staticDestroyers, EntityDraw.Mode.SHADOW, this.frameSetLayout, objects.inputSetLayout);
 						this.shadowEntities.createPipelines(pass, pass.entities(), compiler, objects.renderPass, this.specData, pack.options().size(),
 							pipeline -> this.staticDestroyers.add(() -> vkDestroyPipeline(this.vk, pipeline, null)));
+					}
+				} else if (pass.type() == PassType.TRANSLUCENT) {
+					if (depthFormat != VK_FORMAT_D32_SFLOAT) {
+						throw new PackError("pack.json", "pass '" + pass.name() + "': translucent passes need the game's depth buffer in a 32-bit float format");
+					}
+					TerrainDraw draw = new TerrainDraw(device, this.staticDestroyers, TerrainDraw.Mode.TRANSLUCENT);
+					this.translucentTerrain = draw;
+					this.translucentObjects = objects;
+					objects.pipelineLayout = createPipelineLayout(this.frameSetLayout, objects.inputSetLayout, draw.setLayout);
+					List<Integer> formats = new ArrayList<>();
+					for (String out : TerrainDraw.colorOutputs(pass)) {
+						formats.add(pack.resource(out).format().vkFormat());
+					}
+					objects.renderPass = draw.renderPass(formats, depthFormat, rp -> this.staticDestroyers.add(() -> vkDestroyRenderPass(this.vk, rp, null)));
+					draw.createPipelines(pass, compiler, objects.pipelineLayout, objects.renderPass, this.specData, pack.options().size(),
+						pipeline -> this.staticDestroyers.add(() -> vkDestroyPipeline(this.vk, pipeline, null)));
+					if (pass.entities() != null) {
+						this.translucentEntities = new EntityDraw(device, this.staticDestroyers, EntityDraw.Mode.TRANSLUCENT, this.frameSetLayout,
+							objects.inputSetLayout);
+						this.translucentEntities.createPipelines(pass, pass.entities(), compiler, objects.renderPass, this.specData, pack.options().size(),
+							pipeline -> this.staticDestroyers.add(() -> vkDestroyPipeline(this.vk, pipeline, null)));
+					}
+					if (pass.hand() != null) {
+						this.translucentHand = new HandDraw(device, this.staticDestroyers, pass, pass.hand(), compiler, this.frameSetLayout,
+							objects.inputSetLayout, formats, sceneFormat, this.specData, pack.options().size(), true);
 					}
 				} else {
 					objects.pipelineLayout = createPipelineLayout(this.frameSetLayout, objects.inputSetLayout);
@@ -304,14 +342,35 @@ public final class PackRuntime {
 		return this.skyTarget;
 	}
 
-	/** True if a world pass has an entity program: the frame's opaque models must be captured for it. */
-	public boolean capturesEntities() {
-		return this.entities != null || this.shadowEntities != null;
+	/** What to record from the level's models: opaque ones for entity programs of the terrain or shadow pass, translucent ones for the translucent pass. */
+	public Takes worldTakes() {
+		return new Takes(this.entities != null || this.shadowEntities != null, false, this.translucentEntities != null);
 	}
 
-	/** The game's opaque models of this frame ({@link EntityCapture#record}); call before {@link #recordWorld}. */
+	/** What to record from the hand's models: the hand programs of the terrain pass (with player skins) and of the translucent pass. */
+	public Takes handTakes() {
+		return new Takes(this.hand != null, this.hand != null, this.translucentHand != null);
+	}
+
+	/** The translucent pass has a terrain program: it draws the translucent terrain whenever the terrain pass drew the opaque one. */
+	public boolean takesTranslucentTerrain() {
+		return this.translucentTerrain != null;
+	}
+
+	/** The game's models of this frame recorded with {@link #worldTakes()}; call before {@link #recordWorld}. */
 	public void setEntityDraws(List<EntityCapture.Draw> draws) {
-		this.entityDraws = draws;
+		List<EntityCapture.Draw> opaque = new ArrayList<>();
+		List<EntityCapture.Draw> translucent = new ArrayList<>();
+		for (EntityCapture.Draw draw : draws) {
+			(draw.kind().translucent ? translucent : opaque).add(draw);
+		}
+		this.entityDraws = opaque;
+		this.translucentDraws = translucent;
+	}
+
+	/** The game draws this frame's translucent models after all (the world slot did not take the frame): the pack must not. */
+	public void dropTranslucentDraws() {
+		this.translucentDraws = List.of();
 	}
 
 	/** Whether the terrain pass's entity program drew this frame's models (the game then skips them). */
@@ -324,9 +383,24 @@ public final class PackRuntime {
 		return this.terrainDrawn;
 	}
 
-	/** True if the terrain pass has a hand program: the hand slot runs (docs/FORMAT.md §4.7). */
+	/** True if the terrain or translucent pass has a hand program: the hand slot runs (docs/FORMAT.md §4.7, §4.8). */
 	public boolean drawsHand() {
-		return this.hand != null;
+		return this.hand != null || this.translucentHand != null;
+	}
+
+	/**
+	 * The hand's models recorded with {@link #handTakes()}: the opaque ones for {@link #recordHand}, the translucent ones for the
+	 * translucent pass. Returns true if there are opaque ones.
+	 */
+	public boolean setHandDraws(List<EntityCapture.Draw> draws) {
+		List<EntityCapture.Draw> opaque = new ArrayList<>();
+		List<EntityCapture.Draw> translucent = new ArrayList<>();
+		for (EntityCapture.Draw draw : draws) {
+			(draw.kind().translucent ? translucent : opaque).add(draw);
+		}
+		this.handDraws = opaque;
+		this.handTranslucentDraws = translucent;
+		return !opaque.isEmpty() && this.hand != null;
 	}
 
 	/** Whether the pack asked for a sub-pixel jitter of the world projection (with its options as configured). */
@@ -656,6 +730,13 @@ public final class PackRuntime {
 			this.sizedDestroyers.add(() -> depth.destroy(this.device));
 			this.images.put(PackDefinition.SHADOW_DEPTH, new GpuImage[] {depth});
 		}
+		if (this.translucentObjects != null) {
+			GpuImage depth = GpuImage.create(this.device, w, h, this.depthFormat,
+				VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT);
+			this.sizedDestroyers.add(() -> depth.destroy(this.device));
+			this.images.put(PackDefinition.TRANSLUCENT_DEPTH, new GpuImage[] {depth});
+		}
+		this.sceneDepthImage = ((VulkanGpuTexture) scene.getDepthTexture()).vkImage();
 
 		long sceneColorView = ((VulkanGpuTextureView) sceneColor).vkImageView();
 		long sceneDepthView = ((VulkanGpuTextureView) sceneDepth).vkImageView();
@@ -688,6 +769,17 @@ public final class PackRuntime {
 				}
 			}
 			this.hand.createFramebuffers(views, sceneColorView, handDepthView, this.terrainObjects.width, this.terrainObjects.height, this.sizedDestroyers);
+		}
+		if (this.translucentHand != null && this.translucentObjects != null) {
+			List<String> outputs = TerrainDraw.colorOutputs(this.translucentObjects.def);
+			long[][] views = new long[2][outputs.size()];
+			for (int parity = 0; parity < 2; parity++) {
+				for (int i = 0; i < outputs.size(); i++) {
+					views[parity][i] = image(outputs.get(i), parity).view;
+				}
+			}
+			this.translucentHand.createFramebuffers(views, sceneColorView, handDepthView, this.translucentObjects.width, this.translucentObjects.height,
+				this.sizedDestroyers);
 		}
 
 		this.screenWidth = w;
@@ -751,13 +843,17 @@ public final class PackRuntime {
 				vkUpdateDescriptorSets(this.vk, writes, null);
 			} else {
 				boolean terrainPass = pass.type() == PassType.TERRAIN;
-				LongBuffer attachments = stack.mallocLong(pass.outputs().size() + (terrainPass ? 1 : 0));
-				for (int i = 0; i < pass.outputs().size(); i++) {
-					String out = pass.outputs().get(i);
+				boolean translucentPass = pass.type() == PassType.TRANSLUCENT;
+				List<String> colors = TerrainDraw.colorOutputs(pass);
+				LongBuffer attachments = stack.mallocLong(colors.size() + (terrainPass || translucentPass ? 1 : 0));
+				for (int i = 0; i < colors.size(); i++) {
+					String out = colors.get(i);
 					attachments.put(i, out.equals(PackDefinition.SCENE_COLOR) ? sceneColorView : image(out, parity).view);
 				}
 				if (terrainPass) {
-					attachments.put(pass.outputs().size(), sceneDepthView);
+					attachments.put(colors.size(), sceneDepthView);
+				} else if (translucentPass) {
+					attachments.put(colors.size(), image(PackDefinition.TRANSLUCENT_DEPTH, parity).view);
 				}
 				VkFramebufferCreateInfo info = VkFramebufferCreateInfo.calloc(stack).sType$Default()
 					.renderPass(p.renderPass)
@@ -832,6 +928,12 @@ public final class PackRuntime {
 			if (this.hand != null) {
 				this.hand.updateUniforms(cmd, frame);
 			}
+			if (this.translucentTerrain != null) {
+				this.translucentTerrain.updateUniforms(cmd, frame.drawProjection, frame.view, frame);
+			}
+			if (this.translucentHand != null) {
+				this.translucentHand.updateUniforms(cmd, frame);
+			}
 			for (Resource r : this.pack.resources()) {
 				if (r.clear() && this.usedResources.contains(r.name())) {
 					clearImage(cmd, stack, image(r.name(), parity).image);
@@ -861,9 +963,10 @@ public final class PackRuntime {
 	 * The hand slot, after {@link #recordWorld} and the game's main pass, before the game draws the first-person hand: the hand
 	 * program draws {@code draws} into the terrain pass's outputs and hand_depth. Only when {@link #drawsHand()}.
 	 */
-	public void recordHand(VkCommandBuffer cmd, List<EntityCapture.Draw> draws) {
+	public void recordHand(VkCommandBuffer cmd) {
 		HandDraw hand = this.hand;
 		PassObjects terrain = this.terrainObjects;
+		List<EntityCapture.Draw> draws = this.handDraws;
 		if (hand == null || terrain == null) {
 			return;
 		}
@@ -873,6 +976,7 @@ public final class PackRuntime {
 			GpuProfiler.mark(cmd, GpuProfiler.HAND);
 			hand.record(cmd, stack, draws, this.frameSet, terrain.inputSet[this.parity], this.parity, this.samplerLinear, this.samplerNearest);
 			GpuProfiler.mark(cmd, GpuProfiler.HAND_END);
+			this.handDraws = List.of();
 			VkBridge.fullBarrier(cmd);
 		}
 	}
@@ -923,6 +1027,8 @@ public final class PackRuntime {
 			RefractClient.LOGGER.info("Pack '{}': {}pass order {}, {} barriers between passes", this.pack.id(),
 				world.isEmpty() ? "" : "before the game's main pass " + world + ", after the frame ", post, barrierCount);
 		}
+		this.translucentDraws = List.of();
+		this.handTranslucentDraws = List.of();
 		if (this.hasHistory) {
 			this.parity ^= 1;
 		}
@@ -950,11 +1056,18 @@ public final class PackRuntime {
 			this.barriers.write(this.sceneDepthSync, VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
 				VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
 		}
+		boolean translucentPass = p.def.type() == PassType.TRANSLUCENT;
+		if (translucentPass) {
+			copySceneDepth(cmd, stack, image(PackDefinition.TRANSLUCENT_DEPTH, parity));
+		}
 		int readStages = compute ? VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT : VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
 		for (Input input : p.def.inputs()) {
 			this.barriers.read(syncOf(input.resource(), parity), readStages, VK_ACCESS_SHADER_READ_BIT);
 		}
 		for (String out : p.def.outputs()) {
+			if (out.equals(PackDefinition.TRANSLUCENT_DEPTH)) {
+				continue;
+			}
 			if (compute) {
 				this.barriers.write(syncOf(out, parity), VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
 			} else if (shadowPass) {
@@ -967,7 +1080,32 @@ public final class PackRuntime {
 		}
 		this.barriers.flush(cmd, stack);
 		recordPass(cmd, stack, p, parity, frame);
+		if (translucentPass && this.translucentHand != null && !this.handTranslucentDraws.isEmpty()) {
+			this.barriers.read(this.handDepthSync, VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
+				VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT);
+			for (String out : TerrainDraw.colorOutputs(p.def)) {
+				this.barriers.write(syncOf(out, parity), VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+					VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
+			}
+			this.barriers.flush(cmd, stack);
+			this.translucentHand.record(cmd, stack, this.handTranslucentDraws, this.frameSet, p.inputSet[parity], parity, this.samplerLinear,
+				this.samplerNearest);
+		}
 		GpuProfiler.mark(cmd, GpuProfiler.PASS_PREFIX + p.def.name());
+	}
+
+	/** translucent_depth starts each frame as a copy of scene_depth (the opaque world, the game's overlay geometry and the hand). */
+	private void copySceneDepth(VkCommandBuffer cmd, MemoryStack stack, GpuImage target) {
+		this.barriers.read(this.sceneDepthSync, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT);
+		this.barriers.write(target.sync, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
+		this.barriers.flush(cmd, stack);
+		VkImageCopy.Buffer region = VkImageCopy.calloc(1, stack);
+		region.srcSubresource().aspectMask(VK_IMAGE_ASPECT_DEPTH_BIT).layerCount(1);
+		region.dstSubresource().aspectMask(VK_IMAGE_ASPECT_DEPTH_BIT).layerCount(1);
+		region.extent().set(target.width, target.height, 1);
+		vkCmdCopyImage(cmd, this.sceneDepthImage, VK_IMAGE_LAYOUT_GENERAL, target.image, VK_IMAGE_LAYOUT_GENERAL, region);
+		this.barriers.write(target.sync, VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
+			VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
 	}
 
 	private void recordPass(VkCommandBuffer cmd, MemoryStack stack, PassObjects p, int parity, FrameData frame) {
@@ -982,6 +1120,7 @@ public final class PackRuntime {
 		}
 		boolean terrainPass = p.def.type() == PassType.TERRAIN;
 		boolean shadowPass = p.def.type() == PassType.SHADOW;
+		boolean translucentPass = p.def.type() == PassType.TRANSLUCENT;
 		TerrainDraw.PreparedShadow preparedShadow = null;
 		TerrainDraw.PreparedExternal preparedExternal = null;
 		if (shadowPass && this.shadow != null) {
@@ -994,12 +1133,18 @@ public final class PackRuntime {
 		if (terrainPass && this.terrain != null && this.terrain.usesExternal()) {
 			preparedExternal = this.terrain.prepareExternal(frame, null);
 		}
+		// translucent terrain only where the terrain pass took the opaque terrain this frame: the game skips its own then
+		boolean translucentTerrain = translucentPass && this.translucentTerrain != null && this.terrainDrawn;
+		if (translucentTerrain && this.translucentTerrain.usesExternal()) {
+			preparedExternal = this.translucentTerrain.prepareExternal(frame, null);
+		}
 		VkRenderPassBeginInfo begin = VkRenderPassBeginInfo.calloc(stack).sType$Default()
 			.renderPass(p.renderPass)
 			.framebuffer(p.framebuffer[parity]);
 		begin.renderArea().extent().set(p.width, p.height);
-		if (terrainPass) {
-			// terrain targets start empty every frame (0 means "no terrain here"), and so does the game's depth (0 is the far plane)
+		if (terrainPass || translucentPass) {
+			// terrain targets start empty every frame (0 means "no terrain here"), and so does the game's depth (0 is the far plane);
+			// translucent layers start transparent, their depth is loaded
 			begin.pClearValues(VkClearValue.calloc(p.def.outputs().size() + 1, stack));
 		} else if (shadowPass) {
 			VkClearValue.Buffer clear = VkClearValue.calloc(1, stack);
@@ -1028,6 +1173,22 @@ public final class PackRuntime {
 				this.entities.draw(cmd, stack, this.entityDraws, this.frameSet, p.inputSet[parity], this.terrain.uniformBuffer, TerrainDraw.UNIFORM_SIZE,
 					this.samplerLinear, this.samplerNearest);
 				this.entitiesDrawn = true;
+			}
+		} else if (translucentPass) {
+			// the game's order: translucent models, then translucent terrain back to front
+			if (this.translucentEntities != null && this.translucentTerrain != null) {
+				this.translucentEntities.draw(cmd, stack, this.translucentDraws, this.frameSet, p.inputSet[parity], this.translucentTerrain.uniformBuffer,
+					TerrainDraw.UNIFORM_SIZE, this.samplerLinear, this.samplerNearest);
+			}
+			if (translucentTerrain) {
+				vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p.pipelineLayout, 0, stack.longs(this.frameSet, p.inputSet[parity]), null);
+				if (this.translucentTerrain.usesExternal()) {
+					if (preparedExternal != null) {
+						this.translucentTerrain.drawExternal(cmd, stack, p.pipelineLayout, this.samplerLinear, preparedExternal);
+					}
+				} else {
+					this.translucentTerrain.drawCaptured(cmd, stack, p.pipelineLayout, this.samplerLinear);
+				}
 			}
 		} else if (shadowPass) {
 			if (this.shadow != null && preparedExternal != null) {

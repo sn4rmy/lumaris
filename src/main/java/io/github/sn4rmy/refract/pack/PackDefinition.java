@@ -34,6 +34,11 @@ public record PackDefinition(
 	public static final String SCENE_DEPTH = "scene_depth";
 	/** Depth written by the shadow pass (§4.5). Not a declared resource: it exists when the pack has a shadow pass. */
 	public static final String SHADOW_DEPTH = "shadow_depth";
+	/**
+	 * Depth with the translucent geometry: a copy of scene_depth that the translucent pass's draws write into (§4.8). Not a declared
+	 * resource: it exists when the pack has a translucent pass, which lists it as an output to make it readable.
+	 */
+	public static final String TRANSLUCENT_DEPTH = "translucent_depth";
 	/** Depth of the first-person hand alone, before the game merges it into scene_depth; 0 where there is no hand. */
 	public static final String HAND_DEPTH = "hand_depth";
 	/** The game's sky alone (sun, moon, stars, sunset, fog colour), drawn by the game into a texture of Refract's when a pass reads it. */
@@ -66,7 +71,7 @@ public record PackDefinition(
 	public record Resource(String name, TextureFormat format, float scale, boolean clear, boolean history) {}
 
 	public enum PassType {
-		FULLSCREEN, COMPUTE, TERRAIN, SHADOW;
+		FULLSCREEN, COMPUTE, TERRAIN, SHADOW, TRANSLUCENT;
 
 		/** Passes that run inside the game's frame, before its main pass (the world slot), rather than after it. */
 		public boolean world() {
@@ -138,6 +143,11 @@ public record PackDefinition(
 		return pass != null ? pass.hand() : null;
 	}
 
+	/** The scheduled translucent pass (docs/FORMAT.md §4.8), if any. */
+	public @Nullable Pass translucentPass() {
+		return scheduled(PassType.TRANSLUCENT);
+	}
+
 	/** True if the pack draws entities itself: world mode and an entity program in the terrain pass. */
 	public boolean drawsEntities() {
 		return worldMode() && entityProgram(PassType.TERRAIN) != null;
@@ -167,7 +177,7 @@ public record PackDefinition(
 		return false;
 	}
 
-	/** The scheduled pass of a type that occurs at most once (terrain, shadow), or null. */
+	/** The scheduled pass of a type that occurs at most once (terrain, shadow, translucent), or null. */
 	public @Nullable Pass scheduled(PassType type) {
 		for (Pass pass : this.schedule) {
 			if (pass.type == type) {

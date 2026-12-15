@@ -19,10 +19,15 @@ import static org.lwjgl.util.vma.Vma.*;
 import static org.lwjgl.vulkan.VK10.*;
 
 /**
- * The hand program of the terrain pass (docs/FORMAT.md §4.7). In the hand slot, just before the game draws the first-person hand, it
- * draws the hand's opaque models into the terrain pass's outputs (loaded, not cleared) and into the game's hand depth (hand_depth),
- * with the hand's projection. Then it clears the game's overlay to transparent wherever the hand now is: the main pass drew water,
- * particles and the like there, behind the hand, and the game draws only what is left of the hand (glint, translucent parts) on top.
+ * A hand program (docs/FORMAT.md §4.7, §4.8), drawn with the hand's projection.
+ * <ul>
+ * <li>Terrain pass: in the hand slot, just before the game draws the first-person hand, it draws the hand's opaque models into the
+ * terrain pass's outputs (loaded, not cleared) and into the game's hand depth (hand_depth). Then it clears the game's overlay to
+ * transparent wherever the hand now is: the main pass drew water, particles and the like there, behind the hand, and the game draws
+ * only what is left of the hand (glint, translucent parts) on top.</li>
+ * <li>Translucent pass ({@code translucent}): after the pass's world draws, it blends the hand's translucent models into the pass's
+ * outputs, tested against hand_depth without writing it.</li>
+ * </ul>
  */
 final class HandDraw {
 	private static final String CLEAR_VERTEX = """
@@ -41,29 +46,35 @@ final class HandDraw {
 		""";
 
 	private final VkDevice vk;
+	private final boolean translucent;
 	private final EntityDraw entities;
 	private final long renderPass;
 	private final long uniformBuffer;
 	private final ByteBuffer uniformBytes;
-	private final long clearRenderPass;
-	private final long clearPipelineLayout;
-	private final long clearPipeline;
+	private long clearRenderPass;
+	private long clearPipelineLayout;
+	private long clearPipeline;
 	private final long[] framebuffer = new long[2];
 	private long clearFramebuffer;
 	private int width;
 	private int height;
 
 	HandDraw(VulkanDevice device, List<Runnable> destroyers, Pass pass, Program program, ShaderCompiler compiler, long frameSetLayout,
-		long inputSetLayout, List<Integer> colorFormats, int sceneFormat, ByteBuffer specData, int optionCount) throws PackError {
+		long inputSetLayout, List<Integer> colorFormats, int sceneFormat, ByteBuffer specData, int optionCount, boolean translucent) throws PackError {
 		this.vk = device.vkDevice();
+		this.translucent = translucent;
 		this.uniformBytes = MemoryUtil.memCalloc(TerrainDraw.UNIFORM_SIZE);
 		destroyers.add(() -> MemoryUtil.memFree(this.uniformBytes));
 		this.uniformBuffer = createUniformBuffer(device, destroyers);
 		this.renderPass = TerrainDraw.renderPass(this.vk, colorFormats, VK_FORMAT_D32_SFLOAT, false,
 			rp -> destroyers.add(() -> vkDestroyRenderPass(this.vk, rp, null)));
-		this.entities = new EntityDraw(device, destroyers, false, frameSetLayout, inputSetLayout);
+		this.entities = new EntityDraw(device, destroyers, translucent ? EntityDraw.Mode.TRANSLUCENT_HAND : EntityDraw.Mode.GBUFFER, frameSetLayout,
+			inputSetLayout);
 		this.entities.createPipelines(pass, program, compiler, this.renderPass, specData, optionCount,
 			pipeline -> destroyers.add(() -> vkDestroyPipeline(this.vk, pipeline, null)));
+		if (translucent) {
+			return;
+		}
 
 		this.clearRenderPass = TerrainDraw.renderPass(this.vk, List.of(sceneFormat), VK_FORMAT_D32_SFLOAT, false,
 			rp -> destroyers.add(() -> vkDestroyRenderPass(this.vk, rp, null)));
@@ -161,7 +172,9 @@ final class HandDraw {
 			views[views.length - 1] = handDepthView;
 			this.framebuffer[parity] = framebuffer(this.renderPass, views, sizedDestroyers);
 		}
-		this.clearFramebuffer = framebuffer(this.clearRenderPass, new long[] {sceneColorView, handDepthView}, sizedDestroyers);
+		if (!this.translucent) {
+			this.clearFramebuffer = framebuffer(this.clearRenderPass, new long[] {sceneColorView, handDepthView}, sizedDestroyers);
+		}
 	}
 
 	private long framebuffer(long renderPass, long[] views, List<Runnable> sizedDestroyers) {
@@ -193,7 +206,7 @@ final class HandDraw {
 		vkCmdUpdateBuffer(cmd, this.uniformBuffer, 0, b);
 	}
 
-	/** Records the hand slot; {@code cmd} starts and ends with full barriers around it. */
+	/** Records the hand's draws; around them the caller puts barriers (the terrain pass's: full ones, in the hand slot). */
 	void record(VkCommandBuffer cmd, MemoryStack stack, List<EntityCapture.Draw> draws, long frameSet, long inputSet, int parity, long linearSampler,
 		long nearestSampler) {
 		VkViewport.Buffer viewport = VkViewport.calloc(1, stack).x(0).y(0).width(this.width).height(this.height).minDepth(0).maxDepth(1);
@@ -207,6 +220,9 @@ final class HandDraw {
 		vkCmdSetScissor(cmd, 0, scissor);
 		this.entities.draw(cmd, stack, draws, frameSet, inputSet, this.uniformBuffer, TerrainDraw.UNIFORM_SIZE, linearSampler, nearestSampler);
 		vkCmdEndRenderPass(cmd);
+		if (this.translucent) {
+			return;
+		}
 
 		// the clear pass tests against the depth just written
 		VkBridge.fullBarrier(cmd);

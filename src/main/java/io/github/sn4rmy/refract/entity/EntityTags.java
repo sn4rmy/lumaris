@@ -1,5 +1,6 @@
 package io.github.sn4rmy.refract.entity;
 
+import io.github.sn4rmy.refract.entity.EntityPipelines.Takes;
 import io.github.sn4rmy.refract.RefractClient;
 import io.github.sn4rmy.refract.pack.PackDefinition.EntityGroup;
 import java.util.ArrayList;
@@ -28,15 +29,22 @@ public final class EntityTags {
 	private static final Map<EntityType<?>, Integer> ENTITY_IDS = new IdentityHashMap<>();
 	private static final Map<BlockEntityType<?>, Integer> BLOCK_ENTITY_IDS = new IdentityHashMap<>();
 	private static boolean active;
-	private static boolean skins;
+	/** What the pack takes from the level's models, and from the hand's while it is submitted. */
+	private static Takes worldTakes = Takes.NONE;
+	private static Takes takes = Takes.NONE;
 	private static int current;
 
 	private EntityTags() {
 	}
 
-	/** Installs the groups of a pack that draws entities, or turns tagging off ({@code active} false). */
-	public static void install(List<EntityGroup> definition, boolean drawsEntities) {
-		active = drawsEntities;
+	/**
+	 * Installs the groups of a pack that draws models ({@code world}: what it takes from the level's; {@code hand}: whether it draws
+	 * hand models at all), or turns tagging off.
+	 */
+	public static void install(List<EntityGroup> definition, Takes world, boolean hand) {
+		active = world.any() || hand;
+		worldTakes = world;
+		takes = world;
 		ENTITY_IDS.clear();
 		BLOCK_ENTITY_IDS.clear();
 		current = 0;
@@ -80,20 +88,20 @@ public final class EntityTags {
 		current = BLOCK_ENTITY_IDS.computeIfAbsent(type, EntityTags::idOf);
 	}
 
-	/** The first-person hand of an entity of this type is submitted; {@code withSkins}: the pack's hand program takes player skins. */
-	public static void beginHand(EntityType<?> type, boolean withSkins) {
+	/** The first-person hand of an entity of this type is submitted; {@code hand}: what the pack's hand programs take. */
+	public static void beginHand(EntityType<?> type, Takes hand) {
 		beginEntity(type);
-		skins = withSkins;
+		takes = hand;
 	}
 
-	/** True while a hand whose player skins the pack draws is submitted (see EntityPipelines.kindOf). */
-	public static boolean skins() {
-		return skins;
+	/** What the pack takes from the models being submitted (see EntityPipelines.taken). */
+	public static Takes takes() {
+		return takes;
 	}
 
 	public static void end() {
 		current = 0;
-		skins = false;
+		takes = worldTakes;
 	}
 
 	public static int current() {

@@ -53,6 +53,10 @@ public final class RenderGraph {
 				if (base.equals(PackDefinition.SHADOW_DEPTH) && !writer.containsKey(base)) {
 					throw new PackError(PackParser.PACK_JSON, pass.line(), "pass '" + pass.name() + "' reads shadow_depth, but the pack has no shadow pass");
 				}
+				if (base.equals(PackDefinition.TRANSLUCENT_DEPTH) && !writer.containsKey(base)) {
+					throw new PackError(PackParser.PACK_JSON, pass.line(), "pass '" + pass.name()
+						+ "' reads translucent_depth, but no translucent pass lists it in its outputs");
+				}
 				if (!isBuiltIn(base) && !writer.containsKey(base)) {
 					throw new PackError(PackParser.PACK_JSON, pass.line(), "pass '" + pass.name() + "' reads '" + input.resource() + "', but no pass writes '" + base + "'");
 				}

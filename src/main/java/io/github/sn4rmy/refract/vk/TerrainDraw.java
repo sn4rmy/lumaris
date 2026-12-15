@@ -13,6 +13,7 @@ import com.mojang.renderpearl.backend.vulkan.VulkanGpuTextureView;
 import io.github.sn4rmy.refract.RefractClient;
 import io.github.sn4rmy.refract.mixin.DrawIndirectAccessor;
 import io.github.sn4rmy.refract.mixin.VulkanGpuSamplerAccessor;
+import io.github.sn4rmy.refract.pack.PackDefinition;
 import io.github.sn4rmy.refract.pack.PackDefinition.Pass;
 import io.github.sn4rmy.refract.pack.PackError;
 import io.github.sn4rmy.refract.shader.ShaderCompiler;
@@ -23,9 +24,7 @@ import it.unimi.dsi.fastutil.ints.IntArrayList;
 import java.nio.ByteBuffer;
 import java.nio.LongBuffer;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.function.Consumer;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
@@ -45,12 +44,14 @@ import static org.lwjgl.util.vma.Vma.*;
 import static org.lwjgl.vulkan.VK10.*;
 
 /**
- * Draws the game's opaque terrain with a pack's shaders, from the game's own chunk buffers. Two uses:
+ * Draws the game's terrain with a pack's shaders, from the game's own chunk buffers. Three uses:
  * <ul>
- * <li>terrain pass: replays the indirect draws the game prepared for the camera this frame, into the pack's targets and the game's
- * depth buffer, before the game's main pass (which then skips its own opaque terrain);</li>
- * <li>shadow pass: draws the sections inside the shadow frustum (own list and indirect commands, see {@link ShadowSections}) into
- * {@code shadow_depth}.</li>
+ * <li>terrain pass: replays the opaque indirect draws the game prepared for the camera this frame, into the pack's targets and the
+ * game's depth buffer, before the game's main pass (which then skips its own opaque terrain);</li>
+ * <li>shadow pass: draws the opaque sections inside the shadow frustum (own list and indirect commands, see {@link ShadowSections})
+ * into {@code shadow_depth};</li>
+ * <li>translucent pass: replays the translucent layer's draws (back to front, sorted indices) blended into the pack's layer, after the
+ * game's frame (which then skips its own translucent terrain).</li>
  * </ul>
  * When another mod draws the terrain ({@link ExternalTerrain}, e.g. Sodium), the terrain pass draws that mod's sections from its
  * meshes instead, with the matching {@code <refract_terrain.glsl>} and vertex input.
@@ -63,7 +64,19 @@ final class TerrainDraw {
 	private static final int DRAW_COMMAND_STRIDE = 20;
 	private static final int TEXEL_SIZE = 16;
 	private static final int SPEC_ID_CUTOUT = 1000;
-	private static final ChunkSectionLayer[] LAYERS = ShadowSections.LAYERS;
+
+	enum Mode {
+		TERRAIN, SHADOW, TRANSLUCENT;
+
+		/** The game's layers this mode draws; for an {@link ExternalTerrain} the index is the layer number it is asked for. */
+		ChunkSectionLayer[] layers() {
+			return this == TRANSLUCENT ? new ChunkSectionLayer[] {ChunkSectionLayer.TRANSLUCENT} : ShadowSections.LAYERS;
+		}
+
+		int externalLayer(int index) {
+			return this == TRANSLUCENT ? ExternalTerrain.TRANSLUCENT : index;
+		}
+	}
 
 	/** Draws sharing buffers: {@code drawCount} indirect commands at {@code commandOffset} of {@code commandBuffer}. */
 	private record DrawGroup(int layer, GpuBufferSlice vertexBuffer, @Nullable GpuBuffer indexBuffer, long indexOffset,
@@ -71,12 +84,14 @@ final class TerrainDraw {
 
 	private final VulkanDevice device;
 	private final VkDevice vk;
+	private final Mode mode;
 	private final boolean shadow;
+	private final ChunkSectionLayer[] layers;
 	final long setLayout;
 	final long uniformBuffer;
 	final Barriers.State uniformSync = new Barriers.State();
 	private final ByteBuffer uniformBytes;
-	private final long[] pipelines = new long[LAYERS.length];
+	private final long[] pipelines;
 	private final List<Runnable> destroyers;
 	/** Instance data and indirect commands built on the CPU each frame: shadow pass, and terrain pass with an external renderer. */
 	private @Nullable HostRing shadowBuffers;
@@ -98,16 +113,19 @@ final class TerrainDraw {
 		return ShaderCompiler.terrainHeader(v.vertexFaceSize() / TEXEL_SIZE, v.vertexBakedFaceSize() / TEXEL_SIZE, v.vertexBakedFaceSize() / 4 / TEXEL_SIZE);
 	}
 
-	TerrainDraw(VulkanDevice device, List<Runnable> destroyers, boolean shadow) {
+	TerrainDraw(VulkanDevice device, List<Runnable> destroyers, Mode mode) {
 		this.device = device;
 		this.vk = device.vkDevice();
-		this.shadow = shadow;
+		this.mode = mode;
+		this.shadow = mode == Mode.SHADOW;
+		this.layers = mode.layers();
+		this.pipelines = new long[this.layers.length];
 		this.destroyers = destroyers;
 		this.uniformBytes = MemoryUtil.memCalloc(UNIFORM_SIZE);
 		destroyers.add(() -> MemoryUtil.memFree(this.uniformBytes));
 		// pack shaders are compiled against the external header, so both passes need its vertex input
 		this.external = ExternalTerrain.active();
-		if (shadow || this.external != null) {
+		if (this.shadow || this.external != null) {
 			HostRing ring = new HostRing(device, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT);
 			this.shadowBuffers = ring;
 			destroyers.add(ring::destroy);
@@ -142,15 +160,20 @@ final class TerrainDraw {
 
 	/**
 	 * Terrain pass: the color targets and the game's depth are cleared (depth to 0, reverse-Z), then written. Shadow pass: no color
-	 * targets, the depth target is cleared to 1 and written.
+	 * targets, the depth target is cleared to 1 and written. Translucent pass: the colour targets are cleared, the depth (a copy of the
+	 * scene's) is loaded.
 	 */
 	long renderPass(List<Integer> colorFormats, int depthFormat, Consumer<Long> register) {
-		return renderPass(this.vk, colorFormats, depthFormat, true, register);
+		return renderPass(this.vk, colorFormats, depthFormat, true, this.mode != Mode.TRANSLUCENT, register);
 	}
 
 	/** Colour targets and a depth target, all cleared ({@code clear}: colour to 0, depth to the clear value) or all loaded. */
 	static long renderPass(VkDevice vk, List<Integer> colorFormats, int depthFormat, boolean clear, Consumer<Long> register) {
-		int loadOp = clear ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD;
+		return renderPass(vk, colorFormats, depthFormat, clear, clear, register);
+	}
+
+	static long renderPass(VkDevice vk, List<Integer> colorFormats, int depthFormat, boolean clearColor, boolean clearDepth, Consumer<Long> register) {
+		int loadOp = clearColor ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD;
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			int count = colorFormats.size();
 			VkAttachmentDescription.Buffer attachments = VkAttachmentDescription.calloc(count + 1, stack);
@@ -170,7 +193,7 @@ final class TerrainDraw {
 			attachments.get(count)
 				.format(depthFormat)
 				.samples(VK_SAMPLE_COUNT_1_BIT)
-				.loadOp(loadOp)
+				.loadOp(clearDepth ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD)
 				.storeOp(VK_ATTACHMENT_STORE_OP_STORE)
 				.stencilLoadOp(VK_ATTACHMENT_LOAD_OP_DONT_CARE)
 				.stencilStoreOp(VK_ATTACHMENT_STORE_OP_DONT_CARE)
@@ -191,7 +214,7 @@ final class TerrainDraw {
 		}
 	}
 
-	/** One pipeline per opaque layer; the cutout one gets the game's alpha threshold as specialization constant 1000. */
+	/** One pipeline per layer, with the layer's alpha threshold (0 for solid) as specialization constant 1000. */
 	void createPipelines(Pass pass, ShaderCompiler compiler, long pipelineLayout, long renderPass, ByteBuffer optionSpecData, int optionCount,
 		Consumer<Long> register) throws PackError {
 		ByteBuffer vertexSpirv = compiler.compile(pass.vertex(), ShaderCompiler.Stage.VERTEX);
@@ -202,8 +225,12 @@ final class TerrainDraw {
 			fragmentSpirv = compiler.compile(pass.fragment(), ShaderCompiler.Stage.FRAGMENT);
 			vertexModule = shaderModule(vertexSpirv);
 			fragmentModule = shaderModule(fragmentSpirv);
-			for (int i = 0; i < LAYERS.length; i++) {
-				TerrainRenderPipelineVariant variant = LAYERS[i] == ChunkSectionLayer.CUTOUT ? TerrainRenderPipelineVariant.CUTOUT : TerrainRenderPipelineVariant.SOLID;
+			for (int i = 0; i < this.layers.length; i++) {
+				TerrainRenderPipelineVariant variant = switch (this.layers[i]) {
+					case CUTOUT -> TerrainRenderPipelineVariant.CUTOUT;
+					case TRANSLUCENT -> TerrainRenderPipelineVariant.TRANSLUCENT;
+					default -> TerrainRenderPipelineVariant.SOLID;
+				};
 				float cutout = variant.hasAlphaCutout() ? variant.alphaCutoutThreshold() : 0.0F;
 				this.pipelines[i] = createPipeline(pass, vertexModule, fragmentModule, pipelineLayout, renderPass, optionSpecData, optionCount, cutout);
 				register.accept(this.pipelines[i]);
@@ -280,12 +307,10 @@ final class TerrainDraw {
 			}
 			VkPipelineMultisampleStateCreateInfo multisample = VkPipelineMultisampleStateCreateInfo.calloc(stack).sType$Default()
 				.rasterizationSamples(VK_SAMPLE_COUNT_1_BIT);
-			int count = this.shadow ? 0 : pass.outputs().size();
+			int count = this.shadow ? 0 : colorOutputs(pass).size();
 			VkPipelineColorBlendAttachmentState.Buffer blendAttachments = VkPipelineColorBlendAttachmentState.calloc(Math.max(1, count), stack);
 			for (int i = 0; i < count; i++) {
-				blendAttachments.get(i).blendEnable(false).colorWriteMask(
-					VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT
-				);
+				blendState(blendAttachments.get(i), this.mode == Mode.TRANSLUCENT);
 			}
 			VkPipelineColorBlendStateCreateInfo blend = VkPipelineColorBlendStateCreateInfo.calloc(stack).sType$Default();
 			if (count > 0) {
@@ -317,6 +342,21 @@ final class TerrainDraw {
 		}
 	}
 
+	/** The outputs of a pass that are colour attachments (all but translucent_depth). */
+	static List<String> colorOutputs(Pass pass) {
+		return pass.outputs().stream().filter(out -> !out.equals(PackDefinition.TRANSLUCENT_DEPTH)).toList();
+	}
+
+	/** Writes all channels; {@code blend}: premultiplied "over" for colour and alpha, the translucent pass's rule (docs/FORMAT.md §4.8). */
+	static void blendState(VkPipelineColorBlendAttachmentState state, boolean blend) {
+		state.colorWriteMask(VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT);
+		state.blendEnable(blend);
+		if (blend) {
+			state.srcColorBlendFactor(VK_BLEND_FACTOR_ONE).dstColorBlendFactor(VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA).colorBlendOp(VK_BLEND_OP_ADD)
+				.srcAlphaBlendFactor(VK_BLEND_FACTOR_ONE).dstAlphaBlendFactor(VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA).alphaBlendOp(VK_BLEND_OP_ADD);
+		}
+	}
+
 	/** Records the terrain uniform update with the given matrices. Must happen outside a render pass. */
 	void updateUniforms(VkCommandBuffer cmd, Matrix4f projection, Matrix4f modelView, FrameData frame) {
 		ByteBuffer b = this.uniformBytes;
@@ -332,8 +372,9 @@ final class TerrainDraw {
 	}
 
 	/**
-	 * Terrain pass: draws the captured camera terrain inside the already begun render pass. Returns false if there was nothing to
-	 * draw from (the game did not prepare terrain this frame, or not for the multi-draw-indirect path): the game then draws its own.
+	 * Terrain and translucent pass: draws the captured camera terrain of this mode's layers inside the already begun render pass.
+	 * Returns false if there was nothing to draw from (the game did not prepare terrain this frame, or not for the multi-draw-indirect
+	 * path): the game then draws its own.
 	 */
 	boolean drawCaptured(VkCommandBuffer cmd, MemoryStack stack, long pipelineLayout, long lightmapSampler) {
 		TerrainCapture.Frame captured = TerrainCapture.thisFrame();
@@ -359,8 +400,8 @@ final class TerrainDraw {
 			return true;
 		}
 		List<DrawGroup> groups = new ArrayList<>();
-		for (int l = 0; l < LAYERS.length; l++) {
-			for (ChunkSectionsToRender.GpuMultiDrawIndexedIndirect group : access.refract$drawGroups().get(LAYERS[l])) {
+		for (int l = 0; l < this.layers.length; l++) {
+			for (ChunkSectionsToRender.GpuMultiDrawIndexedIndirect group : access.refract$drawGroups().get(this.layers[l])) {
 				if (group.drawCount() <= 0) {
 					continue;
 				}
@@ -382,8 +423,8 @@ final class TerrainDraw {
 		return this.external != null;
 	}
 
-	/** Sections sharing a vertex buffer: {@code count} indirect commands from {@code firstCommand}. */
-	private record ExternalGroup(int layer, long vertexBuffer, int firstCommand, int count) {}
+	/** Consecutive sections sharing buffers ({@code indexBuffer} 0: the shared quad indices): {@code count} indirect commands from {@code firstCommand}. */
+	private record ExternalGroup(int layer, long vertexBuffer, long indexBuffer, int firstCommand, int count) {}
 
 	record PreparedExternal(long buffer, ByteBuffer data, long commandOffset, List<ExternalGroup> groups) {}
 
@@ -411,31 +452,34 @@ final class TerrainDraw {
 		commands.clear();
 		List<ExternalGroup> groups = new ArrayList<>();
 		int[] maxIndexCount = {0};
-		for (int layer = 0; layer < LAYERS.length; layer++) {
-			Map<Long, IntArrayList> byBuffer = new LinkedHashMap<>();
-			ExternalTerrain.SectionSink sink = (vertexBuffer, baseVertex, vertexCount, x, y, z) -> {
+		for (int layer = 0; layer < this.layers.length; layer++) {
+			int l = layer;
+			// in the renderer's order (back to front for translucent sections): consecutive sections with the same buffers share a group
+			ExternalTerrain.SectionSink sink = (vertexBuffer, indexBuffer, firstIndex, indexCount, baseVertex, x, y, z) -> {
 				int instance = instances.size() / 4;
 				instances.add(x);
 				instances.add(y);
 				instances.add(z);
 				instances.add(0);
-				int indexCount = vertexCount / 4 * 6;
-				maxIndexCount[0] = Math.max(maxIndexCount[0], indexCount);
-				IntArrayList list = byBuffer.computeIfAbsent(vertexBuffer, k -> new IntArrayList());
-				list.add(indexCount);
-				list.add(1);
-				list.add(0);
-				list.add(baseVertex);
-				list.add(instance);
+				if (indexBuffer == 0L) {
+					maxIndexCount[0] = Math.max(maxIndexCount[0], firstIndex + indexCount);
+				}
+				ExternalGroup last = groups.isEmpty() ? null : groups.getLast();
+				if (last != null && last.layer() == l && last.vertexBuffer() == vertexBuffer && last.indexBuffer() == indexBuffer) {
+					groups.set(groups.size() - 1, new ExternalGroup(l, vertexBuffer, indexBuffer, last.firstCommand(), last.count() + 1));
+				} else {
+					groups.add(new ExternalGroup(l, vertexBuffer, indexBuffer, commands.size() / 5, 1));
+				}
+				commands.add(indexCount);
+				commands.add(1);
+				commands.add(firstIndex);
+				commands.add(baseVertex);
+				commands.add(instance);
 			};
 			if (shadowViewProjection != null) {
-				external.collectShadow(layer, shadowViewProjection, frame.cameraX, frame.cameraY, frame.cameraZ, sink);
+				external.collectShadow(this.mode.externalLayer(layer), shadowViewProjection, frame.cameraX, frame.cameraY, frame.cameraZ, sink);
 			} else {
-				external.collect(layer, bx, by, bz, sink);
-			}
-			for (Map.Entry<Long, IntArrayList> entry : byBuffer.entrySet()) {
-				groups.add(new ExternalGroup(layer, entry.getKey(), commands.size() / 5, entry.getValue().size() / 5));
-				commands.addAll(entry.getValue());
+				external.collect(this.mode.externalLayer(layer), bx, by, bz, sink);
 			}
 		}
 		if (this.shadow && !this.loggedShadowSections && !instances.isEmpty()) {
@@ -497,7 +541,7 @@ final class TerrainDraw {
 		vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout, 2, stack.longs(set), null);
 
 		RenderSystem.AutoStorageIndexBuffer quads = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
-		vkCmdBindIndexBuffer(cmd, ((VulkanGpuBuffer) quads.getBuffer()).vkBuffer(), 0L, indexType(quads.type()));
+		long boundIndex = -1L;
 		boolean indirect = RenderSystem.isMultidrawIndirectAvailable();
 		int maxDrawCount = Math.max(1, RenderSystem.getDevice().getDeviceInfo().limits().maxDrawIndirectDrawCount());
 		int boundLayer = -1;
@@ -505,6 +549,15 @@ final class TerrainDraw {
 			if (group.layer() != boundLayer) {
 				vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, this.pipelines[group.layer()]);
 				boundLayer = group.layer();
+			}
+			if (group.indexBuffer() != boundIndex) {
+				boundIndex = group.indexBuffer();
+				// the renderer's own index data (sorted translucent sections) is 32-bit
+				if (boundIndex == 0L) {
+					vkCmdBindIndexBuffer(cmd, ((VulkanGpuBuffer) quads.getBuffer()).vkBuffer(), 0L, indexType(quads.type()));
+				} else {
+					vkCmdBindIndexBuffer(cmd, boundIndex, 0L, VK_INDEX_TYPE_UINT32);
+				}
 			}
 			vkCmdBindVertexBuffers(cmd, 0, stack.longs(group.vertexBuffer(), prepared.buffer()), stack.longs(0L, 0L));
 			long offset = prepared.commandOffset() + (long) group.firstCommand() * DRAW_COMMAND_STRIDE;
@@ -520,7 +573,7 @@ final class TerrainDraw {
 				ByteBuffer data = prepared.data();
 				for (int i = 0; i < group.count(); i++) {
 					int at = (int) offset + i * DRAW_COMMAND_STRIDE;
-					vkCmdDrawIndexed(cmd, data.getInt(at), 1, 0, data.getInt(at + 12), data.getInt(at + 16));
+					vkCmdDrawIndexed(cmd, data.getInt(at), 1, data.getInt(at + 8), data.getInt(at + 12), data.getInt(at + 16));
 				}
 			}
 		}

@@ -61,7 +61,7 @@ abstract class GameRendererMixin {
 		return frame;
 	}
 
-	/** With a hand program, first-person hands and held items carry the player's entity id (docs/FORMAT.md §4.6, §4.7). */
+	/** With a hand program, first-person hands and held items carry the player's entity id (docs/FORMAT.md §4.6–4.8). */
 	@WrapOperation(
 		method = "renderItemInHand",
 		at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/FirstPersonHandsAndItemsRenderer;submitHandsWithItems(FLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;Lnet/minecraft/client/renderer/state/level/PlayerRenderState;Lnet/minecraft/client/renderer/state/level/FirstPersonHandsAndItemsRenderState;)V")
@@ -72,7 +72,7 @@ abstract class GameRendererMixin {
 			original.call(renderer, partialTicks, poseStack, collector, playerState, state);
 			return;
 		}
-		EntityTags.beginHand(playerState.avatarRenderState.entityType, true);
+		EntityTags.beginHand(playerState.avatarRenderState.entityType, RefractRenderer.handTakes());
 		try {
 			original.call(renderer, partialTicks, poseStack, collector, playerState, state);
 		} finally {

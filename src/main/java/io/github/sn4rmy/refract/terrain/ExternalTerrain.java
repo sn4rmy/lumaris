@@ -29,9 +29,12 @@ public interface ExternalTerrain {
 	/** True once the renderer's current meshes were built with the extra data (after the rebuild that follows a request). */
 	boolean extendedMeshesReady();
 
+	/** Layer numbers: {@code 0} solid, {@code 1} cutout, {@code 2} translucent. */
+	int TRANSLUCENT = 2;
+
 	/**
-	 * Every section the renderer drew this frame in the given opaque layer ({@code 0}: solid, {@code 1}: cutout). Render thread,
-	 * after the world was drawn.
+	 * Every section the renderer drew this frame in the given layer, in its drawing order (back to front for {@link #TRANSLUCENT}).
+	 * Render thread, after the renderer prepared its frame.
 	 */
 	void collect(int layer, int cameraBlockX, int cameraBlockY, int cameraBlockZ, SectionSink sink);
 
@@ -46,10 +49,11 @@ public interface ExternalTerrain {
 
 	interface SectionSink {
 		/**
-		 * One section's geometry: {@code vertexCount} quads' vertices starting at {@code baseVertex} of {@code vkVertexBuffer}, indexed
-		 * as quads (0,1,2, 2,3,0). The origin is relative to the camera's block position.
+		 * One indexed draw of a section: {@code indexCount} indices from {@code firstIndex} of {@code vkIndexBuffer} (32-bit), or of
+		 * the shared quad index buffer (0,1,2, 2,3,0, …) when it is 0, relative to {@code baseVertex} of {@code vkVertexBuffer}. The
+		 * origin is relative to the camera's block position.
 		 */
-		void section(long vkVertexBuffer, int baseVertex, int vertexCount, int originX, int originY, int originZ);
+		void section(long vkVertexBuffer, long vkIndexBuffer, int firstIndex, int indexCount, int baseVertex, int originX, int originY, int originZ);
 	}
 
 	final class Holder {

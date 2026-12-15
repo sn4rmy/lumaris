@@ -12,7 +12,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Skips the game's opaque terrain when the pack drew it this frame (world mode), and times it otherwise. */
+/** Skips the game's opaque and translucent terrain when the pack draws them this frame (world mode), and times the opaque one otherwise. */
 @Mixin(ChunkSectionsToRender.class)
 abstract class ChunkSectionsToRenderMixin {
 	@Inject(method = "renderGroup", at = @At("HEAD"), cancellable = true)
@@ -26,6 +26,8 @@ abstract class ChunkSectionsToRenderMixin {
 				return;
 			}
 			GpuProfiler.markGame(renderPass, GpuProfiler.TERRAIN);
+		} else if (group == ChunkSectionLayerGroup.TRANSLUCENT && RefractRenderer.packTakesTranslucentTerrain()) {
+			ci.cancel();
 		}
 	}
 

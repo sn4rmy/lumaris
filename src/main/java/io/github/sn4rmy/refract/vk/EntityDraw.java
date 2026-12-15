@@ -25,16 +25,31 @@ import static org.lwjgl.util.vma.Vma.*;
 import static org.lwjgl.vulkan.VK10.*;
 
 /**
- * Draws the game's opaque models of the frame ({@link EntityCapture}) with the entity program of a terrain or shadow pass, inside that
- * pass's render pass, from the game's own staged vertex buffers.
+ * Draws the game's models of the frame ({@link EntityCapture}) with the entity or hand program of a terrain, shadow or translucent
+ * pass, inside that pass's render pass, from the game's own staged vertex buffers.
  */
 final class EntityDraw {
+	enum Mode {
+		/** Opaque models into the gbuffer, writing depth. */
+		GBUFFER,
+		SHADOW,
+		/** Translucent models, blended, writing translucent_depth. */
+		TRANSLUCENT,
+		/** Translucent parts of the hand, blended, tested against hand_depth without writing it. */
+		TRANSLUCENT_HAND;
+
+		boolean blended() {
+			return this == TRANSLUCENT || this == TRANSLUCENT_HAND;
+		}
+	}
+
 	private static final int SPEC_ID_CUTOUT = 1000;
 	/** {@code OverlayTexture.NO_OVERLAY}: u = 0, v = 10. */
 	private static final short NO_OVERLAY_V = 10;
 
 	private final VkDevice vk;
 	private final VulkanDevice device;
+	private final Mode mode;
 	private final boolean shadow;
 	private final long setLayout;
 	private final long pipelineLayout;
@@ -42,10 +57,11 @@ final class EntityDraw {
 	private final long constantBuffer;
 	private final long[] pipelines = new long[Kind.values().length];
 
-	EntityDraw(VulkanDevice device, List<Runnable> destroyers, boolean shadow, long frameSetLayout, long inputSetLayout) {
+	EntityDraw(VulkanDevice device, List<Runnable> destroyers, Mode mode, long frameSetLayout, long inputSetLayout) {
 		this.device = device;
 		this.vk = device.vkDevice();
-		this.shadow = shadow;
+		this.mode = mode;
+		this.shadow = mode == Mode.SHADOW;
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			VkDescriptorSetLayoutBinding.Buffer bindings = VkDescriptorSetLayoutBinding.calloc(5, stack);
 			for (int i = 0; i < 3; i++) {
@@ -172,15 +188,14 @@ final class EntityDraw {
 				.cullMode(this.shadow || !kind.cull ? VK_CULL_MODE_NONE : VK_CULL_MODE_BACK_BIT);
 			VkPipelineDepthStencilStateCreateInfo depth = VkPipelineDepthStencilStateCreateInfo.calloc(stack).sType$Default()
 				.depthTestEnable(true)
-				.depthWriteEnable(true)
+				.depthWriteEnable(this.mode != Mode.TRANSLUCENT_HAND)
 				.depthCompareOp(this.shadow ? VK_COMPARE_OP_LESS_OR_EQUAL : VK_COMPARE_OP_GREATER_OR_EQUAL);
 			VkPipelineMultisampleStateCreateInfo multisample = VkPipelineMultisampleStateCreateInfo.calloc(stack).sType$Default()
 				.rasterizationSamples(VK_SAMPLE_COUNT_1_BIT);
-			int count = this.shadow ? 0 : pass.outputs().size();
+			int count = this.shadow ? 0 : TerrainDraw.colorOutputs(pass).size();
 			VkPipelineColorBlendAttachmentState.Buffer blendAttachments = VkPipelineColorBlendAttachmentState.calloc(Math.max(1, count), stack);
 			for (int i = 0; i < count; i++) {
-				blendAttachments.get(i).blendEnable(false)
-					.colorWriteMask(VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT);
+				TerrainDraw.blendState(blendAttachments.get(i), this.mode.blended());
 			}
 			VkPipelineColorBlendStateCreateInfo blend = VkPipelineColorBlendStateCreateInfo.calloc(stack).sType$Default();
 			if (count > 0) {

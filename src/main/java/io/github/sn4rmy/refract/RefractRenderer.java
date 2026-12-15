@@ -10,6 +10,7 @@ import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder;
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
 import io.github.sn4rmy.refract.entity.EntityCapture;
+import io.github.sn4rmy.refract.entity.EntityPipelines.Takes;
 import io.github.sn4rmy.refract.entity.EntityTags;
 import io.github.sn4rmy.refract.mixin.GameRendererAccessor;
 import io.github.sn4rmy.refract.mixin.LevelRendererAccessor;
@@ -82,6 +83,8 @@ public final class RefractRenderer {
 	/** The world slot ran: the game's main pass draws onto transparent colour and keeps the pack's depth. */
 	private static boolean overlay;
 	private static boolean terrainDrawn;
+	/** The translucent pass draws this frame's translucent terrain: the game skips its own. */
+	private static boolean translucentTerrainTaken;
 	/** Set while Refract asks the game whether it would draw the sky, past its own world-mode answer. */
 	private static boolean queryingSky;
 
@@ -150,6 +153,17 @@ public final class RefractRenderer {
 	/** The pack's terrain pass drew this frame's opaque terrain: the game skips its own. */
 	public static boolean packDrewTerrain() {
 		return terrainDrawn;
+	}
+
+	/** The pack's translucent pass draws this frame's translucent terrain: the game skips its own. */
+	public static boolean packTakesTranslucentTerrain() {
+		return translucentTerrainTaken;
+	}
+
+	/** What the pack's hand programs take from the first-person hand (for entity ids while it is submitted). */
+	public static Takes handTakes() {
+		PackRuntime active = runtime;
+		return active != null ? active.handTakes() : Takes.NONE;
 	}
 
 	/** The loaded pack turns off this game element (docs/FORMAT.md, hide). */
@@ -238,7 +252,9 @@ public final class RefractRenderer {
 			havePrevious = false;
 			RefractClient.LOGGER.info("Loaded pack '{}' ({}) from {} in {} ms", id, pack.name(), location, (System.nanoTime() - start) / 1_000_000);
 			installMeshData(pack.hasTerrain() ? pack.blockGroups() : List.of(), pack.hasTerrain() || pack.scheduled(PackDefinition.PassType.SHADOW) != null);
-			EntityTags.install(pack.entityGroups(), pack.drawsEntities() || pack.handProgram() != null);
+			PackDefinition.Pass translucent = pack.translucentPass();
+			EntityTags.install(pack.entityGroups(), new Takes(pack.drawsEntities(), false, translucent != null && translucent.entities() != null),
+				pack.handProgram() != null || (translucent != null && translucent.hand() != null));
 			if (!pack.unusedPasses().isEmpty()) {
 				RefractClient.LOGGER.info("Pack '{}': skipping passes that do not reach the screen: {}", id,
 					pack.unusedPasses().stream().map(PackDefinition.Pass::name).toList());
@@ -270,7 +286,7 @@ public final class RefractRenderer {
 			old.destroy();
 		}
 		installMeshData(List.of(), false);
-		EntityTags.install(List.of(), false);
+		EntityTags.install(List.of(), Takes.NONE, false);
 	}
 
 	/**
@@ -317,7 +333,7 @@ public final class RefractRenderer {
 			if (sky != null) {
 				drawGameSky(levelRenderer, sky);
 			}
-			active.setEntityDraws(active.capturesEntities() ? EntityCapture.record(features, false) : List.of());
+			active.setEntityDraws(EntityCapture.record(features, active.worldTakes()));
 			cmd = encoder.allocateAndBeginTransientCommandBuffer();
 			active.beginFrame(cmd, scene, ((GameRendererAccessor) mc.gameRenderer).refract$hud3DTarget(), frame);
 			if (active.hasWorldSlot()) {
@@ -335,14 +351,21 @@ public final class RefractRenderer {
 		frameStarted = true;
 		overlay = active.worldMode() && active.hasWorldSlot();
 		terrainDrawn = active.terrainDrawn();
-		if (active.entitiesDrawn() && features != null) {
-			EntityCapture.markDrawn(features, false);
+		translucentTerrainTaken = terrainDrawn && active.takesTranslucentTerrain();
+		// translucent models are drawn later, by the translucent pass, and only in world mode (the game's frame is an overlay)
+		boolean translucent = overlay && active.worldTakes().translucent();
+		if (!translucent) {
+			active.dropTranslucentDraws();
+		}
+		if (features != null && (active.entitiesDrawn() || translucent)) {
+			EntityCapture.markDrawn(features, new Takes(active.entitiesDrawn(), false, translucent));
 		}
 	}
 
 	/**
-	 * The hand slot: the game has prepared the first-person hand's models and is about to draw them. The pack's hand program draws the
-	 * opaque ones into its gbuffer and hand_depth; the game then skips them and draws the rest (glint, translucent parts) on top.
+	 * The hand slot: the game has prepared the first-person hand's models and is about to draw them. The terrain pass's hand program
+	 * draws the opaque ones into its gbuffer and hand_depth now; the translucent pass's hand program draws the translucent ones later.
+	 * The game skips what the pack takes and draws the rest (glint) on top.
 	 */
 	public static void beforeHand(FeatureRenderDispatcher.PreparedFrame features) {
 		PackRuntime active = runtime;
@@ -356,13 +379,18 @@ public final class RefractRenderer {
 		}
 		VulkanCommandEncoder encoder = VkBridge.encoder(device);
 		VkCommandBuffer cmd = null;
+		Takes takes = active.handTakes();
 		try {
-			List<EntityCapture.Draw> draws = EntityCapture.record(features, true);
+			List<EntityCapture.Draw> draws = EntityCapture.record(features, takes);
 			if (draws.isEmpty()) {
 				return;
 			}
+			if (!active.setHandDraws(draws)) {
+				EntityCapture.markDrawn(features, takes);
+				return;
+			}
 			cmd = encoder.allocateAndBeginTransientCommandBuffer();
-			active.recordHand(cmd, draws);
+			active.recordHand(cmd);
 			VkBridge.check(vkEndCommandBuffer(cmd), "vkEndCommandBuffer");
 		} catch (RuntimeException e) {
 			String id = active.pack().id();
@@ -371,7 +399,7 @@ public final class RefractRenderer {
 			return;
 		}
 		encoder.execute(cmd);
-		EntityCapture.markDrawn(features, true);
+		EntityCapture.markDrawn(features, takes);
 	}
 
 	/** Has the game's sky renderer draw into {@code target}, as the game does for its "improved fog" sky pass. */
@@ -407,6 +435,7 @@ public final class RefractRenderer {
 			frameStarted = false;
 			overlay = false;
 			terrainDrawn = false;
+			translucentTerrainTaken = false;
 			TerrainCapture.endFrame();
 			EntityCapture.endFrame();
 		}
