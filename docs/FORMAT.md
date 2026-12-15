@@ -70,6 +70,7 @@ Unknown fields are an error, so typos are caught.
 | `name` | string | — | `[a-z][a-z0-9_]*`. Must not clash with built-in names. |
 | `format` | string | — | See the table below. |
 | `scale` | number | `1.0` | Size relative to the screen, `0 < scale ≤ 4`. Width and height are `max(1, floor(screen * scale))`. Resources are recreated when the window size changes. |
+| `size` | string | — | `"shadow"`: the shadow map's size instead of a scale of the screen (§4, `shadow`, "Shadow colour"): `resolution`², and a 2D **array** with one layer per cascade when the shadow pass has `cascades`. Written only by the shadow pass, compute passes, and fullscreen passes when the shadow pass has no `cascades` (a fullscreen pass draws one layer). Not with `scale`, `clear` or `history`. |
 | `clear` | bool | `false` | Clear to zero at the start of every frame. |
 | `history` | bool | `false` | Keep the previous frame's contents, readable as `prev:<name>` (§3.1). |
 
@@ -96,7 +97,8 @@ Compute passes can only write the "storage" formats: the game's Vulkan device do
 | `scene_depth` | Depth of the world and hand, `D32_FLOAT`. **Reverse-Z**: 1.0 at the near plane, 0.0 at the far plane / sky. Always sampled with nearest filtering. Where the hand is, it holds the hand's depth, which is in the hand's own projection (see `hand_depth`) and does not give a world position. In world mode the opaque terrain in it is the one the pack's terrain pass drew. | yes | no |
 | `sky_color` | The game's sky alone (sky colour, sunrise glow, sun, moon, stars, the end sky), `rgba8`, sRGB-encoded like `scene_color`, `a` = 1. Where the game draws no sky (under water or lava, blindness, thick fog), the fog colour. Only drawn when a pass reads it. | yes | no |
 | `hand_depth` | Depth of the first-person hand and held items alone, `D32_FLOAT`, reverse-Z, **0 where there is no hand**. Use it as a hand mask: `texelFetch(handDepth, pixel, 0).r > 0.0`. The values are in the hand's projection (`frame.handProjectionMatrix`, its own field of view), not comparable with world depth. With a hand program (§4.7) it holds the depth of what the pack drew as well as of what the game still draws of the hand. Always sampled with nearest filtering. | yes | no |
-| `shadow_depth` | The shadow map, `D32_FLOAT`, square, written by the pack's shadow pass (§4, `shadow`). **Not** reverse-Z: 0.0 nearest to the light, cleared to 1.0. Exists only when the pack has a shadow pass. Sampled with nearest filtering, or through a comparison sampler with `"compare": true`. | yes | shadow pass only |
+| `shadow_depth` | The shadow map, `D32_FLOAT`, square, written by the pack's shadow pass (§4, `shadow`). **Not** reverse-Z: 0.0 nearest to the light, cleared to 1.0. With a `translucent` program it includes the translucent layer. Exists only when the pack has a shadow pass. Sampled with nearest filtering, or through a comparison sampler with `"compare": true`. | yes | shadow pass only |
+| `shadow_depth_opaque` | `shadow_depth` as it was after the opaque geometry, before the shadow pass's `translucent` program: what blocks the light completely. Same format, size and layers. Exists when the shadow pass lists it in its `outputs` (it needs a `translucent` program). Nearest or `"compare": true`, like `shadow_depth`. | yes | shadow pass only |
 | `translucent_depth` | Depth after the translucent pass (§4.8): `scene_depth` plus the nearest translucent surface the pack drew (water, glass, translucent models), `D32_FLOAT`, reverse-Z. Exists only when the translucent pass lists it in its `outputs`. Always sampled with nearest filtering. | yes | translucent pass only |
 
 ### 3.1 History
@@ -137,7 +139,7 @@ All outputs must have the same size. The viewport covers the whole output. `outp
 |---|---|
 | `compute` | Compute shader path. |
 
-The shader declares its own `local_size_x/y` (`local_size_z` must be 1). The dispatch covers the size of `outputs[0]`: `ceil(width / local_size_x) × ceil(height / local_size_y) × 1`. Shaders must bounds-check (`imageSize`).
+The shader declares its own `local_size_x/y` (`local_size_z` must be 1). The dispatch covers the size of `outputs[0]`: `ceil(width / local_size_x) × ceil(height / local_size_y) × layers`, where `layers` is 1 except for a layered `"size": "shadow"` resource (one per cascade: `gl_GlobalInvocationID.z` is the cascade, the output is an `image2DArray`). Shaders must bounds-check (`imageSize`).
 
 ### `terrain`
 
@@ -160,15 +162,16 @@ The terrain pass works with the game's own terrain renderer and with Sodium (§6
 
 ### `shadow`
 
-Draws the opaque terrain (solid and cutout layers) from the point of view of the light into `shadow_depth`: a shadow map for the sun by day and the moon by night.
+Draws the opaque terrain (solid and cutout layers) from the point of view of the light into `shadow_depth`: a shadow map for the sun by day and the moon by night. Optionally also colour targets and the translucent layer (stained glass, water, ice), see "Shadow colour and translucent shadows" below.
 At most one shadow pass per pack. If nothing reads `shadow_depth`, the pass is skipped like any unused pass.
 
 | Field | Meaning |
 |---|---|
 | `vertex` | Vertex shader path. Required; it uses `<refract_terrain.glsl>` like a terrain pass (§6.1). |
-| `fragment` | Fragment shader path. Required; it writes no colour, only discards (alpha cutout). |
-| `entities` | Optional `{ "vertex": ..., "fragment": ... }`: an entity program (§4.5) for the models the camera sees this frame, so they cast shadows. |
-| `outputs` | Exactly `["shadow_depth"]`. |
+| `fragment` | Fragment shader path. Required. With colour outputs it writes them (`layout(location = i)` for the i-th of them, in `outputs` order without the depth outputs); otherwise it writes no colour and only discards (alpha cutout). |
+| `entities` | Optional `{ "vertex": ..., "fragment": ... }`: an entity program (§4.5) for the models the camera sees this frame, so they cast shadows. It writes the same colour outputs. |
+| `translucent` | Optional `{ "vertex": ..., "fragment": ..., "blend": "replace" \| "multiply" }`: the program for the translucent layer, drawn after the opaque geometry. See below. |
+| `outputs` | `"shadow_depth"`, optionally `"shadow_depth_opaque"` (needs `translucent`), and any number of resources with `"size": "shadow"` (colour outputs). |
 | `resolution` | Width and height of the map in texels, 256–8192, default 2048. A number or the id of an `int` option. |
 | `distance` | How far from the camera the map reaches, in blocks, 16–1024, default 128. A number or the id of an `int` or `float` option. |
 | `light_step` | Step in degrees in which the light direction follows the sun and moon, 0–10, default 0.5. `0` follows them every frame. A number or the id of an `int` or `float` option. |
@@ -187,7 +190,7 @@ How the map is built:
 - **Light steps:** the direction is quantised: the sun's and the moon's angles are rounded to multiples of `light_step` before the direction is computed. A map drawn from a slightly different direction every frame makes all shadow edges crawl and flicker as the sun moves; with steps, the map stays identical for a while and then jumps once. The sun moves about 0.3° per second, so the default 0.5° jumps every 1.7 seconds or so. `frame.shadowLightDirection` is the quantised direction (use it for lighting that should match the shadows); `frame.sunDirection` and `frame.moonDirection` stay exact.
 - **Chunk culling:** Refract picks the loaded chunk sections whose 16×16×16 bounds intersect that box, independently of what the camera sees, so sections behind the camera or out of view still cast their shadows. The game's occlusion culling is not used.
 - **Rasterisation:** no face culling (thin geometry casts shadows from both sides), depth test `LESS_OR_EQUAL`, depth written, no depth bias: bias belongs in the lookup (see below).
-- Terrain is drawn, and with an `entities` program the models of §4.5 (only those the camera sees this frame: a mob just outside the view casts no shadow into it). Particles, water and other translucent blocks cast no shadow yet.
+- Terrain is drawn, and with an `entities` program the models of §4.5 (only those the camera sees this frame: a mob just outside the view casts no shadow into it). The translucent layer only with a `translucent` program. Particles cast no shadow.
 - It works with the game's chunk renderer and with Sodium (§6.2). With any other chunk renderer, or a Sodium version Refract does not support, the map stays clear (everything lit) and a warning is logged once.
 
 Looking up the map (without `cascades`). `frame.shadowViewMatrix` and `frame.shadowProjectionMatrix` take a camera-relative position (the `relative` of §7) to the shadow clip space; x and y map to the texture like screen positions (`uv = clip.xy * 0.5 + 0.5`), z is the depth to compare. With a comparison input, `texture()` on a `sampler2DShadow` returns 1 where the given depth is `<=` the stored one (lit) and 0 otherwise. With linear filtering, which is the default, the GPU blends the four nearest comparisons (2×2 PCF). Outside the map the sampler returns 1 (lit).
@@ -207,6 +210,29 @@ float sunShadow(vec3 relative, vec3 normal) {
     return lit / 16.0;
 }
 ```
+
+#### Shadow colour and translucent shadows
+
+Per cascade, the shadow pass draws in this order:
+
+1. The colour outputs are cleared to `(1, 1, 1, 1)` ("no tint") and `shadow_depth` to 1. The opaque terrain (and the `entities` program) is drawn with the main programs: depth test and write as described above, colour outputs written (not blended).
+2. If `shadow_depth_opaque` is an output, the depth is copied into it.
+3. The translucent layer is drawn with the `translucent` program, depth-tested against the opaque depth:
+   - `"blend": "replace"` (default): it writes depth and colour like the opaque layers, so each texel keeps the translucent surface nearest to the light;
+   - `"blend": "multiply"`: its colour outputs are multiplied into what is there (`dst * src`, alpha too) without writing depth, so stacked panes multiply their colours; then the same geometry is drawn again, depth only, so `shadow_depth` still ends up with the nearest translucent surface.
+
+A lookup then has three cases: behind `shadow_depth_opaque` → in shadow; behind `shadow_depth` but not behind the opaque depth → light that passed the translucent layer, with the colour outputs telling how; in front of both → lit. The colour outputs can hold anything the pack wants (tint, flux and normals for reflective shadow maps, caustics data): their meaning is the pack's. Shadow resources are read like any resource (`sampler2DArray` with cascades, `sampler2D` without) and can be processed by compute passes (`image2DArray`, one z slice per cascade) before the passes that read them; such passes run in the world slot when a world pass reads their result (§4.1).
+
+```glsl
+// inputs: { "resource": "shadow_depth_opaque", "compare": true }, { "resource": "shadow_depth", "compare": true }, "shadow_color"
+vec3 s = shadowCascadeCoord(p, cascade);                                          // <refract_shadow.glsl>
+float lit = texture(shadowOpaque, vec4(s.xy, float(cascade), s.z - bias));       // 0 behind something opaque
+float front = texture(shadowAll, vec4(s.xy, float(cascade), s.z - bias));        // 0 behind the translucent layer
+vec3 tint = mix(texture(shadowColor, vec3(s.xy, float(cascade))).rgb, vec3(1.0), front);
+vec3 sun = lit * tint;
+```
+
+The translucent layer's draw order within a section is the one sorted for the camera; it does not matter for `replace` (depth-tested) or `multiply` (order-independent). Block ids tell what is drawn: the pack decides per block what water, ice or stained glass does to the light (discard, tint, caustics).
 
 In the shadow pass, `terrain.projection` and `terrain.modelView` hold the shadow matrices (of the cascade being drawn), so `terrainClipPosition()` gives the shadow clip position and a pack can share code with its terrain shaders. `TerrainVertex.visibility` is always 1 there.
 
@@ -271,7 +297,7 @@ Refract builds a graph from the inputs and outputs:
 - `prev:<name>` reads last frame's image and does not order anything, which is how a pass can use its own previous output.
 - Passes that do not contribute to what reaches the screen (`scene_color` or `final`) are skipped and listed in the log.
 - When several passes could run next, the one listed first in `pack.json` runs first. A pack listed in a valid order keeps it.
-- `terrain`, `shadow` and `sky` passes run in the **world slot**, inside the game's frame before it draws entities, water, particles and the hand; every other pass, `translucent` included, runs after the frame (and its vanilla post effects), before the GUI. A terrain pass's hand program (§4.7) runs later, just before the game draws the hand, with the same inputs. So a world pass can read only `sky_color`, `shadow_depth` (terrain), resources written by the other world passes, and `prev:` resources; reading the game's image or depth, or a resource a later pass writes, is an error.
+- `terrain`, `shadow` and `sky` passes run in the **world slot**, inside the game's frame before it draws entities, water, particles and the hand. So do the `fullscreen` and `compute` passes whose results a world pass reads this frame, directly or through other passes (a compute pass that filters the shadow colour before the terrain pass reads it, a sky lookup table, ...). Every other pass, `translucent` included, runs after the frame (and its vanilla post effects), before the GUI. A terrain pass's hand program (§4.7) runs later, just before the game draws the hand, with the same inputs. A pass in the world slot cannot read `scene_color`, `scene_depth` or `hand_depth` (the game has not drawn them yet); `prev:` resources are fine. That is an error with the line of the pass.
 
 These are errors, reported with the line of the pass:
 
