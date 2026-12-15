@@ -4,9 +4,11 @@ import io.github.sn4rmy.refract.RefractConfig;
 import io.github.sn4rmy.refract.RefractRenderer;
 import io.github.sn4rmy.refract.pack.PackDefinition;
 import io.github.sn4rmy.refract.pack.PackDefinition.Option;
+import io.github.sn4rmy.refract.pack.PackDefinition.Profile;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.stream.IntStream;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.AbstractSliderButton;
@@ -21,10 +23,11 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.options.OptionsSubScreen;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The options of one pack, built from its pack.json: bool and enum options as cycle buttons, int and float options with a range as
- * sliders, without a range as text fields. Changes are saved to config/refract.json and the pack is reloaded when the screen closes.
+ * sliders, without a range as text fields. A pack with profiles gets a button for them on top. Changes are saved to config/refract.json and the pack is reloaded when the screen closes.
  */
 public final class PackOptionsScreen extends OptionsSubScreen {
 	private static final int WIDGET_WIDTH = 150;
@@ -32,20 +35,30 @@ public final class PackOptionsScreen extends OptionsSubScreen {
 	private final PackDefinition pack;
 	private final List<Object> initial;
 	private final List<Object> values;
+	/** One per option: makes its widget show the current value. */
+	private final List<Runnable> refreshers = new ArrayList<>();
+	private @Nullable CycleButton<Optional<Profile>> profileButton;
 
 	public PackOptionsScreen(Screen lastScreen, PackDefinition pack) {
-		this(lastScreen, pack, RefractConfig.load().optionValues(pack));
-	}
-
-	private PackOptionsScreen(Screen lastScreen, PackDefinition pack, List<Object> values) {
 		super(lastScreen, Minecraft.getInstance().options, Component.translatable("refract.options.title", pack.name()));
 		this.pack = pack;
 		this.initial = RefractConfig.load().optionValues(pack);
-		this.values = new ArrayList<>(values);
+		this.values = new ArrayList<>(this.initial);
 	}
 
 	@Override
 	protected void addOptions() {
+		this.refreshers.clear();
+		if (!this.pack.profiles().isEmpty()) {
+			this.profileButton = CycleButton.<Optional<Profile>>builder(
+					p -> p.map(profile -> (Component) Component.literal(profile.displayName())).orElse(Component.translatable("refract.options.profile.custom")),
+					Optional.ofNullable(this.pack.currentProfile(this.values)))
+				.withValues(this.pack.profiles().stream().map(Optional::of).toList())
+				.withTooltip(p -> p.isEmpty() ? Tooltip.create(Component.translatable("refract.options.profile.custom.tooltip"))
+					: p.get().description() != null ? Tooltip.create(Component.literal(p.get().description())) : null)
+				.create(Component.translatable("refract.options.profile"), (button, p) -> setAll(this.pack.applyProfile(p.orElseThrow(), this.values)));
+			this.list.addBig(this.profileButton);
+		}
 		List<AbstractWidget> widgets = new ArrayList<>();
 		for (int i = 0; i < this.pack.options().size(); i++) {
 			Option option = this.pack.options().get(i);
@@ -64,6 +77,28 @@ public final class PackOptionsScreen extends OptionsSubScreen {
 			}
 		}
 		flush(widgets);
+	}
+
+	/** The player changed one option. */
+	private void set(int index, Object value) {
+		this.values.set(index, value);
+		refreshProfile();
+	}
+
+	private void setAll(List<Object> newValues) {
+		for (int i = 0; i < newValues.size(); i++) {
+			this.values.set(i, newValues.get(i));
+			this.refreshers.get(i).run();
+			// a text field answers with its own, rounded value
+			this.values.set(i, newValues.get(i));
+		}
+		refreshProfile();
+	}
+
+	private void refreshProfile() {
+		if (this.profileButton != null) {
+			this.profileButton.setValue(Optional.ofNullable(this.pack.currentProfile(this.values)));
+		}
 	}
 
 	private void flush(List<AbstractWidget> widgets) {
@@ -87,12 +122,23 @@ public final class PackOptionsScreen extends OptionsSubScreen {
 	private AbstractWidget widget(int index, Option option) {
 		Component name = Component.literal(option.displayName());
 		return switch (option.type()) {
-			case BOOL -> CycleButton.onOffBuilder((Boolean) this.values.get(index))
-				.create(name, (button, value) -> this.values.set(index, value));
-			case ENUM -> CycleButton.<Integer>builder(v -> Component.literal(option.values().get(v)), (Integer) this.values.get(index))
-				.withValues(IntStream.range(0, option.values().size()).boxed().toList())
-				.create(name, (button, value) -> this.values.set(index, value));
-			case INT, FLOAT -> new Slider(index, option);
+			case BOOL -> {
+				CycleButton<Boolean> button = CycleButton.onOffBuilder((Boolean) this.values.get(index)).create(name, (b, value) -> set(index, value));
+				this.refreshers.add(() -> button.setValue((Boolean) this.values.get(index)));
+				yield button;
+			}
+			case ENUM -> {
+				CycleButton<Integer> button = CycleButton.<Integer>builder(v -> Component.literal(option.values().get(v)), (Integer) this.values.get(index))
+					.withValues(IntStream.range(0, option.values().size()).boxed().toList())
+					.create(name, (b, value) -> set(index, value));
+				this.refreshers.add(() -> button.setValue((Integer) this.values.get(index)));
+				yield button;
+			}
+			case INT, FLOAT -> {
+				Slider slider = new Slider(index, option);
+				this.refreshers.add(slider::refresh);
+				yield slider;
+			}
 		};
 	}
 
@@ -102,13 +148,14 @@ public final class PackOptionsScreen extends OptionsSubScreen {
 		box.setResponder(text -> {
 			try {
 				double parsed = Double.parseDouble(text.trim());
-				this.values.set(index, option.type() == PackDefinition.OptionType.INT ? (Object) (int) clamp(option, Math.round(parsed))
+				set(index, option.type() == PackDefinition.OptionType.INT ? (Object) (int) clamp(option, Math.round(parsed))
 					: (Object) (float) clamp(option, parsed));
 				box.setTextColor(0xFFE0E0E0);
 			} catch (NumberFormatException e) {
 				box.setTextColor(0xFFFF5555);
 			}
 		});
+		this.refreshers.add(() -> box.setValue(format(option, this.values.get(index))));
 		return box;
 	}
 
@@ -146,7 +193,11 @@ public final class PackOptionsScreen extends OptionsSubScreen {
 			this.option = option;
 			this.min = option.min();
 			this.max = option.max();
-			double current = ((Number) PackOptionsScreen.this.values.get(index)).doubleValue();
+			refresh();
+		}
+
+		private void refresh() {
+			double current = ((Number) PackOptionsScreen.this.values.get(this.index)).doubleValue();
 			this.value = this.max > this.min ? Math.clamp((current - this.min) / (this.max - this.min), 0.0, 1.0) : 0.0;
 			this.updateMessage();
 		}
@@ -172,20 +223,15 @@ public final class PackOptionsScreen extends OptionsSubScreen {
 
 		@Override
 		protected void applyValue() {
-			PackOptionsScreen.this.values.set(this.index, current());
+			PackOptionsScreen.this.set(this.index, current());
 		}
 	}
 
 	@Override
 	protected void addFooter() {
 		LinearLayout footer = LinearLayout.horizontal().spacing(8);
-		footer.addChild(Button.builder(Component.translatable("refract.options.reset"), b -> {
-			List<Object> defaults = new ArrayList<>();
-			for (Option option : this.pack.options()) {
-				defaults.add(option.defaultValue());
-			}
-			this.minecraft.gui.setScreen(new PackOptionsScreen(this.lastScreen, this.pack, defaults));
-		}).width(150).build());
+		footer.addChild(Button.builder(Component.translatable("refract.options.reset"),
+			b -> setAll(this.pack.options().stream().map(Option::defaultValue).toList())).width(150).build());
 		footer.addChild(Button.builder(CommonComponents.GUI_DONE, b -> this.onClose()).width(150).build());
 		this.layout.addToFooter(footer);
 	}

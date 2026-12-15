@@ -17,5 +17,8 @@
 	"refract.packs.options": "Pack Options...",
 	"refract.packs.options.none": "This pack has no options",
 	"refract.options.title": "%s Options",
+	"refract.options.profile": "Profile",
+	"refract.options.profile.custom": "Custom",
+	"refract.options.profile.custom.tooltip": "The settings match none of the pack's profiles. Choosing a profile changes every setting that belongs to profiles.",
 	"refract.options.reset": "Reset to Defaults"
 }

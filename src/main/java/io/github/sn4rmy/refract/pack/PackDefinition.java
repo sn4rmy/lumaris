@@ -1,5 +1,6 @@
 package io.github.sn4rmy.refract.pack;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -18,6 +19,7 @@ public record PackDefinition(
 	String name,
 	String description,
 	List<Option> options,
+	List<Profile> profiles,
 	List<Resource> resources,
 	List<Pass> passes,
 	List<Pass> schedule,
@@ -70,6 +72,38 @@ public record PackDefinition(
 		public String displayName() {
 			return this.name != null ? this.name : this.id;
 		}
+	}
+
+	/**
+	 * A preset of option values. {@code values} holds the value (as in {@link Option}) of every option that any profile of the pack names,
+	 * by option id.
+	 */
+	public record Profile(String id, @Nullable String name, @Nullable String description, Map<String, Object> values) {
+		public String displayName() {
+			return this.name != null ? this.name : this.id;
+		}
+	}
+
+	/** The profile whose values are all among {@code optionValues} (in the order of {@link #options}), or null: a custom mix. */
+	public @Nullable Profile currentProfile(List<Object> optionValues) {
+		for (Profile profile : this.profiles) {
+			if (applyProfile(profile, optionValues).equals(optionValues)) {
+				return profile;
+			}
+		}
+		return null;
+	}
+
+	/** {@code optionValues} with those of {@code profile}; options the profile does not name stay as they are. */
+	public List<Object> applyProfile(Profile profile, List<Object> optionValues) {
+		List<Object> values = new ArrayList<>(optionValues);
+		for (int i = 0; i < values.size(); i++) {
+			Object value = profile.values().get(this.options.get(i).id());
+			if (value != null) {
+				values.set(i, value);
+			}
+		}
+		return values;
 	}
 
 	/** {@code shadowSize}: {@code "size": "shadow"}, the shadow map's resolution and layers instead of a scale of the screen. */

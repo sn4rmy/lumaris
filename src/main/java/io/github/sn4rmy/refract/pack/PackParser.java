@@ -8,7 +8,9 @@ import io.github.sn4rmy.refract.pack.PackDefinition.PassType;
 import io.github.sn4rmy.refract.pack.PackDefinition.Resource;
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -51,7 +53,7 @@ public final class PackParser {
 		}
 		Json.Value root = Json.parse(PACK_JSON, text);
 		Json.Obj obj = object(root, "pack.json root");
-		allowFields(obj, "format_version", "name", "description", "options", "resources", "passes", "final", "jitter", "block_groups", "entity_groups", "hide");
+		allowFields(obj, "format_version", "name", "description", "options", "profiles", "resources", "passes", "final", "jitter", "block_groups", "entity_groups", "hide");
 
 		Json.Value versionValue = required(obj, "format_version");
 		int version = integer(versionValue, "format_version");
@@ -63,6 +65,7 @@ public final class PackParser {
 		String description = obj.fields().containsKey("description") ? string(obj.fields().get("description"), "description") : "";
 
 		List<Option> options = parseOptions(obj.fields().get("options"));
+		List<PackDefinition.Profile> profiles = parseProfiles(obj.fields().get("profiles"), options);
 		List<Resource> resources = parseResources(obj.fields().get("resources"));
 		Set<String> resourceNames = new HashSet<>();
 		for (Resource r : resources) {
@@ -89,7 +92,7 @@ public final class PackParser {
 		List<PackDefinition.EntityGroup> entityGroups = parseEntityGroups(obj.fields().get("entity_groups"), options);
 		Set<String> hide = parseHide(obj.fields().get("hide"));
 		RenderGraph.Result graph = RenderGraph.build(passes, finalResource);
-		return new PackDefinition(source.id(), name, description, List.copyOf(options), List.copyOf(resources), List.copyOf(passes),
+		return new PackDefinition(source.id(), name, description, List.copyOf(options), List.copyOf(profiles), List.copyOf(resources), List.copyOf(passes),
 			graph.schedule(), graph.unused(), finalResource, jitter, List.copyOf(blockGroups), List.copyOf(entityGroups), Set.copyOf(hide), graph.worldSlot());
 	}
 
@@ -285,6 +288,93 @@ public final class PackParser {
 			}
 		}
 		return options;
+	}
+
+	private static List<PackDefinition.Profile> parseProfiles(Json.@Nullable Value value, List<Option> options) throws PackError {
+		List<PackDefinition.Profile> profiles = new ArrayList<>();
+		if (value == null) {
+			return profiles;
+		}
+		// what each profile sets itself or through 'inherits', in the listed order
+		Map<String, Map<String, Object>> set = new LinkedHashMap<>();
+		Set<String> named = new HashSet<>();
+		List<Json.Obj> items = new ArrayList<>();
+		for (Json.Value item : array(value, "profiles").items()) {
+			Json.Obj o = object(item, "profile");
+			allowFields(o, "id", "name", "description", "inherits", "options");
+			Json.Value idValue = required(o, "id");
+			String id = string(idValue, "id");
+			checkName(idValue, id, "profile id");
+			if (set.containsKey(id)) {
+				throw err(idValue, "duplicate profile '" + id + "'");
+			}
+			Map<String, Object> values = new HashMap<>();
+			Json.Value inherits = o.fields().get("inherits");
+			if (inherits != null) {
+				Map<String, Object> parent = set.get(string(inherits, "inherits"));
+				if (parent == null) {
+					throw err(inherits, "profile '" + id + "': 'inherits' must be the id of a profile listed before it, '" + string(inherits, "inherits") + "' is not");
+				}
+				values.putAll(parent);
+			}
+			Json.Value own = o.fields().get("options");
+			if (own != null) {
+				for (Map.Entry<String, Json.Value> entry : object(own, "options").fields().entrySet()) {
+					Option option = options.stream().filter(candidate -> candidate.id().equals(entry.getKey())).findFirst().orElse(null);
+					if (option == null) {
+						throw err(entry.getValue(), "profile '" + id + "': there is no option '" + entry.getKey() + "'");
+					}
+					values.put(option.id(), profileValue(id, option, entry.getValue()));
+				}
+			}
+			set.put(id, values);
+			named.addAll(values.keySet());
+			items.add(o);
+		}
+		if (named.isEmpty() && !set.isEmpty()) {
+			throw err(value, "no profile sets an option");
+		}
+		// every profile covers the same options, so at most one of them matches the current values
+		Map<Map<String, Object>, String> seen = new HashMap<>();
+		int index = 0;
+		for (Map.Entry<String, Map<String, Object>> entry : set.entrySet()) {
+			Json.Obj o = items.get(index++);
+			Map<String, Object> values = entry.getValue();
+			for (Option option : options) {
+				if (named.contains(option.id())) {
+					values.putIfAbsent(option.id(), option.defaultValue());
+				}
+			}
+			String same = seen.putIfAbsent(values, entry.getKey());
+			if (same != null) {
+				throw err(o, "profiles '" + same + "' and '" + entry.getKey() + "' set the same values");
+			}
+			profiles.add(new PackDefinition.Profile(entry.getKey(), o.fields().containsKey("name") ? string(o.fields().get("name"), "name") : null,
+				o.fields().containsKey("description") ? string(o.fields().get("description"), "description") : null, Map.copyOf(values)));
+		}
+		return profiles;
+	}
+
+	private static Object profileValue(String profile, Option option, Json.Value value) throws PackError {
+		String what = "profile '" + profile + "': '" + option.id() + "'";
+		if (option.type() == OptionType.BOOL) {
+			return bool(value, what);
+		}
+		if (option.type() == OptionType.ENUM) {
+			int index = option.values().indexOf(string(value, what));
+			if (index < 0) {
+				throw err(value, what + " must be one of " + String.join(", ", option.values()));
+			}
+			return index;
+		}
+		double number = option.type() == OptionType.INT ? integer(value, what) : number(value, what);
+		if (option.min() != null && number < option.min() || option.max() != null && number > option.max()) {
+			throw err(value, what + " is outside the option's range");
+		}
+		if (option.type() == OptionType.INT) {
+			return (int) number;
+		}
+		return (float) number;
 	}
 
 	private static List<Resource> parseResources(Json.@Nullable Value value) throws PackError {

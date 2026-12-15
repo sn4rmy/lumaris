@@ -17,5 +17,8 @@
 	"refract.packs.options": "Настройки пака...",
 	"refract.packs.options.none": "У этого пака нет настроек",
 	"refract.options.title": "Настройки: %s",
+	"refract.options.profile": "Профиль",
+	"refract.options.profile.custom": "Свой",
+	"refract.options.profile.custom.tooltip": "Настройки не совпадают ни с одним профилем пака. Выбор профиля изменит все настройки, которые относятся к профилям.",
 	"refract.options.reset": "Сбросить"
 }
