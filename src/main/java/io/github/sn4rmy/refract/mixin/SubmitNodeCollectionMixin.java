@@ -20,7 +20,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 abstract class SubmitNodeCollectionMixin {
 	@ModifyVariable(method = "submitModel", at = @At("HEAD"), argsOnly = true, ordinal = 1)
 	private int refract$tagModel(int overlayCoords, @Local(argsOnly = true) RenderType renderType) {
-		if (EntityTags.active() && EntityTags.current() != 0
+		if (EntityTags.current() != 0
 			&& EntityPipelines.taken(((RenderTypeAccessor) renderType).refract$nonOitPipeline(), EntityTags.takes())) {
 			return EntityTags.encodeOverlay(overlayCoords);
 		}
@@ -35,7 +35,7 @@ abstract class SubmitNodeCollectionMixin {
 	private int refract$tagItem(int overlayCoords, @Local(argsOnly = true) ItemStackRenderState.FoilType foilType,
 		@Local(argsOnly = true) ItemQuads quads) {
 		Takes takes = EntityTags.takes();
-		if (EntityTags.active() && EntityTags.current() != 0 && foilType == ItemStackRenderState.FoilType.NONE
+		if (EntityTags.current() != 0 && foilType == ItemStackRenderState.FoilType.NONE
 			&& (quads.solid().isEmpty() || takes.opaque()) && (quads.translucent().isEmpty() || takes.translucent())) {
 			return EntityTags.encodeOverlay(overlayCoords);
 		}

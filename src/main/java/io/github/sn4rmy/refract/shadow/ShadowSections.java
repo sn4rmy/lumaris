@@ -49,10 +49,10 @@ public final class ShadowSections {
 	private final Map<Key, IntArrayList> byKey = new LinkedHashMap<>();
 
 	/**
-	 * Collects the sections whose bounds intersect {@code shadowViewProjection} (camera-relative positions to clip space).
+	 * Collects the sections whose bounds intersect {@code volume}.
 	 * Returns false when the game has no terrain to draw from (no world, or another renderer such as Sodium owns the chunks).
 	 */
-	public boolean collect(Matrix4f shadowViewProjection, double cameraX, double cameraY, double cameraZ, ChunkSectionLayer[] layers) {
+	public boolean collect(ShadowVolume volume, double cameraX, double cameraY, double cameraZ, ChunkSectionLayer[] layers) {
 		this.infos.clear();
 		this.commands.clear();
 		this.groups.clear();
@@ -68,7 +68,7 @@ public final class ShadowSections {
 		}
 
 		// the box's corners give the range of sections to look at
-		Matrix4f inverse = new Matrix4f(shadowViewProjection).invert();
+		Matrix4f inverse = new Matrix4f(volume.viewProjection()).invert();
 		Vector3f min = new Vector3f(Float.POSITIVE_INFINITY);
 		Vector3f max = new Vector3f(Float.NEGATIVE_INFINITY);
 		Vector3f corner = new Vector3f();
@@ -101,8 +101,8 @@ public final class ShadowSections {
 							continue;
 						}
 						BlockPos origin = section.getRenderOrigin();
-						if (!intersects(shadowViewProjection, (float) (origin.getX() - cameraX), (float) (origin.getY() - cameraY),
-							(float) (origin.getZ() - cameraZ))) {
+						if (!volume.intersects((float) (origin.getX() - cameraX), (float) (origin.getY() - cameraY), (float) (origin.getZ() - cameraZ),
+							16.0F, 16.0F, 16.0F)) {
 							continue;
 						}
 						addSection(dispatcher, mesh, origin, texelSize, layers);
@@ -167,27 +167,5 @@ public final class ShadowSections {
 		if (counted) {
 			this.sections++;
 		}
-	}
-
-	/** Whether a 16³ section at a camera-relative position touches the clip box (x, y in [-1, 1], z in [0, 1]) of an affine transform. */
-	public static boolean intersects(Matrix4f m, float x, float y, float z) {
-		return intersects(m, x, y, z, 16.0F, 16.0F, 16.0F);
-	}
-
-	/** Same for an axis-aligned box of the given size whose minimum corner is at the camera-relative position. */
-	public static boolean intersects(Matrix4f m, float x, float y, float z, float sizeX, float sizeY, float sizeZ) {
-		float hx = sizeX * 0.5F;
-		float hy = sizeY * 0.5F;
-		float hz = sizeZ * 0.5F;
-		float cx = x + hx;
-		float cy = y + hy;
-		float cz = z + hz;
-		float px = m.m00() * cx + m.m10() * cy + m.m20() * cz + m.m30();
-		float py = m.m01() * cx + m.m11() * cy + m.m21() * cz + m.m31();
-		float pz = m.m02() * cx + m.m12() * cy + m.m22() * cz + m.m32();
-		float ex = hx * Math.abs(m.m00()) + hy * Math.abs(m.m10()) + hz * Math.abs(m.m20());
-		float ey = hx * Math.abs(m.m01()) + hy * Math.abs(m.m11()) + hz * Math.abs(m.m21());
-		float ez = hx * Math.abs(m.m02()) + hy * Math.abs(m.m12()) + hz * Math.abs(m.m22());
-		return px + ex >= -1.0F && px - ex <= 1.0F && py + ey >= -1.0F && py - ey <= 1.0F && pz + ez >= 0.0F && pz - ez <= 1.0F;
 	}
 }

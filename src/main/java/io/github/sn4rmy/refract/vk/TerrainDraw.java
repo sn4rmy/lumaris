@@ -18,6 +18,7 @@ import io.github.sn4rmy.refract.pack.PackDefinition.Pass;
 import io.github.sn4rmy.refract.pack.PackError;
 import io.github.sn4rmy.refract.shader.ShaderCompiler;
 import io.github.sn4rmy.refract.shadow.ShadowSections;
+import io.github.sn4rmy.refract.shadow.ShadowVolume;
 import io.github.sn4rmy.refract.terrain.ExternalTerrain;
 import io.github.sn4rmy.refract.terrain.TerrainCapture;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
@@ -510,9 +511,9 @@ final class TerrainDraw {
 	/**
 	 * Pass with an external renderer, before the render pass begins: one instance record and one indirect command per section. The
 	 * terrain pass takes the sections the renderer drew this frame, the shadow pass every loaded section inside
-	 * {@code shadowViewProjection}. Null while the meshes are not in the extended format yet (right after a pack was loaded).
+	 * {@code volume}. Null while the meshes are not in the extended format yet (right after a pack was loaded).
 	 */
-	@Nullable PreparedExternal prepareExternal(FrameData frame, @Nullable Matrix4f shadowViewProjection) {
+	@Nullable PreparedExternal prepareExternal(FrameData frame, @Nullable ShadowVolume volume) {
 		ExternalTerrain external = this.external;
 		if (external == null || !external.extendedMeshesReady()) {
 			if (external != null && !this.loggedExternalWait) {
@@ -555,8 +556,8 @@ final class TerrainDraw {
 				commands.add(baseVertex);
 				commands.add(instance);
 			};
-			if (shadowViewProjection != null) {
-				external.collectShadow(this.mode.externalLayer(layer), shadowViewProjection, frame.cameraX, frame.cameraY, frame.cameraZ, sink);
+			if (volume != null) {
+				external.collectShadow(this.mode.externalLayer(layer), volume, frame.cameraX, frame.cameraY, frame.cameraZ, sink);
 			} else {
 				external.collect(this.mode.externalLayer(layer), bx, by, bz, sink);
 			}
@@ -669,7 +670,7 @@ final class TerrainDraw {
 	}
 
 	/** Shadow pass, before the render pass begins: the sections inside the shadow frustum and their draw commands. */
-	@Nullable PreparedShadow prepareShadow(Matrix4f shadowViewProjection, FrameData frame) {
+	@Nullable PreparedShadow prepareShadow(ShadowVolume volume, FrameData frame) {
 		ShadowSections sections = this.shadowSections;
 		if (FabricLoader.getInstance().isModLoaded("sodium")) {
 			// a Sodium version without the Sodium path: the game's chunk storage is empty
@@ -679,7 +680,7 @@ final class TerrainDraw {
 			}
 			return null;
 		}
-		if (!RenderSystem.isMultidrawIndirectAvailable() || !sections.collect(shadowViewProjection, frame.cameraX, frame.cameraY, frame.cameraZ, this.layers)) {
+		if (!RenderSystem.isMultidrawIndirectAvailable() || !sections.collect(volume, frame.cameraX, frame.cameraY, frame.cameraZ, this.layers)) {
 			if (!warnedNoShadowTerrain) {
 				warnedNoShadowTerrain = true;
 				RefractClient.LOGGER.warn("Shadow pass has no terrain to draw ({}): shadow_depth stays clear",

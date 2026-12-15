@@ -1,5 +1,6 @@
 package io.github.sn4rmy.refract.vk;
 
+import io.github.sn4rmy.refract.shadow.ShadowVolume;
 import java.nio.ByteBuffer;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
@@ -55,6 +56,8 @@ public final class FrameData {
 	public final Matrix4f handProjection = new Matrix4f();
 	/** x: distance at which the game's sky is fully fogged, y: distance at which clouds have faded out (blocks). */
 	public final Vector4f fogEnd = new Vector4f();
+	/** Per cascade: what to draw into it. Not part of the uniforms. */
+	public final ShadowVolume[] shadowVolumes = {new ShadowVolume(), new ShadowVolume(), new ShadowVolume(), new ShadowVolume()};
 	/** Per cascade: camera-relative position to that cascade's shadow clip space. Cascade 0 is shadowProjection * shadowView. */
 	public final Matrix4f[] shadowCascadeViewProjection = {new Matrix4f(), new Matrix4f(), new Matrix4f(), new Matrix4f()};
 	/** Per cascade: half the side of the square it covers, in blocks (0 for cascades the pack does not have). */

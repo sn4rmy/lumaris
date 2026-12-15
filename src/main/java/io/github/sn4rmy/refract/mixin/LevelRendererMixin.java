@@ -14,6 +14,7 @@ import io.github.sn4rmy.refract.RefractRenderer;
 import io.github.sn4rmy.refract.entity.EntityCapture;
 import io.github.sn4rmy.refract.entity.EntityTags;
 import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.SubmitNodeStorage;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderDispatcher;
 import net.minecraft.client.renderer.blockentity.state.BlockEntityRenderState;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
@@ -46,6 +47,17 @@ abstract class LevelRendererMixin {
 		ChunkSectionsToRender sections, boolean consistentDepthRequired, CallbackInfo ci) {
 		TerrainCapture.captureSections(sections);
 		EntityCapture.captureFrame(featureFrame);
+	}
+
+	/** Before the game prepares the level's models: the shadow pass's own models need the same dispatcher, one frame at a time. */
+	@WrapOperation(
+		method = "render",
+		at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/feature/FeatureRenderDispatcher;prepareFrame(Lnet/minecraft/client/renderer/SubmitNodeStorage;)Lnet/minecraft/client/renderer/feature/FeatureRenderDispatcher$PreparedFrame;")
+	)
+	private FeatureRenderDispatcher.PreparedFrame refract$collectShadowEntities(FeatureRenderDispatcher dispatcher, SubmitNodeStorage storage,
+		Operation<FeatureRenderDispatcher.PreparedFrame> original) {
+		RefractRenderer.beforeLevelFeatures((LevelRenderer) (Object) this, dispatcher);
+		return original.call(dispatcher, storage);
 	}
 
 	/** The pack replays this frame's translucent terrain later in the frame: the game's chunk upload waits until then (see TerrainCapture). */

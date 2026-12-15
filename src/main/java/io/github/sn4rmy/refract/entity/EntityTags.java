@@ -75,7 +75,7 @@ public final class EntityTags {
 		groups = List.copyOf(resolved);
 	}
 
-	/** True while a pack that draws entities is loaded: the submits of this frame carry entity ids. */
+	/** True while a pack that draws entities is loaded: the submits of the level's frame carry entity ids. */
 	public static boolean active() {
 		return active;
 	}
@@ -88,10 +88,18 @@ public final class EntityTags {
 		current = BLOCK_ENTITY_IDS.computeIfAbsent(type, EntityTags::idOf);
 	}
 
-	/** The first-person hand of an entity of this type is submitted; {@code hand}: what the pack's hand programs take. */
-	public static void beginHand(EntityType<?> type, Takes hand) {
+	/**
+	 * A model of this type is submitted to a feature frame other than the level's (the first-person hand, the shadow map's own), from
+	 * which the pack takes {@code what}.
+	 */
+	public static void beginEntity(EntityType<?> type, Takes what) {
 		beginEntity(type);
-		takes = hand;
+		takes = what;
+	}
+
+	public static void beginBlockEntity(BlockEntityType<?> type, Takes what) {
+		beginBlockEntity(type);
+		takes = what;
 	}
 
 	/** What the pack takes from the models being submitted (see EntityPipelines.taken). */

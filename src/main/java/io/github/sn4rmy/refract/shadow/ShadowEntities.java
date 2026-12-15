@@ -1,0 +1,185 @@
+package io.github.sn4rmy.refract.shadow;
+
+import com.mojang.blaze3d.vertex.PoseStack;
+import io.github.sn4rmy.refract.entity.EntityCapture;
+import io.github.sn4rmy.refract.entity.EntityPipelines.Takes;
+import io.github.sn4rmy.refract.entity.EntityTags;
+import io.github.sn4rmy.refract.vk.FrameData;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Set;
+import net.minecraft.client.Camera;
+import net.minecraft.client.DeltaTracker;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.client.renderer.LevelRenderer;
+import net.minecraft.client.renderer.SubmitNodeStorage;
+import net.minecraft.client.renderer.blockentity.BlockEntityRenderDispatcher;
+import net.minecraft.client.renderer.blockentity.state.BlockEntityRenderState;
+import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
+import net.minecraft.client.renderer.entity.state.EntityRenderState;
+import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
+import net.minecraft.client.renderer.state.level.LevelRenderState;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+
+/**
+ * Models that only the shadow map shows: entities and block entities inside the shadow boxes that the game did not extract for the
+ * camera, and the camera's own entity in first person. They go into a feature frame of their own, which is prepared, recorded and
+ * closed before the game prepares the level's; the game never draws it. Render thread only.
+ */
+public final class ShadowEntities {
+	/** Opaque models, and player skins, which the game draws in its translucent phase (EntityPipelines.skin). */
+	public static final Takes TAKES = new Takes(true, true, false);
+	/** Block entities are looked for this far away at most; nearly all renderers stop at 64 blocks. */
+	private static final float BLOCK_ENTITY_DISTANCE = 128.0F;
+
+	private static final SubmitNodeStorage STORAGE = new SubmitNodeStorage();
+	/** Entities and block entities the game extracted for the camera this frame. */
+	private static final Set<Object> EXTRACTED = Collections.newSetFromMap(new IdentityHashMap<>());
+	private static boolean collecting;
+
+	private ShadowEntities() {
+	}
+
+	/** The game starts extracting a frame. */
+	public static void beginExtraction() {
+		EXTRACTED.clear();
+	}
+
+	/** The game extracted this entity or block entity for the camera: its model is in the level's feature frame. */
+	public static void markExtracted(Object entity) {
+		if (!collecting) {
+			EXTRACTED.add(entity);
+		}
+	}
+
+	public static void endFrame() {
+		EXTRACTED.clear();
+	}
+
+	/**
+	 * The shadow-only draws of this frame. Must run while no feature frame is in use; {@code frame} holds this frame's cascades,
+	 * {@code distance} limits entities other than the camera's. The draws stay valid until the game's frame ends.
+	 */
+	public static List<EntityCapture.Draw> collect(LevelRenderer levelRenderer, FeatureRenderDispatcher features, FrameData frame, float distance) {
+		Minecraft mc = Minecraft.getInstance();
+		ClientLevel level = mc.level;
+		if (level == null) {
+			return List.of();
+		}
+		LevelRenderState state = mc.gameRenderer.gameRenderState().levelRenderState;
+		boolean any;
+		collecting = true;
+		try {
+			any = submitEntities(mc, level, levelRenderer.entityRenderDispatcher(), state, frame, distance);
+			any |= submitBlockEntities(level, levelRenderer.blockEntityRenderDispatcher(), state, frame, Math.min(distance, BLOCK_ENTITY_DISTANCE));
+		} finally {
+			collecting = false;
+		}
+		if (!any) {
+			return List.of();
+		}
+		try (FeatureRenderDispatcher.PreparedFrame prepared = features.prepareFrame(STORAGE)) {
+			return EntityCapture.record(prepared, TAKES);
+		}
+	}
+
+	private static boolean submitEntities(Minecraft mc, ClientLevel level, EntityRenderDispatcher dispatcher, LevelRenderState state, FrameData frame,
+		float distance) {
+		Camera camera = mc.gameRenderer.mainCamera();
+		Entity cameraEntity = camera.entity();
+		Vec3 cameraPos = state.cameraRenderState.pos;
+		DeltaTracker delta = mc.getDeltaTracker();
+		PoseStack poseStack = new PoseStack();
+		boolean any = false;
+		for (Entity entity : level.entitiesForRendering()) {
+			// in its first tick an entity has no previous position to interpolate from
+			if (entity.tickCount == 0 || EXTRACTED.contains(entity)) {
+				continue;
+			}
+			float partialTicks = delta.getGameTimeDeltaPartialTick(!level.tickRateManager().isEntityFrozen(entity));
+			if (entity != cameraEntity) {
+				// as in the game, the player is not shown while the camera follows something else
+				if (entity instanceof LocalPlayer || entity.distanceToSqr(cameraPos) > distance * distance
+					|| !entity.shouldRender(cameraPos.x, cameraPos.y, cameraPos.z)
+					|| !castsShadow(frame, entity.getInterpolatedBoundingBox(partialTicks).inflate(0.5), cameraPos)) {
+					continue;
+				}
+			}
+			EntityRenderState entityState = dispatcher.extractEntity(entity, partialTicks);
+			EntityTags.beginEntity(entityState.entityType, TAKES);
+			try {
+				dispatcher.submit(entityState, state.cameraRenderState, entityState.x - cameraPos.x, entityState.y - cameraPos.y, entityState.z - cameraPos.z,
+					poseStack, STORAGE);
+			} finally {
+				EntityTags.end();
+			}
+			any = true;
+		}
+		return any;
+	}
+
+	private static boolean submitBlockEntities(ClientLevel level, BlockEntityRenderDispatcher dispatcher, LevelRenderState state, FrameData frame,
+		float distance) {
+		Vec3 cameraPos = state.cameraRenderState.pos;
+		PoseStack poseStack = new PoseStack();
+		boolean any = false;
+		int minX = SectionPos.blockToSectionCoord(cameraPos.x - distance);
+		int maxX = SectionPos.blockToSectionCoord(cameraPos.x + distance);
+		int minZ = SectionPos.blockToSectionCoord(cameraPos.z - distance);
+		int maxZ = SectionPos.blockToSectionCoord(cameraPos.z + distance);
+		for (int cx = minX; cx <= maxX; cx++) {
+			for (int cz = minZ; cz <= maxZ; cz++) {
+				LevelChunk chunk = level.getChunkSource().getChunkNow(cx, cz);
+				if (chunk == null) {
+					continue;
+				}
+				for (BlockEntity blockEntity : chunk.getBlockEntities().values()) {
+					BlockPos pos = blockEntity.getBlockPos();
+					// most block entities have no renderer; models may reach past their block (banners, beds)
+					if (dispatcher.getRenderer(blockEntity) == null || blockEntity.isRemoved() || EXTRACTED.contains(blockEntity)
+						|| !pos.closerToCenterThan(cameraPos, distance) || !castsShadow(frame, new AABB(pos).inflate(1.0), cameraPos)) {
+						continue;
+					}
+					// null for the ones the game draws wherever the camera looks (and has extracted already), and beyond their view distance
+					BlockEntityRenderState blockState = dispatcher.tryExtractRenderState(blockEntity, state.worldPartialTicks, null, false);
+					if (blockState == null) {
+						continue;
+					}
+					poseStack.pushPose();
+					poseStack.translate(pos.getX() - cameraPos.x, pos.getY() - cameraPos.y, pos.getZ() - cameraPos.z);
+					EntityTags.beginBlockEntity(blockState.blockEntityType, TAKES);
+					try {
+						dispatcher.submit(blockState, poseStack, STORAGE, state.cameraRenderState);
+					} finally {
+						EntityTags.end();
+					}
+					poseStack.popPose();
+					any = true;
+				}
+			}
+		}
+		return any;
+	}
+
+	/** Whether a world-space box can cast a shadow into some cascade. */
+	private static boolean castsShadow(FrameData frame, AABB box, Vec3 cameraPos) {
+		float x = (float) (box.minX - cameraPos.x);
+		float y = (float) (box.minY - cameraPos.y);
+		float z = (float) (box.minZ - cameraPos.z);
+		for (int c = 0; c < frame.shadowCascadeCount; c++) {
+			if (frame.shadowVolumes[c].intersects(x, y, z, (float) box.getXsize(), (float) box.getYsize(), (float) box.getZsize())) {
+				return true;
+			}
+		}
+		return false;
+	}
+}

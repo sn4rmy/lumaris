@@ -73,7 +73,7 @@ abstract class GameRendererMixin {
 			original.call(renderer, partialTicks, poseStack, collector, playerState, state);
 			return;
 		}
-		EntityTags.beginHand(playerState.avatarRenderState.entityType, RefractRenderer.handTakes());
+		EntityTags.beginEntity(playerState.avatarRenderState.entityType, RefractRenderer.handTakes());
 		try {
 			original.call(renderer, partialTicks, poseStack, collector, playerState, state);
 		} finally {

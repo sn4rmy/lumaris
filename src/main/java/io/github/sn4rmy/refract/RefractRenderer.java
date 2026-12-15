@@ -23,6 +23,7 @@ import io.github.sn4rmy.refract.pack.PackParser;
 import io.github.sn4rmy.refract.pack.PackSource;
 import io.github.sn4rmy.refract.perf.GpuProfiler;
 import io.github.sn4rmy.refract.shader.ShaderCompiler;
+import io.github.sn4rmy.refract.shadow.ShadowEntities;
 import io.github.sn4rmy.refract.terrain.BlockIds;
 import io.github.sn4rmy.refract.terrain.ExternalTerrain;
 import io.github.sn4rmy.refract.terrain.TerrainCapture;
@@ -82,8 +83,11 @@ public final class RefractRenderer {
 	private static float jitterX;
 	private static float jitterY;
 	private static final int JITTER_SAMPLES = 8;
+	private static final Takes PLAYER_SKINS = new Takes(false, true, false);
 	/** This frame's Refract work has begun (frame uniforms written), in the world slot or, without one, in the post slot. */
 	private static boolean frameStarted;
+	/** {@link #frame} describes the frame being rendered. */
+	private static boolean frameDataReady;
 	/** The world slot ran: the game's main pass draws onto transparent colour and keeps the pack's depth. */
 	private static boolean overlay;
 	private static boolean terrainDrawn;
@@ -259,6 +263,7 @@ public final class RefractRenderer {
 			lastNanos = startNanos;
 			frameIndex = 0;
 			havePrevious = false;
+			frameDataReady = false;
 			RefractClient.LOGGER.info("Loaded pack '{}' ({}) from {} in {} ms", id, pack.name(), location, (System.nanoTime() - start) / 1_000_000);
 			installMeshData(pack.hasTerrain() ? pack.blockGroups() : List.of(), pack.hasTerrain() || pack.scheduled(PackDefinition.PassType.SHADOW) != null);
 			PackDefinition.Pass translucent = pack.translucentPass();
@@ -322,6 +327,21 @@ public final class RefractRenderer {
 	}
 
 	/**
+	 * Called before the game prepares the level's models, while its feature dispatcher is free: collects the models only the shadow map
+	 * shows (ShadowEntities) if the shadow pass draws entities.
+	 */
+	public static void beforeLevelFeatures(LevelRenderer levelRenderer, FeatureRenderDispatcher dispatcher) {
+		PackRuntime active = runtime;
+		Minecraft mc = Minecraft.getInstance();
+		if (active == null || mc.level == null || !active.drawsShadowEntities()) {
+			return;
+		}
+		prepareFrameData(mc);
+		active.updateShadowFrustum(frame);
+		active.setShadowOnlyDraws(ShadowEntities.collect(levelRenderer, dispatcher, frame, active.shadowEntityDistance()));
+	}
+
+	/**
 	 * The world slot: called inside the game's main pass before its render pass opens. Writes the frame uniforms, draws the game's sky
 	 * into sky_color if a pass reads it, and runs the pack's shadow and terrain passes.
 	 */
@@ -345,12 +365,15 @@ public final class RefractRenderer {
 		VkCommandBuffer cmd = null;
 		FeatureRenderDispatcher.PreparedFrame features = EntityCapture.levelFrame();
 		try {
-			updateFrameData(mc);
+			prepareFrameData(mc);
 			TextureTarget sky = active.skyTarget(scene.width, scene.height);
 			if (sky != null || active.drawsSky()) {
 				drawGameSky(levelRenderer, sky, active.drawsSky());
 			}
 			active.setEntityDraws(EntityCapture.record(features, active.worldTakes()));
+			// player skins are in the game's translucent phase; with improved transparency that phase is not drawn this way
+			active.setShadowSkinDraws(active.drawsShadowEntities() && !mc.gameRenderer.useImprovedTransparency()
+				? EntityCapture.record(features, PLAYER_SKINS) : List.of());
 			cmd = encoder.allocateAndBeginTransientCommandBuffer();
 			active.beginFrame(cmd, scene, ((GameRendererAccessor) mc.gameRenderer).refract$hud3DTarget(), frame);
 			if (active.hasWorldSlot()) {
@@ -469,11 +492,13 @@ public final class RefractRenderer {
 			renderActivePack();
 		} finally {
 			frameStarted = false;
+			frameDataReady = false;
 			overlay = false;
 			terrainDrawn = false;
 			translucentTerrainTaken = false;
 			TerrainCapture.endFrame();
 			EntityCapture.endFrame();
+			ShadowEntities.endFrame();
 			GameCapture.endFrame();
 			TerrainCapture.runDeferredUpload();
 		}
@@ -499,7 +524,7 @@ public final class RefractRenderer {
 		try {
 			if (!frameStarted) {
 				// the game's main pass did not run (or the pack was loaded during the frame): nothing was drawn before it
-				updateFrameData(mc);
+				prepareFrameData(mc);
 				active.beginFrame(cmd, scene, ((GameRendererAccessor) mc.gameRenderer).refract$hud3DTarget(), frame);
 			}
 			active.recordPost(cmd, scene, frame);
@@ -522,6 +547,14 @@ public final class RefractRenderer {
 	/** Same rotation the sky renderer applies to the sun and moon quads (SkyRenderer.renderSunMoonAndStars). */
 	private static Vector3f celestialDirection(float angle) {
 		return new Matrix4f().rotateY((float) Math.toRadians(-90.0)).rotateX(angle).transformDirection(new Vector3f(0.0F, 1.0F, 0.0F)).normalize();
+	}
+
+	/** Fills {@link #frame} once per frame, at the first of Refract's entry points that needs it. */
+	private static void prepareFrameData(Minecraft mc) {
+		if (!frameDataReady) {
+			updateFrameData(mc);
+			frameDataReady = true;
+		}
 	}
 
 	private static void updateFrameData(Minecraft mc) {

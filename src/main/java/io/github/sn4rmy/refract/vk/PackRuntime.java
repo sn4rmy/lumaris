@@ -25,6 +25,7 @@ import io.github.sn4rmy.refract.shader.SpirvInfo;
 import io.github.sn4rmy.refract.entity.EntityCapture;
 import io.github.sn4rmy.refract.entity.EntityPipelines.Takes;
 import io.github.sn4rmy.refract.shadow.ShadowFrustum;
+import io.github.sn4rmy.refract.shadow.ShadowVolume;
 import java.nio.ByteBuffer;
 import java.nio.LongBuffer;
 import java.util.ArrayList;
@@ -34,7 +35,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import org.joml.Matrix4f;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
@@ -78,6 +78,9 @@ public final class PackRuntime {
 	private final Map<GameCategory, GameDraw> gameDraws = new EnumMap<>(GameCategory.class);
 	/** The game's opaque models of this frame, set before {@link #recordWorld}. */
 	private List<EntityCapture.Draw> entityDraws = List.of();
+	/** More models for the shadow pass only: those the camera does not see, and the player skins it does. */
+	private List<EntityCapture.Draw> shadowOnlyDraws = List.of();
+	private List<EntityCapture.Draw> shadowSkinDraws = List.of();
 	/** The game's translucent models of this frame (level, hand), drawn by the translucent pass. */
 	private List<EntityCapture.Draw> translucentDraws = List.of();
 	private List<EntityCapture.Draw> handDraws = List.of();
@@ -88,6 +91,7 @@ public final class PackRuntime {
 	/** Shadow map size in texels and reach in blocks, resolved from the pass and the options; 0 without a shadow pass. */
 	private int shadowResolution;
 	private float shadowDistance;
+	private float shadowEntityDistance;
 	/** Cascades and where they end, resolved from the pass and the options; null without a shadow pass. */
 	private ShadowFrustum.@Nullable Layout shadowLayout;
 	/** True if shadow_depth is a 2D array (the pass has {@code cascades}). */
@@ -408,6 +412,26 @@ public final class PackRuntime {
 		this.translucentDraws = translucent;
 	}
 
+	/** The shadow pass has an entity program. */
+	public boolean drawsShadowEntities() {
+		return this.shadowEntities != null;
+	}
+
+	/** How far from the camera entities outside its view are added to the shadow map. */
+	public float shadowEntityDistance() {
+		return this.shadowEntityDistance;
+	}
+
+	/** Models of this frame that the camera does not see (ShadowEntities); call before {@link #recordWorld}. */
+	public void setShadowOnlyDraws(List<EntityCapture.Draw> draws) {
+		this.shadowOnlyDraws = draws;
+	}
+
+	/** Player skins among the level's models, which the game draws as translucent: opaque casters in the shadow map. */
+	public void setShadowSkinDraws(List<EntityCapture.Draw> draws) {
+		this.shadowSkinDraws = draws;
+	}
+
 	/** The game draws this frame's translucent models after all (the world slot did not take the frame): the pack must not. */
 	public void dropTranslucentDraws() {
 		this.translucentDraws = List.of();
@@ -462,6 +486,8 @@ public final class PackRuntime {
 		double distance = settingValue(settings.distance(), optionValues);
 		this.shadowResolution = (int) Math.clamp(resolution, PackParser.MIN_SHADOW_RESOLUTION, Math.min(PackParser.MAX_SHADOW_RESOLUTION, maxSize));
 		this.shadowDistance = (float) Math.clamp(distance, PackParser.MIN_SHADOW_DISTANCE, PackParser.MAX_SHADOW_DISTANCE);
+		this.shadowEntityDistance = settings.entityDistance() == null ? this.shadowDistance
+			: (float) Math.clamp(settingValue(settings.entityDistance(), optionValues), 0.0, this.shadowDistance);
 		double step = settingValue(settings.lightStep(), optionValues);
 		this.shadowLightStep = (float) Math.toRadians(Math.clamp(step, 0.0, PackParser.MAX_SHADOW_LIGHT_STEP));
 		this.shadowLayered = settings.layered();
@@ -1007,11 +1033,7 @@ public final class PackRuntime {
 			resetSyncs();
 			frame.width = this.screenWidth;
 			frame.height = this.screenHeight;
-			if (this.shadow != null && this.shadowLayout != null) {
-				ShadowFrustum.update(frame, this.shadowLayout);
-			} else {
-				ShadowFrustum.disable(frame);
-			}
+			updateShadowFrustum(frame);
 			frame.write(this.frameBytes);
 			vkCmdUpdateBuffer(cmd, this.uniformBuffer, 0, this.frameBytes);
 			if (this.terrain != null) {
@@ -1043,6 +1065,15 @@ public final class PackRuntime {
 				}
 			}
 			VkBridge.fullBarrier(cmd);
+		}
+	}
+
+	/** Fills the shadow matrices of {@code frame} from its camera and light. */
+	public void updateShadowFrustum(FrameData frame) {
+		if (this.shadow != null && this.shadowLayout != null) {
+			ShadowFrustum.update(frame, this.shadowLayout);
+		} else {
+			ShadowFrustum.disable(frame);
 		}
 	}
 
@@ -1334,11 +1365,11 @@ public final class PackRuntime {
 		TerrainDraw.PreparedShadow[] preparedShadow = new TerrainDraw.PreparedShadow[cascades];
 		TerrainDraw.PreparedExternal[] preparedExternal = new TerrainDraw.PreparedExternal[cascades];
 		for (int c = 0; c < cascades; c++) {
-			Matrix4f viewProjection = frame.shadowCascadeViewProjection[c];
+			ShadowVolume volume = frame.shadowVolumes[c];
 			if (shadow.usesExternal()) {
-				preparedExternal[c] = shadow.prepareExternal(frame, viewProjection);
+				preparedExternal[c] = shadow.prepareExternal(frame, volume);
 			} else {
-				preparedShadow[c] = shadow.prepareShadow(viewProjection, frame);
+				preparedShadow[c] = shadow.prepareShadow(volume, frame);
 			}
 		}
 		int colorCount = TerrainDraw.colorOutputs(p.def).size();
@@ -1352,13 +1383,16 @@ public final class PackRuntime {
 		VkRect2D.Buffer scissor = VkRect2D.calloc(1, stack);
 		scissor.get(0).extent().set(p.width, p.height);
 		boolean translucent = shadow.hasTranslucentLayer();
+		List<EntityCapture.Draw> entityDraws = new ArrayList<>(this.entityDraws);
+		entityDraws.addAll(this.shadowSkinDraws);
+		entityDraws.addAll(this.shadowOnlyDraws);
 		GpuImage depth = image(PackDefinition.SHADOW_DEPTH, parity);
 		GpuImage opaque = this.images.containsKey(PackDefinition.SHADOW_DEPTH_OPAQUE) ? image(PackDefinition.SHADOW_DEPTH_OPAQUE, parity) : null;
 		for (int c = 0; c < cascades; c++) {
 			beginShadowPass(cmd, stack, p, p.renderPass, p.layerFramebuffers[parity][c], clear, viewport, scissor, parity);
 			drawShadowPhase(cmd, stack, p, shadow, preparedShadow[c], preparedExternal[c], c, translucent ? TerrainDraw.Phase.OPAQUE : TerrainDraw.Phase.ALL);
 			if (this.shadowEntities != null) {
-				this.shadowEntities.draw(cmd, stack, this.entityDraws, this.frameSet, p.inputSet[parity], shadow.uniformBuffer, TerrainDraw.uniformOffset(c),
+				this.shadowEntities.draw(cmd, stack, entityDraws, this.frameSet, p.inputSet[parity], shadow.uniformBuffer, TerrainDraw.uniformOffset(c),
 					TerrainDraw.UNIFORM_SIZE, this.samplerLinear, this.samplerNearest);
 			}
 			vkCmdEndRenderPass(cmd);

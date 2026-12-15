@@ -18,6 +18,9 @@ public final class ShadowFrustum {
 	public static final float TOWARDS_LIGHT = 256.0F;
 	/** Where the split formula starts, in blocks: the first cascade never ends closer than this. */
 	private static final double SPLIT_NEAR = 1.0;
+	/** Widening of the view when casters outside it are culled, in texels of the cascade (filtering) and at least in blocks. */
+	private static final float CULL_MARGIN_TEXELS = 16.0F;
+	private static final float CULL_MARGIN_BLOCKS = 2.0F;
 
 	/**
 	 * Resolved shadow settings.
@@ -72,6 +75,7 @@ public final class ShadowFrustum {
 		double tanY = 1.0 / Math.abs(frame.projection.m11());
 		double spread = tanX * tanX + tanY * tanY;
 
+		Vector3f[] rays = layout.viewFit() ? viewRays(frame) : null;
 		Matrix4f view = new Matrix4f();
 		Matrix4f projection = new Matrix4f();
 		float start = 0.0F;
@@ -108,6 +112,13 @@ public final class ShadowFrustum {
 			view.translation((float) (cameraLight.x - snappedX), (float) (cameraLight.y - snappedY), -centerLight.z).mul(rotationF);
 			projection.setOrtho(-radius, radius, -radius, radius, -(radius + TOWARDS_LIGHT), radius, true);
 			projection.mul(view, frame.shadowCascadeViewProjection[i]);
+			ShadowVolume volume = frame.shadowVolumes[i];
+			volume.set(frame.shadowCascadeViewProjection[i]);
+			if (rays != null) {
+				// the deepest point of the view inside the cascade's box, at most
+				float deepest = center.length() + radius * 1.75F;
+				volume.limitToView(rays, forward, light, deepest, Math.max(CULL_MARGIN_BLOCKS, (float) texel * CULL_MARGIN_TEXELS));
+			}
 			frame.shadowCascadeView[i].set(view);
 			frame.shadowCascadeProjection[i].set(projection);
 			frame.shadowCascadeSize[i] = radius;
@@ -121,6 +132,20 @@ public final class ShadowFrustum {
 		frame.shadowCascadeCount = layout.cascades();
 		frame.shadowResolution = layout.resolution();
 		frame.shadowDistance = layout.distance();
+	}
+
+	/** Directions of the view's corners in camera-relative space, in order around the view. */
+	private static Vector3f[] viewRays(FrameData frame) {
+		Matrix4f inverse = new Matrix4f(frame.projection).mul(frame.view).invert();
+		Vector3f[] rays = new Vector3f[4];
+		for (int i = 0; i < 4; i++) {
+			float x = i == 0 || i == 3 ? -1.0F : 1.0F;
+			float y = i < 2 ? -1.0F : 1.0F;
+			// reverse-Z: 1 is the near plane
+			Vector3f near = inverse.transformProject(x, y, 1.0F, new Vector3f());
+			rays[i] = inverse.transformProject(x, y, 0.1F, new Vector3f()).sub(near).normalize();
+		}
+		return rays;
 	}
 
 	public static void disable(FrameData frame) {

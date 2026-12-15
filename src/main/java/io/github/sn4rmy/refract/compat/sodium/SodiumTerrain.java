@@ -4,7 +4,7 @@ import com.mojang.renderpearl.backend.vulkan.VulkanGpuBuffer;
 import io.github.sn4rmy.refract.RefractClient;
 import io.github.sn4rmy.refract.compat.sodium.mixin.SodiumWorldRendererAccessor;
 import io.github.sn4rmy.refract.shader.ShaderCompiler;
-import io.github.sn4rmy.refract.shadow.ShadowSections;
+import io.github.sn4rmy.refract.shadow.ShadowVolume;
 import io.github.sn4rmy.refract.terrain.ExternalTerrain;
 import java.util.Iterator;
 import net.caffeinemc.mods.sodium.client.model.quad.properties.ModelQuadFacing;
@@ -18,7 +18,6 @@ import net.caffeinemc.mods.sodium.client.render.chunk.region.RenderRegion;
 import net.caffeinemc.mods.sodium.client.render.chunk.terrain.DefaultTerrainRenderPasses;
 import net.caffeinemc.mods.sodium.client.render.chunk.terrain.TerrainRenderPass;
 import net.caffeinemc.mods.sodium.client.util.iterator.ByteIterator;
-import org.joml.Matrix4f;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VkPipelineVertexInputStateCreateInfo;
 import org.lwjgl.vulkan.VkVertexInputAttributeDescription;
@@ -107,7 +106,7 @@ public final class SodiumTerrain implements ExternalTerrain {
 	}
 
 	@Override
-	public void collectShadow(int layer, Matrix4f shadowViewProjection, double cameraX, double cameraY, double cameraZ, SectionSink sink) {
+	public void collectShadow(int layer, ShadowVolume volume, double cameraX, double cameraY, double cameraZ, SectionSink sink) {
 		SodiumWorldRenderer renderer = SodiumWorldRenderer.instanceNullable();
 		if (renderer == null) {
 			return;
@@ -124,7 +123,7 @@ public final class SodiumTerrain implements ExternalTerrain {
 			SectionRenderDataStorage storage = region.getStorage(pass);
 			RenderRegion.DeviceResources resources = region.getResources();
 			if (storage == null || resources == null || resources.getGeometryBuffer() == null
-				|| !ShadowSections.intersects(shadowViewProjection, (float) (region.getOriginX() - cameraX), (float) (region.getOriginY() - cameraY),
+				|| !volume.intersects((float) (region.getOriginX() - cameraX), (float) (region.getOriginY() - cameraY),
 					(float) (region.getOriginZ() - cameraZ), 16 * RenderRegion.REGION_WIDTH, 16 * RenderRegion.REGION_HEIGHT, 16 * RenderRegion.REGION_LENGTH)) {
 				continue;
 			}
@@ -136,7 +135,7 @@ public final class SodiumTerrain implements ExternalTerrain {
 				int originY = (region.getChunkY() + LocalSectionIndex.unpackY(index)) << 4;
 				int originZ = (region.getChunkZ() + LocalSectionIndex.unpackZ(index)) << 4;
 				if (SectionRenderDataUnsafe.getSliceMask(storage.getDataPointer(index)) == 0
-					|| !ShadowSections.intersects(shadowViewProjection, (float) (originX - cameraX), (float) (originY - cameraY), (float) (originZ - cameraZ))) {
+					|| !volume.intersects((float) (originX - cameraX), (float) (originY - cameraY), (float) (originZ - cameraZ), 16.0F, 16.0F, 16.0F)) {
 					continue;
 				}
 				emit(region, storage, buffer, indexBuffer, index, bx, by, bz, sink);

@@ -419,7 +419,7 @@ public final class PackParser {
 				fragment = shaderPath(required(o, "fragment"), source);
 			} else if (type == PassType.SHADOW) {
 				allowFields(o, "name", "type", "vertex", "fragment", "entities", "inputs", "outputs", "resolution", "distance", "light_step",
-					"cascades", "cascade_fit", "cascade_distances", "cascade_split", "translucent");
+					"cascades", "cascade_fit", "cascade_distances", "cascade_split", "entity_distance", "translucent");
 				if (shadowSeen) {
 					throw err(typeValue, "pass '" + name + "': only one shadow pass is allowed");
 				}
@@ -441,6 +441,10 @@ public final class PackParser {
 						}
 						multiply = blend.equals("multiply");
 					}
+				}
+				Json.Value entityDistance = o.fields().get("entity_distance");
+				if (entityDistance != null && entities == null) {
+					throw err(entityDistance, "pass '" + name + "': 'entity_distance' needs an 'entities' program");
 				}
 				Json.Value cascadesValue = o.fields().get("cascades");
 				if (cascadesValue == null) {
@@ -470,6 +474,7 @@ public final class PackParser {
 						List.of(PackDefinition.CASCADE_FIT_VIEW, PackDefinition.CASCADE_FIT_CAMERA), options),
 					List.copyOf(cascadeDistances),
 					setting(o.fields().get("cascade_split"), "cascade_split", DEFAULT_CASCADE_SPLIT, 0.0, 1.0, false, options),
+					entityDistance != null ? setting(entityDistance, "entity_distance", 0.0, 0.0, MAX_SHADOW_DISTANCE, false, options) : null,
 					translucent,
 					multiply
 				);

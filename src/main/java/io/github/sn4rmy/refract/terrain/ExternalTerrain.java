@@ -1,6 +1,6 @@
 package io.github.sn4rmy.refract.terrain;
 
-import org.joml.Matrix4f;
+import io.github.sn4rmy.refract.shadow.ShadowVolume;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VkPipelineVertexInputStateCreateInfo;
@@ -39,10 +39,9 @@ public interface ExternalTerrain {
 	void collect(int layer, int cameraBlockX, int cameraBlockY, int cameraBlockZ, SectionSink sink);
 
 	/**
-	 * Every loaded section in the given opaque layer whose bounds touch the shadow box: {@code shadowViewProjection} takes
-	 * camera-relative positions to clip space (x, y in [-1, 1], z in [0, 1]). Includes sections the camera does not see.
+	 * Every loaded section in the given layer whose bounds touch {@code volume}. Includes sections the camera does not see.
 	 */
-	void collectShadow(int layer, Matrix4f shadowViewProjection, double cameraX, double cameraY, double cameraZ, SectionSink sink);
+	void collectShadow(int layer, ShadowVolume volume, double cameraX, double cameraY, double cameraZ, SectionSink sink);
 
 	/** Per-section instance record: ivec4, xyz = section origin minus the camera's block position. */
 	int INSTANCE_STRIDE = 16;
