@@ -341,10 +341,10 @@ public final class ShaderCompiler {
 			throw new PackError(name, "cannot initialize shaderc");
 		}
 		ShadercIncludeResultRelease release = ShadercIncludeResultRelease.create((userData, resultPtr) -> {
-			ShadercIncludeResult result = ShadercIncludeResult.create(resultPtr);
-			MemoryUtil.memFree(result.source_name());
-			MemoryUtil.memFree(result.content());
-			result.free();
+			// by address: LWJGL's getters look for a terminating zero, and these strings have none (shaderc takes their lengths)
+			MemoryUtil.nmemFree(MemoryUtil.memGetAddress(resultPtr + ShadercIncludeResult.SOURCE_NAME));
+			MemoryUtil.nmemFree(MemoryUtil.memGetAddress(resultPtr + ShadercIncludeResult.CONTENT));
+			MemoryUtil.nmemFree(resultPtr);
 		});
 		ShadercIncludeResolve resolve = ShadercIncludeResolve.create((userData, requestedSource, type, requestingSource, includeDepth) -> {
 			String requested = MemoryUtil.memUTF8(requestedSource);
