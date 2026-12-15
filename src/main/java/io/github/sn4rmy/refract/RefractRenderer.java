@@ -592,5 +592,6 @@ public final class RefractRenderer {
 		handProjection.getMatrix(frame.handProjection);
 		frame.fogRange.set(camera.fogData.renderDistanceStart, camera.fogData.renderDistanceEnd, camera.fogData.environmentalStart,
 			camera.fogData.environmentalEnd);
+		frame.fogEnd.set(camera.fogData.skyEnd, camera.fogData.cloudEnd, 0.0F, 0.0F);
 	}
 }

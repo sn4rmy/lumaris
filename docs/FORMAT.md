@@ -709,6 +709,8 @@ layout(set = 0, binding = 0, std140) uniform RefractFrame {
                                    // z, w: environmental fog (water, lava, blindness, ...) start and end (blocks, spherical distance)
     mat4  handProjectionMatrix;    // view -> clip for the first-person hand: its own field of view, reverse-Z, never jittered (§4.7)
     mat4  handProjectionMatrixInverse;
+    vec4  fogEnd;                  // x: distance at which the game fades the sky fully into the fog colour, y: distance at which it
+                                   // fades clouds out (alpha 0); blocks, spherical distance. Clouds reach far beyond the render distance.
 } frame;
 ```
 

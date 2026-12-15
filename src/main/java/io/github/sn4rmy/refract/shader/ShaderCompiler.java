@@ -73,6 +73,7 @@ public final class ShaderCompiler {
 		    vec4  fogRange;
 		    mat4  handProjectionMatrix;
 		    mat4  handProjectionMatrixInverse;
+		    vec4  fogEnd;
 		} frame;
 		#endif
 		""";
