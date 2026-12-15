@@ -26,7 +26,7 @@ The active pack is chosen in the game: **Options → Video Settings → Shader P
 
 Press **F6** (rebindable, category *Refract*) to reload the config and the active pack from disk.
 
-Press **F7** (rebindable) to show the timings overlay: FPS, frame time on the CPU, and GPU times from timestamp queries, averaged over half a second: the whole frame, the game's part (world and hand, and its opaque terrain inside that), the pack in total and each of its passes, and the GUI. Pass times are measured from the end of the previous pass, so passes the GPU runs side by side share their time.
+Press **F7** (rebindable) to show the timings overlay: FPS, frame time on the CPU, and GPU times from timestamp queries, averaged over half a second: the whole frame, the game's part (world and hand, and its opaque terrain inside that), the pack's world and hand slots, the pack in total and each of its passes, and the GUI. Pass times are measured from the end of the previous pass, so passes the GPU runs side by side share their time.
 
 ## 2. `pack.json`
 
@@ -95,7 +95,7 @@ Compute passes can only write the "storage" formats: the game's Vulkan device do
 | `scene_color` | The game's image: the world, the hand and vanilla post effects; GUI not yet drawn. `rgba8`, sRGB-encoded values in a UNORM texture (sample → you get the sRGB value; decode yourself). **In world mode (§4.3) it holds only what the game drew on top of the pack's terrain, premultiplied, with its coverage in alpha.** | yes | fullscreen passes only, and only if the pass does not also read it |
 | `scene_depth` | Depth of the world and hand, `D32_FLOAT`. **Reverse-Z**: 1.0 at the near plane, 0.0 at the far plane / sky. Always sampled with nearest filtering. Where the hand is, it holds the hand's depth, which is in the hand's own projection (see `hand_depth`) and does not give a world position. In world mode the opaque terrain in it is the one the pack's terrain pass drew. | yes | no |
 | `sky_color` | The game's sky alone (sky colour, sunrise glow, sun, moon, stars, the end sky), `rgba8`, sRGB-encoded like `scene_color`, `a` = 1. Where the game draws no sky (under water or lava, blindness, thick fog), the fog colour. Only drawn when a pass reads it. | yes | no |
-| `hand_depth` | Depth of the first-person hand and held items alone, `D32_FLOAT`, reverse-Z, **0 where there is no hand**. Use it as a hand mask: `texelFetch(handDepth, pixel, 0).r > 0.0`. The values are in the hand's projection (its own field of view), not comparable with world depth. Always sampled with nearest filtering. | yes | no |
+| `hand_depth` | Depth of the first-person hand and held items alone, `D32_FLOAT`, reverse-Z, **0 where there is no hand**. Use it as a hand mask: `texelFetch(handDepth, pixel, 0).r > 0.0`. The values are in the hand's projection (`frame.handProjectionMatrix`, its own field of view), not comparable with world depth. With a hand program (§4.7) it holds the depth of what the pack drew as well as of what the game still draws of the hand. Always sampled with nearest filtering. | yes | no |
 | `shadow_depth` | The shadow map, `D32_FLOAT`, square, written by the pack's shadow pass (§4, `shadow`). **Not** reverse-Z: 0.0 nearest to the light, cleared to 1.0. Exists only when the pack has a shadow pass. Sampled with nearest filtering, or through a comparison sampler with `"compare": true`. | yes | shadow pass only |
 
 ### 3.1 History
@@ -147,10 +147,11 @@ Draws the world's opaque terrain (the solid and cutout layers: everything except
 | `vertex` | Vertex shader path. Required; it decodes the game's vertex data with `<refract_terrain.glsl>` (§6.1). |
 | `fragment` | Fragment shader path. `outputs[i]` is `layout(location = i) out vec4`. |
 | `entities` | Optional `{ "vertex": ..., "fragment": ... }`: the entity program, §4.5. It draws entities, block entities and items in the world into the same outputs, after the terrain. |
+| `hand` | Optional `{ "vertex": ..., "fragment": ... }`: the hand program, §4.7. It draws the first-person hand and held items into the same outputs, later in the frame. |
 
 - At most one terrain pass per pack.
 - Outputs are pack resources with `scale` 1.0, never `scene_color`. They are cleared to 0 every frame, so a pixel no terrain covers reads as 0; write a non-zero alpha somewhere to tell terrain from the rest.
-- A pack with a terrain pass is in **world mode** (§4.3): the pass runs before the game draws the rest of the frame and writes the game's depth buffer, and the game does not draw its own opaque terrain. Entities, water, particles and the hand are then drawn by the game against the pack's terrain depth.
+- A pack with a terrain pass is in **world mode** (§4.3): the pass runs before the game draws the rest of the frame and writes the game's depth buffer, and the game does not draw its own opaque terrain. Water, particles and whatever the entity and hand programs do not draw are then drawn by the game against the pack's depth.
 - It sees the chunks the game is about to draw this frame, with the same culling and the same (jittered) projection.
 - `inputs` are allowed (set 1, as usual), with the limits of §4.1: no `scene_color`, `scene_depth`, `hand_depth` or results of passes that run after the game's frame.
 
@@ -214,7 +215,7 @@ Refract builds a graph from the inputs and outputs:
 - `prev:<name>` reads last frame's image and does not order anything, which is how a pass can use its own previous output.
 - Passes that do not contribute to what reaches the screen (`scene_color` or `final`) are skipped and listed in the log.
 - When several passes could run next, the one listed first in `pack.json` runs first. A pack listed in a valid order keeps it.
-- `terrain` and `shadow` passes run in the **world slot**, inside the game's frame before it draws entities, water, particles and the hand; every other pass runs after the frame (and its vanilla post effects), before the GUI. So a terrain or shadow pass can read only `sky_color`, `shadow_depth` (terrain), resources written by the other world pass, and `prev:` resources; reading the game's image or depth, or a resource a later pass writes, is an error.
+- `terrain` and `shadow` passes run in the **world slot**, inside the game's frame before it draws entities, water, particles and the hand; every other pass runs after the frame (and its vanilla post effects), before the GUI. A terrain pass's hand program (§4.7) runs later, just before the game draws the hand, with the same inputs. So a terrain or shadow pass can read only `sky_color`, `shadow_depth` (terrain), resources written by the other world pass, and `prev:` resources; reading the game's image or depth, or a resource a later pass writes, is an error.
 
 These are errors, reported with the line of the pass:
 
@@ -237,7 +238,7 @@ Without a pass that accumulates frames, jitter makes the image shake. Tie it to 
 A pack with a terrain pass is in world mode. Then, every frame:
 
 1. the world slot runs: shadow and terrain passes; the terrain pass writes the pack's gbuffer and the game's depth;
-2. the game draws everything else (entities, block entities, water and other translucent blocks, particles, weather, clouds, the block outline, the hand, its post effects) against that depth, onto a **transparent** image instead of over its own terrain and sky. It skips its opaque terrain and its sky, and its "improved transparency" setting is ignored;
+2. the game draws everything else (entities, block entities, water and other translucent blocks, particles, weather, clouds, the block outline, the hand unless the pack draws it (§4.7), its post effects) against that depth, onto a **transparent** image instead of over its own terrain and sky. It skips its opaque terrain and its sky, and its "improved transparency" setting is ignored;
 3. the remaining passes run; `scene_color` is that overlay.
 
 The overlay is premultiplied by its coverage: `rgb` is the game's sRGB-encoded colour times `a`, and `a` is how much of the pixel the game covered (0 where it drew nothing, between 0 and 1 for water, glass or smoke, 1 for an entity). To put it over the pack's own colour in linear space:
@@ -248,7 +249,7 @@ vec3 overlay = o.a > 0.0 ? srgbToLinear(o.rgb / o.a) * o.a : vec3(0.0);
 vec3 color = mine * (1.0 - o.a) + overlay;
 ```
 
-Where the gbuffer is empty there is no terrain: the pack draws its own sky there, or the game's from `sky_color`. Things the game drew are still lit by the game, not by the pack. With an entity program (§4.5) the opaque models move from the overlay into the pack's gbuffer.
+Where the gbuffer is empty there is no terrain: the pack draws its own sky there, or the game's from `sky_color`. Things the game drew are still lit by the game, not by the pack. With an entity program (§4.5) the opaque models move from the overlay into the pack's gbuffer, and with a hand program (§4.7) the hand does too.
 
 Without world mode (no terrain pass) `scene_color` is the game's full image, and the pack works on top of it.
 
@@ -289,6 +290,34 @@ Requires world mode (a terrain pass). In the shadow pass, an `entities` program 
 ```
 
 Works like `block_groups` (§4.4): every vertex of a model carries `1 + index` of the first group containing its type, or 0. Entries are entity type ids, block entity type ids (`minecraft:chest`), or tags (`#namespace:path`, looked up among entity types and block entity types). Unknown ids are logged and ignored. Shaders get `const int entity_<name> = <id>;`. At most 65535 groups.
+
+### 4.7 The hand
+
+With a `hand` program in the terrain pass, the pack draws the first-person hand itself: the bare arm (the player's skin, including its outer layer), held items, shields, tridents, maps, carried blocks. It runs just before the game would draw the hand, after the world and everything the game draws into the overlay, and writes:
+
+- the terrain pass's outputs, loaded (not cleared): hand pixels overwrite what the world wrote there;
+- `hand_depth` (cleared to 0 by the game just before), with depth test and writes, as the game does for the hand.
+
+The game's overlay (`scene_color`) is then cleared to transparent where the pack drew the hand: the water, particles or clouds the game drew there are behind the hand. After that the game draws what stays with it on top, depth-tested against the hand: enchantment glint, translucent parts, items with glint (in 26.4 they are drawn by one pipeline together with their glint).
+
+The program uses `<refract_entity.glsl>` (§6.3) exactly like the entity program, so the same shaders can serve both. The differences:
+
+- `entityPass.projection` is the hand's projection (`frame.handProjectionMatrix`): its own field of view, the near plane at 0.05, never jittered. `entityClipPosition` applies it.
+- `EntityVertex.position` and `normal` are still relative to the camera in world axes (view bobbing included), as if the hand were in the world right in front of the camera, so it can be lit with the same lights and shadow map as the world.
+- Skins are drawn as cutout (`entityAlphaCutout` 0.1): semi-transparent skin pixels become opaque or vanish.
+- Models carry the id of the player's entity type (§4.6), so `entity_groups` can give the hand a material.
+
+In the passes after the frame, hand pixels are those with `hand_depth > 0`. Their world-relative position comes from the hand's projection, not the world's:
+
+```glsl
+float hand = texelFetch(handDepth, pixel, 0).r;
+vec4 view = hand > 0.0
+    ? frame.handProjectionMatrixInverse * vec4(uv * 2.0 - 1.0, hand, 1.0)   // no jitter to remove
+    : frame.projectionMatrixInverse * vec4(unjitteredUv * 2.0 - 1.0, depth, 1.0);
+vec3 relative = (frame.viewMatrixInverse * vec4(view.xyz / view.w, 1.0)).xyz;
+```
+
+The hand is not drawn into the shadow map: it would shadow the world from a position it does not really have. Without a hand program the game draws the hand into the overlay, lit by the game, as before.
 
 ## 5. Options
 
@@ -480,7 +509,7 @@ and in both stages:
 | `entityOverlayTexture`, `entityOverlayColor(ivec2)` | The game's overlay: red while a mob is hurt, white while a creeper is about to explode. Apply it like the game: `albedo.rgb = mix(o.rgb, albedo.rgb, o.a)`. |
 | `entityLightmap`, `entityLightmapColor(vec2 light)` | The game's lightmap, as for terrain. |
 | `entityAlphaCutout` | `float` specialization constant: 0 for solid models, the game's threshold (0.1, 0.5 for carried blocks) otherwise. Discard below it. |
-| `entityPass.projection`, `entityPass.modelView` | The pass's matrices, as `terrain.*` in §6.1 (shadow matrices in a shadow pass). |
+| `entityPass.projection`, `entityPass.modelView` | The pass's matrices, as `terrain.*` in §6.1 (shadow matrices in a shadow pass, the hand's projection in a hand program). |
 
 Many models are drawn without back-face culling (capes, wings, armour); use `gl_FrontFacing` to flip the normal of back faces. Models without normals give a zero normal: compute one from the surface, `normalize(cross(dFdx(p), dFdy(p)))` with the position passed from the vertex shader. A minimal gbuffer program:
 
@@ -557,6 +586,8 @@ layout(set = 0, binding = 0, std140) uniform RefractFrame {
     vec4  sunsetColor;             // rgb: the sunrise/sunset glow near the horizon (sRGB-encoded), a: its strength; 0 when there is none
     vec4  fogRange;                // x, y: render-distance fog start and end (blocks, cylindrical distance);
                                    // z, w: environmental fog (water, lava, blindness, ...) start and end (blocks, spherical distance)
+    mat4  handProjectionMatrix;    // view -> clip for the first-person hand: its own field of view, reverse-Z, never jittered (§4.7)
+    mat4  handProjectionMatrixInverse;
 } frame;
 ```
 
