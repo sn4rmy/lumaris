@@ -57,8 +57,10 @@ import static org.lwjgl.vulkan.VK10.*;
  * meshes instead, with the matching {@code <refract_terrain.glsl>} and vertex input.
  */
 final class TerrainDraw {
-	/** std140 RefractTerrain: two mat4, ivec4, vec4. */
-	static final int UNIFORM_SIZE = 2 * 64 + 2 * 16;
+	/** std140 RefractTerrain: two mat4, ivec4, vec4, ivec4. */
+	static final int UNIFORM_SIZE = 2 * 64 + 3 * 16;
+	/** The shadow pass keeps one RefractTerrain per cascade, this far apart (the largest minUniformBufferOffsetAlignment Vulkan allows). */
+	static final int UNIFORM_STRIDE = 256;
 	/** Instance data per chunk section: ivec3 position, float visibility, ivec2 buffer offsets (DynamicGpuData.ChunkSectionInfo). */
 	private static final int SECTION_INFO_STRIDE = 24;
 	private static final int DRAW_COMMAND_STRIDE = 20;
@@ -144,7 +146,7 @@ final class TerrainDraw {
 			destroyers.add(() -> vkDestroyDescriptorSetLayout(this.vk, layout, null));
 
 			VkBufferCreateInfo bufferInfo = VkBufferCreateInfo.calloc(stack).sType$Default()
-				.size(UNIFORM_SIZE)
+				.size(this.shadow ? (long) UNIFORM_STRIDE * FrameData.MAX_CASCADES : UNIFORM_SIZE)
 				.usage(VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT)
 				.sharingMode(VK_SHARING_MODE_EXCLUSIVE);
 			VmaAllocationCreateInfo alloc = VmaAllocationCreateInfo.calloc(stack).usage(VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE);
@@ -359,6 +361,16 @@ final class TerrainDraw {
 
 	/** Records the terrain uniform update with the given matrices. Must happen outside a render pass. */
 	void updateUniforms(VkCommandBuffer cmd, Matrix4f projection, Matrix4f modelView, FrameData frame) {
+		updateUniforms(cmd, projection, modelView, frame, 0);
+	}
+
+	/** Offset of a cascade's RefractTerrain in {@link #uniformBuffer}. */
+	static long uniformOffset(int cascade) {
+		return (long) cascade * UNIFORM_STRIDE;
+	}
+
+	/** Shadow pass: the uniforms of one cascade. */
+	void updateUniforms(VkCommandBuffer cmd, Matrix4f projection, Matrix4f modelView, FrameData frame, int cascade) {
 		ByteBuffer b = this.uniformBytes;
 		projection.get(0, b);
 		modelView.get(64, b);
@@ -368,7 +380,8 @@ final class TerrainDraw {
 		// w: entity programs of the terrain pass use each draw's own model-view (the game's decal offsets); the shadow pass does not
 		b.putInt(128, bx).putInt(132, by).putInt(136, bz).putInt(140, this.shadow ? 0 : 1);
 		b.putFloat(144, (float) (bx - frame.cameraX)).putFloat(148, (float) (by - frame.cameraY)).putFloat(152, (float) (bz - frame.cameraZ)).putFloat(156, 0.0F);
-		vkCmdUpdateBuffer(cmd, this.uniformBuffer, 0, b);
+		b.putInt(160, cascade).putInt(164, 0).putInt(168, 0).putInt(172, 0);
+		vkCmdUpdateBuffer(cmd, this.uniformBuffer, uniformOffset(cascade), b);
 	}
 
 	/**
@@ -414,7 +427,7 @@ final class TerrainDraw {
 		long atlasView = ((VulkanGpuTextureView) captured.atlas()).vkImageView();
 		long atlasSampler = ((VulkanGpuSamplerAccessor) (Object) captured.atlasSampler()).refract$vkSampler();
 		drawGroups(cmd, stack, pipelineLayout, atlasView, atlasSampler, lightmapSampler,
-			((VulkanGpuBuffer) sectionInfos.buffer()).vkBuffer(), sectionInfos.offset(), groups);
+			((VulkanGpuBuffer) sectionInfos.buffer()).vkBuffer(), sectionInfos.offset(), groups, 0);
 		return true;
 	}
 
@@ -426,7 +439,8 @@ final class TerrainDraw {
 	/** Consecutive sections sharing buffers ({@code indexBuffer} 0: the shared quad indices): {@code count} indirect commands from {@code firstCommand}. */
 	private record ExternalGroup(int layer, long vertexBuffer, long indexBuffer, int firstCommand, int count) {}
 
-	record PreparedExternal(long buffer, ByteBuffer data, long commandOffset, List<ExternalGroup> groups) {}
+	/** {@code data} is the range from {@code base} in {@code buffer}: instance records first, commands from {@code commandOffset}. */
+	record PreparedExternal(long buffer, long base, ByteBuffer data, long commandOffset, List<ExternalGroup> groups) {}
 
 	/**
 	 * Pass with an external renderer, before the render pass begins: one instance record and one indirect command per section. The
@@ -487,7 +501,7 @@ final class TerrainDraw {
 			RefractClient.LOGGER.info("Shadow pass: {} {} sections in the shadow frustum", instances.size() / 4, external.name());
 		}
 		if (groups.isEmpty()) {
-			return new PreparedExternal(0L, ByteBuffer.allocate(0), 0L, List.of());
+			return new PreparedExternal(0L, 0L, ByteBuffer.allocate(0), 0L, List.of());
 		}
 		// the shared quad index buffer grows outside a render pass
 		RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS).getBuffer(maxIndexCount[0]);
@@ -495,7 +509,7 @@ final class TerrainDraw {
 		long instanceBytes = (long) instances.size() * 4;
 		long commandOffset = (instanceBytes + 15) & ~15L;
 		long total = commandOffset + (long) commands.size() * 4;
-		HostRing.Slot slot = this.shadowBuffers.acquire(total);
+		HostRing.Slot slot = this.shadowBuffers.acquire(total, frame.frameIndex);
 		ByteBuffer data = slot.data();
 		for (int i = 0; i < instances.size(); i++) {
 			data.putInt(i * 4, instances.getInt(i));
@@ -504,11 +518,16 @@ final class TerrainDraw {
 			data.putInt((int) commandOffset + i * 4, commands.getInt(i));
 		}
 		this.shadowBuffers.flush(slot, total);
-		return new PreparedExternal(slot.buffer(), data, commandOffset, groups);
+		return new PreparedExternal(slot.buffer(), slot.offset(), data, commandOffset, groups);
 	}
 
 	/** Draws what {@link #prepareExternal} collected, inside the already begun render pass. */
 	void drawExternal(VkCommandBuffer cmd, MemoryStack stack, long pipelineLayout, long linearSampler, PreparedExternal prepared) {
+		drawExternal(cmd, stack, pipelineLayout, linearSampler, prepared, 0);
+	}
+
+	/** Shadow pass: {@code cascade} picks the cascade's uniforms. */
+	void drawExternal(VkCommandBuffer cmd, MemoryStack stack, long pipelineLayout, long linearSampler, PreparedExternal prepared, int cascade) {
 		if (prepared.groups().isEmpty()) {
 			return;
 		}
@@ -536,7 +555,7 @@ final class TerrainDraw {
 		writes.get(1).sType$Default().dstSet(set).dstBinding(2).descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(1)
 			.pImageInfo(VkDescriptorImageInfo.calloc(1, stack).sampler(linearSampler).imageView(lightmapView).imageLayout(VK_IMAGE_LAYOUT_GENERAL));
 		writes.get(2).sType$Default().dstSet(set).dstBinding(3).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(1)
-			.pBufferInfo(VkDescriptorBufferInfo.calloc(1, stack).buffer(this.uniformBuffer).offset(0).range(UNIFORM_SIZE));
+			.pBufferInfo(VkDescriptorBufferInfo.calloc(1, stack).buffer(this.uniformBuffer).offset(uniformOffset(cascade)).range(UNIFORM_SIZE));
 		vkUpdateDescriptorSets(this.vk, writes, null);
 		vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout, 2, stack.longs(set), null);
 
@@ -559,13 +578,13 @@ final class TerrainDraw {
 					vkCmdBindIndexBuffer(cmd, boundIndex, 0L, VK_INDEX_TYPE_UINT32);
 				}
 			}
-			vkCmdBindVertexBuffers(cmd, 0, stack.longs(group.vertexBuffer(), prepared.buffer()), stack.longs(0L, 0L));
+			vkCmdBindVertexBuffers(cmd, 0, stack.longs(group.vertexBuffer(), prepared.buffer()), stack.longs(0L, prepared.base()));
 			long offset = prepared.commandOffset() + (long) group.firstCommand() * DRAW_COMMAND_STRIDE;
 			if (indirect) {
 				int remaining = group.count();
 				while (remaining > 0) {
 					int count = Math.min(remaining, maxDrawCount);
-					vkCmdDrawIndexedIndirect(cmd, prepared.buffer(), offset, count, DRAW_COMMAND_STRIDE);
+					vkCmdDrawIndexedIndirect(cmd, prepared.buffer(), prepared.base() + offset, count, DRAW_COMMAND_STRIDE);
 					remaining -= count;
 					offset += (long) count * DRAW_COMMAND_STRIDE;
 				}
@@ -614,7 +633,7 @@ final class TerrainDraw {
 		long infoBytes = (long) sections.infos.size() * 4;
 		long commandOffset = (infoBytes + 15) & ~15L;
 		long total = commandOffset + (long) sections.commands.size() * 4;
-		HostRing.Slot slot = this.shadowBuffers.acquire(total);
+		HostRing.Slot slot = this.shadowBuffers.acquire(total, frame.frameIndex);
 		ByteBuffer data = slot.data();
 		for (int i = 0; i < sections.infos.size(); i++) {
 			data.putInt(i * 4, sections.infos.getInt(i));
@@ -627,15 +646,15 @@ final class TerrainDraw {
 		List<DrawGroup> groups = new ArrayList<>(sections.groups.size());
 		for (ShadowSections.Group g : sections.groups) {
 			groups.add(new DrawGroup(g.layer(), g.vertexBuffer().slice(), g.indexBuffer(), 0L, g.indexType(), slot.buffer(),
-				commandOffset + (long) g.firstCommand() * DRAW_COMMAND_STRIDE, g.count()));
+				slot.offset() + commandOffset + (long) g.firstCommand() * DRAW_COMMAND_STRIDE, g.count()));
 		}
-		return new PreparedShadow(slot.buffer(), 0L, groups);
+		return new PreparedShadow(slot.buffer(), slot.offset(), groups);
 	}
 
 	record PreparedShadow(long instanceBuffer, long instanceOffset, List<DrawGroup> groups) {}
 
 	/** Shadow pass: draws what {@link #prepareShadow} collected, inside the already begun render pass. */
-	void drawShadow(VkCommandBuffer cmd, MemoryStack stack, long pipelineLayout, long linearSampler, PreparedShadow prepared) {
+	void drawShadow(VkCommandBuffer cmd, MemoryStack stack, long pipelineLayout, long linearSampler, PreparedShadow prepared, int cascade) {
 		if (prepared.groups().isEmpty()) {
 			return;
 		}
@@ -651,11 +670,11 @@ final class TerrainDraw {
 			atlasSampler = linearSampler;
 		}
 		drawGroups(cmd, stack, pipelineLayout, atlasView, atlasSampler, linearSampler, prepared.instanceBuffer(), prepared.instanceOffset(),
-			prepared.groups());
+			prepared.groups(), cascade);
 	}
 
 	private void drawGroups(VkCommandBuffer cmd, MemoryStack stack, long pipelineLayout, long atlasView, long atlasSampler, long lightmapSampler,
-		long instanceBuffer, long instanceOffset, List<DrawGroup> groups) {
+		long instanceBuffer, long instanceOffset, List<DrawGroup> groups, int cascade) {
 		if (groups.isEmpty()) {
 			return;
 		}
@@ -678,7 +697,7 @@ final class TerrainDraw {
 			long set = allocateSet(stack, pool);
 			long texelView = createTexelView(stack, group.vertexBuffer());
 			encoder.queueForDestroy(() -> vkDestroyBufferView(this.vk, texelView, null));
-			writeSet(stack, set, texelView, atlasView, atlasSampler, lightmapView, lightmapSampler);
+			writeSet(stack, set, texelView, atlasView, atlasSampler, lightmapView, lightmapSampler, uniformOffset(cascade));
 			vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout, 2, stack.longs(set), null);
 
 			if (group.indexBuffer() != null) {
@@ -731,7 +750,8 @@ final class TerrainDraw {
 		return out.get(0);
 	}
 
-	private void writeSet(MemoryStack stack, long set, long texelView, long atlasView, long atlasSampler, long lightmapView, long lightmapSampler) {
+	private void writeSet(MemoryStack stack, long set, long texelView, long atlasView, long atlasSampler, long lightmapView, long lightmapSampler,
+		long uniformOffset) {
 		VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(4, stack);
 		writes.get(0).sType$Default().dstSet(set).dstBinding(0).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER).descriptorCount(1)
 			.pTexelBufferView(stack.longs(texelView));
@@ -740,7 +760,7 @@ final class TerrainDraw {
 		writes.get(2).sType$Default().dstSet(set).dstBinding(2).descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(1)
 			.pImageInfo(VkDescriptorImageInfo.calloc(1, stack).sampler(lightmapSampler).imageView(lightmapView).imageLayout(VK_IMAGE_LAYOUT_GENERAL));
 		writes.get(3).sType$Default().dstSet(set).dstBinding(3).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(1)
-			.pBufferInfo(VkDescriptorBufferInfo.calloc(1, stack).buffer(this.uniformBuffer).offset(0).range(UNIFORM_SIZE));
+			.pBufferInfo(VkDescriptorBufferInfo.calloc(1, stack).buffer(this.uniformBuffer).offset(uniformOffset).range(UNIFORM_SIZE));
 		vkUpdateDescriptorSets(this.vk, writes, null);
 	}
 }

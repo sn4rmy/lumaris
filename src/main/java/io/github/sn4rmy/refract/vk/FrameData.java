@@ -7,7 +7,8 @@ import org.joml.Vector4f;
 
 /** Contents of the RefractFrame uniform block (std140, see docs/FORMAT.md §7). */
 public final class FrameData {
-	public static final int SIZE = 10 * 64 + 14 * 16 + 8 * 4 + 16;
+	public static final int MAX_CASCADES = 4;
+	public static final int SIZE = 10 * 64 + 14 * 16 + 8 * 4 + 16 + MAX_CASCADES * 64 + 3 * 16;
 
 	public final Matrix4f view = new Matrix4f();
 	public final Matrix4f projection = new Matrix4f();
@@ -54,10 +55,21 @@ public final class FrameData {
 	public final Matrix4f handProjection = new Matrix4f();
 	/** x: distance at which the game's sky is fully fogged, y: distance at which clouds have faded out (blocks). */
 	public final Vector4f fogEnd = new Vector4f();
+	/** Per cascade: camera-relative position to that cascade's shadow clip space. Cascade 0 is shadowProjection * shadowView. */
+	public final Matrix4f[] shadowCascadeViewProjection = {new Matrix4f(), new Matrix4f(), new Matrix4f(), new Matrix4f()};
+	/** Per cascade: half the side of the square it covers, in blocks (0 for cascades the pack does not have). */
+	public final float[] shadowCascadeSize = new float[MAX_CASCADES];
+	/** Per cascade: the distance from the camera where it ends (view depth for the "view" fit, radius for "camera"). */
+	public final float[] shadowCascadeSplit = new float[MAX_CASCADES];
+	/** 1 for a pack without cascades, 0 without a shadow pass. */
+	public int shadowCascadeCount;
 
 	// not part of the uniform block
 	/** The projection the game draws the world with this frame (jitter included). */
 	public final Matrix4f drawProjection = new Matrix4f();
+	/** Per cascade: the view and projection the shadow programs draw it with (their product is shadowCascadeViewProjection). */
+	public final Matrix4f[] shadowCascadeView = {new Matrix4f(), new Matrix4f(), new Matrix4f(), new Matrix4f()};
+	public final Matrix4f[] shadowCascadeProjection = {new Matrix4f(), new Matrix4f(), new Matrix4f(), new Matrix4f()};
 	public double cameraX;
 	public double cameraY;
 	public double cameraZ;
@@ -128,5 +140,17 @@ public final class FrameData {
 		this.scratch.set(this.handProjection).invert().get(o, buffer);
 		o += 64;
 		this.fogEnd.get(o, buffer);
+		o += 16;
+		for (Matrix4f m : this.shadowCascadeViewProjection) {
+			m.get(o, buffer);
+			o += 64;
+		}
+		for (int i = 0; i < MAX_CASCADES; i++) {
+			buffer.putFloat(o + i * 4, this.shadowCascadeSize[i]);
+			buffer.putFloat(o + 16 + i * 4, this.shadowCascadeSplit[i]);
+		}
+		o += 32;
+		buffer.putInt(o, this.shadowCascadeCount);
+		buffer.putInt(o + 4, 0).putInt(o + 8, 0).putInt(o + 12, 0);
 	}
 }

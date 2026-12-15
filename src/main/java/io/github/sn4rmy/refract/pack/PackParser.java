@@ -27,6 +27,8 @@ public final class PackParser {
 	public static final double MAX_SHADOW_DISTANCE = 1024.0;
 	public static final double DEFAULT_SHADOW_LIGHT_STEP = 0.5;
 	public static final double MAX_SHADOW_LIGHT_STEP = 10.0;
+	public static final int MAX_SHADOW_CASCADES = 4;
+	public static final double DEFAULT_CASCADE_SPLIT = 0.75;
 
 	private static final Pattern NAME = Pattern.compile("[a-z][a-z0-9_]*");
 	private static final Pattern BLOCK_ID = Pattern.compile("[a-z0-9_.-]+:[a-z0-9_./-]+");
@@ -402,7 +404,8 @@ public final class PackParser {
 				vertex = shaderPath(required(o, "vertex"), source);
 				fragment = shaderPath(required(o, "fragment"), source);
 			} else if (type == PassType.SHADOW) {
-				allowFields(o, "name", "type", "vertex", "fragment", "entities", "inputs", "outputs", "resolution", "distance", "light_step");
+				allowFields(o, "name", "type", "vertex", "fragment", "entities", "inputs", "outputs", "resolution", "distance", "light_step",
+					"cascades", "cascade_fit", "cascade_distances", "cascade_split");
 				if (shadowSeen) {
 					throw err(typeValue, "pass '" + name + "': only one shadow pass is allowed");
 				}
@@ -410,10 +413,34 @@ public final class PackParser {
 				vertex = shaderPath(required(o, "vertex"), source);
 				fragment = shaderPath(required(o, "fragment"), source);
 				entities = program(o.fields().get("entities"), "entities", source);
+				Json.Value cascadesValue = o.fields().get("cascades");
+				if (cascadesValue == null) {
+					for (String field : List.of("cascade_fit", "cascade_distances", "cascade_split")) {
+						if (o.fields().containsKey(field)) {
+							throw err(o.fields().get(field), "pass '" + name + "': '" + field + "' needs 'cascades'");
+						}
+					}
+				}
+				List<PackDefinition.Setting> cascadeDistances = new ArrayList<>();
+				if (o.fields().containsKey("cascade_distances")) {
+					Json.Arr list = array(o.fields().get("cascade_distances"), "cascade_distances");
+					if (list.items().isEmpty() || list.items().size() > MAX_SHADOW_CASCADES - 1) {
+						throw err(list, "pass '" + name + "': 'cascade_distances' needs 1 to " + (MAX_SHADOW_CASCADES - 1)
+							+ " entries (where each cascade but the last ends; the last one ends at 'distance')");
+					}
+					for (Json.Value v : list.items()) {
+						cascadeDistances.add(setting(v, "cascade_distances", 0.0, 1.0, MAX_SHADOW_DISTANCE, false, options));
+					}
+				}
 				shadow = new PackDefinition.ShadowSettings(
 					setting(o.fields().get("resolution"), "resolution", DEFAULT_SHADOW_RESOLUTION, MIN_SHADOW_RESOLUTION, MAX_SHADOW_RESOLUTION, true, options),
 					setting(o.fields().get("distance"), "distance", DEFAULT_SHADOW_DISTANCE, MIN_SHADOW_DISTANCE, MAX_SHADOW_DISTANCE, false, options),
-					setting(o.fields().get("light_step"), "light_step", DEFAULT_SHADOW_LIGHT_STEP, 0.0, MAX_SHADOW_LIGHT_STEP, false, options)
+					setting(o.fields().get("light_step"), "light_step", DEFAULT_SHADOW_LIGHT_STEP, 0.0, MAX_SHADOW_LIGHT_STEP, false, options),
+					cascadesValue != null ? setting(cascadesValue, "cascades", 1, 1, MAX_SHADOW_CASCADES, true, options) : null,
+					choice(o.fields().get("cascade_fit"), "cascade_fit", PackDefinition.CASCADE_FIT_VIEW,
+						List.of(PackDefinition.CASCADE_FIT_VIEW, PackDefinition.CASCADE_FIT_CAMERA), options),
+					List.copyOf(cascadeDistances),
+					setting(o.fields().get("cascade_split"), "cascade_split", DEFAULT_CASCADE_SPLIT, 0.0, 1.0, false, options)
 				);
 			} else {
 				allowFields(o, "name", "type", "compute", "inputs", "outputs");
@@ -569,6 +596,27 @@ public final class PackParser {
 			throw err(value, "'" + field + "' must be in [" + fmt(min) + ", " + fmt(max) + "], got " + fmt(number));
 		}
 		return new PackDefinition.Setting(number, null);
+	}
+
+	/** One of {@code allowed}, or the id of an enum option whose values are all among them. */
+	private static PackDefinition.Choice choice(Json.@Nullable Value value, String field, String fallback, List<String> allowed, List<Option> options)
+		throws PackError {
+		if (value == null) {
+			return new PackDefinition.Choice(fallback, null);
+		}
+		String word = string(value, field);
+		if (allowed.contains(word)) {
+			return new PackDefinition.Choice(word, null);
+		}
+		for (Option option : options) {
+			if (option.id().equals(word)) {
+				if (option.type() != OptionType.ENUM || !allowed.containsAll(option.values())) {
+					throw err(value, "'" + field + "' names option '" + word + "', which is not an enum option with values among " + String.join(", ", allowed));
+				}
+				return new PackDefinition.Choice(fallback, word);
+			}
+		}
+		throw err(value, "'" + field + "' must be one of " + String.join(", ", allowed) + " or the id of an enum option; got '" + word + "'");
 	}
 
 	private static String fmt(double v) {

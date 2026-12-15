@@ -74,6 +74,10 @@ public final class ShaderCompiler {
 		    mat4  handProjectionMatrix;
 		    mat4  handProjectionMatrixInverse;
 		    vec4  fogEnd;
+		    mat4  shadowCascadeViewProjection[4];
+		    vec4  shadowCascadeSize;
+		    vec4  shadowCascadeSplit;
+		    int   shadowCascadeCount;
 		} frame;
 		#endif
 		""";
@@ -81,6 +85,53 @@ public final class ShaderCompiler {
 	public static final String TERRAIN_HEADER_NAME = "refract_terrain.glsl";
 	public static final String ENTITY_HEADER_NAME = "refract_entity.glsl";
 	public static final String GAME_HEADER_NAME = "refract_game.glsl";
+	public static final String SHADOW_HEADER_NAME = "refract_shadow.glsl";
+
+	/** {@code <refract_shadow.glsl>}: finding a point in the shadow cascades (docs/FORMAT.md §4.4). Sampling stays with the pack. */
+	public static final String SHADOW_HEADER = """
+		#ifndef REFRACT_SHADOW_GLSL
+		#define REFRACT_SHADOW_GLSL
+		#include <refract.glsl>
+
+		// A camera-relative position in a cascade's map: xy the texture coordinates in its layer, z the depth to compare.
+		vec3 shadowCascadeCoord(vec3 relative, int cascade) {
+		    vec4 clip = frame.shadowCascadeViewProjection[cascade] * vec4(relative, 1.0);
+		    return vec3(clip.xy * 0.5 + 0.5, clip.z);
+		}
+
+		// True if the coordinate lies in its map, at least `margin` (texture units) away from the edges.
+		bool shadowCascadeContains(vec3 coord, float margin) {
+		    return all(greaterThan(coord.xy, vec2(margin))) && all(lessThan(coord.xy, vec2(1.0 - margin))) && coord.z > 0.0 && coord.z < 1.0;
+		}
+
+		// The smallest (sharpest) cascade that contains the position, -1 if none does.
+		int shadowCascadeFor(vec3 relative, float margin) {
+		    for (int i = 0; i < frame.shadowCascadeCount; i++) {
+		        if (shadowCascadeContains(shadowCascadeCoord(relative, i), margin)) {
+		            return i;
+		        }
+		    }
+		    return -1;
+		}
+
+		// 0 inside the cascade, rising to 1 over the last `band` (texture units) before its edge: how much of the next cascade to
+		// mix in so the change of sharpness is a fade, not a seam.
+		float shadowCascadeFade(vec3 coord, float margin, float band) {
+		    vec2 inside = min(coord.xy - margin, 1.0 - margin - coord.xy);
+		    return 1.0 - clamp(min(inside.x, inside.y) / band, 0.0, 1.0);
+		}
+
+		// Size of one texel of a cascade, in blocks (for normal offsets and filter radii that match the cascade's sharpness).
+		float shadowCascadeTexel(int cascade) {
+		    return 2.0 * frame.shadowCascadeSize[cascade] * frame.shadowMapSize.z;
+		}
+
+		// Depth units per block along the light in a cascade's map (for a depth bias given in blocks).
+		float shadowCascadeDepthPerBlock(int cascade) {
+		    return 1.0 / (2.0 * frame.shadowCascadeSize[cascade] + REFRACT_TOWARDS_LIGHT);
+		}
+		#endif
+		""".replace("REFRACT_TOWARDS_LIGHT", Float.toString(io.github.sn4rmy.refract.shadow.ShadowFrustum.TOWARDS_LIGHT));
 
 	/**
 	 * {@code <refract_game.glsl>}: the game's sky, particle, weather and cloud draws (docs/FORMAT.md §6.4). Vertex attributes a draw's
@@ -223,6 +274,7 @@ public final class ShaderCompiler {
 		    mat4  modelView;            // camera rotation; shadow pass: shadow view
 		    ivec4 cameraBlockPosition;  // xyz: floor(camera position); w: 1 when entityClipPosition uses the draw's own model-view
 		    vec4  cameraOffset;         // xyz: cameraBlockPosition - camera position
+		    ivec4 shadowCascade;        // x: the cascade being drawn in the shadow pass, 0 elsewhere
 		} entityPass;
 		layout(set = 2, binding = 4, std140) uniform RefractEntityDraw {
 		    mat4 modelView;             // the game's model-view of this draw: the camera rotation, with a small depth offset for decals
@@ -351,6 +403,7 @@ public final class ShaderCompiler {
 			    mat4  modelView;            // the game's terrain model-view (camera rotation)
 			    ivec4 cameraBlockPosition;  // xyz: floor(camera position)
 			    vec4  cameraOffset;         // xyz: cameraBlockPosition - camera position
+			    ivec4 shadowCascade;        // x: the cascade being drawn in the shadow pass, 0 elsewhere
 			} terrain;
 
 			struct TerrainVertex {
@@ -485,6 +538,9 @@ public final class ShaderCompiler {
 				} else if (requested.equals(ENTITY_HEADER_NAME)) {
 					resolvedName = "<" + ENTITY_HEADER_NAME + ">";
 					content = ENTITY_HEADER;
+				} else if (requested.equals(SHADOW_HEADER_NAME)) {
+					resolvedName = "<" + SHADOW_HEADER_NAME + ">";
+					content = SHADOW_HEADER;
 				} else if (requested.equals(GAME_HEADER_NAME)) {
 					resolvedName = "<" + GAME_HEADER_NAME + ">";
 					content = GAME_HEADER;

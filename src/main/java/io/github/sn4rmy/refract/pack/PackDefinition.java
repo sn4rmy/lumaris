@@ -126,11 +126,24 @@ public record PackDefinition(
 	/** A number in pack.json that may instead name an int or float option, whose configured value is then used. */
 	public record Setting(double value, @Nullable String option) {}
 
+	/** A word in pack.json that may instead name an enum option, whose configured value is then used. */
+	public record Choice(String value, @Nullable String option) {}
+
+	/** How cascades are placed: around the camera's view (default) or as nested squares around the camera. */
+	public static final String CASCADE_FIT_VIEW = "view";
+	public static final String CASCADE_FIT_CAMERA = "camera";
+
 	/**
 	 * Shadow pass settings: map size in texels, how far from the camera (in blocks) shadows reach, and the step (in degrees) in which
-	 * the light direction moves.
+	 * the light direction moves. {@code cascades} is null when the pass has no {@code cascades} field: then shadow_depth is a plain
+	 * 2D image, otherwise a 2D array with one layer per cascade (docs/FORMAT.md §4.4).
 	 */
-	public record ShadowSettings(Setting resolution, Setting distance, Setting lightStep) {}
+	public record ShadowSettings(Setting resolution, Setting distance, Setting lightStep, @Nullable Setting cascades, Choice cascadeFit,
+		List<Setting> cascadeDistances, Setting cascadeSplit) {
+		public boolean layered() {
+			return this.cascades != null;
+		}
+	}
 
 	public record Pass(
 		String name,

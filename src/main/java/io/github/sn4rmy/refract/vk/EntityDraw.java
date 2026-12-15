@@ -232,6 +232,12 @@ final class EntityDraw {
 	 */
 	void draw(VkCommandBuffer cmd, MemoryStack stack, List<EntityCapture.Draw> draws, long frameSet, long inputSet, long passUniform, int passUniformSize,
 		long linearSampler, long nearestSampler) {
+		draw(cmd, stack, draws, frameSet, inputSet, passUniform, 0L, passUniformSize, linearSampler, nearestSampler);
+	}
+
+	/** {@code passUniformOffset}: where the pass's RefractTerrain starts in {@code passUniform} (the shadow pass has one per cascade). */
+	void draw(VkCommandBuffer cmd, MemoryStack stack, List<EntityCapture.Draw> draws, long frameSet, long inputSet, long passUniform, long passUniformOffset,
+		int passUniformSize, long linearSampler, long nearestSampler) {
 		if (draws.isEmpty()) {
 			return;
 		}
@@ -263,7 +269,7 @@ final class EntityDraw {
 				image(frame, writes.get(1), set, 1, draw.overlayView(), draw.overlaySampler() != 0L ? draw.overlaySampler() : nearestSampler);
 				image(frame, writes.get(2), set, 2, draw.lightmapView(), draw.lightmapSampler() != 0L ? draw.lightmapSampler() : linearSampler);
 				writes.get(3).sType$Default().dstSet(set).dstBinding(3).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(1)
-					.pBufferInfo(VkDescriptorBufferInfo.calloc(1, frame).buffer(passUniform).offset(0).range(passUniformSize));
+					.pBufferInfo(VkDescriptorBufferInfo.calloc(1, frame).buffer(passUniform).offset(passUniformOffset).range(passUniformSize));
 				writes.get(4).sType$Default().dstSet(set).dstBinding(4).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(1)
 					.pBufferInfo(VkDescriptorBufferInfo.calloc(1, frame).buffer(draw.transformsBuffer()).offset(draw.transformsOffset()).range(draw.transformsSize()));
 				vkUpdateDescriptorSets(this.vk, writes, null);

@@ -14,8 +14,9 @@ import static org.lwjgl.util.vma.Vma.*;
 import static org.lwjgl.vulkan.VK10.*;
 
 /**
- * Host-written buffers for data the CPU builds every frame (draw commands, instance data). One per frame slot: the game keeps at
- * most two submissions in flight, so a slot is reused only after the GPU is done with it.
+ * Host-written buffers for data the CPU builds every frame (draw commands, instance data). One buffer per frame slot, shared by all
+ * {@link #acquire}s of that frame (each gets its own range): the game keeps at most two submissions in flight, so a slot is reused
+ * only after the GPU is done with it.
  */
 final class HostRing {
 	private static final int SLOTS = 3;
@@ -26,20 +27,30 @@ final class HostRing {
 	private final long[] allocations = new long[SLOTS];
 	private final long[] mapped = new long[SLOTS];
 	private final long[] sizes = new long[SLOTS];
-	private int next;
+	private int slot = -1;
+	private long frame = Long.MIN_VALUE;
+	/** Bytes of the current slot handed out this frame. */
+	private long used;
 
 	HostRing(VulkanDevice device, int usage) {
 		this.device = device;
 		this.usage = usage;
 	}
 
-	record Slot(long buffer, long allocation, ByteBuffer data) {}
+	/** {@code data} covers exactly the acquired range, which starts at {@code offset} in {@code buffer}. */
+	record Slot(long buffer, long allocation, long offset, ByteBuffer data) {}
 
-	/** The next slot, at least {@code size} bytes. Write it, then {@link #flush}. */
-	Slot acquire(long size) {
-		int slot = this.next;
-		this.next = (this.next + 1) % SLOTS;
-		if (this.sizes[slot] < size) {
+	/** A range of at least {@code size} bytes for this frame ({@code frame}: any number that changes every frame). Write it, then {@link #flush}. */
+	Slot acquire(long size, long frame) {
+		if (frame != this.frame) {
+			this.frame = frame;
+			this.slot = (this.slot + 1) % SLOTS;
+			this.used = 0L;
+		}
+		int slot = this.slot;
+		long offset = (this.used + 255L) & ~255L;
+		if (this.sizes[slot] < offset + size) {
+			// a new, larger buffer; the old one stays alive until the GPU is done with this frame, which may still read earlier ranges
 			if (this.buffers[slot] != 0L) {
 				long buffer = this.buffers[slot];
 				long allocation = this.allocations[slot];
@@ -47,13 +58,15 @@ final class HostRing {
 				this.buffers[slot] = 0L;
 				this.sizes[slot] = 0L;
 			}
-			create(slot, Math.max(64 * 1024, Long.highestOneBit(size - 1) << 1));
+			create(slot, Math.max(64 * 1024, Long.highestOneBit(offset + size - 1) << 1));
+			offset = 0L;
 		}
-		return new Slot(this.buffers[slot], this.allocations[slot], MemoryUtil.memByteBuffer(this.mapped[slot], (int) this.sizes[slot]));
+		this.used = offset + size;
+		return new Slot(this.buffers[slot], this.allocations[slot], offset, MemoryUtil.memByteBuffer(this.mapped[slot] + offset, (int) size));
 	}
 
 	void flush(Slot slot, long size) {
-		vmaFlushAllocation(this.device.vma(), slot.allocation(), 0, size);
+		vmaFlushAllocation(this.device.vma(), slot.allocation(), slot.offset(), size);
 	}
 
 	private void create(int slot, long size) {
