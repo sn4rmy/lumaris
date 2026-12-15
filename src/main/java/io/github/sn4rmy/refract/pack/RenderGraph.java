@@ -7,8 +7,10 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -20,7 +22,7 @@ import org.jspecify.annotations.Nullable;
  * time the one listed first in pack.json runs first, so a pack listed in a valid order keeps that order.
  */
 public final class RenderGraph {
-	public record Result(List<Pass> schedule, List<Pass> unused) {}
+	public record Result(List<Pass> schedule, List<Pass> unused, Set<String> worldSlot) {}
 
 	private RenderGraph() {
 	}
@@ -50,8 +52,8 @@ public final class RenderGraph {
 		for (Pass pass : passes) {
 			for (Input input : pass.inputs()) {
 				String base = input.baseName();
-				if (base.equals(PackDefinition.SHADOW_DEPTH) && !writer.containsKey(base)) {
-					throw new PackError(PackParser.PACK_JSON, pass.line(), "pass '" + pass.name() + "' reads shadow_depth, but the pack has no shadow pass");
+				if ((base.equals(PackDefinition.SHADOW_DEPTH) || base.equals(PackDefinition.SHADOW_DEPTH_OPAQUE)) && !writer.containsKey(base)) {
+					throw new PackError(PackParser.PACK_JSON, pass.line(), "pass '" + pass.name() + "' reads " + base + ", but no shadow pass lists it in its outputs");
 				}
 				if (base.equals(PackDefinition.TRANSLUCENT_DEPTH) && !writer.containsKey(base)) {
 					throw new PackError(PackParser.PACK_JSON, pass.line(), "pass '" + pass.name()
@@ -62,20 +64,40 @@ public final class RenderGraph {
 				}
 			}
 		}
-		// terrain and shadow passes run inside the game's frame, before every other pass (the world slot)
-		for (Pass pass : passes) {
-			if (!pass.type().world()) {
-				continue;
-			}
-			for (Input input : pass.inputs()) {
-				Integer w = writer.get(input.baseName());
-				if (!input.isPrevious() && w != null && !passes.get(w).type().world()) {
-					throw new PackError(PackParser.PACK_JSON, pass.line(), "pass '" + pass.name() + "' reads '" + input.resource() + "', which pass '"
-						+ passes.get(w).name() + "' writes after the game's frame; terrain and shadow passes run before it (read 'prev:"
-						+ input.baseName() + "' for last frame's result)");
-				}
+		// the world slot, inside the game's frame before its main pass: terrain, shadow and sky passes, and every pass whose results they
+		// read this frame (a compute pass over the shadow targets, for example)
+		Set<Integer> world = new HashSet<>();
+		Deque<Integer> pending = new ArrayDeque<>();
+		for (int i = 0; i < passes.size(); i++) {
+			if (passes.get(i).type().world()) {
+				world.add(i);
+				pending.add(i);
 			}
 		}
+		while (!pending.isEmpty()) {
+			Pass reader = passes.get(pending.pop());
+			for (Input input : reader.inputs()) {
+				Integer w = input.isPrevious() ? null : writer.get(input.baseName());
+				if (w == null || world.contains(w)) {
+					continue;
+				}
+				Pass early = passes.get(w);
+				for (Input own : early.inputs()) {
+					if (!own.isPrevious() && PackDefinition.isFrameResource(own.baseName())) {
+						throw new PackError(PackParser.PACK_JSON, early.line(), "pass '" + early.name() + "' reads " + own.baseName() + ", but pass '"
+							+ reader.name() + "' reads its result before the game draws the frame (read 'prev:" + input.baseName()
+							+ "' there for last frame's result)");
+					}
+				}
+				if (early.outputs().contains(PackDefinition.SCENE_COLOR)) {
+					throw new PackError(PackParser.PACK_JSON, reader.line(), "pass '" + reader.name() + "' reads '" + input.resource()
+						+ "', which pass '" + early.name() + "' writes together with scene_color after the game's frame");
+				}
+				world.add(w);
+				pending.add(w);
+			}
+		}
+
 		if (finalResource != null && !writer.containsKey(finalResource)) {
 			throw new PackError(PackParser.PACK_JSON, passes.getFirst().line(), "'final' names '" + finalResource + "', but no pass writes it");
 		}
@@ -167,7 +189,11 @@ public final class RenderGraph {
 				unused.add(passes.get(i));
 			}
 		}
-		return new Result(List.copyOf(schedule), List.copyOf(unused));
+		Set<String> worldSlot = new HashSet<>();
+		for (int i : world) {
+			worldSlot.add(passes.get(i).name());
+		}
+		return new Result(List.copyOf(schedule), List.copyOf(unused), Set.copyOf(worldSlot));
 	}
 
 	private static boolean isBuiltIn(String name) {

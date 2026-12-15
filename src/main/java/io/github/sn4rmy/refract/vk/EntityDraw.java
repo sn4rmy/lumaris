@@ -192,7 +192,7 @@ final class EntityDraw {
 				.depthCompareOp(this.shadow ? VK_COMPARE_OP_LESS_OR_EQUAL : VK_COMPARE_OP_GREATER_OR_EQUAL);
 			VkPipelineMultisampleStateCreateInfo multisample = VkPipelineMultisampleStateCreateInfo.calloc(stack).sType$Default()
 				.rasterizationSamples(VK_SAMPLE_COUNT_1_BIT);
-			int count = this.shadow ? 0 : TerrainDraw.colorOutputs(pass).size();
+			int count = TerrainDraw.colorOutputs(pass).size();
 			VkPipelineColorBlendAttachmentState.Buffer blendAttachments = VkPipelineColorBlendAttachmentState.calloc(Math.max(1, count), stack);
 			for (int i = 0; i < count; i++) {
 				TerrainDraw.blendState(blendAttachments.get(i), this.mode.blended());

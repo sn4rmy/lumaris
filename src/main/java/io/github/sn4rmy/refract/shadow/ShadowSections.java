@@ -31,6 +31,8 @@ public final class ShadowSections {
 	/** VkDrawIndexedIndirectCommand. */
 	public static final int COMMAND_INTS = 5;
 	public static final ChunkSectionLayer[] LAYERS = {ChunkSectionLayer.SOLID, ChunkSectionLayer.CUTOUT};
+	/** With the translucent layer: for a shadow pass with a translucent program. Group.layer indexes the array that was collected. */
+	public static final ChunkSectionLayer[] LAYERS_TRANSLUCENT = {ChunkSectionLayer.SOLID, ChunkSectionLayer.CUTOUT, ChunkSectionLayer.TRANSLUCENT};
 
 	/** Draws that share buffers; their commands are {@code commands[firstCommand .. firstCommand + count)}. */
 	public record Group(int layer, GpuBuffer vertexBuffer, @Nullable GpuBuffer indexBuffer, @Nullable IndexType indexType, int firstCommand, int count) {}
@@ -50,7 +52,7 @@ public final class ShadowSections {
 	 * Collects the sections whose bounds intersect {@code shadowViewProjection} (camera-relative positions to clip space).
 	 * Returns false when the game has no terrain to draw from (no world, or another renderer such as Sodium owns the chunks).
 	 */
-	public boolean collect(Matrix4f shadowViewProjection, double cameraX, double cameraY, double cameraZ) {
+	public boolean collect(Matrix4f shadowViewProjection, double cameraX, double cameraY, double cameraZ, ChunkSectionLayer[] layers) {
 		this.infos.clear();
 		this.commands.clear();
 		this.groups.clear();
@@ -103,7 +105,7 @@ public final class ShadowSections {
 							(float) (origin.getZ() - cameraZ))) {
 							continue;
 						}
-						addSection(dispatcher, mesh, origin, texelSize);
+						addSection(dispatcher, mesh, origin, texelSize, layers);
 					}
 				}
 			}
@@ -121,10 +123,10 @@ public final class ShadowSections {
 		return true;
 	}
 
-	private void addSection(SectionRenderDispatcher dispatcher, SectionMesh mesh, BlockPos origin, int texelSize) {
+	private void addSection(SectionRenderDispatcher dispatcher, SectionMesh mesh, BlockPos origin, int texelSize, ChunkSectionLayer[] layers) {
 		boolean counted = false;
-		for (int l = 0; l < LAYERS.length; l++) {
-			ChunkSectionLayer layer = LAYERS[l];
+		for (int l = 0; l < layers.length; l++) {
+			ChunkSectionLayer layer = layers[l];
 			SectionMesh.SectionDraw draw = mesh.getSectionDraw(layer);
 			if (draw == null) {
 				continue;

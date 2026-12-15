@@ -26,7 +26,8 @@ public record PackDefinition(
 	@Nullable String jitter,
 	List<BlockGroup> blockGroups,
 	List<EntityGroup> entityGroups,
-	Set<String> hide
+	Set<String> hide,
+	Set<String> worldSlot
 ) {
 	/** Game elements a pack can turn off with {@code hide}. */
 	public static final Set<String> HIDEABLE = Set.of("entity_shadows", "clouds", "weather");
@@ -35,6 +36,8 @@ public record PackDefinition(
 	public static final String SCENE_DEPTH = "scene_depth";
 	/** Depth written by the shadow pass (§4.5). Not a declared resource: it exists when the pack has a shadow pass. */
 	public static final String SHADOW_DEPTH = "shadow_depth";
+	/** shadow_depth after the opaque geometry, before the shadow pass's translucent program (§4.4): exists when the shadow pass lists it. */
+	public static final String SHADOW_DEPTH_OPAQUE = "shadow_depth_opaque";
 	/**
 	 * Depth with the translucent geometry: a copy of scene_depth that the translucent pass's draws write into (§4.8). Not a declared
 	 * resource: it exists when the pack has a translucent pass, which lists it as an output to make it readable.
@@ -69,7 +72,8 @@ public record PackDefinition(
 		}
 	}
 
-	public record Resource(String name, TextureFormat format, float scale, boolean clear, boolean history) {}
+	/** {@code shadowSize}: {@code "size": "shadow"}, the shadow map's resolution and layers instead of a scale of the screen. */
+	public record Resource(String name, TextureFormat format, float scale, boolean clear, boolean history, boolean shadowSize) {}
 
 	public enum PassType {
 		FULLSCREEN, COMPUTE, TERRAIN, SHADOW, TRANSLUCENT, SKY;
@@ -139,7 +143,7 @@ public record PackDefinition(
 	 * 2D image, otherwise a 2D array with one layer per cascade (docs/FORMAT.md §4.4).
 	 */
 	public record ShadowSettings(Setting resolution, Setting distance, Setting lightStep, @Nullable Setting cascades, Choice cascadeFit,
-		List<Setting> cascadeDistances, Setting cascadeSplit) {
+		List<Setting> cascadeDistances, Setting cascadeSplit, @Nullable Program translucent, boolean multiply) {
 		public boolean layered() {
 			return this.cascades != null;
 		}
@@ -217,6 +221,23 @@ public record PackDefinition(
 			}
 		}
 		return false;
+	}
+
+	/**
+	 * True if the pass runs in the world slot, before the game's main pass: terrain, shadow and sky passes, and every pass whose results
+	 * one of them reads this frame (shadowcomp-style passes over the shadow targets, for example).
+	 */
+	public boolean inWorldSlot(Pass pass) {
+		return this.worldSlot.contains(pass.name());
+	}
+
+	/** True for shadow_depth, shadow_depth_opaque and resources with {@code "size": "shadow"}. */
+	public boolean shadowSized(String name) {
+		if (name.equals(SHADOW_DEPTH) || name.equals(SHADOW_DEPTH_OPAQUE)) {
+			return true;
+		}
+		Resource r = resource(name);
+		return r != null && r.shadowSize();
 	}
 
 	/** The scheduled pass of a type that occurs at most once (terrain, shadow, translucent), or null. */

@@ -90,7 +90,7 @@ public final class PackParser {
 		Set<String> hide = parseHide(obj.fields().get("hide"));
 		RenderGraph.Result graph = RenderGraph.build(passes, finalResource);
 		return new PackDefinition(source.id(), name, description, List.copyOf(options), List.copyOf(resources), List.copyOf(passes),
-			graph.schedule(), graph.unused(), finalResource, jitter, List.copyOf(blockGroups), List.copyOf(entityGroups), Set.copyOf(hide));
+			graph.schedule(), graph.unused(), finalResource, jitter, List.copyOf(blockGroups), List.copyOf(entityGroups), Set.copyOf(hide), graph.worldSlot());
 	}
 
 	/** Block ids are 16 bits in some vertex formats (Sodium's). */
@@ -295,11 +295,12 @@ public final class PackParser {
 		Set<String> names = new HashSet<>();
 		for (Json.Value item : array(value, "resources").items()) {
 			Json.Obj o = object(item, "resource");
-			allowFields(o, "name", "format", "scale", "clear", "history");
+			allowFields(o, "name", "format", "scale", "size", "clear", "history");
 			Json.Value nameValue = required(o, "name");
 			String name = string(nameValue, "name");
 			checkName(nameValue, name, "resource name");
-			if (PackDefinition.isGameResource(name) || name.equals(PackDefinition.SHADOW_DEPTH) || name.equals(PackDefinition.TRANSLUCENT_DEPTH)) {
+			if (PackDefinition.isGameResource(name) || name.equals(PackDefinition.SHADOW_DEPTH) || name.equals(PackDefinition.SHADOW_DEPTH_OPAQUE)
+				|| name.equals(PackDefinition.TRANSLUCENT_DEPTH)) {
 				throw err(nameValue, "'" + name + "' is a built-in resource and cannot be declared");
 			}
 			if (!names.add(name)) {
@@ -321,7 +322,20 @@ public final class PackParser {
 			}
 			boolean clear = o.fields().containsKey("clear") && bool(o.fields().get("clear"), "clear");
 			boolean history = o.fields().containsKey("history") && bool(o.fields().get("history"), "history");
-			resources.add(new Resource(name, format, scale, clear, history));
+			boolean shadowSize = false;
+			if (o.fields().containsKey("size")) {
+				Json.Value sizeValue = o.fields().get("size");
+				if (!"shadow".equals(string(sizeValue, "size"))) {
+					throw err(sizeValue, "resource '" + name + "': 'size' can only be \"shadow\" (the shadow map's resolution and cascades)");
+				}
+				for (String field : List.of("scale", "history", "clear")) {
+					if (o.fields().containsKey(field)) {
+						throw err(o.fields().get(field), "resource '" + name + "': '" + field + "' does not go with \"size\": \"shadow\"");
+					}
+				}
+				shadowSize = true;
+			}
+			resources.add(new Resource(name, format, scale, clear, history, shadowSize));
 		}
 		return resources;
 	}
@@ -405,7 +419,7 @@ public final class PackParser {
 				fragment = shaderPath(required(o, "fragment"), source);
 			} else if (type == PassType.SHADOW) {
 				allowFields(o, "name", "type", "vertex", "fragment", "entities", "inputs", "outputs", "resolution", "distance", "light_step",
-					"cascades", "cascade_fit", "cascade_distances", "cascade_split");
+					"cascades", "cascade_fit", "cascade_distances", "cascade_split", "translucent");
 				if (shadowSeen) {
 					throw err(typeValue, "pass '" + name + "': only one shadow pass is allowed");
 				}
@@ -413,6 +427,21 @@ public final class PackParser {
 				vertex = shaderPath(required(o, "vertex"), source);
 				fragment = shaderPath(required(o, "fragment"), source);
 				entities = program(o.fields().get("entities"), "entities", source);
+				PackDefinition.Program translucent = null;
+				boolean multiply = false;
+				Json.Value translucentValue = o.fields().get("translucent");
+				if (translucentValue != null && !(translucentValue instanceof Json.Null)) {
+					Json.Obj t = object(translucentValue, "translucent");
+					allowFields(t, "vertex", "fragment", "blend");
+					translucent = new PackDefinition.Program(shaderPath(required(t, "vertex"), source), shaderPath(required(t, "fragment"), source));
+					if (t.fields().containsKey("blend")) {
+						String blend = string(t.fields().get("blend"), "blend");
+						if (!blend.equals("multiply") && !blend.equals("replace")) {
+							throw err(t.fields().get("blend"), "pass '" + name + "': translucent 'blend' must be replace or multiply, got '" + blend + "'");
+						}
+						multiply = blend.equals("multiply");
+					}
+				}
 				Json.Value cascadesValue = o.fields().get("cascades");
 				if (cascadesValue == null) {
 					for (String field : List.of("cascade_fit", "cascade_distances", "cascade_split")) {
@@ -440,7 +469,9 @@ public final class PackParser {
 					choice(o.fields().get("cascade_fit"), "cascade_fit", PackDefinition.CASCADE_FIT_VIEW,
 						List.of(PackDefinition.CASCADE_FIT_VIEW, PackDefinition.CASCADE_FIT_CAMERA), options),
 					List.copyOf(cascadeDistances),
-					setting(o.fields().get("cascade_split"), "cascade_split", DEFAULT_CASCADE_SPLIT, 0.0, 1.0, false, options)
+					setting(o.fields().get("cascade_split"), "cascade_split", DEFAULT_CASCADE_SPLIT, 0.0, 1.0, false, options),
+					translucent,
+					multiply
 				);
 			} else {
 				allowFields(o, "name", "type", "compute", "inputs", "outputs");
@@ -453,8 +484,8 @@ public final class PackParser {
 				for (Json.Value in : array(o.fields().get("inputs"), "inputs").items()) {
 					Input input = parseInput(in);
 					String base = input.baseName();
-					boolean builtIn = PackDefinition.isGameResource(base) || base.equals(PackDefinition.SHADOW_DEPTH)
-						|| base.equals(PackDefinition.TRANSLUCENT_DEPTH);
+					boolean shadowDepth = base.equals(PackDefinition.SHADOW_DEPTH) || base.equals(PackDefinition.SHADOW_DEPTH_OPAQUE);
+					boolean builtIn = PackDefinition.isGameResource(base) || shadowDepth || base.equals(PackDefinition.TRANSLUCENT_DEPTH);
 					if (input.isPrevious()) {
 						Resource r = resourceNames.contains(base) ? find(resources, base) : null;
 						if (r == null) {
@@ -478,10 +509,10 @@ public final class PackParser {
 					if (base.equals(PackDefinition.HAND_DEPTH) || base.equals(PackDefinition.TRANSLUCENT_DEPTH)) {
 						input = new Input(input.resource(), true, false);
 					}
-					if (input.compare() && !input.resource().equals(PackDefinition.SHADOW_DEPTH)) {
-						throw err(in, "pass '" + name + "': \"compare\" is only allowed for shadow_depth");
+					if (input.compare() && !shadowDepth) {
+						throw err(in, "pass '" + name + "': \"compare\" is only allowed for shadow_depth and shadow_depth_opaque");
 					}
-					if (input.resource().equals(PackDefinition.SHADOW_DEPTH) && !input.compare()) {
+					if (shadowDepth && !input.compare()) {
 						// depth is read as is: filtering depth values makes no sense
 						input = new Input(input.resource(), true, false);
 					}
@@ -503,13 +534,17 @@ public final class PackParser {
 					if (type != PassType.TRANSLUCENT) {
 						throw err(out, "pass '" + name + "': only the translucent pass writes translucent_depth");
 					}
-				} else if (type == PassType.SHADOW || outName.equals(PackDefinition.SHADOW_DEPTH)) {
+				} else if (outName.equals(PackDefinition.SHADOW_DEPTH) || outName.equals(PackDefinition.SHADOW_DEPTH_OPAQUE)) {
 					if (type != PassType.SHADOW) {
-						throw err(out, "pass '" + name + "': only a shadow pass writes shadow_depth");
+						throw err(out, "pass '" + name + "': only a shadow pass writes " + outName);
 					}
-					if (!outName.equals(PackDefinition.SHADOW_DEPTH)) {
-						throw err(out, "pass '" + name + "': a shadow pass writes exactly one output, shadow_depth");
-					}
+				} else if (type == PassType.SHADOW && !(resourceNames.contains(outName) && find(resources, outName).shadowSize())) {
+					throw err(out, "pass '" + name + "': a shadow pass writes shadow_depth, shadow_depth_opaque and resources with \"size\": \"shadow\", not '"
+						+ outName + "'");
+				} else if (resourceNames.contains(outName) && find(resources, outName).shadowSize() && type != PassType.SHADOW && type != PassType.COMPUTE
+					&& type != PassType.FULLSCREEN) {
+					throw err(out, "pass '" + name + "': resources with \"size\": \"shadow\" are written by the shadow pass, compute or fullscreen passes, not by "
+						+ typeName + " passes");
 				} else if (outName.equals(PackDefinition.SCENE_COLOR)) {
 					if (type == PassType.COMPUTE) {
 						throw err(out, "pass '" + name + "': compute passes cannot write scene_color (use a resource and 'final')");
@@ -542,6 +577,12 @@ public final class PackParser {
 			if (outputs.isEmpty()) {
 				throw err(outputsValue, "pass '" + name + "': needs at least one output");
 			}
+			if (type == PassType.SHADOW && !outputs.contains(PackDefinition.SHADOW_DEPTH)) {
+				throw err(outputsValue, "pass '" + name + "': a shadow pass writes shadow_depth");
+			}
+			if (type == PassType.SHADOW && outputs.contains(PackDefinition.SHADOW_DEPTH_OPAQUE) && shadow.translucent() == null) {
+				throw err(outputsValue, "pass '" + name + "': shadow_depth_opaque needs a 'translucent' program (without one it equals shadow_depth)");
+			}
 			if (type == PassType.TRANSLUCENT && outputs.equals(List.of(PackDefinition.TRANSLUCENT_DEPTH))) {
 				throw err(outputsValue, "pass '" + name + "': needs at least one output resource besides translucent_depth");
 			}
@@ -556,6 +597,20 @@ public final class PackParser {
 			}
 			passes.add(new Pass(name, type, vertex, fragment, compute, List.copyOf(inputs), List.copyOf(outputs), shadow, entities, hand,
 				Map.copyOf(gamePrograms), o.line()));
+		}
+		// a fullscreen pass draws one layer: with cascades, shadow-sized resources have one per cascade
+		PackDefinition.Pass shadowPass = passes.stream().filter(p -> p.type() == PassType.SHADOW).findFirst().orElse(null);
+		for (PackDefinition.Pass pass : passes) {
+			if (pass.type() != PassType.FULLSCREEN) {
+				continue;
+			}
+			for (String out : pass.outputs()) {
+				Resource r = resourceNames.contains(out) ? find(resources, out) : null;
+				if (r != null && r.shadowSize() && (shadowPass == null || shadowPass.shadow().layered())) {
+					throw new PackError(PACK_JSON, pass.line(), "pass '" + pass.name() + "': '" + out + "' has a layer per shadow cascade; write it from a "
+						+ "compute pass (one z slice per cascade)" + (shadowPass == null ? " (and the pack has no shadow pass)" : ""));
+				}
+			}
 		}
 		if (translucentType != null && !terrainSeen) {
 			throw err(translucentType, "a translucent pass needs a terrain pass: it draws over the world the terrain pass drew");

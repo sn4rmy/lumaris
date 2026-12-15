@@ -129,6 +129,8 @@ public final class SodiumTerrain implements ExternalTerrain {
 				continue;
 			}
 			long buffer = ((VulkanGpuBuffer) resources.getGeometryBuffer()).vkBuffer();
+			// sorted translucent sections index through the region's index buffer, in the order sorted for the camera (fine for shadows)
+			long indexBuffer = resources.getIndexBuffer() != null ? ((VulkanGpuBuffer) resources.getIndexBuffer()).vkBuffer() : 0L;
 			for (int index = 0; index < RenderRegion.REGION_SIZE; index++) {
 				int originX = (region.getChunkX() + LocalSectionIndex.unpackX(index)) << 4;
 				int originY = (region.getChunkY() + LocalSectionIndex.unpackY(index)) << 4;
@@ -137,7 +139,7 @@ public final class SodiumTerrain implements ExternalTerrain {
 					|| !ShadowSections.intersects(shadowViewProjection, (float) (originX - cameraX), (float) (originY - cameraY), (float) (originZ - cameraZ))) {
 					continue;
 				}
-				emit(region, storage, buffer, 0L, index, bx, by, bz, sink);
+				emit(region, storage, buffer, indexBuffer, index, bx, by, bz, sink);
 			}
 		}
 	}

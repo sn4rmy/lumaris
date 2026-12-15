@@ -141,6 +141,8 @@ public final class PackRuntime {
 		long pipelineLayout;
 		long pipeline;
 		long renderPass;
+		/** Shadow pass: the same attachments loaded, for the translucent layer after shadow_depth_opaque was copied. */
+		long loadRenderPass;
 		int[] localSize = {1, 1, 1};
 		// one per frame parity
 		final long[] framebuffer = new long[2];
@@ -260,10 +262,16 @@ public final class PackRuntime {
 							pipeline -> this.staticDestroyers.add(() -> vkDestroyPipeline(this.vk, pipeline, null)));
 					}
 				} else if (pass.type() == PassType.SHADOW) {
-					TerrainDraw draw = new TerrainDraw(device, this.staticDestroyers, TerrainDraw.Mode.SHADOW);
+					TerrainDraw draw = new TerrainDraw(device, this.staticDestroyers, TerrainDraw.Mode.SHADOW, pass.shadow().translucent() != null);
 					this.shadow = draw;
 					objects.pipelineLayout = createPipelineLayout(this.frameSetLayout, objects.inputSetLayout, draw.setLayout);
-					objects.renderPass = draw.renderPass(List.of(), VK_FORMAT_D32_SFLOAT,
+					List<Integer> formats = new ArrayList<>();
+					for (String out : TerrainDraw.colorOutputs(pass)) {
+						formats.add(pack.resource(out).format().vkFormat());
+					}
+					objects.renderPass = draw.renderPass(formats, VK_FORMAT_D32_SFLOAT,
+						rp -> this.staticDestroyers.add(() -> vkDestroyRenderPass(this.vk, rp, null)));
+					objects.loadRenderPass = TerrainDraw.renderPass(this.vk, formats, VK_FORMAT_D32_SFLOAT, false, false,
 						rp -> this.staticDestroyers.add(() -> vkDestroyRenderPass(this.vk, rp, null)));
 					draw.createPipelines(pass, compiler, objects.pipelineLayout, objects.renderPass, this.specData, pack.options().size(),
 						pipeline -> this.staticDestroyers.add(() -> vkDestroyPipeline(this.vk, pipeline, null)));
@@ -344,7 +352,7 @@ public final class PackRuntime {
 	/** True if the pack has passes that run before the game's main pass (terrain, shadow). */
 	public boolean hasWorldSlot() {
 		for (PassObjects p : this.passes) {
-			if (p.def.type().world()) {
+			if (this.pack.inWorldSlot(p.def)) {
 				return true;
 			}
 		}
@@ -774,7 +782,10 @@ public final class PackRuntime {
 			}
 			GpuImage[] pair = new GpuImage[r.history() ? 2 : 1];
 			for (int i = 0; i < pair.length; i++) {
-				GpuImage image = GpuImage.create(this.device, scaled(w, r.scale()), scaled(h, r.scale()), r.format().vkFormat(), usage);
+				GpuImage image = r.shadowSize()
+					? GpuImage.create(this.device, this.shadowResolution, this.shadowResolution, r.format().vkFormat(), usage,
+						this.shadowLayered ? shadowCascades() : 0)
+					: GpuImage.create(this.device, scaled(w, r.scale()), scaled(h, r.scale()), r.format().vkFormat(), usage);
 				pair[i] = image;
 				this.sizedDestroyers.add(() -> image.destroy(this.device));
 			}
@@ -783,10 +794,17 @@ public final class PackRuntime {
 		}
 		if (this.shadow != null) {
 			GpuImage depth = GpuImage.create(this.device, this.shadowResolution, this.shadowResolution, VK_FORMAT_D32_SFLOAT,
-				VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+				VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT
+					| VK_IMAGE_USAGE_TRANSFER_DST_BIT,
 				this.shadowLayered ? shadowCascades() : 0);
 			this.sizedDestroyers.add(() -> depth.destroy(this.device));
 			this.images.put(PackDefinition.SHADOW_DEPTH, new GpuImage[] {depth});
+			if (this.usedResources.contains(PackDefinition.SHADOW_DEPTH_OPAQUE)) {
+				GpuImage opaque = GpuImage.create(this.device, this.shadowResolution, this.shadowResolution, VK_FORMAT_D32_SFLOAT,
+					VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, this.shadowLayered ? shadowCascades() : 0);
+				this.sizedDestroyers.add(() -> opaque.destroy(this.device));
+				this.images.put(PackDefinition.SHADOW_DEPTH_OPAQUE, new GpuImage[] {opaque});
+			}
 		}
 		if (this.translucentObjects != null) {
 			GpuImage depth = GpuImage.create(this.device, w, h, this.depthFormat,
@@ -903,7 +921,8 @@ public final class PackRuntime {
 				boolean terrainPass = pass.type() == PassType.TERRAIN;
 				boolean translucentPass = pass.type() == PassType.TRANSLUCENT;
 				List<String> colors = TerrainDraw.colorOutputs(pass);
-				LongBuffer attachments = stack.mallocLong(colors.size() + (terrainPass || translucentPass ? 1 : 0));
+				boolean shadowPass = pass.type() == PassType.SHADOW;
+				LongBuffer attachments = stack.mallocLong(colors.size() + (terrainPass || translucentPass || shadowPass ? 1 : 0));
 				for (int i = 0; i < colors.size(); i++) {
 					String out = colors.get(i);
 					attachments.put(i, out.equals(PackDefinition.SCENE_COLOR) ? sceneColorView : image(out, parity).view);
@@ -913,12 +932,16 @@ public final class PackRuntime {
 				} else if (translucentPass) {
 					attachments.put(colors.size(), image(PackDefinition.TRANSLUCENT_DEPTH, parity).view);
 				}
-				if (pass.type() == PassType.SHADOW) {
-					// one framebuffer per cascade, each on its own layer of shadow_depth
+				if (shadowPass) {
+					// one framebuffer per cascade, each on its own layer of shadow_depth and the shadow colour targets
 					GpuImage depth = image(PackDefinition.SHADOW_DEPTH, parity);
 					p.layerFramebuffers[parity] = new long[shadowCascades()];
 					for (int c = 0; c < shadowCascades(); c++) {
-						attachments.put(0, depth.layerViews.length > 0 ? depth.layerViews[c] : depth.view);
+						for (int i = 0; i < colors.size(); i++) {
+							GpuImage color = image(colors.get(i), parity);
+							attachments.put(i, color.layerViews.length > 0 ? color.layerViews[c] : color.view);
+						}
+						attachments.put(colors.size(), depth.layerViews.length > 0 ? depth.layerViews[c] : depth.view);
 						p.layerFramebuffers[parity][c] = createFramebuffer(stack, p, attachments);
 					}
 					p.framebuffer[parity] = p.layerFramebuffers[parity][0];
@@ -1029,7 +1052,7 @@ public final class PackRuntime {
 			GpuProfiler.mark(cmd, GpuProfiler.WORLD);
 			resetSyncs();
 			for (PassObjects p : this.passes) {
-				if (p.def.type().world()) {
+				if (this.pack.inWorldSlot(p.def)) {
 					runPass(cmd, stack, p, frame);
 				}
 			}
@@ -1070,7 +1093,7 @@ public final class PackRuntime {
 			GpuProfiler.mark(cmd, GpuProfiler.PACK);
 			resetSyncs();
 			for (PassObjects p : this.passes) {
-				if (!p.def.type().world()) {
+				if (!this.pack.inWorldSlot(p.def)) {
 					runPass(cmd, stack, p, frame);
 				}
 			}
@@ -1102,7 +1125,7 @@ public final class PackRuntime {
 			List<String> world = new ArrayList<>();
 			List<String> post = new ArrayList<>();
 			for (PassObjects p : this.passes) {
-				(p.def.type().world() ? world : post).add(p.def.name());
+				(this.pack.inWorldSlot(p.def) ? world : post).add(p.def.name());
 			}
 			RefractClient.LOGGER.info("Pack '{}': {}pass order {}, {} barriers between passes", this.pack.id(),
 				world.isEmpty() ? "" : "before the game's main pass " + world + ", after the frame ", post, barrierCount);
@@ -1150,9 +1173,11 @@ public final class PackRuntime {
 			}
 			if (compute) {
 				this.barriers.write(syncOf(out, parity), VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
-			} else if (shadowPass) {
+			} else if (shadowPass && out.equals(PackDefinition.SHADOW_DEPTH)) {
 				this.barriers.write(syncOf(out, parity), VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
 					VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
+			} else if (shadowPass && out.equals(PackDefinition.SHADOW_DEPTH_OPAQUE)) {
+				this.barriers.write(syncOf(out, parity), VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
 			} else {
 				this.barriers.write(syncOf(out, parity), VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
 					VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
@@ -1195,7 +1220,9 @@ public final class PackRuntime {
 				stack.longs(this.frameSet, p.inputSet[parity], p.outputSet[parity]), null);
 			int gx = (p.width + p.localSize[0] - 1) / p.localSize[0];
 			int gy = (p.height + p.localSize[1] - 1) / p.localSize[1];
-			vkCmdDispatch(cmd, gx, gy, 1);
+			GpuImage first = this.images.get(p.def.outputs().getFirst())[0];
+			// layered outputs (shadow-sized resources with cascades): one z slice of invocations per layer
+			vkCmdDispatch(cmd, gx, gy, Math.max(1, first.layers));
 			return;
 		}
 		if (p.def.type() == PassType.SHADOW) {
@@ -1314,32 +1341,88 @@ public final class PackRuntime {
 				preparedShadow[c] = shadow.prepareShadow(viewProjection, frame);
 			}
 		}
-		VkClearValue.Buffer clear = VkClearValue.calloc(1, stack);
-		clear.get(0).depthStencil().depth(1.0F);
+		int colorCount = TerrainDraw.colorOutputs(p.def).size();
+		// colour targets start white ("no tint"), depth at the far plane
+		VkClearValue.Buffer clear = VkClearValue.calloc(colorCount + 1, stack);
+		for (int i = 0; i < colorCount; i++) {
+			clear.get(i).color().float32(0, 1.0F).float32(1, 1.0F).float32(2, 1.0F).float32(3, 1.0F);
+		}
+		clear.get(colorCount).depthStencil().depth(1.0F);
 		VkViewport.Buffer viewport = VkViewport.calloc(1, stack).x(0).y(0).width(p.width).height(p.height).minDepth(0).maxDepth(1);
 		VkRect2D.Buffer scissor = VkRect2D.calloc(1, stack);
 		scissor.get(0).extent().set(p.width, p.height);
+		boolean translucent = shadow.hasTranslucentLayer();
+		GpuImage depth = image(PackDefinition.SHADOW_DEPTH, parity);
+		GpuImage opaque = this.images.containsKey(PackDefinition.SHADOW_DEPTH_OPAQUE) ? image(PackDefinition.SHADOW_DEPTH_OPAQUE, parity) : null;
 		for (int c = 0; c < cascades; c++) {
-			VkRenderPassBeginInfo begin = VkRenderPassBeginInfo.calloc(stack).sType$Default()
-				.renderPass(p.renderPass)
-				.framebuffer(p.layerFramebuffers[parity][c])
-				.pClearValues(clear);
-			begin.renderArea().extent().set(p.width, p.height);
-			vkCmdBeginRenderPass(cmd, begin, VK_SUBPASS_CONTENTS_INLINE);
-			vkCmdSetViewport(cmd, 0, viewport);
-			vkCmdSetScissor(cmd, 0, scissor);
-			vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p.pipelineLayout, 0, stack.longs(this.frameSet, p.inputSet[parity]), null);
-			if (preparedExternal[c] != null) {
-				shadow.drawExternal(cmd, stack, p.pipelineLayout, this.samplerLinear, preparedExternal[c], c);
-			} else if (preparedShadow[c] != null) {
-				shadow.drawShadow(cmd, stack, p.pipelineLayout, this.samplerLinear, preparedShadow[c], c);
-			}
+			beginShadowPass(cmd, stack, p, p.renderPass, p.layerFramebuffers[parity][c], clear, viewport, scissor, parity);
+			drawShadowPhase(cmd, stack, p, shadow, preparedShadow[c], preparedExternal[c], c, translucent ? TerrainDraw.Phase.OPAQUE : TerrainDraw.Phase.ALL);
 			if (this.shadowEntities != null) {
 				this.shadowEntities.draw(cmd, stack, this.entityDraws, this.frameSet, p.inputSet[parity], shadow.uniformBuffer, TerrainDraw.uniformOffset(c),
 					TerrainDraw.UNIFORM_SIZE, this.samplerLinear, this.samplerNearest);
 			}
 			vkCmdEndRenderPass(cmd);
+			if (!translucent) {
+				continue;
+			}
+			if (opaque != null) {
+				copyShadowLayer(cmd, stack, depth, opaque, c);
+			}
+			// the second render pass loads what the first one wrote into the same layer
+			VkMemoryBarrier.Buffer between = VkMemoryBarrier.calloc(1, stack).sType$Default()
+				.srcAccessMask(VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT)
+				.dstAccessMask(VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT
+					| VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
+			vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
+				VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
+				0, between, null, null);
+			beginShadowPass(cmd, stack, p, p.loadRenderPass, p.layerFramebuffers[parity][c], null, viewport, scissor, parity);
+			drawShadowPhase(cmd, stack, p, shadow, preparedShadow[c], preparedExternal[c], c, TerrainDraw.Phase.TRANSLUCENT);
+			if (shadow.translucentMultiplies()) {
+				drawShadowPhase(cmd, stack, p, shadow, preparedShadow[c], preparedExternal[c], c, TerrainDraw.Phase.TRANSLUCENT_DEPTH);
+			}
+			vkCmdEndRenderPass(cmd);
 		}
+	}
+
+	private void beginShadowPass(VkCommandBuffer cmd, MemoryStack stack, PassObjects p, long renderPass, long framebuffer,
+		VkClearValue.@Nullable Buffer clear, VkViewport.Buffer viewport, VkRect2D.Buffer scissor, int parity) {
+		VkRenderPassBeginInfo begin = VkRenderPassBeginInfo.calloc(stack).sType$Default()
+			.renderPass(renderPass)
+			.framebuffer(framebuffer);
+		if (clear != null) {
+			begin.pClearValues(clear);
+		}
+		begin.renderArea().extent().set(p.width, p.height);
+		vkCmdBeginRenderPass(cmd, begin, VK_SUBPASS_CONTENTS_INLINE);
+		vkCmdSetViewport(cmd, 0, viewport);
+		vkCmdSetScissor(cmd, 0, scissor);
+		vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p.pipelineLayout, 0, stack.longs(this.frameSet, p.inputSet[parity]), null);
+	}
+
+	private void drawShadowPhase(VkCommandBuffer cmd, MemoryStack stack, PassObjects p, TerrainDraw shadow, TerrainDraw.@Nullable PreparedShadow prepared,
+		TerrainDraw.@Nullable PreparedExternal external, int cascade, TerrainDraw.Phase phase) {
+		if (external != null) {
+			shadow.drawExternal(cmd, stack, p.pipelineLayout, this.samplerLinear, external, cascade, phase);
+		} else if (prepared != null) {
+			shadow.drawShadow(cmd, stack, p.pipelineLayout, this.samplerLinear, prepared, cascade, phase);
+		}
+	}
+
+	/** shadow_depth_opaque: a cascade's layer of shadow_depth after the opaque draws, before the translucent layer. */
+	private void copyShadowLayer(VkCommandBuffer cmd, MemoryStack stack, GpuImage depth, GpuImage opaque, int cascade) {
+		this.barriers.read(depth.sync, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT);
+		this.barriers.write(opaque.sync, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
+		this.barriers.flush(cmd, stack);
+		VkImageCopy.Buffer region = VkImageCopy.calloc(1, stack);
+		region.srcSubresource().aspectMask(VK_IMAGE_ASPECT_DEPTH_BIT).baseArrayLayer(cascade).layerCount(1);
+		region.dstSubresource().aspectMask(VK_IMAGE_ASPECT_DEPTH_BIT).baseArrayLayer(cascade).layerCount(1);
+		region.extent().set(depth.width, depth.height, 1);
+		vkCmdCopyImage(cmd, depth.image, VK_IMAGE_LAYOUT_GENERAL, opaque.image, VK_IMAGE_LAYOUT_GENERAL, region);
+		// the translucent layer tests against and writes shadow_depth again
+		this.barriers.write(depth.sync, VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
+			VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
+		this.barriers.flush(cmd, stack);
 	}
 
 	private void initImages(VkCommandBuffer cmd, MemoryStack stack) {
