@@ -375,7 +375,7 @@ The game's own fade of the dome into the fog colour near the horizon is not appl
 | Field | Draws |
 |---|---|
 | `particles` | the game's particles (the textured quads: smoke, flames, splashes, dust, ...). Opaque ones (`GAME_PARTICLE_OPAQUE`) are drawn first, before translucent models; translucent ones (`GAME_PARTICLE_TRANSLUCENT`) after the translucent terrain. |
-| `clouds` | the clouds, after translucent particles. The vertex shader gets each face's position, normal and the game's cloud colour. |
+| `clouds` | the clouds, after translucent particles. The vertex shader gets each face's position, normal and the game's cloud colour. Clouds reach far beyond the render distance: the game fades their alpha to 0 at `frame.fogEnd.y` and gives them no fog colour, so a pack that applies its render-distance fog to them loses all distant clouds. |
 | `weather` | rain and snow, last. |
 
 They are drawn into the translucent pass's outputs with the same premultiplied "over" blending, depth-tested against its `translucent_depth`; particles and clouds write it as the game does, rain and snow do not. Without one of these programs the game draws that category into the overlay as before.
@@ -713,6 +713,8 @@ layout(set = 0, binding = 0, std140) uniform RefractFrame {
                                    // fades clouds out (alpha 0); blocks, spherical distance. Clouds reach far beyond the render distance.
 } frame;
 ```
+
+`skyColor`, `fogColor` and `sunsetColor` are colours the game puts on the screen as they are. A pack that lights in linear HDR and tonemaps should turn them into the scene value that its tonemap maps back to the same display colour, not only decode sRGB: through the toe of a filmic curve the dark blue fog under water otherwise turns almost black. The game's own shaders mix fog in display space with `max(environmental, render distance)` as the factor (see `fogRange`).
 
 Minecraft renders the world relative to the camera: vertex positions are `world - cameraPosition`, and `viewMatrix` only rotates. To reconstruct a world position from depth:
 

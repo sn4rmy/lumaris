@@ -45,6 +45,7 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - `sky` passes: the pack draws the game's sky elements (sky dome, sunrise glow, sun, moon, stars, end sky) with its own shaders into its own HDR resources.
 - `particles`, `weather` and `clouds` programs in the translucent pass: the pack draws the game's particles, rain, snow and clouds into its translucent layer, lit like the rest of its world.
 - `<refract_game.glsl>`: the game's sky, particle, weather and cloud vertices in one form, with `gameElement()` telling what is drawn.
+- Frame uniform `fogEnd`: the distances at which the game fades the sky into the fog and clouds out, so packs can fade far clouds like the game.
 
 ### Changed
 - `block_groups` is limited to 65535 groups.
@@ -53,6 +54,7 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - The game's "improved transparency" is off while a pack with a terrain pass is active.
 
 ### Fixed
+- Water flickered in patches while the camera moved (for example flying down toward a lake): the translucent pass read chunk index data the game had already moved to another place in the same frame.
 - A rare crash when compiling shaders with includes: include buffers were freed by reading them as zero-terminated strings.
 - The hand disappeared behind blocks with a terrain pass active when standing close to a wall: terrain targets now stay empty under the hand.
 - Vulkan objects of the active pack leaked when the game was closed (found with the validation layers).
