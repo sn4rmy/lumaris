@@ -60,6 +60,9 @@ public final class PackRuntime {
 	/** Entity programs of the terrain and shadow passes. */
 	private @Nullable EntityDraw entities;
 	private @Nullable EntityDraw shadowEntities;
+	/** Hand program of the terrain pass, drawn in the hand slot. */
+	private @Nullable HandDraw hand;
+	private @Nullable PassObjects terrainObjects;
 	/** The game's opaque models of this frame, set before {@link #recordWorld}. */
 	private List<EntityCapture.Draw> entityDraws = List.of();
 	private boolean entitiesDrawn;
@@ -221,6 +224,11 @@ public final class PackRuntime {
 					objects.renderPass = draw.renderPass(formats, depthFormat, rp -> this.staticDestroyers.add(() -> vkDestroyRenderPass(this.vk, rp, null)));
 					draw.createPipelines(pass, compiler, objects.pipelineLayout, objects.renderPass, this.specData, pack.options().size(),
 						pipeline -> this.staticDestroyers.add(() -> vkDestroyPipeline(this.vk, pipeline, null)));
+					this.terrainObjects = objects;
+					if (pass.hand() != null) {
+						this.hand = new HandDraw(device, this.staticDestroyers, pass, pass.hand(), compiler, this.frameSetLayout, objects.inputSetLayout, formats,
+							sceneFormat, this.specData, pack.options().size());
+					}
 					if (pass.entities() != null) {
 						this.entities = new EntityDraw(device, this.staticDestroyers, false, this.frameSetLayout, objects.inputSetLayout);
 						this.entities.createPipelines(pass, pass.entities(), compiler, objects.renderPass, this.specData, pack.options().size(),
@@ -301,7 +309,7 @@ public final class PackRuntime {
 		return this.entities != null || this.shadowEntities != null;
 	}
 
-	/** The game's opaque models of this frame ({@link EntityCapture#record()}); call before {@link #recordWorld}. */
+	/** The game's opaque models of this frame ({@link EntityCapture#record}); call before {@link #recordWorld}. */
 	public void setEntityDraws(List<EntityCapture.Draw> draws) {
 		this.entityDraws = draws;
 	}
@@ -314,6 +322,11 @@ public final class PackRuntime {
 	/** Whether the pack's terrain pass drew this frame's opaque terrain (the game then skips its own). */
 	public boolean terrainDrawn() {
 		return this.terrainDrawn;
+	}
+
+	/** True if the terrain pass has a hand program: the hand slot runs (docs/FORMAT.md §4.7). */
+	public boolean drawsHand() {
+		return this.hand != null;
 	}
 
 	/** Whether the pack asked for a sub-pixel jitter of the world projection (with its options as configured). */
@@ -666,6 +679,16 @@ public final class PackRuntime {
 				createPassBindings(p, parity, sceneColorView, sceneDepthView);
 			}
 		}
+		if (this.hand != null && this.terrainObjects != null) {
+			List<String> outputs = this.terrainObjects.def.outputs();
+			long[][] views = new long[2][outputs.size()];
+			for (int parity = 0; parity < 2; parity++) {
+				for (int i = 0; i < outputs.size(); i++) {
+					views[parity][i] = image(outputs.get(i), parity).view;
+				}
+			}
+			this.hand.createFramebuffers(views, sceneColorView, handDepthView, this.terrainObjects.width, this.terrainObjects.height, this.sizedDestroyers);
+		}
 
 		this.screenWidth = w;
 		this.screenHeight = h;
@@ -806,6 +829,9 @@ public final class PackRuntime {
 			if (this.shadow != null) {
 				this.shadow.updateUniforms(cmd, frame.shadowProjection, frame.shadowView, frame);
 			}
+			if (this.hand != null) {
+				this.hand.updateUniforms(cmd, frame);
+			}
 			for (Resource r : this.pack.resources()) {
 				if (r.clear() && this.usedResources.contains(r.name())) {
 					clearImage(cmd, stack, image(r.name(), parity).image);
@@ -827,6 +853,26 @@ public final class PackRuntime {
 			}
 			GpuProfiler.mark(cmd, GpuProfiler.WORLD_END);
 			// hands the game's depth (and our targets) over to the game's main pass
+			VkBridge.fullBarrier(cmd);
+		}
+	}
+
+	/**
+	 * The hand slot, after {@link #recordWorld} and the game's main pass, before the game draws the first-person hand: the hand
+	 * program draws {@code draws} into the terrain pass's outputs and hand_depth. Only when {@link #drawsHand()}.
+	 */
+	public void recordHand(VkCommandBuffer cmd, List<EntityCapture.Draw> draws) {
+		HandDraw hand = this.hand;
+		PassObjects terrain = this.terrainObjects;
+		if (hand == null || terrain == null) {
+			return;
+		}
+		try (MemoryStack stack = MemoryStack.stackPush()) {
+			// the game's work so far: the hand's vertex upload, its depth clear
+			VkBridge.fullBarrier(cmd);
+			GpuProfiler.mark(cmd, GpuProfiler.HAND);
+			hand.record(cmd, stack, draws, this.frameSet, terrain.inputSet[this.parity], this.parity, this.samplerLinear, this.samplerNearest);
+			GpuProfiler.mark(cmd, GpuProfiler.HAND_END);
 			VkBridge.fullBarrier(cmd);
 		}
 	}

@@ -11,7 +11,9 @@ import com.mojang.renderpearl.backend.vulkan.VulkanGpuTextureView;
 import io.github.sn4rmy.refract.mixin.VulkanGpuSamplerAccessor;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.StagedVertexBuffer;
 import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
@@ -22,9 +24,9 @@ import static org.lwjgl.vulkan.VK10.VK_INDEX_TYPE_UINT16;
 import static org.lwjgl.vulkan.VK10.VK_INDEX_TYPE_UINT32;
 
 /**
- * The opaque models of the frame that a pack draws itself (entities, block entities, items in the world). In the world slot the
- * game's solid feature phase is replayed into a render pass that records instead of drawing; later, while the game executes that
- * phase for real, the same draws are skipped. Render thread only.
+ * The opaque models of the frame that a pack draws itself (entities, block entities, items in the world, and the first-person hand).
+ * In the world slot (and the hand slot) the game's solid feature phase is replayed into a render pass that records instead of
+ * drawing; later, while the game executes that phase for real, the same draws are skipped. Render thread only.
  */
 public final class EntityCapture {
 	/**
@@ -49,8 +51,11 @@ public final class EntityCapture {
 	private static FeatureRenderDispatcher.@Nullable PreparedFrame featureFrame;
 	private static boolean recording;
 	private static boolean skipping;
-	private static boolean drawnThisFrame;
-	private static final List<Draw> DRAWS = new ArrayList<>();
+	/** While recording or skipping: player skins count as taken (the hand's frame). */
+	private static boolean skins;
+	/** Feature frames whose model draws the pack drew this frame (the level's, the hand's), and whether skins were taken from them. */
+	private static final Map<FeatureRenderDispatcher.PreparedFrame, Boolean> DRAWN = new IdentityHashMap<>();
+	private static List<Draw> draws = new ArrayList<>();
 
 	private EntityCapture() {
 	}
@@ -60,45 +65,73 @@ public final class EntityCapture {
 		featureFrame = frame;
 	}
 
-	/** Collects this frame's opaque model draws the pack takes. Outside any render pass: the shared quad index buffer may grow. */
-	public static List<Draw> record() {
-		DRAWS.clear();
-		FeatureRenderDispatcher.PreparedFrame frame = featureFrame;
-		if (frame == null) {
-			return DRAWS;
-		}
-		recording = true;
-		try {
-			frame.executeSolid(RECORDING_PASS);
-		} finally {
-			recording = false;
-		}
-		return DRAWS;
+	/** The level's prepared feature frame of this frame, if the main pass has been set up. */
+	public static FeatureRenderDispatcher.@Nullable PreparedFrame levelFrame() {
+		return featureFrame;
 	}
 
-	/** The pack drew {@link #record()}'s draws this frame: the game must skip them. */
-	public static void markDrawn() {
-		drawnThisFrame = true;
+	/**
+	 * Collects the opaque model draws of a prepared feature frame that the pack takes: its solid phase, and with {@code withSkins} also
+	 * the player skins of its translucent phase ({@link EntityPipelines#kindOf(RenderPipeline, boolean)}). Outside any render pass: the
+	 * shared quad index buffer may grow.
+	 */
+	public static List<Draw> record(FeatureRenderDispatcher.@Nullable PreparedFrame frame, boolean withSkins) {
+		draws = new ArrayList<>();
+		if (frame == null) {
+			return draws;
+		}
+		recording = true;
+		skins = withSkins;
+		try {
+			frame.executeSolid(RECORDING_PASS);
+			if (withSkins) {
+				frame.executeTranslucent(RECORDING_PASS);
+			}
+		} finally {
+			recording = false;
+			skins = false;
+		}
+		return draws;
+	}
+
+	/** The pack drew {@link #record}'s draws of this feature frame: the game must skip them. */
+	public static void markDrawn(FeatureRenderDispatcher.PreparedFrame frame, boolean withSkins) {
+		DRAWN.put(frame, withSkins);
 	}
 
 	public static boolean recording() {
 		return recording;
 	}
 
-	/** Around the game's own execution of the solid feature phase of the level. */
-	public static void beginGameSolid() {
-		skipping = drawnThisFrame;
+	/** Around the game's own execution of the solid phase of a feature frame. */
+	public static void beginSolid(FeatureRenderDispatcher.PreparedFrame frame) {
+		if (!recording) {
+			skipping = DRAWN.containsKey(frame);
+			skins = Boolean.TRUE.equals(DRAWN.get(frame));
+		}
 	}
 
-	public static void endGameSolid() {
-		skipping = false;
+	/** Around the game's own execution of the translucent phase: only frames whose skins the pack took skip anything there. */
+	public static void beginTranslucent(FeatureRenderDispatcher.PreparedFrame frame) {
+		if (!recording) {
+			skipping = Boolean.TRUE.equals(DRAWN.get(frame));
+			skins = skipping;
+		}
+	}
+
+	public static void endPhase() {
+		if (!recording) {
+			skipping = false;
+			skins = false;
+		}
 	}
 
 	public static void endFrame() {
 		featureFrame = null;
-		drawnThisFrame = false;
+		DRAWN.clear();
 		skipping = false;
-		DRAWS.clear();
+		skins = false;
+		draws = new ArrayList<>();
 	}
 
 	/** From {@code PreparedRenderType.draw}: true if the game must not draw it (recorded now, or drawn by the pack). */
@@ -106,10 +139,10 @@ public final class EntityCapture {
 		if (!recording && !skipping) {
 			return false;
 		}
-		EntityPipelines.Kind kind = info.topology() == PrimitiveTopology.QUADS ? EntityPipelines.kindOf(pipeline) : null;
+		EntityPipelines.Kind kind = info.topology() == PrimitiveTopology.QUADS ? EntityPipelines.kindOf(pipeline, skins) : null;
 		if (recording) {
 			if (kind != null) {
-				DRAWS.add(toDraw(kind, type, info));
+				draws.add(toDraw(kind, type, info));
 			}
 			return true;
 		}

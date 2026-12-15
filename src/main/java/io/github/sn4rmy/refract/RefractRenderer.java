@@ -35,6 +35,9 @@ import java.util.Optional;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LevelRenderer;
+import net.minecraft.client.renderer.Projection;
+import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
+import net.minecraft.client.renderer.state.WindowRenderState;
 import net.minecraft.client.renderer.RenderPassLayouts;
 import net.minecraft.client.renderer.SkyRenderer;
 import net.minecraft.client.renderer.texture.TextureAtlas;
@@ -61,6 +64,7 @@ public final class RefractRenderer {
 	private static final FrameData frame = new FrameData();
 	private static final Matrix4f capturedProjection = new Matrix4f();
 	private static final Matrix4f drawnProjection = new Matrix4f();
+	private static final Projection handProjection = new Projection();
 	private static boolean projectionCaptured;
 	private static long startNanos;
 	private static long lastNanos;
@@ -135,6 +139,12 @@ public final class RefractRenderer {
 	/** The game must not draw its sky into its own image (world mode); Refract still asks for the real answer. */
 	public static boolean hidesGameSky() {
 		return !queryingSky && worldMode();
+	}
+
+	/** The loaded pack draws the first-person hand itself (a hand program, world mode). */
+	public static boolean drawsHand() {
+		PackRuntime active = runtime;
+		return active != null && active.drawsHand() && active.worldMode();
 	}
 
 	/** The pack's terrain pass drew this frame's opaque terrain: the game skips its own. */
@@ -228,7 +238,7 @@ public final class RefractRenderer {
 			havePrevious = false;
 			RefractClient.LOGGER.info("Loaded pack '{}' ({}) from {} in {} ms", id, pack.name(), location, (System.nanoTime() - start) / 1_000_000);
 			installMeshData(pack.hasTerrain() ? pack.blockGroups() : List.of(), pack.hasTerrain() || pack.scheduled(PackDefinition.PassType.SHADOW) != null);
-			EntityTags.install(pack.entityGroups(), pack.drawsEntities());
+			EntityTags.install(pack.entityGroups(), pack.drawsEntities() || pack.handProgram() != null);
 			if (!pack.unusedPasses().isEmpty()) {
 				RefractClient.LOGGER.info("Pack '{}': skipping passes that do not reach the screen: {}", id,
 					pack.unusedPasses().stream().map(PackDefinition.Pass::name).toList());
@@ -278,7 +288,6 @@ public final class RefractRenderer {
 		}
 	}
 
-	/** Runs the active pack. Called after the world, hand and vanilla post effects, before the GUI. */
 	/**
 	 * The world slot: called inside the game's main pass before its render pass opens. Writes the frame uniforms, draws the game's sky
 	 * into sky_color if a pass reads it, and runs the pack's shadow and terrain passes.
@@ -301,13 +310,14 @@ public final class RefractRenderer {
 		}
 		VulkanCommandEncoder encoder = VkBridge.encoder(device);
 		VkCommandBuffer cmd = null;
+		FeatureRenderDispatcher.PreparedFrame features = EntityCapture.levelFrame();
 		try {
 			updateFrameData(mc);
 			TextureTarget sky = active.skyTarget(scene.width, scene.height);
 			if (sky != null) {
 				drawGameSky(levelRenderer, sky);
 			}
-			active.setEntityDraws(active.capturesEntities() ? EntityCapture.record() : List.of());
+			active.setEntityDraws(active.capturesEntities() ? EntityCapture.record(features, false) : List.of());
 			cmd = encoder.allocateAndBeginTransientCommandBuffer();
 			active.beginFrame(cmd, scene, ((GameRendererAccessor) mc.gameRenderer).refract$hud3DTarget(), frame);
 			if (active.hasWorldSlot()) {
@@ -325,9 +335,43 @@ public final class RefractRenderer {
 		frameStarted = true;
 		overlay = active.worldMode() && active.hasWorldSlot();
 		terrainDrawn = active.terrainDrawn();
-		if (active.entitiesDrawn()) {
-			EntityCapture.markDrawn();
+		if (active.entitiesDrawn() && features != null) {
+			EntityCapture.markDrawn(features, false);
 		}
+	}
+
+	/**
+	 * The hand slot: the game has prepared the first-person hand's models and is about to draw them. The pack's hand program draws the
+	 * opaque ones into its gbuffer and hand_depth; the game then skips them and draws the rest (glint, translucent parts) on top.
+	 */
+	public static void beforeHand(FeatureRenderDispatcher.PreparedFrame features) {
+		PackRuntime active = runtime;
+		Minecraft mc = Minecraft.getInstance();
+		if (active == null || !overlay || !active.drawsHand() || mc.level == null) {
+			return;
+		}
+		VulkanDevice device = VkBridge.device();
+		if (device == null) {
+			return;
+		}
+		VulkanCommandEncoder encoder = VkBridge.encoder(device);
+		VkCommandBuffer cmd = null;
+		try {
+			List<EntityCapture.Draw> draws = EntityCapture.record(features, true);
+			if (draws.isEmpty()) {
+				return;
+			}
+			cmd = encoder.allocateAndBeginTransientCommandBuffer();
+			active.recordHand(cmd, draws);
+			VkBridge.check(vkEndCommandBuffer(cmd), "vkEndCommandBuffer");
+		} catch (RuntimeException e) {
+			String id = active.pack().id();
+			unload();
+			fail(id, new PackError("error while rendering: " + e, e));
+			return;
+		}
+		encoder.execute(cmd);
+		EntityCapture.markDrawn(features, true);
 	}
 
 	/** Has the game's sky renderer draw into {@code target}, as the game does for its "improved fog" sky pass. */
@@ -475,6 +519,10 @@ public final class RefractRenderer {
 		} else {
 			frame.sunsetColor.set(0.0F);
 		}
+		// as GameRenderer.render3dHud sets it up for the hand
+		WindowRenderState window = mc.gameRenderer.gameRenderState().windowRenderState;
+		handProjection.setupPerspective(0.05F, camera.depthFar, camera.hudFov, window.width, window.height);
+		handProjection.getMatrix(frame.handProjection);
 		frame.fogRange.set(camera.fogData.renderDistanceStart, camera.fogData.renderDistanceEnd, camera.fogData.environmentalStart,
 			camera.fogData.environmentalEnd);
 	}

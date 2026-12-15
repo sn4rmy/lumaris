@@ -19,7 +19,7 @@ abstract class SubmitNodeCollectionMixin {
 	@ModifyVariable(method = "submitModel", at = @At("HEAD"), argsOnly = true, ordinal = 1)
 	private int refract$tagModel(int overlayCoords, @Local(argsOnly = true) RenderType renderType) {
 		if (EntityTags.active() && EntityTags.current() != 0
-			&& EntityPipelines.kindOf(((RenderTypeAccessor) renderType).refract$nonOitPipeline()) != null) {
+			&& EntityPipelines.kindOf(((RenderTypeAccessor) renderType).refract$nonOitPipeline(), EntityTags.skins()) != null) {
 			return EntityTags.encodeOverlay(overlayCoords);
 		}
 		return overlayCoords;

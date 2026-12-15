@@ -28,6 +28,7 @@ public final class EntityTags {
 	private static final Map<EntityType<?>, Integer> ENTITY_IDS = new IdentityHashMap<>();
 	private static final Map<BlockEntityType<?>, Integer> BLOCK_ENTITY_IDS = new IdentityHashMap<>();
 	private static boolean active;
+	private static boolean skins;
 	private static int current;
 
 	private EntityTags() {
@@ -79,8 +80,20 @@ public final class EntityTags {
 		current = BLOCK_ENTITY_IDS.computeIfAbsent(type, EntityTags::idOf);
 	}
 
+	/** The first-person hand of an entity of this type is submitted; {@code withSkins}: the pack's hand program takes player skins. */
+	public static void beginHand(EntityType<?> type, boolean withSkins) {
+		beginEntity(type);
+		skins = withSkins;
+	}
+
+	/** True while a hand whose player skins the pack draws is submitted (see EntityPipelines.kindOf). */
+	public static boolean skins() {
+		return skins;
+	}
+
 	public static void end() {
 		current = 0;
+		skins = false;
 	}
 
 	public static int current() {

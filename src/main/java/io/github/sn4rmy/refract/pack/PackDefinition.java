@@ -122,6 +122,7 @@ public record PackDefinition(
 		List<String> outputs,
 		@Nullable ShadowSettings shadow,
 		@Nullable Program entities,
+		@Nullable Program hand,
 		int line
 	) {}
 
@@ -129,6 +130,12 @@ public record PackDefinition(
 	public @Nullable Program entityProgram(PassType type) {
 		Pass pass = scheduled(type);
 		return pass != null ? pass.entities() : null;
+	}
+
+	/** The hand program of the terrain pass (docs/FORMAT.md §4.7), if any. */
+	public @Nullable Program handProgram() {
+		Pass pass = scheduled(PassType.TERRAIN);
+		return pass != null ? pass.hand() : null;
 	}
 
 	/** True if the pack draws entities itself: world mode and an entity program in the terrain pass. */

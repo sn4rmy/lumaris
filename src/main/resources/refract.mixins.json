@@ -10,6 +10,7 @@
 		"GameRendererMixin",
 		"LevelRendererAccessor",
 		"LevelRendererMixin",
+		"PreparedFrameMixin",
 		"PreparedRenderTypeMixin",
 		"QuadParticleFeatureRendererMixin",
 		"RenderTypeAccessor",

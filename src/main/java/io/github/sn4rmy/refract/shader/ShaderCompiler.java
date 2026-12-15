@@ -71,6 +71,8 @@ public final class ShaderCompiler {
 		    vec4  fogColor;
 		    vec4  sunsetColor;
 		    vec4  fogRange;
+		    mat4  handProjectionMatrix;
+		    mat4  handProjectionMatrixInverse;
 		} frame;
 		#endif
 		""";
@@ -92,7 +94,7 @@ public final class ShaderCompiler {
 		layout(set = 2, binding = 1) uniform sampler2D entityOverlayTexture;
 		layout(set = 2, binding = 2) uniform sampler2D entityLightmap;
 		layout(set = 2, binding = 3, std140) uniform RefractEntityPass {
-		    mat4  projection;           // the projection the game draws the world with this frame (jitter included); shadow pass: shadow projection
+		    mat4  projection;           // the projection the game draws the world with this frame (jitter included); shadow pass: shadow projection; hand program: the hand's
 		    mat4  modelView;            // camera rotation; shadow pass: shadow view
 		    ivec4 cameraBlockPosition;  // xyz: floor(camera position); w: 1 when entityClipPosition uses the draw's own model-view
 		    vec4  cameraOffset;         // xyz: cameraBlockPosition - camera position

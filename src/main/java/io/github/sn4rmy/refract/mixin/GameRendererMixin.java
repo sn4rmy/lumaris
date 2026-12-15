@@ -6,7 +6,15 @@ import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import io.github.sn4rmy.refract.RefractRenderer;
+import com.mojang.blaze3d.vertex.PoseStack;
+import io.github.sn4rmy.refract.entity.EntityTags;
 import io.github.sn4rmy.refract.perf.GpuProfiler;
+import net.minecraft.client.renderer.FirstPersonHandsAndItemsRenderer;
+import net.minecraft.client.renderer.SubmitNodeCollector;
+import net.minecraft.client.renderer.SubmitNodeStorage;
+import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
+import net.minecraft.client.renderer.state.level.FirstPersonHandsAndItemsRenderState;
+import net.minecraft.client.renderer.state.level.PlayerRenderState;
 import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.ProjectionMatrixBuffer;
 import org.joml.Matrix4f;
@@ -39,6 +47,37 @@ abstract class GameRendererMixin {
 	@ModifyReturnValue(method = "useImprovedTransparency", at = @At("RETURN"))
 	private boolean refract$noOitInWorldMode(boolean original) {
 		return original && !RefractRenderer.worldMode();
+	}
+
+	/** The hand slot: the hand's models are prepared and the game is about to draw them. The pack draws the opaque ones first. */
+	@WrapOperation(
+		method = "renderItemInHand",
+		at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/feature/FeatureRenderDispatcher;prepareFrame(Lnet/minecraft/client/renderer/SubmitNodeStorage;)Lnet/minecraft/client/renderer/feature/FeatureRenderDispatcher$PreparedFrame;")
+	)
+	private FeatureRenderDispatcher.PreparedFrame refract$handSlot(FeatureRenderDispatcher dispatcher, SubmitNodeStorage storage,
+		Operation<FeatureRenderDispatcher.PreparedFrame> original) {
+		FeatureRenderDispatcher.PreparedFrame frame = original.call(dispatcher, storage);
+		RefractRenderer.beforeHand(frame);
+		return frame;
+	}
+
+	/** With a hand program, first-person hands and held items carry the player's entity id (docs/FORMAT.md §4.6, §4.7). */
+	@WrapOperation(
+		method = "renderItemInHand",
+		at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/FirstPersonHandsAndItemsRenderer;submitHandsWithItems(FLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;Lnet/minecraft/client/renderer/state/level/PlayerRenderState;Lnet/minecraft/client/renderer/state/level/FirstPersonHandsAndItemsRenderState;)V")
+	)
+	private void refract$tagHand(FirstPersonHandsAndItemsRenderer renderer, float partialTicks, PoseStack poseStack, SubmitNodeCollector collector,
+		PlayerRenderState playerState, FirstPersonHandsAndItemsRenderState state, Operation<Void> original) {
+		if (!EntityTags.active() || !RefractRenderer.drawsHand() || playerState.avatarRenderState == null) {
+			original.call(renderer, partialTicks, poseStack, collector, playerState, state);
+			return;
+		}
+		EntityTags.beginHand(playerState.avatarRenderState.entityType, true);
+		try {
+			original.call(renderer, partialTicks, poseStack, collector, playerState, state);
+		} finally {
+			EntityTags.end();
+		}
 	}
 
 	@Inject(method = "render", at = @At("HEAD"))

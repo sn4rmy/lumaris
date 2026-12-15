@@ -145,6 +145,12 @@ final class TerrainDraw {
 	 * targets, the depth target is cleared to 1 and written.
 	 */
 	long renderPass(List<Integer> colorFormats, int depthFormat, Consumer<Long> register) {
+		return renderPass(this.vk, colorFormats, depthFormat, true, register);
+	}
+
+	/** Colour targets and a depth target, all cleared ({@code clear}: colour to 0, depth to the clear value) or all loaded. */
+	static long renderPass(VkDevice vk, List<Integer> colorFormats, int depthFormat, boolean clear, Consumer<Long> register) {
+		int loadOp = clear ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD;
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			int count = colorFormats.size();
 			VkAttachmentDescription.Buffer attachments = VkAttachmentDescription.calloc(count + 1, stack);
@@ -153,7 +159,7 @@ final class TerrainDraw {
 				attachments.get(i)
 					.format(colorFormats.get(i))
 					.samples(VK_SAMPLE_COUNT_1_BIT)
-					.loadOp(VK_ATTACHMENT_LOAD_OP_CLEAR)
+					.loadOp(loadOp)
 					.storeOp(VK_ATTACHMENT_STORE_OP_STORE)
 					.stencilLoadOp(VK_ATTACHMENT_LOAD_OP_DONT_CARE)
 					.stencilStoreOp(VK_ATTACHMENT_STORE_OP_DONT_CARE)
@@ -164,7 +170,7 @@ final class TerrainDraw {
 			attachments.get(count)
 				.format(depthFormat)
 				.samples(VK_SAMPLE_COUNT_1_BIT)
-				.loadOp(VK_ATTACHMENT_LOAD_OP_CLEAR)
+				.loadOp(loadOp)
 				.storeOp(VK_ATTACHMENT_STORE_OP_STORE)
 				.stencilLoadOp(VK_ATTACHMENT_LOAD_OP_DONT_CARE)
 				.stencilStoreOp(VK_ATTACHMENT_STORE_OP_DONT_CARE)
@@ -178,7 +184,7 @@ final class TerrainDraw {
 			}
 			VkRenderPassCreateInfo info = VkRenderPassCreateInfo.calloc(stack).sType$Default().pAttachments(attachments).pSubpasses(subpass);
 			LongBuffer out = stack.mallocLong(1);
-			VkBridge.check(vkCreateRenderPass(this.vk, info, null, out), "vkCreateRenderPass");
+			VkBridge.check(vkCreateRenderPass(vk, info, null, out), "vkCreateRenderPass");
 			long renderPass = out.get(0);
 			register.accept(renderPass);
 			return renderPass;

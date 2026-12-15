@@ -38,6 +38,7 @@ public final class EntityPipelines {
 	}
 
 	private static @Nullable Map<RenderPipeline, Kind> taken;
+	private static @Nullable RenderPipeline skin;
 
 	private EntityPipelines() {
 	}
@@ -49,6 +50,22 @@ public final class EntityPipelines {
 			taken = map;
 		}
 		return map.get(pipeline);
+	}
+
+	/**
+	 * As {@link #kindOf(RenderPipeline)}, and with {@code skins} also the game's plain translucent entity pipeline, drawn as cutout. The
+	 * game draws player skins (the first-person arm, player heads) with it, since a skin may have transparent pixels; the hand program
+	 * takes those (docs/FORMAT.md §4.7). Elsewhere the same pipeline draws really translucent things (the slime's outer layer).
+	 */
+	public static @Nullable Kind kindOf(RenderPipeline pipeline, boolean skins) {
+		Kind kind = kindOf(pipeline);
+		if (kind != null || !skins) {
+			return kind;
+		}
+		if (skin == null) {
+			skin = RenderPipelines.entity(new RenderPipelines.EntityParameters(EntityRenderPipelineVariant.TRANSLUCENT, null));
+		}
+		return pipeline == skin ? Kind.CUTOUT : null;
 	}
 
 	private static Map<RenderPipeline, Kind> build() {

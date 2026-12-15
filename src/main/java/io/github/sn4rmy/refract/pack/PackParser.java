@@ -353,6 +353,7 @@ public final class PackParser {
 			String compute = null;
 			PackDefinition.ShadowSettings shadow = null;
 			PackDefinition.Program entities = null;
+			PackDefinition.Program hand = null;
 			if (type == PassType.FULLSCREEN) {
 				allowFields(o, "name", "type", "vertex", "fragment", "inputs", "outputs");
 				if (o.fields().containsKey("vertex")) {
@@ -360,7 +361,7 @@ public final class PackParser {
 				}
 				fragment = shaderPath(required(o, "fragment"), source);
 			} else if (type == PassType.TERRAIN) {
-				allowFields(o, "name", "type", "vertex", "fragment", "entities", "inputs", "outputs");
+				allowFields(o, "name", "type", "vertex", "fragment", "entities", "hand", "inputs", "outputs");
 				if (terrainSeen) {
 					throw err(typeValue, "pass '" + name + "': only one terrain pass is allowed");
 				}
@@ -368,6 +369,7 @@ public final class PackParser {
 				vertex = shaderPath(required(o, "vertex"), source);
 				fragment = shaderPath(required(o, "fragment"), source);
 				entities = program(o.fields().get("entities"), "entities", source);
+				hand = program(o.fields().get("hand"), "hand", source);
 			} else if (type == PassType.SHADOW) {
 				allowFields(o, "name", "type", "vertex", "fragment", "entities", "inputs", "outputs", "resolution", "distance", "light_step");
 				if (shadowSeen) {
@@ -479,7 +481,7 @@ public final class PackParser {
 					}
 				}
 			}
-			passes.add(new Pass(name, type, vertex, fragment, compute, List.copyOf(inputs), List.copyOf(outputs), shadow, entities, o.line()));
+			passes.add(new Pass(name, type, vertex, fragment, compute, List.copyOf(inputs), List.copyOf(outputs), shadow, entities, hand, o.line()));
 		}
 		return passes;
 	}

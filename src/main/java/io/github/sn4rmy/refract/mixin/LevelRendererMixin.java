@@ -83,20 +83,6 @@ abstract class LevelRendererMixin {
 		}
 	}
 
-	/** The solid models the pack drew in the world slot are skipped here. */
-	@WrapOperation(
-		method = "executeSolid",
-		at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/feature/FeatureRenderDispatcher$PreparedFrame;executeSolid(Lcom/mojang/renderpearl/api/commands/RenderPass;)V")
-	)
-	private void refract$skipPackModels(FeatureRenderDispatcher.PreparedFrame frame, RenderPass renderPass, Operation<Void> original) {
-		EntityCapture.beginGameSolid();
-		try {
-			original.call(frame, renderPass);
-		} finally {
-			EntityCapture.endGameSolid();
-		}
-	}
-
 	@ModifyReturnValue(method = "shouldRenderClouds", at = @At("RETURN"))
 	private boolean refract$hideClouds(boolean original) {
 		return original && !RefractRenderer.hides("clouds");

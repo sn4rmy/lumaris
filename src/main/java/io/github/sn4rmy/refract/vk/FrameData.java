@@ -7,7 +7,7 @@ import org.joml.Vector4f;
 
 /** Contents of the RefractFrame uniform block (std140, see docs/FORMAT.md §7). */
 public final class FrameData {
-	public static final int SIZE = 8 * 64 + 13 * 16 + 8 * 4 + 16;
+	public static final int SIZE = 10 * 64 + 13 * 16 + 8 * 4 + 16;
 
 	public final Matrix4f view = new Matrix4f();
 	public final Matrix4f projection = new Matrix4f();
@@ -50,6 +50,8 @@ public final class FrameData {
 	public final Vector4f sunsetColor = new Vector4f();
 	/** x, y: render-distance fog start and end in blocks; z, w: environmental fog (water, lava, blindness...) start and end. */
 	public final Vector4f fogRange = new Vector4f();
+	/** The projection the game draws the first-person hand with (its own field of view, never jittered). */
+	public final Matrix4f handProjection = new Matrix4f();
 
 	// not part of the uniform block
 	/** The projection the game draws the world with this frame (jitter included). */
@@ -118,5 +120,9 @@ public final class FrameData {
 		this.sunsetColor.get(o, buffer);
 		o += 16;
 		this.fogRange.get(o, buffer);
+		o += 16;
+		this.handProjection.get(o, buffer);
+		o += 64;
+		this.scratch.set(this.handProjection).invert().get(o, buffer);
 	}
 }

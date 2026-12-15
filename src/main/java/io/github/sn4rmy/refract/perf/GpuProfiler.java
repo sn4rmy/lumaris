@@ -35,6 +35,8 @@ public final class GpuProfiler {
 	public static final String TERRAIN_END = "terrain_end";
 	public static final String WORLD = "world";
 	public static final String WORLD_END = "world_end";
+	public static final String HAND = "hand";
+	public static final String HAND_END = "hand_end";
 	public static final String PACK = "pack";
 	public static final String PACK_END = "pack_end";
 	public static final String PASS_PREFIX = "pass:";
@@ -246,6 +248,9 @@ public final class GpuProfiler {
 		add(at, "game: opaque terrain", TERRAIN, TERRAIN_END);
 		if (at.containsKey(WORLD)) {
 			add(at, "pack: before the game's world", WORLD, WORLD_END);
+		}
+		if (at.containsKey(HAND)) {
+			add(at, "pack: hand", HAND, HAND_END);
 		}
 		if (at.containsKey(PACK)) {
 			add(at, "pack", PACK, PACK_END);
