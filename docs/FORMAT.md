@@ -97,6 +97,7 @@ Compute passes can only write the "storage" formats: the game's Vulkan device do
 | `sky_color` | The game's sky alone (sky colour, sunrise glow, sun, moon, stars, the end sky), `rgba8`, sRGB-encoded like `scene_color`, `a` = 1. Where the game draws no sky (under water or lava, blindness, thick fog), the fog colour. Only drawn when a pass reads it. | yes | no |
 | `hand_depth` | Depth of the first-person hand and held items alone, `D32_FLOAT`, reverse-Z, **0 where there is no hand**. Use it as a hand mask: `texelFetch(handDepth, pixel, 0).r > 0.0`. The values are in the hand's projection (`frame.handProjectionMatrix`, its own field of view), not comparable with world depth. With a hand program (§4.7) it holds the depth of what the pack drew as well as of what the game still draws of the hand. Always sampled with nearest filtering. | yes | no |
 | `shadow_depth` | The shadow map, `D32_FLOAT`, square, written by the pack's shadow pass (§4, `shadow`). **Not** reverse-Z: 0.0 nearest to the light, cleared to 1.0. Exists only when the pack has a shadow pass. Sampled with nearest filtering, or through a comparison sampler with `"compare": true`. | yes | shadow pass only |
+| `translucent_depth` | Depth after the translucent pass (§4.8): `scene_depth` plus the nearest translucent surface the pack drew (water, glass, translucent models), `D32_FLOAT`, reverse-Z. Exists only when the translucent pass lists it in its `outputs`. Always sampled with nearest filtering. | yes | translucent pass only |
 
 ### 3.1 History
 
@@ -115,9 +116,9 @@ Common fields:
 | Field | Type | Meaning |
 |---|---|---|
 | `name` | string | Unique, used in error messages. |
-| `type` | string | `"fullscreen"`, `"compute"`, `"terrain"` or `"shadow"`. |
+| `type` | string | `"fullscreen"`, `"compute"`, `"terrain"`, `"shadow"` or `"translucent"` (§4.8). |
 | `inputs` | array | Resources to sample. Each entry is a name (`"bloom_0"`, `"prev:taa"`, `"scene_depth"`) or an object `{ "resource": "bloom_0", "filter": "nearest" }`. `filter` is `"linear"` (default) or `"nearest"`; addressing is always clamp-to-edge. `"compare": true` (only for `shadow_depth`) binds a depth comparison sampler (see `shadow` below). |
-| `outputs` | array of names | Resources written by the pass. At least one. Built-in `scene_depth` and `prev:` names are not allowed; `shadow_depth` only for the shadow pass. |
+| `outputs` | array of names | Resources written by the pass. At least one. Built-in `scene_depth` and `prev:` names are not allowed; `shadow_depth` only for the shadow pass, `translucent_depth` only for the translucent pass. |
 
 A pass may not list the same resource as both input and output.
 
@@ -215,7 +216,7 @@ Refract builds a graph from the inputs and outputs:
 - `prev:<name>` reads last frame's image and does not order anything, which is how a pass can use its own previous output.
 - Passes that do not contribute to what reaches the screen (`scene_color` or `final`) are skipped and listed in the log.
 - When several passes could run next, the one listed first in `pack.json` runs first. A pack listed in a valid order keeps it.
-- `terrain` and `shadow` passes run in the **world slot**, inside the game's frame before it draws entities, water, particles and the hand; every other pass runs after the frame (and its vanilla post effects), before the GUI. A terrain pass's hand program (§4.7) runs later, just before the game draws the hand, with the same inputs. So a terrain or shadow pass can read only `sky_color`, `shadow_depth` (terrain), resources written by the other world pass, and `prev:` resources; reading the game's image or depth, or a resource a later pass writes, is an error.
+- `terrain` and `shadow` passes run in the **world slot**, inside the game's frame before it draws entities, water, particles and the hand; every other pass, `translucent` included, runs after the frame (and its vanilla post effects), before the GUI. A terrain pass's hand program (§4.7) runs later, just before the game draws the hand, with the same inputs. So a terrain or shadow pass can read only `sky_color`, `shadow_depth` (terrain), resources written by the other world pass, and `prev:` resources; reading the game's image or depth, or a resource a later pass writes, is an error.
 
 These are errors, reported with the line of the pass:
 
@@ -238,7 +239,7 @@ Without a pass that accumulates frames, jitter makes the image shake. Tie it to 
 A pack with a terrain pass is in world mode. Then, every frame:
 
 1. the world slot runs: shadow and terrain passes; the terrain pass writes the pack's gbuffer and the game's depth;
-2. the game draws everything else (entities, block entities, water and other translucent blocks, particles, weather, clouds, the block outline, the hand unless the pack draws it (§4.7), its post effects) against that depth, onto a **transparent** image instead of over its own terrain and sky. It skips its opaque terrain and its sky, and its "improved transparency" setting is ignored;
+2. the game draws everything else (entities, block entities, water and other translucent blocks unless the pack's translucent pass draws them (§4.8), particles, weather, clouds, the block outline, the hand unless the pack draws it (§4.7), its post effects) against that depth, onto a **transparent** image instead of over its own terrain and sky. It skips its opaque terrain and its sky, and its "improved transparency" setting is ignored;
 3. the remaining passes run; `scene_color` is that overlay.
 
 The overlay is premultiplied by its coverage: `rgb` is the game's sRGB-encoded colour times `a`, and `a` is how much of the pixel the game covered (0 where it drew nothing, between 0 and 1 for water, glass or smoke, 1 for an entity). To put it over the pack's own colour in linear space:
@@ -249,7 +250,7 @@ vec3 overlay = o.a > 0.0 ? srgbToLinear(o.rgb / o.a) * o.a : vec3(0.0);
 vec3 color = mine * (1.0 - o.a) + overlay;
 ```
 
-Where the gbuffer is empty there is no terrain: the pack draws its own sky there, or the game's from `sky_color`. Things the game drew are still lit by the game, not by the pack. With an entity program (§4.5) the opaque models move from the overlay into the pack's gbuffer, and with a hand program (§4.7) the hand does too.
+Where the gbuffer is empty there is no terrain: the pack draws its own sky there, or the game's from `sky_color`. Things the game drew are still lit by the game, not by the pack. With an entity program (§4.5) the opaque models move from the overlay into the pack's gbuffer, and with a hand program (§4.7) the hand does too. A translucent pass (§4.8) takes water, other translucent blocks and translucent models out of the overlay.
 
 Without world mode (no terrain pass) `scene_color` is the game's full image, and the pack works on top of it.
 
@@ -274,7 +275,7 @@ The ids are written into the chunk meshes when they are built. Loading a pack wi
 
 With an `entities` program in the terrain pass, the pack also draws the opaque models of the frame: mobs, players, armour, armour stands, minecarts, block entities (chests, signs, beds, banners, heads...), items in item frames and on the ground, held items of mobs, blocks carried by entities. The game then skips them; they write the gbuffer and the game's depth like the terrain, so everything the game still draws is occluded by them.
 
-What stays with the game (drawn into the overlay, lit by the game): anything with blending (translucent parts, slime outer layer, armour trims and decals), enchantment glint, glowing parts (spider and enderman eyes), animated textures (charged creeper, wither armour), dissolving models, particles, text, name tags, leashes, the block outline, and items with glint. A pack can recognise game-drawn things in the overlay only by colour, so keep this list in mind.
+What stays with the game (drawn into the overlay, lit by the game): anything with blending (translucent parts, slime outer layer, armour trims and decals; with an `entities` program in the translucent pass (§4.8) the translucent parts and the slime's outer layer move there), enchantment glint, glowing parts (spider and enderman eyes), animated textures (charged creeper, wither armour), dissolving models, particles, text, name tags, leashes, the block outline, and items with glint. A pack can recognise game-drawn things in the overlay only by colour, so keep this list in mind.
 
 The entity program runs inside the terrain pass's render pass, with the same outputs, inputs (set 1) and depth. Its shaders use `<refract_entity.glsl>` (§6.3). Models carry the id of their entity or block entity type (§4.6); held and worn items get the id of the mob that holds them.
 
@@ -298,7 +299,7 @@ With a `hand` program in the terrain pass, the pack draws the first-person hand 
 - the terrain pass's outputs, loaded (not cleared): hand pixels overwrite what the world wrote there;
 - `hand_depth` (cleared to 0 by the game just before), with depth test and writes, as the game does for the hand.
 
-The game's overlay (`scene_color`) is then cleared to transparent where the pack drew the hand: the water, particles or clouds the game drew there are behind the hand. After that the game draws what stays with it on top, depth-tested against the hand: enchantment glint, translucent parts, items with glint (in 26.4 they are drawn by one pipeline together with their glint).
+The game's overlay (`scene_color`) is then cleared to transparent where the pack drew the hand: the water, particles or clouds the game drew there are behind the hand. After that the game draws what stays with it on top, depth-tested against the hand: enchantment glint, translucent parts (unless the translucent pass has a `hand` program, §4.8), items with glint (in 26.4 they are drawn by one pipeline together with their glint).
 
 The program uses `<refract_entity.glsl>` (§6.3) exactly like the entity program, so the same shaders can serve both. The differences:
 
@@ -318,6 +319,42 @@ vec3 relative = (frame.viewMatrixInverse * vec4(view.xyz / view.w, 1.0)).xyz;
 ```
 
 The hand is not drawn into the shadow map: it would shadow the world from a position it does not really have. Without a hand program the game draws the hand into the overlay, lit by the game, as before.
+
+### 4.8 The translucent pass
+
+```json
+{
+  "name": "translucent",
+  "type": "translucent",
+  "vertex": "shaders/translucent_terrain.vert",
+  "fragment": "shaders/translucent_terrain.frag",
+  "entities": { "vertex": "shaders/gbuffer_entity.vert", "fragment": "shaders/translucent_entity.frag" },
+  "hand": { "vertex": "shaders/gbuffer_entity.vert", "fragment": "shaders/translucent_hand.frag" },
+  "inputs": ["lit", "scene_depth", { "resource": "shadow_depth", "compare": true }, "sky_color"],
+  "outputs": ["translucent", "translucent_depth"]
+}
+```
+
+The pack draws the frame's translucent geometry itself, with forward shading: the translucent terrain layer (water, stained glass, ice, slime and honey blocks, nether portals), and optionally translucent models and translucent parts of the hand. The game then leaves them out of the overlay. At most one translucent pass, and it needs a terrain pass (world mode). It runs after the frame like a fullscreen pass, ordered by its inputs and outputs, so it can read the pack's lit opaque world, `scene_depth`, `sky_color`, `shadow_depth` and `hand_depth`.
+
+Outputs:
+
+- pack resources at scale 1.0 (not `scene_color`), cleared to transparent (0) every frame. Every fragment is blended into all of them with premultiplied "over": `result = src.rgb + dst.rgb * (1 - src.a)`, and the same for alpha. Write premultiplied colour (`color * alpha, alpha`). The outputs together form a translucent layer that a later pass puts over the pack's image (`mine * (1 - layer.a) + layer.rgb`);
+- optionally `translucent_depth`. Listed or not, the pass tests against its own copy of `scene_depth` (the opaque world, everything the game drew, the hand) and writes it, as the game does for translucent geometry. Listing it lets later passes read it (the depth of the nearest water or glass, for example for TAA reprojection or fog over water).
+
+What is drawn, in the game's order:
+
+1. translucent models (`entities` program, `<refract_entity.glsl>`): translucent entity parts, the slime's and players' outer layers, translucent items (stained glass and ice as items, in item frames or on the ground), translucent blocks carried by entities. `entityAlphaCutout` is 0.1;
+2. the translucent terrain layer (vertex and fragment shaders, `<refract_terrain.glsl>`), sorted back to front per section as the game sorts it (with Sodium too). `terrainAlphaCutout` is 0.1. Back faces are culled as in the game; the game draws the top of water twice, facing up and facing down, so a water face facing down is seen from under water. The pass draws terrain only on frames where the terrain pass drew the opaque terrain;
+3. translucent parts of the first-person hand (`hand` program): held stained glass, translucent skin pixels... With the hand's projection, as in §4.7, depth-tested against `hand_depth` without writing it, into the same outputs (not `translucent_depth`). Mark them in an output if a temporal pass should leave them alone, as the example pack does with `translucent_mask`.
+
+Model and hand programs use the same `<refract_entity.glsl>` uniforms as in §4.5 and §4.7, so the gbuffer vertex shader can be reused.
+
+Notes:
+
+- The lit world the pass reads does not contain the translucent things drawn before the current fragment. Water that shows a refracted image of the world (alpha 1) hides glass under it. The example pack writes water as `(color - k * lit, 1 - k)`, where `k` is how much of what is behind the water still shows, so the earlier layer stays visible through it.
+- Without a translucent pass, or without the `entities` / `hand` program, the game draws those things into the overlay as before.
+- Not yet: boats do not hide the water inside them; particles, clouds and weather stay in the overlay over the water; translucent models cast no shadows.
 
 ## 5. Options
 

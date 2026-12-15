@@ -40,6 +40,8 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - `hide` in pack.json: turn off the game's round entity shadows, clouds or weather.
 - Hand programs (`hand` in the terrain pass): the pack draws the first-person arm and held items into its gbuffer and `hand_depth` with the hand's projection; the game draws only glint and translucent parts on top.
 - Frame uniforms `handProjectionMatrix` and `handProjectionMatrixInverse`.
+- `translucent` passes: the pack draws water, other translucent blocks, translucent models and translucent parts of the hand with forward shading into its own layer, after its opaque world; the game leaves them out of the overlay. Works with Sodium.
+- Built-in `translucent_depth`: depth with the nearest translucent surface.
 
 ### Changed
 - `block_groups` is limited to 65535 groups.
@@ -48,5 +50,6 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - The game's "improved transparency" is off while a pack with a terrain pass is active.
 
 ### Fixed
+- A rare crash when compiling shaders with includes: include buffers were freed by reading them as zero-terminated strings.
 - The hand disappeared behind blocks with a terrain pass active when standing close to a wall: terrain targets now stay empty under the hand.
 - Vulkan objects of the active pack leaked when the game was closed (found with the validation layers).
