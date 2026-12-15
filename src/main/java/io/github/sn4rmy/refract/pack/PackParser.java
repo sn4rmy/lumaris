@@ -7,6 +7,7 @@ import io.github.sn4rmy.refract.pack.PackDefinition.Pass;
 import io.github.sn4rmy.refract.pack.PackDefinition.PassType;
 import io.github.sn4rmy.refract.pack.PackDefinition.Resource;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -330,6 +331,7 @@ public final class PackParser {
 		boolean terrainSeen = false;
 		boolean shadowSeen = false;
 		Json.Value translucentType = null;
+		Json.Value skyType = null;
 		for (Json.Value item : array(value, "passes").items()) {
 			Json.Obj o = object(item, "pass");
 			Json.Value nameValue = required(o, "name");
@@ -348,8 +350,9 @@ public final class PackParser {
 				case "terrain" -> PassType.TERRAIN;
 				case "shadow" -> PassType.SHADOW;
 				case "translucent" -> PassType.TRANSLUCENT;
+				case "sky" -> PassType.SKY;
 				default -> throw err(typeValue, "pass '" + name + "': unknown type '" + typeName
-					+ "' (expected fullscreen, compute, terrain, shadow or translucent)");
+					+ "' (expected fullscreen, compute, terrain, shadow, translucent or sky)");
 			};
 			String vertex = null;
 			String fragment = null;
@@ -357,6 +360,7 @@ public final class PackParser {
 			PackDefinition.ShadowSettings shadow = null;
 			PackDefinition.Program entities = null;
 			PackDefinition.Program hand = null;
+			Map<PackDefinition.GameCategory, PackDefinition.Program> gamePrograms = new EnumMap<>(PackDefinition.GameCategory.class);
 			if (type == PassType.FULLSCREEN) {
 				allowFields(o, "name", "type", "vertex", "fragment", "inputs", "outputs");
 				if (o.fields().containsKey("vertex")) {
@@ -374,7 +378,7 @@ public final class PackParser {
 				entities = program(o.fields().get("entities"), "entities", source);
 				hand = program(o.fields().get("hand"), "hand", source);
 			} else if (type == PassType.TRANSLUCENT) {
-				allowFields(o, "name", "type", "vertex", "fragment", "entities", "hand", "inputs", "outputs");
+				allowFields(o, "name", "type", "vertex", "fragment", "entities", "hand", "particles", "weather", "clouds", "inputs", "outputs");
 				if (translucentType != null) {
 					throw err(typeValue, "pass '" + name + "': only one translucent pass is allowed");
 				}
@@ -383,6 +387,20 @@ public final class PackParser {
 				fragment = shaderPath(required(o, "fragment"), source);
 				entities = program(o.fields().get("entities"), "entities", source);
 				hand = program(o.fields().get("hand"), "hand", source);
+				for (PackDefinition.GameCategory category : PackDefinition.GameCategory.values()) {
+					PackDefinition.Program program = program(o.fields().get(category.key), category.key, source);
+					if (program != null) {
+						gamePrograms.put(category, program);
+					}
+				}
+			} else if (type == PassType.SKY) {
+				allowFields(o, "name", "type", "vertex", "fragment", "inputs", "outputs");
+				if (skyType != null) {
+					throw err(typeValue, "pass '" + name + "': only one sky pass is allowed");
+				}
+				skyType = typeValue;
+				vertex = shaderPath(required(o, "vertex"), source);
+				fragment = shaderPath(required(o, "fragment"), source);
 			} else if (type == PassType.SHADOW) {
 				allowFields(o, "name", "type", "vertex", "fragment", "entities", "inputs", "outputs", "resolution", "distance", "light_step");
 				if (shadowSeen) {
@@ -475,6 +493,9 @@ public final class PackParser {
 					if (type == PassType.TRANSLUCENT) {
 						throw err(out, "pass '" + name + "': translucent passes write pack resources (a layer the pack composites), not scene_color");
 					}
+					if (type == PassType.SKY) {
+						throw err(out, "pass '" + name + "': sky passes write pack resources, not scene_color");
+					}
 				} else if (!resourceNames.contains(outName)) {
 					throw err(out, "pass '" + name + "': unknown output resource '" + outName + "'");
 				} else if ((type == PassType.TERRAIN || type == PassType.TRANSLUCENT) && find(resources, outName).scale() != 1.0F) {
@@ -506,10 +527,14 @@ public final class PackParser {
 					}
 				}
 			}
-			passes.add(new Pass(name, type, vertex, fragment, compute, List.copyOf(inputs), List.copyOf(outputs), shadow, entities, hand, o.line()));
+			passes.add(new Pass(name, type, vertex, fragment, compute, List.copyOf(inputs), List.copyOf(outputs), shadow, entities, hand,
+				Map.copyOf(gamePrograms), o.line()));
 		}
 		if (translucentType != null && !terrainSeen) {
 			throw err(translucentType, "a translucent pass needs a terrain pass: it draws over the world the terrain pass drew");
+		}
+		if (skyType != null && !terrainSeen) {
+			throw err(skyType, "a sky pass needs a terrain pass: without one the game draws its own sky into scene_color");
 		}
 		return passes;
 	}

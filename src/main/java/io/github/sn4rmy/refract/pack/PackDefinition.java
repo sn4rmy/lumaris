@@ -1,6 +1,7 @@
 package io.github.sn4rmy.refract.pack;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
@@ -71,11 +72,25 @@ public record PackDefinition(
 	public record Resource(String name, TextureFormat format, float scale, boolean clear, boolean history) {}
 
 	public enum PassType {
-		FULLSCREEN, COMPUTE, TERRAIN, SHADOW, TRANSLUCENT;
+		FULLSCREEN, COMPUTE, TERRAIN, SHADOW, TRANSLUCENT, SKY;
 
 		/** Passes that run inside the game's frame, before its main pass (the world slot), rather than after it. */
 		public boolean world() {
-			return this == TERRAIN || this == SHADOW;
+			return this == TERRAIN || this == SHADOW || this == SKY;
+		}
+	}
+
+	/**
+	 * Kinds of the game's own draws that a pack can draw with its programs (docs/FORMAT.md §4.9): the sky (a sky pass) and particles,
+	 * weather and clouds (programs of the translucent pass).
+	 */
+	public enum GameCategory {
+		SKY("sky"), PARTICLES("particles"), WEATHER("weather"), CLOUDS("clouds");
+
+		public final String key;
+
+		GameCategory(String key) {
+			this.key = key;
 		}
 	}
 
@@ -128,6 +143,7 @@ public record PackDefinition(
 		@Nullable ShadowSettings shadow,
 		@Nullable Program entities,
 		@Nullable Program hand,
+		Map<GameCategory, Program> gamePrograms,
 		int line
 	) {}
 
@@ -141,6 +157,19 @@ public record PackDefinition(
 	public @Nullable Program handProgram() {
 		Pass pass = scheduled(PassType.TERRAIN);
 		return pass != null ? pass.hand() : null;
+	}
+
+	/**
+	 * The program that draws the game's draws of this category, if the pack has one: the sky pass's own shaders for {@code SKY}, a
+	 * program of the translucent pass otherwise.
+	 */
+	public @Nullable Program gameProgram(GameCategory category) {
+		if (category == GameCategory.SKY) {
+			Pass sky = scheduled(PassType.SKY);
+			return sky != null && worldMode() ? new Program(sky.vertex(), sky.fragment()) : null;
+		}
+		Pass translucent = translucentPass();
+		return translucent != null ? translucent.gamePrograms().get(category) : null;
 	}
 
 	/** The scheduled translucent pass (docs/FORMAT.md §4.8), if any. */

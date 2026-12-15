@@ -4,6 +4,7 @@
 	"compatibilityLevel": "JAVA_25",
 	"client": [
 		"ChunkSectionsToRenderMixin",
+		"CloudRendererMixin",
 		"DrawIndirectAccessor",
 		"FrontendGpuDeviceAccessor",
 		"GameRendererAccessor",
@@ -13,6 +14,7 @@
 		"PreparedFrameMixin",
 		"PreparedRenderTypeMixin",
 		"QuadParticleFeatureRendererMixin",
+		"RenderSystemMixin",
 		"RenderTypeAccessor",
 		"VideoSettingsScreenMixin",
 		"SectionBufferBuilderMixin",

@@ -12,10 +12,12 @@ import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
 import io.github.sn4rmy.refract.entity.EntityCapture;
 import io.github.sn4rmy.refract.entity.EntityPipelines.Takes;
 import io.github.sn4rmy.refract.entity.EntityTags;
+import io.github.sn4rmy.refract.game.GameCapture;
 import io.github.sn4rmy.refract.mixin.GameRendererAccessor;
 import io.github.sn4rmy.refract.mixin.LevelRendererAccessor;
 import io.github.sn4rmy.refract.pack.PackCatalog;
 import io.github.sn4rmy.refract.pack.PackDefinition;
+import io.github.sn4rmy.refract.pack.PackDefinition.GameCategory;
 import io.github.sn4rmy.refract.pack.PackError;
 import io.github.sn4rmy.refract.pack.PackParser;
 import io.github.sn4rmy.refract.pack.PackSource;
@@ -31,8 +33,10 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LevelRenderer;
@@ -155,6 +159,11 @@ public final class RefractRenderer {
 		return terrainDrawn;
 	}
 
+	/** The game's draws of this category go to the pack this frame (world mode): record them instead of drawing. */
+	public static boolean drawsGame(GameCategory category) {
+		return overlay && GameCapture.takes(category);
+	}
+
 	/** The pack's translucent pass draws this frame's translucent terrain: the game skips its own. */
 	public static boolean packTakesTranslucentTerrain() {
 		return translucentTerrainTaken;
@@ -255,6 +264,13 @@ public final class RefractRenderer {
 			PackDefinition.Pass translucent = pack.translucentPass();
 			EntityTags.install(pack.entityGroups(), new Takes(pack.drawsEntities(), false, translucent != null && translucent.entities() != null),
 				pack.handProgram() != null || (translucent != null && translucent.hand() != null));
+			Set<GameCategory> gameCategories = EnumSet.noneOf(GameCategory.class);
+			for (GameCategory category : GameCategory.values()) {
+				if (pack.gameProgram(category) != null) {
+					gameCategories.add(category);
+				}
+			}
+			GameCapture.install(gameCategories);
 			if (!pack.unusedPasses().isEmpty()) {
 				RefractClient.LOGGER.info("Pack '{}': skipping passes that do not reach the screen: {}", id,
 					pack.unusedPasses().stream().map(PackDefinition.Pass::name).toList());
@@ -287,6 +303,7 @@ public final class RefractRenderer {
 		}
 		installMeshData(List.of(), false);
 		EntityTags.install(List.of(), Takes.NONE, false);
+		GameCapture.install(Set.of());
 	}
 
 	/**
@@ -330,8 +347,8 @@ public final class RefractRenderer {
 		try {
 			updateFrameData(mc);
 			TextureTarget sky = active.skyTarget(scene.width, scene.height);
-			if (sky != null) {
-				drawGameSky(levelRenderer, sky);
+			if (sky != null || active.drawsSky()) {
+				drawGameSky(levelRenderer, sky, active.drawsSky());
 			}
 			active.setEntityDraws(EntityCapture.record(features, active.worldTakes()));
 			cmd = encoder.allocateAndBeginTransientCommandBuffer();
@@ -402,8 +419,11 @@ public final class RefractRenderer {
 		EntityCapture.markDrawn(features, takes);
 	}
 
-	/** Has the game's sky renderer draw into {@code target}, as the game does for its "improved fog" sky pass. */
-	private static void drawGameSky(LevelRenderer levelRenderer, TextureTarget target) {
+	/**
+	 * Has the game's sky renderer draw into {@code target}, as the game does for its "improved fog" sky pass; with {@code record}, its
+	 * draws are also recorded for the pack's sky pass (docs/FORMAT.md §4.9).
+	 */
+	private static void drawGameSky(LevelRenderer levelRenderer, @Nullable TextureTarget target, boolean record) {
 		LevelRenderState state = Minecraft.getInstance().gameRenderer.gameRenderState().levelRenderState;
 		Vector4f fogColor = state.cameraRenderState.fogData.color;
 		boolean visible;
@@ -416,14 +436,30 @@ public final class RefractRenderer {
 		SkyRenderer sky = levelRenderer.skyRenderer();
 		CommandEncoder encoder = RenderSystem.getDevice().createCommandEncoder();
 		if (!visible || sky == null) {
-			encoder.clearColorTexture(target.getColorTexture(), fogColor);
+			if (target != null) {
+				encoder.clearColorTexture(target.getColorTexture(), fogColor);
+			}
 			return;
 		}
 		sky.prepare(state.skyRenderState);
+		if (target == null) {
+			GameCapture.record(GameCategory.SKY, null, false, pass -> {
+				RenderSystem.bindDefaultUniforms(pass);
+				sky.render(state.skyRenderState, pass, fogColor);
+			});
+			return;
+		}
 		try (RenderPass pass = encoder.createRenderPass(() -> "Refract: game sky", RenderPassLayouts.COLOR_ONLY, target.getColorTextureView(),
 			Optional.of(fogColor))) {
-			RenderSystem.bindDefaultUniforms(pass);
-			sky.render(state.skyRenderState, pass, fogColor);
+			if (record) {
+				GameCapture.record(GameCategory.SKY, pass, true, recording -> {
+					RenderSystem.bindDefaultUniforms(recording);
+					sky.render(state.skyRenderState, recording, fogColor);
+				});
+			} else {
+				RenderSystem.bindDefaultUniforms(pass);
+				sky.render(state.skyRenderState, pass, fogColor);
+			}
 		}
 	}
 
@@ -438,6 +474,7 @@ public final class RefractRenderer {
 			translucentTerrainTaken = false;
 			TerrainCapture.endFrame();
 			EntityCapture.endFrame();
+			GameCapture.endFrame();
 		}
 	}
 

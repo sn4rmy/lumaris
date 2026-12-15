@@ -9,11 +9,14 @@ import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
 import com.mojang.renderpearl.backend.vulkan.VulkanGpuTexture;
 import com.mojang.renderpearl.backend.vulkan.VulkanGpuTextureView;
 import io.github.sn4rmy.refract.RefractClient;
+import io.github.sn4rmy.refract.game.GameCapture;
 import io.github.sn4rmy.refract.pack.PackDefinition;
+import io.github.sn4rmy.refract.pack.PackDefinition.GameCategory;
 import io.github.sn4rmy.refract.perf.GpuProfiler;
 import io.github.sn4rmy.refract.pack.PackDefinition.Input;
 import io.github.sn4rmy.refract.pack.PackDefinition.Pass;
 import io.github.sn4rmy.refract.pack.PackDefinition.PassType;
+import io.github.sn4rmy.refract.pack.PackDefinition.Program;
 import io.github.sn4rmy.refract.pack.PackDefinition.Resource;
 import io.github.sn4rmy.refract.pack.PackError;
 import io.github.sn4rmy.refract.pack.PackParser;
@@ -25,6 +28,7 @@ import io.github.sn4rmy.refract.shadow.ShadowFrustum;
 import java.nio.ByteBuffer;
 import java.nio.LongBuffer;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -69,6 +73,9 @@ public final class PackRuntime {
 	private @Nullable EntityDraw translucentEntities;
 	private @Nullable HandDraw translucentHand;
 	private @Nullable PassObjects translucentObjects;
+	/** The sky pass's program and the translucent pass's particle, weather and cloud programs (docs/FORMAT.md §4.9). */
+	private @Nullable GameDraw sky;
+	private final Map<GameCategory, GameDraw> gameDraws = new EnumMap<>(GameCategory.class);
 	/** The game's opaque models of this frame, set before {@link #recordWorld}. */
 	private List<EntityCapture.Draw> entityDraws = List.of();
 	/** The game's translucent models of this frame (level, hand), drawn by the translucent pass. */
@@ -285,9 +292,24 @@ public final class PackRuntime {
 						this.translucentHand = new HandDraw(device, this.staticDestroyers, pass, pass.hand(), compiler, this.frameSetLayout,
 							objects.inputSetLayout, formats, sceneFormat, this.specData, pack.options().size(), true);
 					}
+					for (GameCategory category : List.of(GameCategory.PARTICLES, GameCategory.CLOUDS, GameCategory.WEATHER)) {
+						Program program = pass.gamePrograms().get(category);
+						if (program != null) {
+							GameDraw game = new GameDraw(device, this.staticDestroyers, GameDraw.Mode.TRANSLUCENT, category.key, this.frameSetLayout,
+								objects.inputSetLayout);
+							game.prepare(pass, program, compiler, objects.renderPass, formats.size(), this.specData, pack.options().size());
+							this.gameDraws.put(category, game);
+						}
+					}
+				} else if (pass.type() == PassType.SKY) {
+					objects.renderPass = createRenderPass(pass, sceneFormat, true);
+					GameDraw game = new GameDraw(device, this.staticDestroyers, GameDraw.Mode.SKY, "sky", this.frameSetLayout, objects.inputSetLayout);
+					game.prepare(pass, new Program(pass.vertex(), pass.fragment()), compiler, objects.renderPass, pass.outputs().size(), this.specData,
+						pack.options().size());
+					this.sky = game;
 				} else {
 					objects.pipelineLayout = createPipelineLayout(this.frameSetLayout, objects.inputSetLayout);
-					objects.renderPass = createRenderPass(pass, sceneFormat);
+					objects.renderPass = createRenderPass(pass, sceneFormat, false);
 					createFullscreenPipeline(objects, compiler);
 				}
 			}
@@ -350,6 +372,11 @@ public final class PackRuntime {
 	/** What to record from the hand's models: the hand programs of the terrain pass (with player skins) and of the translucent pass. */
 	public Takes handTakes() {
 		return new Takes(this.hand != null, this.hand != null, this.translucentHand != null);
+	}
+
+	/** The pack has a sky pass: the game's sky draws are recorded for it each frame. */
+	public boolean drawsSky() {
+		return this.sky != null;
 	}
 
 	/** The translucent pass has a terrain program: it draws the translucent terrain whenever the terrain pass drew the opaque one. */
@@ -575,7 +602,7 @@ public final class PackRuntime {
 		}
 	}
 
-	private long createRenderPass(Pass pass, int sceneFormat) {
+	private long createRenderPass(Pass pass, int sceneFormat, boolean clear) {
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			int count = pass.outputs().size();
 			VkAttachmentDescription.Buffer attachments = VkAttachmentDescription.calloc(count, stack);
@@ -586,7 +613,7 @@ public final class PackRuntime {
 				attachments.get(i)
 					.format(format)
 					.samples(VK_SAMPLE_COUNT_1_BIT)
-					.loadOp(VK_ATTACHMENT_LOAD_OP_LOAD)
+					.loadOp(clear ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD)
 					.storeOp(VK_ATTACHMENT_STORE_OP_STORE)
 					.stencilLoadOp(VK_ATTACHMENT_LOAD_OP_DONT_CARE)
 					.stencilStoreOp(VK_ATTACHMENT_STORE_OP_DONT_CARE)
@@ -934,6 +961,12 @@ public final class PackRuntime {
 			if (this.translucentHand != null) {
 				this.translucentHand.updateUniforms(cmd, frame);
 			}
+			if (this.sky != null) {
+				this.sky.updateUniforms(cmd, frame.drawProjection, frame.view);
+			}
+			for (GameDraw game : this.gameDraws.values()) {
+				game.updateUniforms(cmd, frame.drawProjection, frame.view);
+			}
 			for (Resource r : this.pack.resources()) {
 				if (r.clear() && this.usedResources.contains(r.name())) {
 					clearImage(cmd, stack, image(r.name(), parity).image);
@@ -1121,6 +1154,7 @@ public final class PackRuntime {
 		boolean terrainPass = p.def.type() == PassType.TERRAIN;
 		boolean shadowPass = p.def.type() == PassType.SHADOW;
 		boolean translucentPass = p.def.type() == PassType.TRANSLUCENT;
+		boolean skyPass = p.def.type() == PassType.SKY;
 		TerrainDraw.PreparedShadow preparedShadow = null;
 		TerrainDraw.PreparedExternal preparedExternal = null;
 		if (shadowPass && this.shadow != null) {
@@ -1146,6 +1180,8 @@ public final class PackRuntime {
 			// terrain targets start empty every frame (0 means "no terrain here"), and so does the game's depth (0 is the far plane);
 			// translucent layers start transparent, their depth is loaded
 			begin.pClearValues(VkClearValue.calloc(p.def.outputs().size() + 1, stack));
+		} else if (skyPass) {
+			begin.pClearValues(VkClearValue.calloc(p.def.outputs().size(), stack));
 		} else if (shadowPass) {
 			VkClearValue.Buffer clear = VkClearValue.calloc(1, stack);
 			clear.get(0).depthStencil().depth(1.0F);
@@ -1157,7 +1193,10 @@ public final class PackRuntime {
 		VkRect2D.Buffer scissor = VkRect2D.calloc(1, stack);
 		scissor.get(0).extent().set(p.width, p.height);
 		vkCmdSetScissor(cmd, 0, scissor);
-		vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p.pipelineLayout, 0, stack.longs(this.frameSet, p.inputSet[parity]), null);
+		if (!skyPass) {
+			// the sky pass's program binds its own sets
+			vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p.pipelineLayout, 0, stack.longs(this.frameSet, p.inputSet[parity]), null);
+		}
 		if (terrainPass && this.terrain != null) {
 			boolean drawn;
 			if (this.terrain.usesExternal()) {
@@ -1174,8 +1213,18 @@ public final class PackRuntime {
 					this.samplerLinear, this.samplerNearest);
 				this.entitiesDrawn = true;
 			}
+		} else if (skyPass) {
+			if (this.sky != null) {
+				this.sky.draw(cmd, stack, GameCapture.draws(GameCategory.SKY), this.frameSet, p.inputSet[parity], this.samplerLinear, this.samplerNearest);
+			}
 		} else if (translucentPass) {
-			// the game's order: translucent models, then translucent terrain back to front
+			// the game's order: opaque particles, translucent models, translucent terrain back to front, translucent particles, clouds, weather
+			List<GameCapture.Draw> particles = GameCapture.draws(GameCategory.PARTICLES);
+			GameDraw particleDraw = this.gameDraws.get(GameCategory.PARTICLES);
+			if (particleDraw != null) {
+				particleDraw.draw(cmd, stack, particles.stream().filter(d -> !GameDraw.blended(d.pipeline())).toList(), this.frameSet, p.inputSet[parity],
+					this.samplerLinear, this.samplerNearest);
+			}
 			if (this.translucentEntities != null && this.translucentTerrain != null) {
 				this.translucentEntities.draw(cmd, stack, this.translucentDraws, this.frameSet, p.inputSet[parity], this.translucentTerrain.uniformBuffer,
 					TerrainDraw.UNIFORM_SIZE, this.samplerLinear, this.samplerNearest);
@@ -1188,6 +1237,16 @@ public final class PackRuntime {
 					}
 				} else {
 					this.translucentTerrain.drawCaptured(cmd, stack, p.pipelineLayout, this.samplerLinear);
+				}
+			}
+			if (particleDraw != null) {
+				particleDraw.draw(cmd, stack, particles.stream().filter(d -> GameDraw.blended(d.pipeline())).toList(), this.frameSet, p.inputSet[parity],
+					this.samplerLinear, this.samplerNearest);
+			}
+			for (GameCategory category : List.of(GameCategory.CLOUDS, GameCategory.WEATHER)) {
+				GameDraw game = this.gameDraws.get(category);
+				if (game != null) {
+					game.draw(cmd, stack, GameCapture.draws(category), this.frameSet, p.inputSet[parity], this.samplerLinear, this.samplerNearest);
 				}
 			}
 		} else if (shadowPass) {

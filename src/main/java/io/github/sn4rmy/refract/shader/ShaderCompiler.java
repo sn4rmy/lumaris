@@ -79,6 +79,130 @@ public final class ShaderCompiler {
 
 	public static final String TERRAIN_HEADER_NAME = "refract_terrain.glsl";
 	public static final String ENTITY_HEADER_NAME = "refract_entity.glsl";
+	public static final String GAME_HEADER_NAME = "refract_game.glsl";
+
+	/**
+	 * {@code <refract_game.glsl>}: the game's sky, particle, weather and cloud draws (docs/FORMAT.md §6.4). Vertex attributes a draw's
+	 * format lacks read zeros from a constant binding; the push constant says which ones are real. Clouds have no vertices: their
+	 * faces are decoded from the game's CloudFaces buffer as the game's cloud shader does.
+	 */
+	public static final String GAME_HEADER = """
+		#ifndef REFRACT_GAME_GLSL
+		#define REFRACT_GAME_GLSL
+		layout(set = 2, binding = 0) uniform sampler2D gameTexture;
+		layout(set = 2, binding = 1) uniform sampler2D gameLightmap;
+		layout(set = 2, binding = 2, std140) uniform RefractGamePass {
+		    mat4 projection;    // the projection the game draws the world with this frame (jitter included)
+		    mat4 viewRotation;  // camera rotation
+		} gamePass;
+		layout(set = 2, binding = 3, std140) uniform RefractGameDraw {
+		    mat4 modelView;      // the game's model-view of this draw (camera rotation, times the sun's or moon's for them)
+		    mat4 textureMatrix;
+		    vec4 colorModulator; // the draw's colour: the sky colour for the sky disc, star brightness, ...
+		    vec3 modelOffset;
+		} gameDraw;
+		layout(set = 2, binding = 4, std140) uniform RefractCloudInfo {
+		    vec4 color;
+		    vec3 offset;
+		    vec3 cellSize;
+		} refract_cloudInfo;
+		layout(set = 2, binding = 5) uniform isamplerBuffer refract_cloudFaces;
+		layout(push_constant) uniform RefractGameFormat {
+		    int flags;    // 1: colour, 2: uv, 4: light, 8: clouds
+		    int element;  // GAME_*
+		} refract_gameFormat;
+
+		// what the game is drawing (gameElement())
+		const int GAME_OTHER = 0;
+		const int GAME_SKY_DISC = 1;           // the sky colour dome above (and the dark one below) the horizon
+		const int GAME_SUNRISE = 2;            // the sunrise and sunset glow
+		const int GAME_CELESTIAL = 3;          // sun and moon (tell them apart by direction: frame.sunDirection)
+		const int GAME_STARS = 4;
+		const int GAME_END_SKY = 5;
+		const int GAME_PARTICLE_OPAQUE = 6;
+		const int GAME_PARTICLE_TRANSLUCENT = 7;
+		const int GAME_WEATHER = 8;            // rain and snow
+		const int GAME_CLOUDS = 9;
+
+		int gameElement() {
+		    return refract_gameFormat.element;
+		}
+
+		// true if the draw's vertices have this attribute: 1 colour, 2 uv (a texture), 4 light
+		bool gameHas(int what) {
+		    return (refract_gameFormat.flags & what) != 0;
+		}
+
+		struct GameVertex {
+		    vec3 position;  // relative to the camera, world axes, in blocks (the sky: a large dome around the camera)
+		    vec4 color;     // vertex colour (1 if the format has none); not multiplied by gameDraw.colorModulator
+		    vec2 uv;        // coordinates in gameTexture (0 if the format has none)
+		    vec2 light;     // x: block light, y: sky light, 0..1 (particles and weather; 1, 1 for others)
+		    vec3 normal;    // clouds: the face's normal; (0, 0, 0) for everything else
+		};
+
+		#ifdef REFRACT_VERTEX_SHADER
+		invariant gl_Position;
+		layout(location = 0) in vec3 refract_Position;
+		layout(location = 1) in vec4 refract_Color;
+		layout(location = 2) in vec2 refract_UV0;
+		layout(location = 3) in ivec2 refract_UV2;
+
+		vec3 refract_worldRelative(vec3 local) {
+		    vec3 view = (gameDraw.modelView * vec4(local, 1.0)).xyz;
+		    return transpose(mat3(gamePass.viewRotation)) * view;
+		}
+
+		GameVertex refract_cloudVertex() {
+		    const vec3 normals[6] = vec3[](vec3(0, -1, 0), vec3(0, 1, 0), vec3(0, 0, -1), vec3(0, 0, 1), vec3(-1, 0, 0), vec3(1, 0, 0));
+		    const float shades[6] = float[](0.7, 1.0, 0.8, 0.8, 0.9, 0.9);
+		    int quadVertex = gl_VertexIndex % 4;
+		    int index = (gl_VertexIndex / 4) * 3;
+		    int cellX = texelFetch(refract_cloudFaces, index).r;
+		    int cellZ = texelFetch(refract_cloudFaces, index + 1).r;
+		    int flags = texelFetch(refract_cloudFaces, index + 2).r;
+		    int direction = flags & 7;
+		    bool inside = (flags & 16) != 0;
+		    bool topColor = (flags & 32) != 0;
+		    cellX = (cellX << 1) | ((flags & 128) >> 7);
+		    cellZ = (cellZ << 1) | ((flags & 64) >> 6);
+		    int corner = direction * 4 + (inside ? 3 - quadVertex : quadVertex);
+		    vec3 faceVertex = vec3((0xF03CC3 >> corner) & 1, (0x6666F0 >> corner) & 1, (0xC3F066 >> corner) & 1);
+		    vec3 local = faceVertex * refract_cloudInfo.cellSize + vec3(cellX, 0, cellZ) * refract_cloudInfo.cellSize + refract_cloudInfo.offset;
+		    GameVertex v;
+		    v.position = refract_worldRelative(local);
+		    v.color = vec4(vec3(topColor ? 1.0 : shades[direction]), 1.0) * refract_cloudInfo.color;
+		    v.uv = vec2(0.0);
+		    v.light = vec2(1.0);
+		    v.normal = normals[direction] * (inside ? -1.0 : 1.0);
+		    return v;
+		}
+
+		GameVertex gameVertex() {
+		    int flags = refract_gameFormat.flags;
+		    if ((flags & 8) != 0) {
+		        return refract_cloudVertex();
+		    }
+		    GameVertex v;
+		    v.position = refract_worldRelative(refract_Position);
+		    v.color = (flags & 1) != 0 ? refract_Color : vec4(1.0);
+		    v.uv = (flags & 2) != 0 ? refract_UV0 : vec2(0.0);
+		    v.light = (flags & 4) != 0 ? clamp(vec2(refract_UV2) / 240.0, 0.0, 1.0) : vec2(1.0);
+		    v.normal = vec3(0.0);
+		    return v;
+		}
+
+		vec4 gameClipPosition(vec3 position) {
+		    return gamePass.projection * gamePass.viewRotation * vec4(position, 1.0);
+		}
+		#endif
+
+		// the game's lightmap colour for GameVertex.light, sampled as the game does
+		vec3 gameLightmapColor(vec2 light) {
+		    return texture(gameLightmap, clamp(light * (240.0 / 255.0) + 0.5 / 16.0, vec2(0.5 / 16.0), vec2(15.5 / 16.0))).rgb;
+		}
+		#endif
+		""";
 
 	/**
 	 * {@code <refract_entity.glsl>}: the game's entity vertices (its ENTITY layout; formats without a normal or overlay get zeros from a
@@ -360,6 +484,9 @@ public final class ShaderCompiler {
 				} else if (requested.equals(ENTITY_HEADER_NAME)) {
 					resolvedName = "<" + ENTITY_HEADER_NAME + ">";
 					content = ENTITY_HEADER;
+				} else if (requested.equals(GAME_HEADER_NAME)) {
+					resolvedName = "<" + GAME_HEADER_NAME + ">";
+					content = GAME_HEADER;
 				} else {
 					resolvedName = PackSource.normalize(requested);
 					content = this.source.read(resolvedName);
