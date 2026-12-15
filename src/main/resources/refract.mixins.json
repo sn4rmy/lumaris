@@ -16,6 +16,7 @@
 		"PreparedFrameMixin",
 		"PreparedRenderTypeMixin",
 		"QuadParticleFeatureRendererMixin",
+		"RenderSectionMixin",
 		"RenderSystemMixin",
 		"RenderTypeAccessor",
 		"VideoSettingsScreenMixin",

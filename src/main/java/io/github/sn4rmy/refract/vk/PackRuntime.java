@@ -1364,6 +1364,9 @@ public final class PackRuntime {
 		}
 		TerrainDraw.PreparedShadow[] preparedShadow = new TerrainDraw.PreparedShadow[cascades];
 		TerrainDraw.PreparedExternal[] preparedExternal = new TerrainDraw.PreparedExternal[cascades];
+		if (!shadow.usesExternal()) {
+			shadow.beginShadowFrame();
+		}
 		for (int c = 0; c < cascades; c++) {
 			ShadowVolume volume = frame.shadowVolumes[c];
 			if (shadow.usesExternal()) {

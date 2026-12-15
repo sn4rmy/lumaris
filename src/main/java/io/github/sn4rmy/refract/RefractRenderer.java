@@ -24,6 +24,7 @@ import io.github.sn4rmy.refract.pack.PackSource;
 import io.github.sn4rmy.refract.perf.GpuProfiler;
 import io.github.sn4rmy.refract.shader.ShaderCompiler;
 import io.github.sn4rmy.refract.shadow.ShadowEntities;
+import io.github.sn4rmy.refract.shadow.ShadowSections;
 import io.github.sn4rmy.refract.terrain.BlockIds;
 import io.github.sn4rmy.refract.terrain.ExternalTerrain;
 import io.github.sn4rmy.refract.terrain.TerrainCapture;
@@ -501,6 +502,7 @@ public final class RefractRenderer {
 			ShadowEntities.endFrame();
 			GameCapture.endFrame();
 			TerrainCapture.runDeferredUpload();
+			ShadowSections.applyChanges();
 		}
 	}
 

@@ -669,6 +669,11 @@ final class TerrainDraw {
 		}
 	}
 
+	/** Shadow pass, before {@link #prepareShadow} for the first cascade of a frame. */
+	void beginShadowFrame() {
+		this.shadowSections.beginFrame();
+	}
+
 	/** Shadow pass, before the render pass begins: the sections inside the shadow frustum and their draw commands. */
 	@Nullable PreparedShadow prepareShadow(ShadowVolume volume, FrameData frame) {
 		ShadowSections sections = this.shadowSections;
