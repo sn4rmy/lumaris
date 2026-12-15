@@ -42,6 +42,9 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - Frame uniforms `handProjectionMatrix` and `handProjectionMatrixInverse`.
 - `translucent` passes: the pack draws water, other translucent blocks, translucent models and translucent parts of the hand with forward shading into its own layer, after its opaque world; the game leaves them out of the overlay. Works with Sodium.
 - Built-in `translucent_depth`: depth with the nearest translucent surface.
+- `sky` passes: the pack draws the game's sky elements (sky dome, sunrise glow, sun, moon, stars, end sky) with its own shaders into its own HDR resources.
+- `particles`, `weather` and `clouds` programs in the translucent pass: the pack draws the game's particles, rain, snow and clouds into its translucent layer, lit like the rest of its world.
+- `<refract_game.glsl>`: the game's sky, particle, weather and cloud vertices in one form, with `gameElement()` telling what is drawn.
 
 ### Changed
 - `block_groups` is limited to 65535 groups.

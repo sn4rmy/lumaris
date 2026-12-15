@@ -116,7 +116,7 @@ Common fields:
 | Field | Type | Meaning |
 |---|---|---|
 | `name` | string | Unique, used in error messages. |
-| `type` | string | `"fullscreen"`, `"compute"`, `"terrain"`, `"shadow"` or `"translucent"` (§4.8). |
+| `type` | string | `"fullscreen"`, `"compute"`, `"terrain"`, `"shadow"`, `"translucent"` (§4.8) or `"sky"` (§4.9). |
 | `inputs` | array | Resources to sample. Each entry is a name (`"bloom_0"`, `"prev:taa"`, `"scene_depth"`) or an object `{ "resource": "bloom_0", "filter": "nearest" }`. `filter` is `"linear"` (default) or `"nearest"`; addressing is always clamp-to-edge. `"compare": true` (only for `shadow_depth`) binds a depth comparison sampler (see `shadow` below). |
 | `outputs` | array of names | Resources written by the pass. At least one. Built-in `scene_depth` and `prev:` names are not allowed; `shadow_depth` only for the shadow pass, `translucent_depth` only for the translucent pass. |
 
@@ -216,7 +216,7 @@ Refract builds a graph from the inputs and outputs:
 - `prev:<name>` reads last frame's image and does not order anything, which is how a pass can use its own previous output.
 - Passes that do not contribute to what reaches the screen (`scene_color` or `final`) are skipped and listed in the log.
 - When several passes could run next, the one listed first in `pack.json` runs first. A pack listed in a valid order keeps it.
-- `terrain` and `shadow` passes run in the **world slot**, inside the game's frame before it draws entities, water, particles and the hand; every other pass, `translucent` included, runs after the frame (and its vanilla post effects), before the GUI. A terrain pass's hand program (§4.7) runs later, just before the game draws the hand, with the same inputs. So a terrain or shadow pass can read only `sky_color`, `shadow_depth` (terrain), resources written by the other world pass, and `prev:` resources; reading the game's image or depth, or a resource a later pass writes, is an error.
+- `terrain`, `shadow` and `sky` passes run in the **world slot**, inside the game's frame before it draws entities, water, particles and the hand; every other pass, `translucent` included, runs after the frame (and its vanilla post effects), before the GUI. A terrain pass's hand program (§4.7) runs later, just before the game draws the hand, with the same inputs. So a world pass can read only `sky_color`, `shadow_depth` (terrain), resources written by the other world passes, and `prev:` resources; reading the game's image or depth, or a resource a later pass writes, is an error.
 
 These are errors, reported with the line of the pass:
 
@@ -239,7 +239,7 @@ Without a pass that accumulates frames, jitter makes the image shake. Tie it to 
 A pack with a terrain pass is in world mode. Then, every frame:
 
 1. the world slot runs: shadow and terrain passes; the terrain pass writes the pack's gbuffer and the game's depth;
-2. the game draws everything else (entities, block entities, water and other translucent blocks unless the pack's translucent pass draws them (§4.8), particles, weather, clouds, the block outline, the hand unless the pack draws it (§4.7), its post effects) against that depth, onto a **transparent** image instead of over its own terrain and sky. It skips its opaque terrain and its sky, and its "improved transparency" setting is ignored;
+2. the game draws everything else (entities, block entities, water and other translucent blocks unless the pack's translucent pass draws them (§4.8), particles, weather and clouds unless its programs draw them (§4.9), the block outline, the hand unless the pack draws it (§4.7), its post effects) against that depth, onto a **transparent** image instead of over its own terrain and sky. It skips its opaque terrain and its sky, and its "improved transparency" setting is ignored;
 3. the remaining passes run; `scene_color` is that overlay.
 
 The overlay is premultiplied by its coverage: `rgb` is the game's sRGB-encoded colour times `a`, and `a` is how much of the pixel the game covered (0 where it drew nothing, between 0 and 1 for water, glass or smoke, 1 for an entity). To put it over the pack's own colour in linear space:
@@ -250,7 +250,7 @@ vec3 overlay = o.a > 0.0 ? srgbToLinear(o.rgb / o.a) * o.a : vec3(0.0);
 vec3 color = mine * (1.0 - o.a) + overlay;
 ```
 
-Where the gbuffer is empty there is no terrain: the pack draws its own sky there, or the game's from `sky_color`. Things the game drew are still lit by the game, not by the pack. With an entity program (§4.5) the opaque models move from the overlay into the pack's gbuffer, and with a hand program (§4.7) the hand does too. A translucent pass (§4.8) takes water, other translucent blocks and translucent models out of the overlay.
+Where the gbuffer is empty there is no terrain: the pack draws its own sky there, from its sky pass (§4.9), from `sky_color`, or from scratch. Things the game drew are still lit by the game, not by the pack. With an entity program (§4.5) the opaque models move from the overlay into the pack's gbuffer, and with a hand program (§4.7) the hand does too. A translucent pass (§4.8) takes water, other translucent blocks and translucent models out of the overlay.
 
 Without world mode (no terrain pass) `scene_color` is the game's full image, and the pack works on top of it.
 
@@ -354,7 +354,33 @@ Notes:
 
 - The lit world the pass reads does not contain the translucent things drawn before the current fragment. Water that shows a refracted image of the world (alpha 1) hides glass under it. The example pack writes water as `(color - k * lit, 1 - k)`, where `k` is how much of what is behind the water still shows, so the earlier layer stays visible through it.
 - Without a translucent pass, or without the `entities` / `hand` program, the game draws those things into the overlay as before.
-- Not yet: boats do not hide the water inside them; particles, clouds and weather stay in the overlay over the water; translucent models cast no shadows.
+- Not yet: boats do not hide the water inside them; translucent models cast no shadows. Particles, clouds and weather stay in the overlay over the water unless the pass has programs for them (§4.9).
+
+### 4.9 The game's sky, particles, weather and clouds
+
+The pack can draw these with its own shaders from the game's own geometry: what the game would draw this frame, recorded instead of drawn. One shader header, `<refract_game.glsl>` (§6.4), covers all of them.
+
+**Sky pass.**
+
+```json
+{ "name": "sky", "type": "sky", "vertex": "shaders/game.vert", "fragment": "shaders/sky.frag", "outputs": ["sky"] }
+```
+
+At most one, and it needs a terrain pass (world mode). It runs in the world slot, ordered with the shadow and terrain passes by inputs and outputs (§4.1), so the terrain pass may read it. It draws the game's sky elements in the game's order: the sky dome (`GAME_SKY_DISC`), the sunrise and sunset glow, the sun and the moon, the stars, the end sky. Each element's colour is blended into the outputs with the game's own blending for it: the dome replaces, the glow blends by alpha, sun, moon and stars add. Alpha is coverage: the dome and the glow are put over it (`a + dst * (1 - a)`), while sun, moon and stars, which only add light, leave it as it is. No depth test. Outputs are pack resources (not `scene_color`), cleared to 0 every frame, so alpha stays 0 where the game draws nothing: below the horizon, where the game shows the fog colour (the example pack fills it with `frame.fogColor`), and on frames where the game draws no sky at all (under water or lava, blindness, thick fog). The pass's resources at the screen's scale work best: the sky is drawn with the world projection.
+
+The game's own fade of the dome into the fog colour near the horizon is not applied; the example pack's `sky.frag` shows how to do it.
+
+**Translucent pass programs.** A translucent pass (§4.8) can have three more programs, each `{ "vertex": ..., "fragment": ... }`:
+
+| Field | Draws |
+|---|---|
+| `particles` | the game's particles (the textured quads: smoke, flames, splashes, dust, ...). Opaque ones (`GAME_PARTICLE_OPAQUE`) are drawn first, before translucent models; translucent ones (`GAME_PARTICLE_TRANSLUCENT`) after the translucent terrain. |
+| `clouds` | the clouds, after translucent particles. The vertex shader gets each face's position, normal and the game's cloud colour. |
+| `weather` | rain and snow, last. |
+
+They are drawn into the translucent pass's outputs with the same premultiplied "over" blending, depth-tested against its `translucent_depth`; particles and clouds write it as the game does, rain and snow do not. Without one of these programs the game draws that category into the overlay as before.
+
+Not covered: particles drawn as models (item pickups, the elder guardian), block-breaking cracks, the world border, beacon beams, and the glint of enchanted items, which stay with the game.
 
 ## 5. Options
 
@@ -580,6 +606,64 @@ void main() {
     if (albedo.a < entityAlphaCutout) discard;
     outAlbedo = vec4(albedo.rgb, 1.0);
     outNormal = vec4(gl_FrontFacing ? normal : -normal, 0.0);
+}
+```
+
+### 6.4 Game shaders
+
+`<refract_game.glsl>` is for the sky pass and the translucent pass's `particles`, `weather` and `clouds` programs. In the vertex shader it provides:
+
+```glsl
+struct GameVertex {
+    vec3 position;  // relative to the camera, world axes, in blocks (the sky: a dome of fixed size around the camera)
+    vec4 color;     // vertex colour, or 1 (cloud faces: the game's shade for the face times the cloud colour)
+    vec2 uv;        // coordinates in gameTexture, or 0
+    vec2 light;     // x: block light, y: sky light, 0..1 (particles, rain and snow; 1, 1 otherwise)
+    vec3 normal;    // clouds: the face's normal; 0 otherwise
+};
+
+GameVertex gameVertex();               // the current vertex
+vec4 gameClipPosition(vec3 position);  // the world projection (with jitter); use it for gl_Position
+```
+
+and in both stages:
+
+| Name | Meaning |
+|---|---|
+| `gameTexture` | `sampler2D`: the draw's texture (particle atlas, sun, moon, rain, snow...), with the game's sampler. Only meaningful when `gameHas(2)`. |
+| `gameLightmap`, `gameLightmapColor(vec2 light)` | The game's lightmap and its colour for `GameVertex.light`, sampled as the game does. |
+| `gameDraw.colorModulator` | The draw's colour from the game: the sky colour for the dome, the brightness of the stars, the sun's fade in rain... Multiply the vertex colour by it, as the example pack does. |
+| `gameDraw.modelView`, `gameDraw.textureMatrix` | The game's matrices for the draw. |
+| `gameElement()` | What is drawn: `GAME_SKY_DISC`, `GAME_SUNRISE`, `GAME_CELESTIAL` (sun and moon: compare the direction with `frame.sunDirection`), `GAME_STARS`, `GAME_END_SKY`, `GAME_PARTICLE_OPAQUE`, `GAME_PARTICLE_TRANSLUCENT`, `GAME_WEATHER`, `GAME_CLOUDS`, or `GAME_OTHER`. |
+| `gameHas(int)` | Whether the draw's vertices have a colour (1), texture coordinates (2) or light (4). |
+
+The header uses set 2 and a push constant; sets 0 and 1 stay as in every pass. A minimal sky pass:
+
+```glsl
+// game.vert
+#version 460
+#include <refract.glsl>
+#include <refract_game.glsl>
+layout(location = 0) out vec4 color;
+layout(location = 1) out vec2 uv;
+void main() {
+    GameVertex v = gameVertex();
+    gl_Position = gameClipPosition(v.position);
+    color = v.color * gameDraw.colorModulator;
+    uv = v.uv;
+}
+
+// sky.frag
+#version 460
+#include <refract.glsl>
+#include <refract_game.glsl>
+layout(location = 0) in vec4 color;
+layout(location = 1) in vec2 uv;
+layout(location = 0) out vec4 outSky;
+void main() {
+    vec4 c = color;
+    if (gameHas(2)) c *= texture(gameTexture, uv);
+    outSky = c;
 }
 ```
 
