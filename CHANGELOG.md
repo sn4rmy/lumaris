@@ -50,14 +50,17 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - `<refract_shadow.glsl>`: picking the cascade for a position, fading between cascades, texel size and depth scale per cascade.
 - Coloured and translucent shadows: resources with `"size": "shadow"` as colour outputs of the shadow pass (cleared to white, layered with cascades), a `translucent` program for the translucent layer (`"blend": "replace"` or `"multiply"`), and the built-in `shadow_depth_opaque` (depth before the translucent layer).
 - Fullscreen and compute passes whose results a world pass reads run in the world slot too (shadowcomp-style processing of the shadow targets); compute passes over layered resources dispatch one z slice per cascade.
+- The player casts a shadow in first person, and so do entities and block entities outside the camera's view (with an `entities` program in the shadow pass; `entity_distance` limits it).
 
 ### Changed
+- Cascades with `cascade_fit: "view"` draw only casters that can shadow something in view: with Sodium up to 65% fewer chunk sections and about 20% more FPS in the example pack.
 - `block_groups` is limited to 65535 groups.
 - Format version 0: passes no longer run in listed order; a resource can have only one writer per frame. The `_pad0` uniform became `historyValid`.
 - Terrain and shadow passes run before the game's main pass and cannot read `scene_color`, `scene_depth`, `hand_depth` or results of later passes.
 - The game's "improved transparency" is off while a pack with a terrain pass is active.
 
 ### Fixed
+- Player bodies cast no shadow, only their armour and held items did.
 - Water flickered in patches while the camera moved (for example flying down toward a lake): the translucent pass read chunk index data the game had already moved to another place in the same frame.
 - A rare crash when compiling shaders with includes: include buffers were freed by reading them as zero-terminated strings.
 - The hand disappeared behind blocks with a terrain pass active when standing close to a wall: terrain targets now stay empty under the hand.
