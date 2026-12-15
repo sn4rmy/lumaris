@@ -475,6 +475,7 @@ public final class RefractRenderer {
 			TerrainCapture.endFrame();
 			EntityCapture.endFrame();
 			GameCapture.endFrame();
+			TerrainCapture.runDeferredUpload();
 		}
 	}
 

@@ -9,6 +9,7 @@ import io.github.sn4rmy.refract.RefractRenderer;
 import com.mojang.blaze3d.vertex.PoseStack;
 import io.github.sn4rmy.refract.entity.EntityTags;
 import io.github.sn4rmy.refract.perf.GpuProfiler;
+import io.github.sn4rmy.refract.terrain.TerrainCapture;
 import net.minecraft.client.renderer.FirstPersonHandsAndItemsRenderer;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.SubmitNodeStorage;
@@ -87,6 +88,8 @@ abstract class GameRendererMixin {
 
 	@Inject(method = "render", at = @At("RETURN"))
 	private void refract$frameEnd(CallbackInfo ci) {
+		// normally already done right after the pack ran
+		TerrainCapture.runDeferredUpload();
 		GpuProfiler.endFrame();
 	}
 

@@ -25,6 +25,7 @@ import java.util.OptionalDouble;
 import java.util.function.Supplier;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.chunk.ChunkSectionsToRender;
+import net.minecraft.client.renderer.chunk.SectionRenderDispatcher;
 import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
 import org.joml.Vector4f;
 import org.joml.Vector4fc;
@@ -45,6 +46,26 @@ abstract class LevelRendererMixin {
 		ChunkSectionsToRender sections, boolean consistentDepthRequired, CallbackInfo ci) {
 		TerrainCapture.captureSections(sections);
 		EntityCapture.captureFrame(featureFrame);
+	}
+
+	/** The pack replays this frame's translucent terrain later in the frame: the game's chunk upload waits until then (see TerrainCapture). */
+	@WrapOperation(
+		method = "render",
+		at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/chunk/SectionRenderDispatcher;uploadTerrainBuffersToGpu()V")
+	)
+	private void refract$deferTerrainUpload(SectionRenderDispatcher dispatcher, Operation<Void> original) {
+		if (!RefractRenderer.packTakesTranslucentTerrain()) {
+			original.call(dispatcher);
+			return;
+		}
+		TerrainCapture.deferUpload(() -> {
+			dispatcher.lock();
+			try {
+				original.call(dispatcher);
+			} finally {
+				dispatcher.unlock();
+			}
+		});
 	}
 
 	@WrapOperation(
