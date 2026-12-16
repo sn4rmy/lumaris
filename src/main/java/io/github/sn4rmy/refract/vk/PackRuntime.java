@@ -21,6 +21,7 @@ import io.github.sn4rmy.refract.pack.PackDefinition.Resource;
 import io.github.sn4rmy.refract.pack.PackError;
 import io.github.sn4rmy.refract.pack.PackParser;
 import io.github.sn4rmy.refract.shader.ShaderCompiler;
+import io.github.sn4rmy.refract.shader.ShaderInterface;
 import io.github.sn4rmy.refract.shader.SpirvInfo;
 import io.github.sn4rmy.refract.entity.EntityCapture;
 import io.github.sn4rmy.refract.entity.EntityPipelines.Takes;
@@ -253,16 +254,16 @@ public final class PackRuntime {
 						formats.add(pack.resource(out).format().vkFormat());
 					}
 					objects.renderPass = draw.renderPass(formats, depthFormat, rp -> this.staticDestroyers.add(() -> vkDestroyRenderPass(this.vk, rp, null)));
-					draw.createPipelines(pass, compiler, objects.pipelineLayout, objects.renderPass, this.specData, pack.options().size(),
+					draw.createPipelines(pass, compiler, shaderInterface(pass), objects.pipelineLayout, objects.renderPass, this.specData, pack.options().size(),
 						pipeline -> this.staticDestroyers.add(() -> vkDestroyPipeline(this.vk, pipeline, null)));
 					this.terrainObjects = objects;
 					if (pass.hand() != null) {
-						this.hand = new HandDraw(device, this.staticDestroyers, pass, pass.hand(), compiler, this.frameSetLayout, objects.inputSetLayout, formats,
+						this.hand = new HandDraw(device, this.staticDestroyers, pass, pass.hand(), compiler, shaderInterface(pass), this.frameSetLayout, objects.inputSetLayout, formats,
 							sceneFormat, this.specData, pack.options().size(), false);
 					}
 					if (pass.entities() != null) {
 						this.entities = new EntityDraw(device, this.staticDestroyers, EntityDraw.Mode.GBUFFER, this.frameSetLayout, objects.inputSetLayout);
-						this.entities.createPipelines(pass, pass.entities(), compiler, objects.renderPass, this.specData, pack.options().size(),
+						this.entities.createPipelines(pass, pass.entities(), compiler, shaderInterface(pass), objects.renderPass, this.specData, pack.options().size(),
 							pipeline -> this.staticDestroyers.add(() -> vkDestroyPipeline(this.vk, pipeline, null)));
 					}
 				} else if (pass.type() == PassType.SHADOW) {
@@ -277,11 +278,11 @@ public final class PackRuntime {
 						rp -> this.staticDestroyers.add(() -> vkDestroyRenderPass(this.vk, rp, null)));
 					objects.loadRenderPass = TerrainDraw.renderPass(this.vk, formats, VK_FORMAT_D32_SFLOAT, false, false,
 						rp -> this.staticDestroyers.add(() -> vkDestroyRenderPass(this.vk, rp, null)));
-					draw.createPipelines(pass, compiler, objects.pipelineLayout, objects.renderPass, this.specData, pack.options().size(),
+					draw.createPipelines(pass, compiler, shaderInterface(pass), objects.pipelineLayout, objects.renderPass, this.specData, pack.options().size(),
 						pipeline -> this.staticDestroyers.add(() -> vkDestroyPipeline(this.vk, pipeline, null)));
 					if (pass.entities() != null) {
 						this.shadowEntities = new EntityDraw(device, this.staticDestroyers, EntityDraw.Mode.SHADOW, this.frameSetLayout, objects.inputSetLayout);
-						this.shadowEntities.createPipelines(pass, pass.entities(), compiler, objects.renderPass, this.specData, pack.options().size(),
+						this.shadowEntities.createPipelines(pass, pass.entities(), compiler, shaderInterface(pass), objects.renderPass, this.specData, pack.options().size(),
 							pipeline -> this.staticDestroyers.add(() -> vkDestroyPipeline(this.vk, pipeline, null)));
 					}
 				} else if (pass.type() == PassType.TRANSLUCENT) {
@@ -297,16 +298,16 @@ public final class PackRuntime {
 						formats.add(pack.resource(out).format().vkFormat());
 					}
 					objects.renderPass = draw.renderPass(formats, depthFormat, rp -> this.staticDestroyers.add(() -> vkDestroyRenderPass(this.vk, rp, null)));
-					draw.createPipelines(pass, compiler, objects.pipelineLayout, objects.renderPass, this.specData, pack.options().size(),
+					draw.createPipelines(pass, compiler, shaderInterface(pass), objects.pipelineLayout, objects.renderPass, this.specData, pack.options().size(),
 						pipeline -> this.staticDestroyers.add(() -> vkDestroyPipeline(this.vk, pipeline, null)));
 					if (pass.entities() != null) {
 						this.translucentEntities = new EntityDraw(device, this.staticDestroyers, EntityDraw.Mode.TRANSLUCENT, this.frameSetLayout,
 							objects.inputSetLayout);
-						this.translucentEntities.createPipelines(pass, pass.entities(), compiler, objects.renderPass, this.specData, pack.options().size(),
+						this.translucentEntities.createPipelines(pass, pass.entities(), compiler, shaderInterface(pass), objects.renderPass, this.specData, pack.options().size(),
 							pipeline -> this.staticDestroyers.add(() -> vkDestroyPipeline(this.vk, pipeline, null)));
 					}
 					if (pass.hand() != null) {
-						this.translucentHand = new HandDraw(device, this.staticDestroyers, pass, pass.hand(), compiler, this.frameSetLayout,
+						this.translucentHand = new HandDraw(device, this.staticDestroyers, pass, pass.hand(), compiler, shaderInterface(pass), this.frameSetLayout,
 							objects.inputSetLayout, formats, sceneFormat, this.specData, pack.options().size(), true);
 					}
 					for (GameCategory category : List.of(GameCategory.PARTICLES, GameCategory.CLOUDS, GameCategory.WEATHER)) {
@@ -314,14 +315,14 @@ public final class PackRuntime {
 						if (program != null) {
 							GameDraw game = new GameDraw(device, this.staticDestroyers, GameDraw.Mode.TRANSLUCENT, category.key, this.frameSetLayout,
 								objects.inputSetLayout);
-							game.prepare(pass, program, compiler, objects.renderPass, formats.size(), this.specData, pack.options().size());
+							game.prepare(pass, program, compiler, shaderInterface(pass), objects.renderPass, formats.size(), this.specData, pack.options().size());
 							this.gameDraws.put(category, game);
 						}
 					}
 				} else if (pass.type() == PassType.SKY) {
 					objects.renderPass = createRenderPass(pass, sceneFormat, true);
 					GameDraw game = new GameDraw(device, this.staticDestroyers, GameDraw.Mode.SKY, "sky", this.frameSetLayout, objects.inputSetLayout);
-					game.prepare(pass, new Program(pass.vertex(), pass.fragment()), compiler, objects.renderPass, pass.outputs().size(), this.specData,
+					game.prepare(pass, new Program(pass.vertex(), pass.fragment()), compiler, shaderInterface(pass), objects.renderPass, pass.outputs().size(), this.specData,
 						pack.options().size());
 					this.sky = game;
 				} else {
@@ -628,6 +629,25 @@ public final class PackRuntime {
 		return info;
 	}
 
+	/** What the shaders of a pass can use whatever draws with them: the frame uniforms, its inputs and its colour outputs. */
+	private ShaderInterface shaderInterface(Pass pass) {
+		ShaderInterface out = new ShaderInterface(pass.name(), VkBridge.subgroupOperations(this.vk))
+			.uniforms(0, 0, "the frame uniforms", FrameData.SIZE)
+			.outputs(TerrainDraw.colorOutputs(pass));
+		for (int i = 0; i < pass.inputs().size(); i++) {
+			Input input = pass.inputs().get(i);
+			out.texture(1, i, "'" + input.resource() + "'", layered(input.baseName()), input.compare());
+		}
+		return out;
+	}
+
+	/** True if the resource is a 2D array, one layer per shadow cascade. */
+	private boolean layered(String name) {
+		Resource resource = this.pack.resource(name);
+		return this.shadowLayered && (resource != null ? resource.shadowSize()
+			: name.equals(PackDefinition.SHADOW_DEPTH) || name.equals(PackDefinition.SHADOW_DEPTH_OPAQUE));
+	}
+
 	private void createComputePipeline(PassObjects objects, ShaderCompiler compiler) throws PackError {
 		String path = objects.def.compute();
 		ByteBuffer spirv = compiler.compile(path, ShaderCompiler.Stage.COMPUTE);
@@ -641,6 +661,12 @@ public final class PackRuntime {
 				throw new PackError(path, "local_size_z must be 1");
 			}
 			objects.localSize = localSize;
+			ShaderInterface shaders = shaderInterface(objects.def);
+			List<String> outputs = objects.def.outputs();
+			for (int i = 0; i < outputs.size(); i++) {
+				shaders.storageImage(2, i, "'" + outputs.get(i) + "'", layered(outputs.get(i)), this.pack.resource(outputs.get(i)).format());
+			}
+			shaders.checkCompute(compiler, path, new SpirvInfo(spirv, this.specData));
 			module = createShaderModule(spirv);
 			VkComputePipelineCreateInfo.Buffer info = VkComputePipelineCreateInfo.calloc(1, stack);
 			info.get(0).sType$Default().layout(objects.pipelineLayout).stage(
@@ -705,6 +731,7 @@ public final class PackRuntime {
 		long fragmentModule = 0L;
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			fragmentSpirv = compiler.compile(pass.fragment(), ShaderCompiler.Stage.FRAGMENT);
+			shaderInterface(pass).checkGraphics(compiler, vertexPath, vertexSpirv, pass.fragment(), fragmentSpirv);
 			vertexModule = createShaderModule(vertexSpirv);
 			fragmentModule = createShaderModule(fragmentSpirv);
 			VkSpecializationInfo spec = specialization(stack);

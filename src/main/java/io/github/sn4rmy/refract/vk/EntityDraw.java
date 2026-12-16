@@ -10,6 +10,7 @@ import io.github.sn4rmy.refract.pack.PackDefinition.Pass;
 import io.github.sn4rmy.refract.pack.PackDefinition.Program;
 import io.github.sn4rmy.refract.pack.PackError;
 import io.github.sn4rmy.refract.shader.ShaderCompiler;
+import io.github.sn4rmy.refract.shader.ShaderInterface;
 import java.nio.ByteBuffer;
 import java.nio.LongBuffer;
 import java.util.List;
@@ -102,7 +103,7 @@ final class EntityDraw {
 		}
 	}
 
-	void createPipelines(Pass pass, Program program, ShaderCompiler compiler, long renderPass, ByteBuffer optionSpecData, int optionCount,
+	void createPipelines(Pass pass, Program program, ShaderCompiler compiler, ShaderInterface shaders, long renderPass, ByteBuffer optionSpecData, int optionCount,
 		Consumer<Long> register) throws PackError {
 		ByteBuffer vertexSpirv = compiler.compile(program.vertex(), ShaderCompiler.Stage.VERTEX);
 		ByteBuffer fragmentSpirv = null;
@@ -110,6 +111,9 @@ final class EntityDraw {
 		long fragmentModule = 0L;
 		try {
 			fragmentSpirv = compiler.compile(program.fragment(), ShaderCompiler.Stage.FRAGMENT);
+			shaders.texture(2, 0, "the entity texture", false, false).texture(2, 1, "the overlay texture", false, false).texture(2, 2, "the lightmap", false, false)
+				.uniforms(2, 3, "the entity pass uniforms", TerrainDraw.UNIFORM_SIZE).uniforms(2, 4, "the entity draw uniforms", 64);
+			attributes(shaders).checkGraphics(compiler, program.vertex(), vertexSpirv, program.fragment(), fragmentSpirv);
 			vertexModule = shaderModule(vertexSpirv);
 			fragmentModule = shaderModule(fragmentSpirv);
 			for (Kind kind : Kind.values()) {
@@ -128,6 +132,12 @@ final class EntityDraw {
 				MemoryUtil.memFree(fragmentSpirv);
 			}
 		}
+	}
+
+	/** The vertex attributes of {@link #createPipeline}. */
+	private static ShaderInterface attributes(ShaderInterface shaders) {
+		return shaders.attribute(0, VK_FORMAT_R32G32B32_SFLOAT).attribute(1, VK_FORMAT_R8G8B8A8_UNORM).attribute(2, VK_FORMAT_R32G32_SFLOAT)
+			.attribute(3, VK_FORMAT_R16G16_SINT).attribute(4, VK_FORMAT_R16G16_SINT).attribute(5, VK_FORMAT_R8G8B8A8_SNORM);
 	}
 
 	private long shaderModule(ByteBuffer spirv) {

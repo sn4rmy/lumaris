@@ -17,6 +17,7 @@ import io.github.sn4rmy.refract.pack.PackDefinition.Pass;
 import io.github.sn4rmy.refract.pack.PackDefinition.Program;
 import io.github.sn4rmy.refract.pack.PackError;
 import io.github.sn4rmy.refract.shader.ShaderCompiler;
+import io.github.sn4rmy.refract.shader.ShaderInterface;
 import java.nio.ByteBuffer;
 import java.nio.LongBuffer;
 import java.util.IdentityHashMap;
@@ -131,12 +132,17 @@ final class GameDraw {
 	}
 
 	/** Compiles the program; pipelines are made later, per game pipeline, for {@code renderPass} with {@code colorCount} attachments. */
-	void prepare(Pass pass, Program program, ShaderCompiler compiler, long renderPass, int colorCount, ByteBuffer optionSpecData, int optionCount)
+	void prepare(Pass pass, Program program, ShaderCompiler compiler, ShaderInterface shaders, long renderPass, int colorCount, ByteBuffer optionSpecData, int optionCount)
 		throws PackError {
 		ByteBuffer vertexSpirv = compiler.compile(program.vertex(), ShaderCompiler.Stage.VERTEX);
 		ByteBuffer fragmentSpirv = null;
 		try {
 			fragmentSpirv = compiler.compile(program.fragment(), ShaderCompiler.Stage.FRAGMENT);
+			shaders.texture(2, 0, "the game's texture", false, false).texture(2, 1, "the lightmap", false, false)
+				.uniforms(2, 2, "the game pass uniforms", UNIFORM_SIZE).uniforms(2, 3, "the game draw uniforms", 160).uniforms(2, 4, "the cloud uniforms", 48)
+				.texelBuffer(2, 5, "the cloud faces", "isamplerBuffer", false).pushConstants(16)
+				.attribute(0, VK_FORMAT_R32G32B32_SFLOAT).attribute(1, VK_FORMAT_R8G8B8A8_UNORM).attribute(2, VK_FORMAT_R32G32_SFLOAT).attribute(3, VK_FORMAT_R16G16_SINT)
+				.checkGraphics(compiler, program.vertex(), vertexSpirv, program.fragment(), fragmentSpirv);
 			long vm = shaderModule(vertexSpirv);
 			this.destroyers.add(() -> vkDestroyShaderModule(this.vk, vm, null));
 			this.vertexModule = vm;

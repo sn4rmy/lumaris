@@ -517,7 +517,23 @@ public final class ShaderCompiler {
 		throw new PackError(path, 1, "empty shader, expected '#version 460'");
 	}
 
+	/** The declarations of a shader that compiled, to say where a problem found later is. */
+	Declarations declarations(String path, Stage stage) throws PackError {
+		String text = path.equals(BUILTIN_FULLSCREEN_VERTEX) ? FULLSCREEN_VERTEX : this.source.read(path);
+		ByteBuffer preprocessed = run(path, injectPreamble(path, text, stage), stage, true);
+		try {
+			return new Declarations(path, MemoryUtil.memUTF8(preprocessed));
+		} finally {
+			MemoryUtil.memFree(preprocessed);
+		}
+	}
+
 	private ByteBuffer compileSource(String name, String text, Stage stage) throws PackError {
+		return run(name, text, stage, false);
+	}
+
+	/** Compiles to SPIR-V, or only expands macros and includes ({@code preprocess}: the result is text). */
+	private ByteBuffer run(String name, String text, Stage stage, boolean preprocess) throws PackError {
 		long compiler = shaderc_compiler_initialize();
 		long options = shaderc_compile_options_initialize();
 		if (compiler == 0L || options == 0L) {
@@ -555,7 +571,8 @@ public final class ShaderCompiler {
 			shaderc_compile_options_set_target_env(options, shaderc_target_env_vulkan, shaderc_env_version_vulkan_1_2);
 			shaderc_compile_options_set_optimization_level(options, shaderc_optimization_level_performance);
 			shaderc_compile_options_set_include_callbacks(options, resolve, release, 0L);
-			result = shaderc_compile_into_spv(compiler, sourceBuffer, stage.kind, nameBuffer, entryBuffer, options);
+			result = preprocess ? shaderc_compile_into_preprocessed_text(compiler, sourceBuffer, stage.kind, nameBuffer, entryBuffer, options)
+				: shaderc_compile_into_spv(compiler, sourceBuffer, stage.kind, nameBuffer, entryBuffer, options);
 			if (result == 0L) {
 				throw new PackError(name, "shaderc returned no result");
 			}

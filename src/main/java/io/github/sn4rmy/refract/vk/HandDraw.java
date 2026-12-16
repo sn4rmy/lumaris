@@ -6,6 +6,7 @@ import io.github.sn4rmy.refract.pack.PackDefinition.Pass;
 import io.github.sn4rmy.refract.pack.PackDefinition.Program;
 import io.github.sn4rmy.refract.pack.PackError;
 import io.github.sn4rmy.refract.shader.ShaderCompiler;
+import io.github.sn4rmy.refract.shader.ShaderInterface;
 import java.nio.ByteBuffer;
 import java.nio.LongBuffer;
 import java.util.List;
@@ -59,7 +60,7 @@ final class HandDraw {
 	private int width;
 	private int height;
 
-	HandDraw(VulkanDevice device, List<Runnable> destroyers, Pass pass, Program program, ShaderCompiler compiler, long frameSetLayout,
+	HandDraw(VulkanDevice device, List<Runnable> destroyers, Pass pass, Program program, ShaderCompiler compiler, ShaderInterface shaders, long frameSetLayout,
 		long inputSetLayout, List<Integer> colorFormats, int sceneFormat, ByteBuffer specData, int optionCount, boolean translucent) throws PackError {
 		this.vk = device.vkDevice();
 		this.translucent = translucent;
@@ -70,7 +71,7 @@ final class HandDraw {
 			rp -> destroyers.add(() -> vkDestroyRenderPass(this.vk, rp, null)));
 		this.entities = new EntityDraw(device, destroyers, translucent ? EntityDraw.Mode.TRANSLUCENT_HAND : EntityDraw.Mode.GBUFFER, frameSetLayout,
 			inputSetLayout);
-		this.entities.createPipelines(pass, program, compiler, this.renderPass, specData, optionCount,
+		this.entities.createPipelines(pass, program, compiler, shaders, this.renderPass, specData, optionCount,
 			pipeline -> destroyers.add(() -> vkDestroyPipeline(this.vk, pipeline, null)));
 		if (translucent) {
 			return;

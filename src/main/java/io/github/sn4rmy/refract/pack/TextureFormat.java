@@ -33,6 +33,20 @@ public enum TextureFormat {
 		return this.vkFormat;
 	}
 
+	/** The SPIR-V image format a shader gets from {@code layout(<id>)}. */
+	public int spirvFormat() {
+		return switch (this) {
+			case RGBA32F -> 1;
+			case RGBA16F -> 2;
+			case R32F -> 3;
+			case RGBA8 -> 4;
+			case RG32F -> 6;
+			case RG16F -> 7;
+			case R11G11B10F -> 8;
+			case R16F -> 9;
+		};
+	}
+
 	/** Whether compute passes may write it (no shaderStorageImageExtendedFormats on the game's device). */
 	public boolean storage() {
 		return this.storage;

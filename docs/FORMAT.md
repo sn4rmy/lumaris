@@ -549,8 +549,20 @@ Presets of option values ("Low", "High"...) that the player switches with one bu
 | 2 | *i* | `outputs[i]`: `uniform writeonly image2D` with a format qualifier (table in §3) | compute only |
 | 2 | 0–3 | terrain data, declared by `<refract_terrain.glsl>` (§6.1) | terrain and shadow passes |
 | 2 | 0–4 | entity data, declared by `<refract_entity.glsl>` (§6.3) | entity programs |
+| 2 | 0–5 | the game's draws, declared by `<refract_game.glsl>` (§6.4) | sky, particle, weather and cloud programs |
+
+Inputs with `"compare": true` are `sampler2DShadow` instead of `sampler2D`; shadow resources with cascades are the `Array` forms.
 
 Fullscreen outputs are `layout(location = i) out vec4` in the fragment shader.
+
+**Refract checks every shader against this table when the pack loads** and refuses the pack, with file and line, when something does not fit. Vulkan itself would not complain: the result would be undefined, from garbage to a crash of the game. What a shader declares but does not use is ignored. The rules:
+
+- every set and binding the shader uses exists for its pass, with the same type (`sampler2D`, `sampler2DArray`, `sampler2DShadow`, `image2D`...); for storage images the format qualifier is the resource's format;
+- a fragment shader reads only locations its vertex shader writes, with the same type;
+- a fragment shader writes every colour output of its pass and no other location, as `float` or `vec` types;
+- vertex attributes come from the built-in headers; fullscreen passes have none (`gl_VertexIndex` only);
+- no storage buffers, push constants or arrays of samplers;
+- nothing that needs a Vulkan feature the game does not turn on: `double`, 64-, 16- and 8-bit types, `gl_ClipDistance`, per-sample shading, `interpolateAt*`, `textureGatherOffsets` (or `textureGatherOffset` with an offset that is not constant), images without a format qualifier. Subgroup operations work where the GPU has them.
 
 Example fragment shader:
 

@@ -17,6 +17,7 @@ import io.github.sn4rmy.refract.pack.PackDefinition;
 import io.github.sn4rmy.refract.pack.PackDefinition.Pass;
 import io.github.sn4rmy.refract.pack.PackError;
 import io.github.sn4rmy.refract.shader.ShaderCompiler;
+import io.github.sn4rmy.refract.shader.ShaderInterface;
 import io.github.sn4rmy.refract.shadow.ShadowSections;
 import io.github.sn4rmy.refract.shadow.ShadowVolume;
 import io.github.sn4rmy.refract.terrain.ExternalTerrain;
@@ -258,15 +259,22 @@ final class TerrainDraw {
 	 * One pipeline per layer, with the layer's alpha threshold (0 for solid) as specialization constant 1000. The shadow pass draws its
 	 * translucent layer with the pass's translucent program.
 	 */
-	void createPipelines(Pass pass, ShaderCompiler compiler, long pipelineLayout, long renderPass, ByteBuffer optionSpecData, int optionCount,
+	void createPipelines(Pass pass, ShaderCompiler compiler, ShaderInterface shaders, long pipelineLayout, long renderPass, ByteBuffer optionSpecData, int optionCount,
 		Consumer<Long> register) throws PackError {
 		PackDefinition.Program main = new PackDefinition.Program(pass.vertex(), pass.fragment());
 		PackDefinition.Program translucent = this.shadow && pass.shadow() != null ? pass.shadow().translucent() : null;
 		boolean multiply = translucent != null && pass.shadow().multiply();
 		List<Long> modules = new ArrayList<>();
+		shaders.texelBuffer(2, 0, "the terrain data", "usamplerBuffer", true).texture(2, 1, "the block atlas", false, false)
+			.texture(2, 2, "the lightmap", false, false).uniforms(2, 3, "the terrain uniforms", UNIFORM_SIZE);
+		try (MemoryStack stack = MemoryStack.stackPush()) {
+			for (VkVertexInputAttributeDescription attribute : vertexInput(stack).pVertexAttributeDescriptions()) {
+				shaders.attribute(attribute.location(), attribute.format());
+			}
+		}
 		try {
-			long[] mainModules = modules(compiler, main, modules);
-			long[] translucentModules = translucent != null ? modules(compiler, translucent, modules) : mainModules;
+			long[] mainModules = modules(compiler, shaders, main, modules);
+			long[] translucentModules = translucent != null ? modules(compiler, shaders, translucent, modules) : mainModules;
 			for (int i = 0; i < this.layers.length; i++) {
 				TerrainRenderPipelineVariant variant = switch (this.layers[i]) {
 					case CUTOUT -> TerrainRenderPipelineVariant.CUTOUT;
@@ -292,19 +300,38 @@ final class TerrainDraw {
 		}
 	}
 
-	private long[] modules(ShaderCompiler compiler, PackDefinition.Program program, List<Long> created) throws PackError {
-		long[] out = new long[2];
-		for (int stage = 0; stage < 2; stage++) {
-			ByteBuffer spirv = compiler.compile(stage == 0 ? program.vertex() : program.fragment(),
-				stage == 0 ? ShaderCompiler.Stage.VERTEX : ShaderCompiler.Stage.FRAGMENT);
-			try {
-				out[stage] = shaderModule(spirv);
-				created.add(out[stage]);
-			} finally {
-				MemoryUtil.memFree(spirv);
+	private long[] modules(ShaderCompiler compiler, ShaderInterface shaders, PackDefinition.Program program, List<Long> created) throws PackError {
+		ByteBuffer vertexSpirv = compiler.compile(program.vertex(), ShaderCompiler.Stage.VERTEX);
+		ByteBuffer fragmentSpirv = null;
+		try {
+			fragmentSpirv = compiler.compile(program.fragment(), ShaderCompiler.Stage.FRAGMENT);
+			shaders.checkGraphics(compiler, program.vertex(), vertexSpirv, program.fragment(), fragmentSpirv);
+			long vertexModule = shaderModule(vertexSpirv);
+			created.add(vertexModule);
+			long fragmentModule = shaderModule(fragmentSpirv);
+			created.add(fragmentModule);
+			return new long[] {vertexModule, fragmentModule};
+		} finally {
+			MemoryUtil.memFree(vertexSpirv);
+			if (fragmentSpirv != null) {
+				MemoryUtil.memFree(fragmentSpirv);
 			}
 		}
-		return out;
+	}
+
+	private VkPipelineVertexInputStateCreateInfo vertexInput(MemoryStack stack) {
+		if (this.external != null) {
+			return this.external.vertexInput(stack);
+		}
+		VkVertexInputBindingDescription.Buffer binding = VkVertexInputBindingDescription.calloc(1, stack);
+		binding.get(0).binding(0).stride(SECTION_INFO_STRIDE).inputRate(VK_VERTEX_INPUT_RATE_INSTANCE);
+		VkVertexInputAttributeDescription.Buffer attributes = VkVertexInputAttributeDescription.calloc(3, stack);
+		attributes.get(0).location(0).binding(0).format(VK_FORMAT_R32G32B32_SINT).offset(0);
+		attributes.get(1).location(1).binding(0).format(VK_FORMAT_R32_SFLOAT).offset(12);
+		attributes.get(2).location(2).binding(0).format(VK_FORMAT_R32G32_SINT).offset(16);
+		return VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default()
+			.pVertexBindingDescriptions(binding)
+			.pVertexAttributeDescriptions(attributes);
 	}
 
 	private long shaderModule(ByteBuffer spirv) {
@@ -333,20 +360,6 @@ final class TerrainDraw {
 			stages.get(0).sType$Default().stage(VK_SHADER_STAGE_VERTEX_BIT).module(vertexModule).pName(stack.UTF8("main")).pSpecializationInfo(spec);
 			stages.get(1).sType$Default().stage(VK_SHADER_STAGE_FRAGMENT_BIT).module(fragmentModule).pName(stack.UTF8("main")).pSpecializationInfo(spec);
 
-			VkPipelineVertexInputStateCreateInfo vertexInput;
-			if (this.external != null) {
-				vertexInput = this.external.vertexInput(stack);
-			} else {
-				VkVertexInputBindingDescription.Buffer binding = VkVertexInputBindingDescription.calloc(1, stack);
-				binding.get(0).binding(0).stride(SECTION_INFO_STRIDE).inputRate(VK_VERTEX_INPUT_RATE_INSTANCE);
-				VkVertexInputAttributeDescription.Buffer attributes = VkVertexInputAttributeDescription.calloc(3, stack);
-				attributes.get(0).location(0).binding(0).format(VK_FORMAT_R32G32B32_SINT).offset(0);
-				attributes.get(1).location(1).binding(0).format(VK_FORMAT_R32_SFLOAT).offset(12);
-				attributes.get(2).location(2).binding(0).format(VK_FORMAT_R32G32_SINT).offset(16);
-				vertexInput = VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default()
-					.pVertexBindingDescriptions(binding)
-					.pVertexAttributeDescriptions(attributes);
-			}
 			VkPipelineInputAssemblyStateCreateInfo assembly = VkPipelineInputAssemblyStateCreateInfo.calloc(stack).sType$Default()
 				.topology(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
 			VkPipelineViewportStateCreateInfo viewport = VkPipelineViewportStateCreateInfo.calloc(stack).sType$Default().viewportCount(1).scissorCount(1);
@@ -389,7 +402,7 @@ final class TerrainDraw {
 			VkGraphicsPipelineCreateInfo.Buffer info = VkGraphicsPipelineCreateInfo.calloc(1, stack);
 			info.get(0).sType$Default()
 				.pStages(stages)
-				.pVertexInputState(vertexInput)
+				.pVertexInputState(vertexInput(stack))
 				.pInputAssemblyState(assembly)
 				.pViewportState(viewport)
 				.pRasterizationState(raster)

@@ -97,6 +97,17 @@ public final class VkBridge {
 		}
 	}
 
+	/** VkSubgroupFeatureFlagBits the GPU supports in every stage packs write shaders for. */
+	static int subgroupOperations(VkDevice device) {
+		try (MemoryStack stack = MemoryStack.stackPush()) {
+			var subgroup = org.lwjgl.vulkan.VkPhysicalDeviceSubgroupProperties.calloc(stack).sType$Default();
+			var props = org.lwjgl.vulkan.VkPhysicalDeviceProperties2.calloc(stack).sType$Default().pNext(subgroup);
+			org.lwjgl.vulkan.VK11.vkGetPhysicalDeviceProperties2(device.getPhysicalDevice(), props);
+			int stages = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
+			return (subgroup.supportedStages() & stages) == stages ? subgroup.supportedOperations() : 0;
+		}
+	}
+
 	static IntBuffer ints(MemoryStack stack, int... values) {
 		return stack.ints(values);
 	}
