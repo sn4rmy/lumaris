@@ -683,10 +683,11 @@ public final class PackParser {
 			}
 			if (type != PassType.COMPUTE && type != PassType.SHADOW) {
 				List<String> colorOutputs = outputs.stream().filter(out -> !out.equals(PackDefinition.TRANSLUCENT_DEPTH)).toList();
-				float scale = outputScale(resources, colorOutputs.getFirst());
+				String first = colorOutputs.getFirst();
 				for (String out : colorOutputs) {
-					if (outputScale(resources, out) != scale) {
-						throw err(outputsValue, "pass '" + name + "': all outputs of a " + typeName + " pass must have the same scale");
+					if (!outputSize(resources, out).equals(outputSize(resources, first))) {
+						throw err(outputsValue, "pass '" + name + "': all outputs of a " + typeName + " pass must have the same size, but '" + first + "' has "
+							+ outputSize(resources, first) + " and '" + out + "' has " + outputSize(resources, out));
 					}
 				}
 			}
@@ -716,8 +717,10 @@ public final class PackParser {
 		return passes;
 	}
 
-	private static float outputScale(List<Resource> resources, String name) {
-		return name.equals(PackDefinition.SCENE_COLOR) ? 1.0F : find(resources, name).scale();
+	/** What must agree between outputs that are drawn together. A "size": "shadow" resource has scale 1 too, but not the screen's size. */
+	private static String outputSize(List<Resource> resources, String name) {
+		Resource r = name.equals(PackDefinition.SCENE_COLOR) ? null : find(resources, name);
+		return r != null && r.shadowSize() ? "the shadow map's size" : "scale " + (r == null ? 1.0F : r.scale());
 	}
 
 	/**

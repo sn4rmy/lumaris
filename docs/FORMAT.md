@@ -134,7 +134,7 @@ A pass may not list the same resource as both input and output.
 | `vertex` | Optional. Vertex shader path. If omitted, a built-in full-screen triangle is used; it writes `layout(location = 0) out vec2 uv` (see §7 for orientation). |
 | `fragment` | Fragment shader path. |
 
-All outputs must have the same size. The viewport covers the whole output. `outputs[i]` is the fragment output at `layout(location = i)`. Outputs are loaded (not cleared) before drawing, so the pass overwrites only what it draws; with the built-in vertex shader that is every pixel.
+All outputs must have the same size: the same `scale` (`scene_color` has 1.0), or all of them `"size": "shadow"`. The viewport covers the whole output. `outputs[i]` is the fragment output at `layout(location = i)`. Outputs are loaded (not cleared) before drawing, so the pass overwrites only what it draws; with the built-in vertex shader that is every pixel.
 
 ### `compute`
 
