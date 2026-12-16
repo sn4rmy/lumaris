@@ -183,6 +183,9 @@ public final class ShaderInterface {
 				problem = "local_size_" + "xyz".charAt(i) + " is " + size[i] + ", this GPU allows 1 to " + maxSize[i];
 			}
 		}
+		if (problem == null && size[2] != 1) {
+			problem = "local_size_z must be 1, not " + size[2];
+		}
 		if (problem == null && invocations > maxInvocations) {
 			problem = "local_size " + size[0] + "x" + size[1] + " is " + invocations + " invocations per workgroup, this GPU allows " + maxInvocations;
 		}

@@ -659,20 +659,16 @@ public final class PackRuntime {
 		ByteBuffer spirv = compiler.compile(path, ShaderCompiler.Stage.COMPUTE);
 		long module = 0L;
 		try (MemoryStack stack = MemoryStack.stackPush()) {
-			int[] localSize = SpirvInfo.localSize(spirv);
-			if (localSize == null) {
+			SpirvInfo contents = new SpirvInfo(spirv, this.specData);
+			if (contents.workgroupSize == null) {
 				throw new PackError(path, "compute shader has no local_size (use layout(local_size_x = ..., local_size_y = ...) in;)");
 			}
-			if (localSize[2] != 1) {
-				throw new PackError(path, "local_size_z must be 1");
-			}
-			objects.localSize = localSize;
+			objects.localSize = contents.workgroupSize;
 			ShaderInterface shaders = shaderInterface(objects.def);
 			List<String> outputs = objects.def.outputs();
 			for (int i = 0; i < outputs.size(); i++) {
 				shaders.storageImage(2, i, "'" + outputs.get(i) + "'", layered(outputs.get(i)), this.pack.resource(outputs.get(i)).format());
 			}
-			SpirvInfo contents = new SpirvInfo(spirv, this.specData);
 			shaders.checkCompute(compiler, path, contents);
 			shaders.checkWorkgroup(compiler, path, contents, this.limits.workgroupSize(), this.limits.workgroupInvocations(), this.limits.sharedBytes());
 			module = createShaderModule(spirv);

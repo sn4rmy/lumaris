@@ -61,6 +61,7 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - The game's "improved transparency" is off while a pack with a terrain pass is active.
 
 ### Fixed
+- Compute shaders whose workgroup size comes from an option (`local_size_x_id`) ran with the wrong number of workgroups: far too many, or too few to fill the image.
 - With a pack that draws the world (a `terrain` pass), glowing entities had no outline, the game's post effects (the view of a spectated creeper or enderman, `/posteffect`) hid the whole world, and new worlds got an empty icon. The pack now finishes its image before the game does all that, so it works on the pack's picture. `scene_color` therefore no longer contains the game's post effects.
 - Option ids that are reserved words in GLSL (`filter`, `sample`, `input`...) or clash with another option's enum constants gave a puzzling error in a shader; the message points to `pack.json` now.
 - A pass with more outputs than the GPU supports, or a compute shader with a too large `local_size`, crashed the game. Packs are checked against the GPU's limits when they load.

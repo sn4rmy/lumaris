@@ -158,7 +158,7 @@ All outputs must have the same size: the same `scale` (`scene_color` has 1.0), o
 |---|---|
 | `compute` | Compute shader path. |
 
-The shader declares its own `local_size_x/y` (`local_size_z` must be 1). The dispatch covers the size of `outputs[0]`: `ceil(width / local_size_x) × ceil(height / local_size_y) × layers`, where `layers` is 1 except for a layered `"size": "shadow"` resource (one per cascade: `gl_GlobalInvocationID.z` is the cascade, the output is an `image2DArray`). Shaders must bounds-check (`imageSize`).
+The shader declares its own `local_size_x/y` (`local_size_z` must be 1). An `int` option can set it: `layout(local_size_x_id = N, local_size_y_id = N) in;`, where `N` is the `constant_id` of the option (§5). The dispatch covers the size of `outputs[0]`: `ceil(width / local_size_x) × ceil(height / local_size_y) × layers`, where `layers` is 1 except for a layered `"size": "shadow"` resource (one per cascade: `gl_GlobalInvocationID.z` is the cascade, the output is an `image2DArray`). Shaders must bounds-check (`imageSize`).
 
 ### `terrain`
 
