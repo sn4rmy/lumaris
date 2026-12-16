@@ -26,6 +26,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(GameRenderer.class)
 abstract class GameRendererMixin {
+	@Inject(method = "renderLevel", at = @At("HEAD"))
+	private void refract$beginLevel(CallbackInfo ci) {
+		RefractRenderer.beginLevel();
+	}
+
 	/** Captures the level projection as actually used (with view bobbing and nausea applied) and applies the pack's jitter, if any. */
 	@WrapOperation(
 		method = "renderLevel",
@@ -47,7 +52,7 @@ abstract class GameRendererMixin {
 	/** World mode: the game's order-independent transparency would composite onto the overlay in ways a pack cannot undo. */
 	@ModifyReturnValue(method = "useImprovedTransparency", at = @At("RETURN"))
 	private boolean refract$noOitInWorldMode(boolean original) {
-		return original && !RefractRenderer.worldMode();
+		return original && !RefractRenderer.disablesImprovedTransparency();
 	}
 
 	/** The hand slot: the hand's models are prepared and the game is about to draw them. The pack draws the opaque ones first. */

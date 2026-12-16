@@ -94,6 +94,8 @@ public final class RefractRenderer {
 	private static boolean terrainDrawn;
 	/** The translucent pass draws this frame's translucent terrain: the game skips its own. */
 	private static boolean translucentTerrainTaken;
+	/** {@link #worldMode()} as it was when the game began drawing the level, or null outside of that. */
+	private static @Nullable Boolean levelWorldMode;
 	/** Set while Refract asks the game whether it would draw the sky, past its own world-mode answer. */
 	private static boolean queryingSky;
 
@@ -141,6 +143,19 @@ public final class RefractRenderer {
 	public static boolean worldMode() {
 		PackRuntime active = runtime;
 		return active != null && active.worldMode() && Minecraft.getInstance().level != null;
+	}
+
+	/** The game is about to draw the level (GameRenderer.renderLevel). */
+	public static void beginLevel() {
+		levelWorldMode = worldMode();
+	}
+
+	/**
+	 * World mode turns the game's improved transparency off. The game asks several times per frame and builds its frame graph on the first
+	 * answers, so the answer stays the same until the level is drawn, also when the pack fails and is unloaded in between.
+	 */
+	public static boolean disablesImprovedTransparency() {
+		return levelWorldMode != null ? levelWorldMode : worldMode();
 	}
 
 	/** The world slot ran this frame: the game's main pass loads the pack's depth and clears colour to transparent. */
@@ -513,6 +528,7 @@ public final class RefractRenderer {
 		try {
 			renderActivePack();
 		} finally {
+			levelWorldMode = null;
 			frameStarted = false;
 			frameDataReady = false;
 			overlay = false;
