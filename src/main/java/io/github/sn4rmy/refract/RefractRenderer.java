@@ -307,6 +307,23 @@ public final class RefractRenderer {
 			runtime = null;
 			old.destroy();
 		}
+		uninstall();
+	}
+
+	/**
+	 * Disables the pack after an error in the middle of a frame. Command buffers recorded earlier in this frame (the world slot's) use its
+	 * Vulkan objects and are queued but not submitted yet, so waiting for the GPU is not enough: the game's encoder destroys them once the
+	 * GPU has finished this frame. The command buffer being recorded is never submitted; the game resets its pool two frames later.
+	 */
+	private static void failFrame(PackRuntime failed, VulkanDevice device, RuntimeException e) {
+		runtime = null;
+		VkBridge.encoder(device).queueForDestroy(failed::destroy);
+		uninstall();
+		fail(failed.pack().id(), new PackError("error while rendering: " + e, e));
+	}
+
+	/** Takes back what a pack changes in the game outside its runtime. */
+	private static void uninstall() {
 		installMeshData(List.of(), false);
 		EntityTags.install(List.of(), Takes.NONE, false);
 		GameCapture.install(Set.of());
@@ -337,9 +354,17 @@ public final class RefractRenderer {
 		if (active == null || mc.level == null || !active.drawsShadowEntities()) {
 			return;
 		}
-		prepareFrameData(mc);
-		active.updateShadowFrustum(frame);
-		active.setShadowOnlyDraws(ShadowEntities.collect(levelRenderer, dispatcher, frame, active.shadowEntityDistance()));
+		VulkanDevice device = VkBridge.device();
+		if (device == null) {
+			return;
+		}
+		try {
+			prepareFrameData(mc);
+			active.updateShadowFrustum(frame);
+			active.setShadowOnlyDraws(ShadowEntities.collect(levelRenderer, dispatcher, frame, active.shadowEntityDistance()));
+		} catch (RuntimeException e) {
+			failFrame(active, device, e);
+		}
 	}
 
 	/**
@@ -382,10 +407,7 @@ public final class RefractRenderer {
 			}
 			VkBridge.check(vkEndCommandBuffer(cmd), "vkEndCommandBuffer");
 		} catch (RuntimeException e) {
-			// the command buffer is never submitted; its pool is reset by the game two frames later
-			String id = active.pack().id();
-			unload();
-			fail(id, new PackError("error while rendering: " + e, e));
+			failFrame(active, device, e);
 			return;
 		}
 		encoder.execute(cmd);
@@ -434,9 +456,7 @@ public final class RefractRenderer {
 			active.recordHand(cmd);
 			VkBridge.check(vkEndCommandBuffer(cmd), "vkEndCommandBuffer");
 		} catch (RuntimeException e) {
-			String id = active.pack().id();
-			unload();
-			fail(id, new PackError("error while rendering: " + e, e));
+			failFrame(active, device, e);
 			return;
 		}
 		encoder.execute(cmd);
@@ -532,10 +552,7 @@ public final class RefractRenderer {
 			active.recordPost(cmd, scene, frame);
 			VkBridge.check(vkEndCommandBuffer(cmd), "vkEndCommandBuffer");
 		} catch (RuntimeException e) {
-			// the command buffer is never submitted; its pool is reset by the game two frames later
-			String id = active.pack().id();
-			unload();
-			fail(id, new PackError("error while rendering: " + e, e));
+			failFrame(active, device, e);
 			return;
 		}
 		encoder.execute(cmd);
