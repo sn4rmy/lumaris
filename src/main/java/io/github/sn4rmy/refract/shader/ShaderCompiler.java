@@ -5,6 +5,7 @@ import io.github.sn4rmy.refract.pack.PackDefinition.Option;
 import io.github.sn4rmy.refract.pack.PackError;
 import io.github.sn4rmy.refract.pack.PackSource;
 import java.nio.ByteBuffer;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import org.jspecify.annotations.Nullable;
@@ -456,6 +457,10 @@ public final class ShaderCompiler {
 		}
 		""";
 
+	private static final int MAX_INCLUDE_DEPTH = 32;
+	private static final int MAX_INCLUDES = 4096;
+	private static final long MAX_INCLUDED_CHARACTERS = 16L << 20;
+
 	private final @Nullable PackSource source;
 	private final String optionPreamble;
 	private final String terrainHeader;
@@ -524,34 +529,18 @@ public final class ShaderCompiler {
 			MemoryUtil.nmemFree(MemoryUtil.memGetAddress(resultPtr + ShadercIncludeResult.CONTENT));
 			MemoryUtil.nmemFree(resultPtr);
 		});
+		Includes includes = new Includes();
 		ShadercIncludeResolve resolve = ShadercIncludeResolve.create((userData, requestedSource, type, requestingSource, includeDepth) -> {
-			String requested = MemoryUtil.memUTF8(requestedSource);
 			String resolvedName;
 			String content;
 			try {
-				if (requested.equals(BUILTIN_HEADER)) {
-					resolvedName = "<" + BUILTIN_HEADER + ">";
-					content = FRAME_HEADER;
-				} else if (requested.equals(TERRAIN_HEADER_NAME)) {
-					resolvedName = "<" + TERRAIN_HEADER_NAME + ">";
-					content = this.terrainHeader;
-				} else if (requested.equals(ENTITY_HEADER_NAME)) {
-					resolvedName = "<" + ENTITY_HEADER_NAME + ">";
-					content = ENTITY_HEADER;
-				} else if (requested.equals(SHADOW_HEADER_NAME)) {
-					resolvedName = "<" + SHADOW_HEADER_NAME + ">";
-					content = SHADOW_HEADER;
-				} else if (requested.equals(GAME_HEADER_NAME)) {
-					resolvedName = "<" + GAME_HEADER_NAME + ">";
-					content = GAME_HEADER;
-				} else {
-					resolvedName = PackSource.normalize(requested);
-					content = this.source.read(resolvedName);
-				}
-			} catch (PackError e) {
-				// shaderc convention: an empty source name signals an error, the content is the message
+				String[] include = includes.resolve(MemoryUtil.memUTF8(requestedSource), (int) includeDepth);
+				resolvedName = include[0];
+				content = include[1];
+			} catch (Throwable e) {
+				// native code calls this: nothing may be thrown through it. An empty source name signals an error, the content is the message
 				resolvedName = "";
-				content = "cannot include '" + requested + "': " + e.detail();
+				content = e instanceof PackError error ? error.detail() : e.toString();
 			}
 			ShadercIncludeResult result = ShadercIncludeResult.calloc();
 			result.source_name(MemoryUtil.memUTF8(resolvedName, false));
@@ -592,6 +581,83 @@ public final class ShaderCompiler {
 			MemoryUtil.memFree(sourceBuffer);
 			MemoryUtil.memFree(nameBuffer);
 			MemoryUtil.memFree(entryBuffer);
+		}
+	}
+
+	/** Resolves the includes of one shader, within limits: a file that includes itself would otherwise never end. */
+	private final class Includes {
+		private final List<String> chain = new ArrayList<>();
+		private int count;
+		private long characters;
+		/** After the first error nothing more is included: the compile fails anyway, and a cycle would go on at every level. */
+		private @Nullable PackError error;
+		private String failedRequest = "";
+
+		/** Returns the name shaderc reports errors with and the text. {@code depth} is 1 for an include in the shader itself. */
+		String[] resolve(String requested, int depth) throws PackError {
+			if (this.error != null) {
+				// shaderc asks twice for a file it did not get (as "local", then as <system>) and shows the second answer
+				throw requested.equals(this.failedRequest) ? this.error : new PackError(null, "skipped after an earlier error");
+			}
+			try {
+				return find(requested, depth);
+			} catch (PackError e) {
+				this.error = e;
+				this.failedRequest = requested;
+				throw e;
+			}
+		}
+
+		private String[] find(String requested, int depth) throws PackError {
+			String name;
+			String text;
+			switch (requested) {
+				case BUILTIN_HEADER -> {
+					name = "<" + requested + ">";
+					text = FRAME_HEADER;
+				}
+				case TERRAIN_HEADER_NAME -> {
+					name = "<" + requested + ">";
+					text = ShaderCompiler.this.terrainHeader;
+				}
+				case ENTITY_HEADER_NAME -> {
+					name = "<" + requested + ">";
+					text = ENTITY_HEADER;
+				}
+				case SHADOW_HEADER_NAME -> {
+					name = "<" + requested + ">";
+					text = SHADOW_HEADER;
+				}
+				case GAME_HEADER_NAME -> {
+					name = "<" + requested + ">";
+					text = GAME_HEADER;
+				}
+				default -> {
+					try {
+						name = PackSource.normalize(requested);
+						text = ShaderCompiler.this.source.read(name);
+					} catch (PackError e) {
+						throw new PackError(null, "cannot include '" + requested + "': " + e.detail());
+					}
+				}
+			}
+			while (this.chain.size() >= Math.max(depth, 1)) {
+				this.chain.removeLast();
+			}
+			int previous = this.chain.lastIndexOf(name);
+			this.chain.add(name);
+			if (depth > MAX_INCLUDE_DEPTH) {
+				throw new PackError(null, previous < 0 ? "includes are nested more than " + MAX_INCLUDE_DEPTH + " deep"
+					: "files include each other in a cycle: " + String.join(" -> ", this.chain.subList(previous, this.chain.size()))
+						+ " (remove one of the includes, or guard the file with #ifndef / #define / #endif)");
+			}
+			this.count++;
+			this.characters += text.length();
+			if (this.count > MAX_INCLUDES || this.characters > MAX_INCLUDED_CHARACTERS) {
+				throw new PackError(null, "one shader may include at most " + MAX_INCLUDES + " files and " + (MAX_INCLUDED_CHARACTERS >> 20)
+					+ " MB of text in total, counting repeated includes");
+			}
+			return new String[] {name, text};
 		}
 	}
 

@@ -61,6 +61,7 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - The game's "improved transparency" is off while a pack with a terrain pass is active.
 
 ### Fixed
+- `#include` of a path with a space at its end (or another name Windows does not allow) crashed the game, and files that include each other in a cycle froze it. Both are errors with file and line now.
 - An error while a pack renders no longer crashes the game: the pack's Vulkan objects are freed only after the GPU has finished the frame that uses them. Errors while collecting models for the shadow map are caught too.
 - Stutter while flying over the world at long render distances with a shadow pass (without Sodium): the list of chunk sections for the shadow map was built from scratch for every cascade.
 - Player bodies cast no shadow, only their armour and held items did.

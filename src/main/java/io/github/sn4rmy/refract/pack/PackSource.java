@@ -3,6 +3,7 @@ package io.github.sn4rmy.refract.pack;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
@@ -28,7 +29,7 @@ public abstract class PackSource {
 		String normalized = normalize(path);
 		String content = readRaw(normalized);
 		if (content == null) {
-			throw new PackError(null, "file not found in pack: " + normalized);
+			throw new PackError(null, "file not found in pack: '" + normalized + "'");
 		}
 		return content;
 	}
@@ -43,7 +44,7 @@ public abstract class PackSource {
 
 	protected abstract String readRaw(String normalizedPath) throws PackError;
 
-	/** Rejects absolute paths and paths that leave the pack. */
+	/** Rejects absolute paths, paths that leave the pack and names that do not work on every system, so that a pack behaves the same everywhere. */
 	public static String normalize(String path) throws PackError {
 		String p = path.replace('\\', '/');
 		if (p.startsWith("/") || p.contains(":")) {
@@ -56,6 +57,12 @@ public abstract class PackSource {
 			}
 			if (part.equals("..")) {
 				throw new PackError(null, "path may not contain '..': " + path);
+			}
+			if (!part.equals(part.strip())) {
+				throw new PackError(null, "path has a space at the start or end of a name: '" + path + "'");
+			}
+			if (part.chars().anyMatch(c -> c < ' ' || "<>\"|?*".indexOf(c) >= 0)) {
+				throw new PackError(null, "path may not contain any of < > \" | ? * : '" + path + "'");
 			}
 			if (!out.isEmpty()) {
 				out.append('/');
@@ -89,7 +96,12 @@ public abstract class PackSource {
 
 		@Override
 		protected String readRaw(String normalizedPath) throws PackError {
-			Path file = this.root.resolve(normalizedPath);
+			Path file;
+			try {
+				file = this.root.resolve(normalizedPath);
+			} catch (InvalidPathException e) {
+				throw new PackError(null, "invalid path: " + e.getMessage());
+			}
 			if (!Files.isRegularFile(file)) {
 				return null;
 			}
