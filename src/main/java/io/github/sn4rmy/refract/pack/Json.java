@@ -25,10 +25,14 @@ public final class Json {
 
 	public record Null(int line) implements Value {}
 
+	/** The parser calls itself for every level; pack.json needs about 6. */
+	private static final int MAX_DEPTH = 64;
+
 	private final String file;
 	private final String text;
 	private int pos;
 	private int line = 1;
+	private int depth;
 
 	private Json(String file, String text) {
 		this.file = file;
@@ -71,8 +75,14 @@ public final class Json {
 		char c = this.text.charAt(this.pos);
 		int startLine = this.line;
 		return switch (c) {
-			case '{' -> readObject();
-			case '[' -> readArray();
+			case '{', '[' -> {
+				if (++this.depth > MAX_DEPTH) {
+					throw error("nested more than " + MAX_DEPTH + " levels deep");
+				}
+				Value value = c == '{' ? readObject() : readArray();
+				this.depth--;
+				yield value;
+			}
 			case '"' -> new Str(readString(), startLine);
 			case 't' -> readLiteral("true", new Bool(true, startLine));
 			case 'f' -> readLiteral("false", new Bool(false, startLine));

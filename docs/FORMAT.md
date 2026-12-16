@@ -11,6 +11,8 @@ Packs live in `.minecraft/refractpacks/`. A pack is either
 - a folder `refractpacks/<id>/` with `pack.json` at its root, or
 - a zip `refractpacks/<id>.zip` with `pack.json` at the root of the archive.
 
+Limits: text files up to 4 MB each, zips up to 10000 files, `pack.json` up to 64 levels of nesting and 1000 entries in each of `options`, `profiles`, `resources` and `passes`. Files the pack does not use are never read, whatever their size.
+
 `<id>` (the folder or file name without `.zip`) identifies the pack. All paths inside `pack.json` and in `#include` are relative to the pack root, use `/`, and may not leave the pack (`..` is rejected). Names may contain spaces, but not at their start or end, and none of `< > : " | ? *`: Windows does not allow them, and a pack should work the same on every system.
 
 The active pack is chosen in the game: **Options → Video Settings → Shader Pack** lists the packs found in `refractpacks/`, and **Pack Options…** there edits the pack's options (§5). Both are saved to `config/refract.json`, which can also be edited by hand:

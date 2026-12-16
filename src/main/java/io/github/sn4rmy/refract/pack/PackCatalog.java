@@ -92,7 +92,8 @@ public final class PackCatalog {
 				entries.add(new Entry(pack.getKey(), pack.getValue(), PackParser.parse(PackSource.open(pack.getValue())), null));
 			} catch (PackError e) {
 				entries.add(new Entry(pack.getKey(), pack.getValue(), null, e));
-			} catch (RuntimeException e) {
+			} catch (RuntimeException | Error e) {
+				// errors too (out of memory, stack overflow): one bad pack must not take the list or the game down
 				entries.add(new Entry(pack.getKey(), pack.getValue(), null, new PackError("cannot read pack: " + e, e)));
 			}
 		}

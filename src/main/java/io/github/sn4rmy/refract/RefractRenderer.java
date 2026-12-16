@@ -286,7 +286,8 @@ public final class RefractRenderer {
 			}
 		} catch (PackError e) {
 			fail(id, e);
-		} catch (RuntimeException e) {
+		} catch (RuntimeException | Error e) {
+			// errors too: no pack may take the game down, whatever it makes the parser or the compiler run out of
 			fail(id, new PackError("unexpected error while loading: " + e, e));
 		}
 	}

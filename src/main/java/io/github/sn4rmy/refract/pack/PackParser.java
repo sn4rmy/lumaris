@@ -41,17 +41,17 @@ public final class PackParser {
 		"mat2", "mat3", "mat4", "ivec2", "ivec3", "ivec4", "bvec2", "bvec3", "bvec4", "uvec2", "uvec3", "uvec4"
 	);
 
+	/** Far more than a pack needs; some checks compare every entry with every other. */
+	private static final int MAX_ENTRIES = 1000;
+
 	private PackParser() {
 	}
 
 	public static PackDefinition parse(PackSource source) throws PackError {
-		String text;
-		try {
-			text = source.read(PACK_JSON);
-		} catch (PackError e) {
+		if (!source.exists(PACK_JSON)) {
 			throw new PackError(PACK_JSON, "missing pack.json at the root of pack '" + source.id() + "'");
 		}
-		Json.Value root = Json.parse(PACK_JSON, text);
+		Json.Value root = Json.parse(PACK_JSON, source.read(PACK_JSON));
 		Json.Obj obj = object(root, "pack.json root");
 		allowFields(obj, "format_version", "name", "description", "options", "profiles", "resources", "passes", "final", "jitter", "block_groups", "entity_groups", "hide");
 
@@ -218,7 +218,7 @@ public final class PackParser {
 			return options;
 		}
 		Set<String> ids = new HashSet<>();
-		for (Json.Value item : array(value, "options").items()) {
+		for (Json.Value item : limitedArray(value, "options").items()) {
 			Json.Obj o = object(item, "option");
 			allowFields(o, "id", "type", "default", "min", "max", "values", "name", "description");
 			String displayName = o.fields().containsKey("name") ? string(o.fields().get("name"), "name") : null;
@@ -299,7 +299,7 @@ public final class PackParser {
 		Map<String, Map<String, Object>> set = new LinkedHashMap<>();
 		Set<String> named = new HashSet<>();
 		List<Json.Obj> items = new ArrayList<>();
-		for (Json.Value item : array(value, "profiles").items()) {
+		for (Json.Value item : limitedArray(value, "profiles").items()) {
 			Json.Obj o = object(item, "profile");
 			allowFields(o, "id", "name", "description", "inherits", "options");
 			Json.Value idValue = required(o, "id");
@@ -383,7 +383,7 @@ public final class PackParser {
 			return resources;
 		}
 		Set<String> names = new HashSet<>();
-		for (Json.Value item : array(value, "resources").items()) {
+		for (Json.Value item : limitedArray(value, "resources").items()) {
 			Json.Obj o = object(item, "resource");
 			allowFields(o, "name", "format", "scale", "size", "clear", "history");
 			Json.Value nameValue = required(o, "name");
@@ -438,7 +438,7 @@ public final class PackParser {
 		boolean shadowSeen = false;
 		Json.Value translucentType = null;
 		Json.Value skyType = null;
-		for (Json.Value item : array(value, "passes").items()) {
+		for (Json.Value item : limitedArray(value, "passes").items()) {
 			Json.Obj o = object(item, "pass");
 			Json.Value nameValue = required(o, "name");
 			String name = string(nameValue, "name");
@@ -873,6 +873,14 @@ public final class PackParser {
 			return a;
 		}
 		throw err(v, "'" + what + "' must be an array");
+	}
+
+	private static Json.Arr limitedArray(Json.Value v, String what) throws PackError {
+		Json.Arr a = array(v, what);
+		if (a.items().size() > MAX_ENTRIES) {
+			throw err(v, "'" + what + "' has more than " + MAX_ENTRIES + " entries");
+		}
+		return a;
 	}
 
 	private static String string(Json.Value v, String what) throws PackError {
