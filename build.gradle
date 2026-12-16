@@ -29,6 +29,8 @@ if (file('dev.gradle').exists()) {
 	apply from: 'dev.gradle'
 }
 
+apply from: 'bench/bench.gradle'
+
 dependencies {
 	minecraft "com.mojang:minecraft:${project.minecraft_version}"
 	implementation "net.fabricmc:fabric-loader:${project.loader_version}"

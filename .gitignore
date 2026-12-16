@@ -21,6 +21,9 @@ bin/
 # minecraft run folders
 run/
 
+# benchmark world (bench/README.md)
+bench/world/
+
 # os
 .DS_Store
 Thumbs.db

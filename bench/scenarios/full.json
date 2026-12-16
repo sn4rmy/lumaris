@@ -1,0 +1,14 @@
+{
+  "warmup_seconds": 5,
+  "measure_seconds": 10,
+  "chunks": [12, 24],
+  "packs": [null, "basic"],
+  "scenes": [
+    { "name": "day", "x": 0, "y": 139, "z": 0, "yaw": 45, "pitch": 8, "time": 6000 },
+    { "name": "night", "x": 0, "y": 139, "z": 0, "yaw": 45, "pitch": 8, "time": 18000 },
+    { "name": "forest", "x": 32, "y": 138, "z": 64, "yaw": 45, "pitch": 5, "time": 6000 },
+    { "name": "water", "x": -352, "y": 66, "z": -352, "yaw": 45, "pitch": 12, "time": 6000 },
+    { "name": "cave", "x": 2, "y": -18, "z": 2, "yaw": 45, "pitch": 5, "time": 6000 },
+    { "name": "low-sun", "x": 0, "y": 139, "z": 0, "yaw": 90, "pitch": 8, "time": 23800 }
+  ]
+}

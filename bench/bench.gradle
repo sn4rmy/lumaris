@@ -1,0 +1,214 @@
+// ./gradlew bench, benchFull, benchBaseline, benchWorld: see bench/README.md
+
+import org.gradle.api.file.ConfigurableFileCollection
+import org.gradle.api.file.RegularFileProperty
+
+configurations {
+	benchSodium {
+		canBeConsumed = false
+		transitive = false
+	}
+}
+
+dependencies {
+	benchSodium "maven.modrinth:sodium:${project.sodium_version}"
+}
+
+class BenchCsv {
+	static final String HEADER = 'scenario,renderer,scene,chunks,pack,metric,ms,environment'
+
+	/** Rows by everything but the value and the environment: [scenario, renderer, scene, chunks, pack, metric, ms, environment]. */
+	static Map<List<String>, List<String>> read(File file) {
+		Map<List<String>, List<String>> rows = new LinkedHashMap<>()
+		if (file.exists()) {
+			file.readLines('UTF-8').drop(1).findAll { !it.blank }.each {
+				List<String> cells = it.split(',', -1) as List<String>
+				rows[cells.subList(0, 6)] = cells
+			}
+		}
+		return rows
+	}
+}
+
+abstract class BenchCompare extends DefaultTask {
+	@Internal
+	abstract ConfigurableFileCollection getResults()
+
+	@Internal
+	abstract RegularFileProperty getBaseline()
+
+	@Internal
+	double limit = 5.0
+
+	/** Smaller differences in ms are noise: passes of 0.03 ms jump by 10% from run to run. */
+	@Internal
+	double noise = 0.01
+
+	@TaskAction
+	void compare() {
+		def baseline = BenchCsv.read(baseline.get().asFile)
+		Map<List<String>, List<String>> measured = new LinkedHashMap<>()
+		results.files.each { measured.putAll(BenchCsv.read(it)) }
+		def change = { List<String> key ->
+			if (!measured[key] || !baseline[key]) {
+				return null
+			}
+			double before = baseline[key][6] as double
+			return before == 0.0d ? 0.0d : ((measured[key][6] as double) / before - 1.0d) * 100.0d
+		}
+		def percent = { Double value -> value == null ? 'new' : String.format(Locale.ROOT, '%+.1f%%', value) }
+
+		StringBuilder out = new StringBuilder('\nms against the baseline, more is slower\n\n')
+		out << String.format(Locale.ROOT, '%-30s %5s  %16s  %16s  %16s%n', '', 'fps', 'frame avg', 'frame 1% low', 'GPU frame')
+		measured.keySet().collect { it.subList(0, 5) }.unique().each { List<String> step ->
+			out << String.format(Locale.ROOT, '%-30s %5.0f', "${step[1]}, ${step[2]}, ${step[3]}, ${step[4]}".toString(),
+				1000.0d / (measured[step + ['frame avg']][6] as double))
+			['frame avg', 'frame 1% low', 'GPU frame'].each { metric ->
+				def key = step + [metric]
+				out << String.format(Locale.ROOT, '  %7.2f %8s', measured[key][6] as double, percent(change(key)))
+			}
+			out << '\n'
+		}
+
+		def over = measured.keySet().findAll { change(it) != null && Math.abs(change(it)) > limit }
+		def (small, off) = over.split { Math.abs((measured[it][6] as double) - (baseline[it][6] as double)) < noise }
+		out << "\nmore than ${limit}% off: ${off ? '' : 'nothing'}\n"
+		off.each { key ->
+			out << String.format(Locale.ROOT, '  %-30s %-32s %7.3f -> %7.3f %8s%n', "${key[1]}, ${key[2]}, ${key[3]}, ${key[4]}".toString(), key[5],
+				baseline[key][6] as double, measured[key][6] as double, percent(change(key)))
+		}
+
+		if (small) {
+			out << "  and less than ${noise} ms apart, which is noise: ${small.collect { "${it[1]} ${it[2]} ${it[3]} ${it[4]} ${it[5]} ${percent(change(it))}" }.join(', ')}\n"
+		}
+
+		def steps = measured.keySet().collect { it.subList(0, 5) } as Set
+		def gone = baseline.keySet().findAll { steps.contains(it.subList(0, 5)) && !measured.containsKey(it) }
+		def added = measured.keySet().findAll { !baseline.containsKey(it) }
+		if (gone) {
+			out << "\nonly in the baseline: ${gone.collect { it.drop(1).join(', ') }.join('; ')}\n"
+		}
+		if (added) {
+			out << (baseline ? "\nnot in the baseline: ${added.size()} values\n" : '\nthere is no baseline yet, ./gradlew benchBaseline saves this run as one\n')
+		}
+		def other = measured.findAll { key, row -> baseline[key] && baseline[key][7] != row[7] }.collect { key, row -> "  ${baseline[key][7]} -> ${row[7]}" }.unique()
+		if (other) {
+			out << "\nthe baseline was measured with something else:\n${other.join('\n')}\n"
+		}
+		println out
+	}
+}
+
+abstract class BenchBaseline extends DefaultTask {
+	@Internal
+	abstract ConfigurableFileCollection getResults()
+
+	@Internal
+	abstract RegularFileProperty getBaseline()
+
+	@TaskAction
+	void save() {
+		Map<List<String>, List<String>> measured = new LinkedHashMap<>()
+		results.files.findAll { it.exists() }.each { measured.putAll(BenchCsv.read(it)) }
+		if (!measured) {
+			throw new GradleException('No results in build/bench, run ./gradlew bench or benchFull first')
+		}
+		// replaces whole scenarios, so metrics that no longer exist go away
+		def replaced = measured.keySet().collect { it.subList(0, 2) } as Set
+		def rows = BenchCsv.read(baseline.get().asFile).findAll { key, row -> !replaced.contains(key.subList(0, 2)) }.values() + measured.values()
+		baseline.get().asFile.setText(([BenchCsv.HEADER] + rows.collect { it.join(',') }).join('\n') + '\n', 'UTF-8')
+		println "Baseline now has ${replaced.collect { it.join('/') }.join(', ')} from build/bench"
+	}
+}
+
+def gameDir = file('run/bench')
+def worldDir = file('bench/world')
+def resultDir = layout.buildDirectory.dir('bench').get().asFile
+def sodiumJar = configurations.benchSodium
+def benchRuns = []
+
+// one client run: a fresh copy of the settings and the world, then the game
+def benchRun = { String scenario, boolean sodium, boolean prepare ->
+	def id = "Bench${prepare ? 'World' : scenario.capitalize()}${sodium ? 'Sodium' : ''}"
+	def result = new File(resultDir, "${scenario}-${sodium ? 'sodium' : 'game'}.csv")
+
+	loom.runs.create(id.uncapitalize()) {
+		client()
+		ideConfigGenerated false
+		runDir = 'run/bench'
+		vmArgs '-Xms4G', '-Xmx4G'
+		vmArg "-Drefract.extraPackDir=${file('examples').absolutePath}"
+		vmArg "-Drefract.bench=${file("bench/scenarios/${scenario}.json").absolutePath}"
+		vmArg prepare ? '-Drefract.bench.prepare=true' : "-Drefract.bench.out=${result.absolutePath}"
+		programArgs '--width', '1920', '--height', '1080'
+	}
+
+	def earlier = benchRuns.collect()
+	def files = tasks.register("prepare${id}", Sync) {
+		into gameDir
+		from 'bench/game'
+		into('saves/refract-bench') {
+			from worldDir
+			exclude 'session.lock'
+		}
+		doFirst {
+			if (!new File(worldDir, 'level.dat').exists()) {
+				throw new GradleException("No benchmark world in ${worldDir}, see bench/README.md")
+			}
+		}
+		mustRunAfter earlier
+	}
+	def run = tasks.named("run${id}") {
+		dependsOn files
+		mustRunAfter earlier
+		if (sodium) {
+			jvmArgumentProviders.add({ ["-Dfabric.addMods=${sodiumJar.singleFile.absolutePath}".toString()] } as CommandLineArgumentProvider)
+		}
+		if (!prepare) {
+			doFirst { result.delete() }
+			doLast {
+				if (!result.exists()) {
+					throw new GradleException("The benchmark did not finish, see ${gameDir}/logs/latest.log")
+				}
+			}
+		}
+	}
+	benchRuns << run
+	return [task: run, result: result]
+}
+
+def quick = [benchRun('quick', false, false), benchRun('quick', true, false)]
+def full = [benchRun('full', false, false), benchRun('full', true, false)]
+def world = benchRun('full', false, true)
+
+tasks.register('bench', BenchCompare) {
+	group = 'benchmark'
+	description = 'Measures the quick scenario with and without Sodium and compares it with bench/baseline.csv.'
+	dependsOn quick*.task
+	results.from quick*.result
+	baseline = file('bench/baseline.csv')
+}
+
+tasks.register('benchFull', BenchCompare) {
+	group = 'benchmark'
+	description = 'Measures all scenes with and without Sodium and compares them with bench/baseline.csv.'
+	dependsOn full*.task
+	results.from full*.result
+	baseline = file('bench/baseline.csv')
+}
+
+tasks.register('benchBaseline', BenchBaseline) {
+	group = 'benchmark'
+	description = 'Saves the last results of bench and benchFull as the new bench/baseline.csv.'
+	results.from((quick + full)*.result)
+	baseline = file('bench/baseline.csv')
+}
+
+tasks.register('benchWorld', Sync) {
+	group = 'benchmark'
+	description = 'Visits all scenes so that the benchmark world has every chunk, and saves it to bench/world.'
+	dependsOn world.task
+	from new File(gameDir, 'saves/refract-bench')
+	exclude 'session.lock'
+	into worldDir
+}
