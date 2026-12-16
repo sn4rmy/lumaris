@@ -1,0 +1,18 @@
+{
+	"schemaVersion": 1,
+	"id": "refract-bench",
+	"version": "0.0.0",
+	"name": "Refract benchmark",
+	"environment": "client",
+	"entrypoints": {
+		"client": [
+			"io.github.sn4rmy.refract.bench.Bench"
+		]
+	},
+	"mixins": [
+		"refract-bench.mixins.json"
+	],
+	"depends": {
+		"refract": "*"
+	}
+}

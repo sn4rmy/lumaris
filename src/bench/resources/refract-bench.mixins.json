@@ -1,0 +1,15 @@
+{
+	"required": true,
+	"package": "io.github.sn4rmy.refract.bench.mixin",
+	"plugin": "io.github.sn4rmy.refract.bench.BenchMixinPlugin",
+	"compatibilityLevel": "JAVA_25",
+	"client": [
+		"AnimationStateAccessor",
+		"ClientLevelMixin",
+		"RefractRendererMixin",
+		"TextureAtlasAccessor"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	}
+}

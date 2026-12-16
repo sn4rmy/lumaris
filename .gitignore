@@ -21,8 +21,11 @@ bin/
 # minecraft run folders
 run/
 
-# benchmark world (bench/README.md)
+# benchmark world and pictures (bench/README.md)
 bench/world/
+bench/shots/
+bench/reference/
+bench/diff/
 
 # os
 .DS_Store

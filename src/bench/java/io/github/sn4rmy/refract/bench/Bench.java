@@ -16,34 +16,44 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.minecraft.SharedConstants;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.Screenshot;
 import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ChunkTrackingView;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * Benchmark mode, only with {@code -Drefract.bench=<scenario file>} ({@code ./gradlew bench}, see bench/README.md): opens the
- * benchmark world, goes through the scenes, writes frame and GPU times to the CSV file {@code -Drefract.bench.out} and closes the
- * game. When anything goes wrong the game closes without writing the file.
+ * The benchmark, a development mod of its own that is not in Refract's jar. Does nothing without {@code -Drefract.bench=<scenario file>}
+ * ({@code ./gradlew bench}, see bench/README.md): opens the benchmark world, goes through the scenes, writes frame and GPU times to the
+ * CSV file {@code -Drefract.bench.out} and a picture of every step to {@code -Drefract.bench.shots}, and closes the game. When anything
+ * goes wrong the game closes without writing the file.
  */
-public final class Bench {
+public final class Bench implements ClientModInitializer {
 	private static final String SCENARIO = System.getProperty("refract.bench");
 	private static final String OUT = System.getProperty("refract.bench.out", "refract-bench.csv");
+	private static final String SHOTS = System.getProperty("refract.bench.shots", "refract-bench-shots");
+	/** Only take the pictures. */
+	private static final boolean SHOTS_ONLY = Boolean.getBoolean("refract.bench.shotsOnly");
 	private static final String WORLD = "refract-bench";
 	/** Only visit the scenes, so that the world has all chunks the scenario needs ({@code ./gradlew benchWorld}). */
 	private static final boolean PREPARE = Boolean.getBoolean("refract.bench.prepare");
 	private static final double TIMEOUT_SECONDS = PREPARE ? 1200.0 : 180.0;
 	private static final int SETTLED_TICKS = 40;
+	/** Time for the pack's TAA to forget what moved. */
+	private static final double STILL_SECONDS = 1.5;
 	/**
 	 * Yaw and pitch of the look around before measuring. The game builds a section when it is first seen, and the shadow pass draws what
 	 * is built, also behind the camera.
 	 */
 	private static final float[][] LOOKS = {{0, -30}, {90, -30}, {180, -30}, {270, -30}, {270, 35}, {180, 35}, {90, 35}, {0, 35}};
 
-	private enum State { TITLE, JOIN, START, LOAD, LOOK, BUILD, WARMUP, MEASURE, DONE }
+	private enum State { TITLE, JOIN, START, LOAD, LOOK, BUILD, WARMUP, MEASURE, STILL, SAVING, DONE }
 
 	private final Scenario scenario;
 	private final List<Scenario.Step> steps;
@@ -60,13 +70,24 @@ public final class Bench {
 	private int settledTicks;
 	private int lastSections;
 
+	private long lastFrame;
+	private volatile boolean shotSaved;
+
+	/** Called by the loader; the benchmark itself is made by the other constructor. */
+	public Bench() {
+		this.scenario = null;
+		this.steps = List.of();
+		this.name = "";
+	}
+
 	private Bench(Path file) throws IOException {
 		this.scenario = Scenario.read(file);
 		this.steps = this.scenario.steps();
 		this.name = file.getFileName().toString().replaceFirst("\\.json$", "");
 	}
 
-	public static void init() {
+	@Override
+	public void onInitializeClient() {
 		if (SCENARIO == null) {
 			return;
 		}
@@ -78,6 +99,16 @@ public final class Bench {
 		}
 		RefractClient.LOGGER.info("Benchmark '{}': {} steps", bench.name, bench.steps.size());
 		ClientTickEvents.END_CLIENT_TICK.register(bench::tick);
+		// drawn once per frame
+		HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("refract-bench", "frame_times"), graphics -> bench.frame());
+	}
+
+	private void frame() {
+		long now = System.nanoTime();
+		if (this.state == State.MEASURE && this.lastFrame != 0L) {
+			this.frames.add((now - this.lastFrame) / 1.0e6);
+		}
+		this.lastFrame = this.state == State.MEASURE ? now : 0L;
 	}
 
 	private void tick(Minecraft mc) {
@@ -109,9 +140,6 @@ public final class Bench {
 			}
 			case JOIN -> {
 				if (mc.level != null && mc.player != null && mc.gui.screen() == null) {
-					if (!GpuProfiler.enabled()) {
-						GpuProfiler.toggle();
-					}
 					for (String rule : new String[] {"advance_time false", "advance_weather false", "spawn_mobs false", "spawn_monsters false",
 						"random_tick_speed 0", "mob_drops false", "send_command_feedback false"}) {
 						command(mc, "gamerule " + rule);
@@ -145,6 +173,7 @@ public final class Bench {
 			case BUILD -> {
 				if (settled(mc, SETTLED_TICKS)) {
 					mc.gui.hud.getChat().clearMessages(false);
+					profiler(true);
 					System.gc();
 					enter(State.WARMUP);
 				}
@@ -153,20 +182,34 @@ public final class Bench {
 				if (PREPARE) {
 					next(mc);
 				} else if (seconds >= this.scenario.warmupSeconds()) {
+					if (SHOTS_ONLY) {
+						still(mc);
+						return;
+					}
 					this.frames.clear();
 					this.gpu.clear();
 					this.lastTimings = GpuProfiler.timings();
-					GpuProfiler.recordFrames(this.frames);
 					enter(State.MEASURE);
 				}
 			}
 			case MEASURE -> {
 				addTimings();
 				if (seconds >= this.scenario.measureSeconds()) {
-					GpuProfiler.recordFrames(null);
 					if (record(mc)) {
-						next(mc);
+						still(mc);
 					}
+				}
+			}
+			case STILL -> {
+				if (seconds >= STILL_SECONDS && Still.rightFrame()) {
+					shoot(mc);
+					enter(State.SAVING);
+				}
+			}
+			case SAVING -> {
+				if (this.shotSaved) {
+					Still.end(mc);
+					next(mc);
 				}
 			}
 			case DONE -> {
@@ -195,26 +238,25 @@ public final class Bench {
 			enter(State.START);
 			return;
 		}
-		if (!PREPARE) {
+		if (!PREPARE && !SHOTS_ONLY) {
 			try {
 				Path out = Path.of(OUT).toAbsolutePath();
 				Files.createDirectories(out.getParent());
 				List<String> lines = new ArrayList<>(List.of("scenario,renderer,scene,chunks,pack,metric,ms,environment"));
 				lines.addAll(this.rows);
 				Files.write(out, lines);
-				RefractClient.LOGGER.info("Benchmark done: {}", out);
 			} catch (IOException e) {
 				fail(mc, "cannot write " + OUT + ": " + e);
 				return;
 			}
 		}
+		RefractClient.LOGGER.info("Benchmark done");
 		enter(State.DONE);
 		mc.stop();
 	}
 
 	private void fail(Minecraft mc, String why) {
 		RefractClient.LOGGER.error("Benchmark failed: {}", why);
-		GpuProfiler.recordFrames(null);
 		enter(State.DONE);
 		mc.stop();
 	}
@@ -224,6 +266,36 @@ public final class Bench {
 		this.stateStart = System.nanoTime();
 		this.settledTicks = 0;
 		this.lastSections = -1;
+	}
+
+	/** The F7 overlay changes all the time: on for the measurement, off for the picture. */
+	private static void profiler(boolean on) {
+		if (GpuProfiler.enabled() != on) {
+			GpuProfiler.toggle();
+		}
+	}
+
+	private void still(Minecraft mc) {
+		profiler(false);
+		Still.begin(mc);
+		enter(State.STILL);
+	}
+
+	private void shoot(Minecraft mc) {
+		Scenario.Step s = this.steps.get(this.step);
+		Path file = Path.of(SHOTS, s.scene().name() + "-" + s.chunks() + "-" + (s.pack() == null ? "none" : s.pack())
+			+ (this.renderer.equals("sodium") ? "_sodium.png" : "_vanilla.png"));
+		this.shotSaved = false;
+		Screenshot.takeScreenshot(mc.gameRenderer.mainRenderTarget(), image -> {
+			try (image) {
+				Files.createDirectories(file.getParent());
+				image.writeToFile(file);
+				this.shotSaved = true;
+			} catch (IOException e) {
+				// SAVING runs into its timeout
+				RefractClient.LOGGER.error("Cannot write {}", file, e);
+			}
+		});
 	}
 
 	private boolean packLoaded(Minecraft mc) {

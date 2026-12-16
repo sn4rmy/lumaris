@@ -1,7 +1,30 @@
-// ./gradlew bench, benchFull, benchBaseline, benchWorld: see bench/README.md
+// ./gradlew bench, benchFull, benchBaseline, benchCompare, benchReference, benchWorld: see bench/README.md
 
 import org.gradle.api.file.ConfigurableFileCollection
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.FileSystemOperations
 import org.gradle.api.file.RegularFileProperty
+
+import javax.inject.Inject
+
+// a development mod of its own, only on the classpath of the runs below and of runClient; build does not touch it
+sourceSets {
+	bench {
+		compileClasspath += main.compileClasspath + main.output
+		runtimeClasspath += main.runtimeClasspath + main.output
+	}
+}
+
+loom {
+	mods {
+		'refract-bench' {
+			sourceSet sourceSets.bench
+		}
+	}
+	runs.named('client') {
+		source sourceSets.bench
+	}
+}
 
 configurations {
 	benchSodium {
@@ -99,6 +122,111 @@ abstract class BenchCompare extends DefaultTask {
 	}
 }
 
+abstract class BenchShots extends DefaultTask {
+	@Internal
+	abstract DirectoryProperty getShots()
+
+	@Internal
+	abstract DirectoryProperty getReference()
+
+	@Internal
+	abstract DirectoryProperty getDiff()
+
+	@Inject
+	abstract FileSystemOperations getFiles()
+
+	/** A pixel differs when one of its channels is further off than this (0-255). */
+	@Internal
+	int tolerance = 6
+
+	/** More differing pixels than this, in percent, are reported. */
+	@Internal
+	double limit = 0.02
+
+	@TaskAction
+	void compare() {
+		File shots = shots.get().asFile
+		File reference = reference.get().asFile
+		File diff = diff.get().asFile
+		files.delete { it.delete(diff) }
+		StringBuilder out = new StringBuilder()
+		int compared = 0
+		int over = 0
+		(shots.listFiles()?.findAll { it.directory } ?: []).sort().each { File scenario ->
+			scenario.listFiles().findAll { it.name.endsWith('.png') }.sort().each { File shot ->
+				String name = "${scenario.name}/${shot.name}"
+				File before = new File(reference, name)
+				if (!before.exists()) {
+					out << "  ${name}: no reference\n"
+					return
+				}
+				compared++
+				def result = ImageDiff.compare(before, shot, tolerance)
+				if (result == null) {
+					over++
+					out << "  ${name}: not the same size as the reference\n"
+				} else if (result.share > limit) {
+					over++
+					File picture = new File(diff, name)
+					picture.parentFile.mkdirs()
+					javax.imageio.ImageIO.write(result.picture, 'png', picture)
+					out << String.format(Locale.ROOT, '  %-40s %6.2f%% of the pixels, at most %d of 255%n', name, result.share, result.most)
+				}
+			}
+		}
+		println "\n${compared} pictures compared, ${over} with more than ${limit}% of the pixels off by more than ${tolerance}"
+		print out
+		if (over) {
+			println "differences in red: ${diff}"
+		}
+	}
+}
+
+@groovy.transform.CompileStatic
+class ImageDiff {
+	double share
+	int most
+	java.awt.image.BufferedImage picture
+
+	/** The new picture in dark grey with the differing pixels in red, or null when the sizes differ. */
+	static ImageDiff compare(File before, File after, int tolerance) {
+		java.awt.image.BufferedImage a = javax.imageio.ImageIO.read(before)
+		java.awt.image.BufferedImage b = javax.imageio.ImageIO.read(after)
+		int width = a.width
+		int height = a.height
+		if (b.width != width || b.height != height) {
+			return null
+		}
+		int[] pa = a.getRGB(0, 0, width, height, null, 0, width)
+		int[] pb = b.getRGB(0, 0, width, height, null, 0, width)
+		int[] po = new int[pa.length]
+		int count = 0
+		int most = 0
+		for (int i = 0; i < pa.length; i++) {
+			int x = pa[i]
+			int y = pb[i]
+			int red = Math.abs(((x >> 16) & 255) - ((y >> 16) & 255))
+			int green = Math.abs(((x >> 8) & 255) - ((y >> 8) & 255))
+			int blue = Math.abs((x & 255) - (y & 255))
+			int off = Math.max(red, Math.max(green, blue))
+			most = Math.max(most, off)
+			if (off > tolerance) {
+				count++
+				po[i] = 0xFF0000
+			} else {
+				int grey = (((y >> 16) & 255) + ((y >> 8) & 255) + (y & 255)).intdiv(9) as int
+				po[i] = (grey << 16) | (grey << 8) | grey
+			}
+		}
+		ImageDiff result = new ImageDiff()
+		result.share = 100.0d * count / pa.length
+		result.most = most
+		result.picture = new java.awt.image.BufferedImage(width, height, java.awt.image.BufferedImage.TYPE_INT_RGB)
+		result.picture.setRGB(0, 0, width, height, po, 0, width)
+		return result
+	}
+}
+
 abstract class BenchBaseline extends DefaultTask {
 	@Internal
 	abstract ConfigurableFileCollection getResults()
@@ -126,21 +254,31 @@ def worldDir = file('bench/world')
 def resultDir = layout.buildDirectory.dir('bench').get().asFile
 def sodiumJar = configurations.benchSodium
 def benchRuns = []
+// -PshotsOnly : only take the pictures, without measuring
+def shotsOnly = project.hasProperty('shotsOnly')
 
 // one client run: a fresh copy of the settings and the world, then the game
 def benchRun = { String scenario, boolean sodium, boolean prepare ->
 	def id = "Bench${prepare ? 'World' : scenario.capitalize()}${sodium ? 'Sodium' : ''}"
+	def shotDir = file("bench/shots/${scenario}")
+	def shotEnd = sodium ? '_sodium.png' : '_vanilla.png'
 	def result = new File(resultDir, "${scenario}-${sodium ? 'sodium' : 'game'}.csv")
 
 	loom.runs.create(id.uncapitalize()) {
 		client()
+		source sourceSets.bench
 		ideConfigGenerated false
 		runDir = 'run/bench'
 		vmArgs '-Xms4G', '-Xmx4G'
 		vmArg "-Drefract.extraPackDir=${file('examples').absolutePath}"
 		vmArg "-Drefract.bench=${file("bench/scenarios/${scenario}.json").absolutePath}"
 		vmArg prepare ? '-Drefract.bench.prepare=true' : "-Drefract.bench.out=${result.absolutePath}"
-		programArgs '--width', '1920', '--height', '1080'
+		vmArg "-Drefract.bench.shots=${shotDir.absolutePath}"
+		if (shotsOnly) {
+			vmArg '-Drefract.bench.shotsOnly=true'
+		}
+		// the name decides the skin, and the hand is in the picture
+		programArgs '--width', '1920', '--height', '1080', '--username', 'Bench'
 	}
 
 	def earlier = benchRuns.collect()
@@ -165,9 +303,12 @@ def benchRun = { String scenario, boolean sodium, boolean prepare ->
 			jvmArgumentProviders.add({ ["-Dfabric.addMods=${sodiumJar.singleFile.absolutePath}".toString()] } as CommandLineArgumentProvider)
 		}
 		if (!prepare) {
-			doFirst { result.delete() }
+			doFirst {
+				result.delete()
+				shotDir.listFiles()?.findAll { it.name.endsWith(shotEnd) }?.each { it.delete() }
+			}
 			doLast {
-				if (!result.exists()) {
+				if (shotsOnly ? !new File(gameDir, 'logs/latest.log').text.contains('Benchmark done') : !result.exists()) {
 					throw new GradleException("The benchmark did not finish, see ${gameDir}/logs/latest.log")
 				}
 			}
@@ -187,6 +328,7 @@ tasks.register('bench', BenchCompare) {
 	dependsOn quick*.task
 	results.from quick*.result
 	baseline = file('bench/baseline.csv')
+	onlyIf { !shotsOnly }
 }
 
 tasks.register('benchFull', BenchCompare) {
@@ -195,6 +337,23 @@ tasks.register('benchFull', BenchCompare) {
 	dependsOn full*.task
 	results.from full*.result
 	baseline = file('bench/baseline.csv')
+	onlyIf { !shotsOnly }
+}
+
+tasks.register('benchCompare', BenchShots) {
+	group = 'benchmark'
+	description = 'Compares the pictures of the last bench and benchFull with bench/reference.'
+	mustRunAfter 'bench', 'benchFull'
+	shots = file('bench/shots')
+	reference = file('bench/reference')
+	diff = file('bench/diff')
+}
+
+tasks.register('benchReference', Copy) {
+	group = 'benchmark'
+	description = 'Makes the pictures of the last bench and benchFull the new reference.'
+	from 'bench/shots'
+	into 'bench/reference'
 }
 
 tasks.register('benchBaseline', BenchBaseline) {

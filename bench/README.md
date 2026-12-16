@@ -1,21 +1,26 @@
 # Benchmark
 
-Starts the game, goes through fixed scenes, writes frame and GPU times to a CSV file and compares them with `baseline.csv`.
+Starts the game, goes through fixed scenes, writes frame and GPU times to a CSV file and compares them with `baseline.csv`. It also takes a
+picture of every step, to compare with reference pictures.
 
 ```
 ./gradlew bench           # quick: one scene, without and with Sodium, about 3 minutes
 ./gradlew benchFull       # all scenes at 12 and 24 chunks, about 20 minutes
 ./gradlew benchBaseline   # save the last results as the new baseline
+
+./gradlew benchCompare    # compare the pictures of the last runs with the reference
+./gradlew benchReference  # make the pictures of the last runs the new reference
 ```
 
 Leave the machine alone while it runs. The window opens in 1920x1080 and closes by itself.
 
 ## Setup
 
-The world and the packs are not in the repository:
+The world, the packs and the pictures are not in the repository:
 
 - `bench/world/`: the world itself (`level.dat` is right in this folder). Every run plays on a fresh copy, so it never changes.
 - `examples/basic/`: the pack that is measured.
+- `bench/shots/`, `bench/reference/`, `bench/diff/`: pictures, see below.
 
 To make the world again: create a normal world in creative mode, with cheats, with the seed `1305059646`, fly to the scenes in
 `scenarios/full.json`, and dig the cave, a room from -24 -20 -24 to 24 -12 24 with a stone shell and a torch on the floor every 8 blocks:
@@ -62,7 +67,25 @@ driver, the game, Sodium or the window size is not the same as in the baseline.
 
 Runs on one machine differ by about ±1% in the average and ±2% in the 1% low.
 
-## Without Gradle
+## Pictures
 
-The mod does this when the game starts with `-Drefract.bench=<scenario file>`, and writes to `-Drefract.bench.out=<csv file>`. It needs a
-save called `refract-bench`. Without that property none of it is active.
+After measuring, every step is saved as `bench/shots/<scenario>/<scene>-<chunks>-<pack>_<sodium|vanilla>.png`. `-PshotsOnly` takes the
+pictures without measuring. To check that a change leaves the picture alone:
+
+```
+./gradlew bench benchCompare -PshotsOnly       # or benchFull
+```
+
+`benchCompare` does not start the game. A pixel differs when a channel is more than 6 of 255 off, and a picture is reported when more than
+0.02% of its pixels differ (about 400), with the share, the biggest difference and a picture in `bench/diff/`: the new one in grey, what
+differs in red. The limits are at the top of `BenchShots` in `bench.gradle`.
+
+For the picture everything that moves by itself is held: clouds, animated textures, the time in the pack's shaders and the place
+in the TAA jitter sequence; particles are removed. Two runs of the same code then differ by up to 4 of 255, and in at most 0.005% of the pixels by more.
+Pictures with and without Sodium are not the same, also without a pack (it stores texture coordinates differently), so each has its own
+reference.
+
+## The code
+
+`src/bench` is a development mod of its own, `refract-bench`. Only the benchmark runs and `runClient` load it; it is not in the jar. It does
+nothing, its mixins included, unless the game starts with `-Drefract.bench=<scenario file>`.

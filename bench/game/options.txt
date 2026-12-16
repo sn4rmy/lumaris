@@ -96,7 +96,7 @@ skipMultiplayerWarning:false
 hideMatchedNames:true
 joinedFirstServer:false
 syncChunkWrites:true
-showAutosaveIndicator:true
+showAutosaveIndicator:false
 allowServerListing:true
 inGameNotification:false
 sharePresence:"all"

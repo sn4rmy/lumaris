@@ -1,7 +1,6 @@
 package io.github.sn4rmy.refract;
 
 import com.mojang.blaze3d.platform.InputConstants;
-import io.github.sn4rmy.refract.bench.Bench;
 import io.github.sn4rmy.refract.compat.sodium.SodiumSupport;
 import io.github.sn4rmy.refract.compat.sodium.SodiumTerrain;
 import io.github.sn4rmy.refract.perf.GpuProfiler;
@@ -27,7 +26,6 @@ public class RefractClient implements ClientModInitializer {
 		KeyMapping profilerKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.refract.profiler", InputConstants.KEY_F7, category));
 		HudElementRegistry.addLast(Identifier.fromNamespaceAndPath(MOD_ID, "profiler"), new ProfilerOverlay());
 		initCompat();
-		Bench.init();
 
 		ClientLifecycleEvents.CLIENT_STARTED.register(client -> RefractRenderer.onClientStarted());
 		ClientLifecycleEvents.CLIENT_STOPPING.register(client -> RefractRenderer.shutdown());
