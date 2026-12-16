@@ -498,7 +498,7 @@ Not covered: particles drawn as models (item pickups, the elder guardian), block
 ]
 ```
 
-- `id`: `[a-z][a-z0-9_]*`, unique, not a GLSL keyword.
+- `id`: `[a-z][a-z0-9_]*`, unique. It becomes the name of a constant in every shader, so it cannot be a GLSL keyword or a word GLSL reserves (`filter`, `sample`, `input`, `output`, `common`, `half`...), a name Refract's own shader code uses (`frame`, `terrain`, `uv`, `texture`, `mix`, `min`, `max`, `clamp`, `length`, `normalize`...), or start with `gl_` or `refract_`. The same goes for clashes with the constants of enum values (`<id>_<value>`), block groups (`block_<name>`) and entity groups (`entity_<name>`).
 - `min`/`max` are optional for `int` and `float`; values outside are clamped.
 - `name` (optional): the label on the options screen; without it the `id` is shown. `description` (optional): its tooltip.
 - Values come from `config/refract.json` (`options.<pack id>.<option id>`), falling back to `default`.

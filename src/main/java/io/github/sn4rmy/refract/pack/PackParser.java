@@ -34,12 +34,17 @@ public final class PackParser {
 
 	private static final Pattern NAME = Pattern.compile("[a-z][a-z0-9_]*");
 	private static final Pattern BLOCK_ID = Pattern.compile("[a-z0-9_.-]+:[a-z0-9_./-]+");
-	private static final Set<String> GLSL_RESERVED = Set.of(
-		"bool", "int", "uint", "float", "double", "true", "false", "const", "in", "out", "inout", "uniform", "buffer", "shared",
-		"if", "else", "for", "while", "do", "switch", "case", "default", "break", "continue", "return", "discard", "void", "struct",
-		"layout", "main", "texture", "frame", "highp", "mediump", "lowp", "precision", "sampler2d", "image2d", "vec2", "vec3", "vec4",
-		"mat2", "mat3", "mat4", "ivec2", "ivec3", "ivec4", "bvec2", "bvec3", "bvec4", "uvec2", "uvec3", "uvec4"
-	);
+	/** Lowercase words an option cannot be called in a shader: GLSL 4.60 keywords, words it reserves, and names Refract's own shader code uses. */
+	private static final Set<String> GLSL_RESERVED = Set.of((
+		"const uniform buffer shared attribute varying coherent volatile restrict readonly writeonly atomic_uint layout centroid flat smooth "
+		+ "noperspective patch sample invariant precise break continue do for while switch case default if else subroutine in out inout int void bool "
+		+ "true false float double discard return struct uint lowp mediump highp precision sampler "
+		+ "vec2 vec3 vec4 ivec2 ivec3 ivec4 bvec2 bvec3 bvec4 uvec2 uvec3 uvec4 dvec2 dvec3 dvec4 mat2 mat3 mat4 dmat2 dmat3 dmat4 "
+		+ "mat2x2 mat2x3 mat2x4 mat3x2 mat3x3 mat3x4 mat4x2 mat4x3 mat4x4 dmat2x2 dmat2x3 dmat2x4 dmat3x2 dmat3x3 dmat3x4 dmat4x2 dmat4x3 dmat4x4 "
+		+ "common partition active asm class union enum typedef template this resource goto inline noinline public static extern external interface "
+		+ "long short half fixed unsigned superp input output hvec2 hvec3 hvec4 fvec2 fvec3 fvec4 filter sizeof cast namespace using "
+		+ "main frame terrain uv texture all clamp cross dot floor fwidth length max min mix normalize transpose"
+	).split(" "));
 
 	/** Far more than a pack needs; some checks compare every entry with every other. */
 	private static final int MAX_ENTRIES = 1000;
@@ -64,7 +69,8 @@ public final class PackParser {
 		String name = string(required(obj, "name"), "name");
 		String description = obj.fields().containsKey("description") ? string(obj.fields().get("description"), "description") : "";
 
-		List<Option> options = parseOptions(obj.fields().get("options"));
+		Map<String, String> constants = new HashMap<>();
+		List<Option> options = parseOptions(obj.fields().get("options"), constants);
 		List<PackDefinition.Profile> profiles = parseProfiles(obj.fields().get("profiles"), options);
 		List<Resource> resources = parseResources(obj.fields().get("resources"));
 		Set<String> resourceNames = new HashSet<>();
@@ -88,8 +94,8 @@ public final class PackParser {
 		}
 
 		String jitter = parseJitter(obj.fields().get("jitter"), options);
-		List<PackDefinition.BlockGroup> blockGroups = parseBlockGroups(obj.fields().get("block_groups"), options);
-		List<PackDefinition.EntityGroup> entityGroups = parseEntityGroups(obj.fields().get("entity_groups"), options);
+		List<PackDefinition.BlockGroup> blockGroups = parseBlockGroups(obj.fields().get("block_groups"), constants);
+		List<PackDefinition.EntityGroup> entityGroups = parseEntityGroups(obj.fields().get("entity_groups"), constants);
 		Set<String> hide = parseHide(obj.fields().get("hide"));
 		RenderGraph.Result graph = RenderGraph.build(passes, finalResource);
 		return new PackDefinition(source.id(), name, description, List.copyOf(options), List.copyOf(profiles), List.copyOf(resources), List.copyOf(passes),
@@ -99,7 +105,7 @@ public final class PackParser {
 	/** Block ids are 16 bits in some vertex formats (Sodium's). */
 	private static final int MAX_BLOCK_GROUPS = 65535;
 
-	private static List<PackDefinition.BlockGroup> parseBlockGroups(Json.@Nullable Value value, List<Option> options) throws PackError {
+	private static List<PackDefinition.BlockGroup> parseBlockGroups(Json.@Nullable Value value, Map<String, String> constants) throws PackError {
 		List<PackDefinition.BlockGroup> groups = new ArrayList<>();
 		if (value == null) {
 			return groups;
@@ -118,11 +124,7 @@ public final class PackParser {
 			if (!names.add(name)) {
 				throw err(nameValue, "duplicate block group '" + name + "'");
 			}
-			for (Option option : options) {
-				if (option.id().equals("block_" + name)) {
-					throw err(nameValue, "block group '" + name + "' clashes with option '" + option.id() + "' (both would be block_" + name + " in shaders)");
-				}
-			}
+			declare(constants, nameValue, "block_" + name, "block group '" + name + "'");
 			List<String> blocks = new ArrayList<>();
 			for (Json.Value entry : array(required(o, "blocks"), "blocks").items()) {
 				String id = string(entry, "block");
@@ -140,7 +142,7 @@ public final class PackParser {
 	/** Entity ids share the overlay coordinates of the game's vertices with the overlay itself: 22 bits, capped like block groups. */
 	private static final int MAX_ENTITY_GROUPS = 65535;
 
-	private static List<PackDefinition.EntityGroup> parseEntityGroups(Json.@Nullable Value value, List<Option> options) throws PackError {
+	private static List<PackDefinition.EntityGroup> parseEntityGroups(Json.@Nullable Value value, Map<String, String> constants) throws PackError {
 		List<PackDefinition.EntityGroup> groups = new ArrayList<>();
 		if (value == null) {
 			return groups;
@@ -159,11 +161,7 @@ public final class PackParser {
 			if (!names.add(name)) {
 				throw err(nameValue, "duplicate entity group '" + name + "'");
 			}
-			for (Option option : options) {
-				if (option.id().equals("entity_" + name)) {
-					throw err(nameValue, "entity group '" + name + "' clashes with option '" + option.id() + "' (both would be entity_" + name + " in shaders)");
-				}
-			}
+			declare(constants, nameValue, "entity_" + name, "entity group '" + name + "'");
 			List<String> types = new ArrayList<>();
 			for (Json.Value entry : array(required(o, "types"), "types").items()) {
 				String id = string(entry, "type");
@@ -212,7 +210,7 @@ public final class PackParser {
 		throw err(value, "'jitter' must be true, false or the id of a bool option; there is no option '" + id + "'");
 	}
 
-	private static List<Option> parseOptions(Json.@Nullable Value value) throws PackError {
+	private static List<Option> parseOptions(Json.@Nullable Value value, Map<String, String> constants) throws PackError {
 		List<Option> options = new ArrayList<>();
 		if (value == null) {
 			return options;
@@ -226,12 +224,10 @@ public final class PackParser {
 			Json.Value idValue = required(o, "id");
 			String id = string(idValue, "id");
 			checkName(idValue, id, "option id");
-			if (GLSL_RESERVED.contains(id.toLowerCase())) {
-				throw err(idValue, "option id '" + id + "' is a GLSL keyword or reserved name");
-			}
 			if (!ids.add(id)) {
 				throw err(idValue, "duplicate option id '" + id + "'");
 			}
+			declare(constants, idValue, id, "option '" + id + "'");
 			Json.Value typeValue = required(o, "type");
 			String typeName = string(typeValue, "type");
 			Json.Value def = required(o, "default");
@@ -272,6 +268,7 @@ public final class PackParser {
 						if (values.contains(s)) {
 							throw err(v, "option '" + id + "': duplicate value '" + s + "'");
 						}
+						declare(constants, v, id + "_" + s, "value '" + s + "' of option '" + id + "'");
 						values.add(s);
 					}
 					if (values.isEmpty()) {
@@ -838,6 +835,17 @@ public final class PackParser {
 	private static void noValues(Json.Obj o, String id) throws PackError {
 		if (o.fields().containsKey("values")) {
 			throw err(o, "option '" + id + "': 'values' is only allowed for enum options");
+		}
+	}
+
+	/** Registers the name something gets in shaders, so that a clash is an error in pack.json and not a puzzling one in a shader. */
+	private static void declare(Map<String, String> constants, Json.Value at, String constant, String what) throws PackError {
+		if (GLSL_RESERVED.contains(constant) || constant.startsWith("gl_") || constant.startsWith("refract_")) {
+			throw err(at, what + " cannot have this name: '" + constant + "' is reserved by GLSL or used by Refract's shader code");
+		}
+		String other = constants.putIfAbsent(constant, what);
+		if (other != null) {
+			throw err(at, what + " clashes with " + other + ": both would be '" + constant + "' in shaders");
 		}
 	}
 
