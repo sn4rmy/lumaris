@@ -254,7 +254,7 @@ public final class GpuProfiler {
 		}
 		if (at.containsKey(PACK)) {
 			add(at, "pack", PACK, PACK_END);
-			add(at, "game: GUI", PACK_END, FRAME_END);
+			add(at, "game: effects + GUI", PACK_END, FRAME_END);
 		}
 		// a pass is timed from the previous mark of its slot
 		String previous = null;

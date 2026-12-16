@@ -1155,7 +1155,7 @@ public final class PackRuntime {
 		}
 	}
 
-	/** The post slot, after the game's world, hand and post effects: every other pass and the final copy into scene_color. */
+	/** The post slot, after the game's world and hand: every other pass and the final copy into scene_color. */
 	public void recordPost(VkCommandBuffer cmd, RenderTarget scene, FrameData frame) {
 		long sceneColorImage = ((VulkanGpuTexture) scene.getColorTexture()).vkImage();
 		int parity = this.parity;
@@ -1186,7 +1186,7 @@ public final class PackRuntime {
 			}
 
 			GpuProfiler.mark(cmd, GpuProfiler.PACK_END);
-			// hands scene_color back to the game for the GUI
+			// hands scene_color back to the game for its outlines, post effects and the GUI
 			VkBridge.fullBarrier(cmd);
 		}
 

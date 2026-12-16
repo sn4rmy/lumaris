@@ -508,7 +508,7 @@ public final class RefractRenderer {
 		}
 	}
 
-	/** Runs the active pack. Called after the world, hand and vanilla post effects, before the GUI. */
+	/** Runs the active pack. Called after the world and the hand, before everything the game puts on top: outlines, post effects, the GUI. */
 	public static void renderFrame() {
 		try {
 			renderActivePack();

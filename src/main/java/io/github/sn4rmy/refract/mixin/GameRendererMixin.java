@@ -93,7 +93,8 @@ abstract class GameRendererMixin {
 		GpuProfiler.endFrame();
 	}
 
-	@Inject(method = "render", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/GameRenderer;applyPostEffects()V", shift = At.Shift.AFTER))
+	/** Before the world icon, the entity outlines and the post effects: they work on the finished image, which with a pack is the pack's. */
+	@Inject(method = "render", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/GameRenderer;tryTakeScreenshotIfNeeded()V"))
 	private void refract$runPack(CallbackInfo ci) {
 		RefractRenderer.renderFrame();
 	}
