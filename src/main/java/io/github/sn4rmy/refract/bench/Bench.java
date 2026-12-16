@@ -86,7 +86,7 @@ public final class Bench {
 		}
 		double seconds = (System.nanoTime() - this.stateStart) / 1.0e9;
 		if (seconds > TIMEOUT_SECONDS) {
-			fail(mc, "stuck in " + this.state + " for " + (int) seconds + " s");
+			fail(mc, "stuck in " + this.state + " for " + (int) seconds + " s" + (mc.player == null ? "" : ", " + this.lastSections + " sections, at " + mc.player.position()));
 			return;
 		}
 		if (this.state.ordinal() > State.START.ordinal()) {

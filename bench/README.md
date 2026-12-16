@@ -44,6 +44,9 @@ Every scene is measured at every distance with every pack. Before that the game 
 was seen, and the shadow map shows everything built) and waits until nothing changes any more. Weather, daylight cycle, mob spawning and
 random ticks are off.
 
+Don't put a scene right on the border of a chunk section (a multiple of 16): the game then changes its mind about what is visible, and the
+run stops because the scene never comes to rest.
+
 The settings of the game are in `game/`, they are copied to `run/bench/` for every run. Your own `run/` is not touched.
 
 ## Results
@@ -57,7 +60,7 @@ The settings of the game are in `game/`, they are copied to `run/bench/` for eve
 The comparison shows the three main values of every scene and then everything that is more than 5% off. It also says when the GPU, the
 driver, the game, Sodium or the window size is not the same as in the baseline.
 
-Runs on one machine differ by up to 2% in the average (with a pack less than 0.5%) and 2% in the 1% low.
+Runs on one machine differ by about ±1% in the average and ±2% in the 1% low.
 
 ## Without Gradle
 

@@ -1,57 +1,729 @@
 scenario,renderer,scene,chunks,pack,metric,ms,environment
-quick,game,day,24,none,frame avg,1.1941,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
-quick,game,day,24,none,frame 1% low,2.2425,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
-quick,game,day,24,none,GPU frame,1.0842,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
-quick,game,day,24,none,GPU game: world + hand,1.0842,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
-quick,game,day,24,none,GPU game: opaque terrain,0.8917,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
-quick,game,day,24,basic,frame avg,3.8354,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
-quick,game,day,24,basic,frame 1% low,5.1056,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
-quick,game,day,24,basic,GPU frame,3.7331,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
-quick,game,day,24,basic,GPU game: world + hand,2.7835,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
-quick,game,day,24,basic,GPU pack: before the game's world,2.6136,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
-quick,game,day,24,basic,GPU pack: hand,0.0276,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
-quick,game,day,24,basic,GPU pack,0.8835,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
-quick,game,day,24,basic,GPU game: effects + GUI,0.0661,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
-quick,game,day,24,basic,GPU shadow,1.6838,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
-quick,game,day,24,basic,GPU sky,0.0269,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
-quick,game,day,24,basic,GPU gbuffer,0.9028,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
-quick,game,day,24,basic,GPU lighting,0.2717,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
-quick,game,day,24,basic,GPU translucent,0.1162,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
-quick,game,day,24,basic,GPU combine,0.0612,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
-quick,game,day,24,basic,GPU taa,0.2005,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
-quick,game,day,24,basic,GPU bloom_prefilter,0.0392,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
-quick,game,day,24,basic,GPU bloom_down_1,0.0336,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
-quick,game,day,24,basic,GPU bloom_down_2,0.0102,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+quick,game,day,24,none,frame avg,1.2034,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+quick,game,day,24,none,frame 1% low,2.3206,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+quick,game,day,24,none,GPU frame,1.0942,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+quick,game,day,24,none,GPU game: world + hand,1.0942,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+quick,game,day,24,none,GPU game: opaque terrain,0.8999,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+quick,game,day,24,basic,frame avg,3.9146,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+quick,game,day,24,basic,frame 1% low,5.1057,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+quick,game,day,24,basic,GPU frame,3.8146,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+quick,game,day,24,basic,GPU game: world + hand,2.8652,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+quick,game,day,24,basic,GPU pack: before the game's world,2.6970,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+quick,game,day,24,basic,GPU pack: hand,0.0272,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+quick,game,day,24,basic,GPU pack,0.8840,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+quick,game,day,24,basic,GPU game: effects + GUI,0.0654,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+quick,game,day,24,basic,GPU shadow,1.7611,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+quick,game,day,24,basic,GPU sky,0.0255,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+quick,game,day,24,basic,GPU gbuffer,0.9104,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+quick,game,day,24,basic,GPU lighting,0.2719,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+quick,game,day,24,basic,GPU translucent,0.1193,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+quick,game,day,24,basic,GPU combine,0.0608,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+quick,game,day,24,basic,GPU taa,0.2033,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+quick,game,day,24,basic,GPU bloom_prefilter,0.0364,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+quick,game,day,24,basic,GPU bloom_down_1,0.0315,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+quick,game,day,24,basic,GPU bloom_down_2,0.0099,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
 quick,game,day,24,basic,GPU bloom_down_3,0.0049,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
 quick,game,day,24,basic,GPU bloom_up_2,0.0067,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
-quick,game,day,24,basic,GPU bloom_up_1,0.0106,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
-quick,game,day,24,basic,GPU bloom_up_0,0.0345,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
-quick,game,day,24,basic,GPU composite,0.0584,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
-quick,sodium,day,24,none,frame avg,1.0467,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
-quick,sodium,day,24,none,frame 1% low,1.7576,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+quick,game,day,24,basic,GPU bloom_up_1,0.0108,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+quick,game,day,24,basic,GPU bloom_up_0,0.0348,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+quick,game,day,24,basic,GPU composite,0.0582,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+quick,sodium,day,24,none,frame avg,1.0466,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+quick,sodium,day,24,none,frame 1% low,1.7515,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
 quick,sodium,day,24,none,GPU frame,0.9516,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
 quick,sodium,day,24,none,GPU game: world + hand,0.9516,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
-quick,sodium,day,24,none,GPU game: opaque terrain,0.7718,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
-quick,sodium,day,24,basic,frame avg,4.3840,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
-quick,sodium,day,24,basic,frame 1% low,5.2397,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
-quick,sodium,day,24,basic,GPU frame,4.2782,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
-quick,sodium,day,24,basic,GPU game: world + hand,3.3424,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
-quick,sodium,day,24,basic,GPU pack: before the game's world,3.1774,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
-quick,sodium,day,24,basic,GPU pack: hand,0.0291,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
-quick,sodium,day,24,basic,GPU pack,0.8683,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
-quick,sodium,day,24,basic,GPU game: effects + GUI,0.0675,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
-quick,sodium,day,24,basic,GPU shadow,1.9518,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
-quick,sodium,day,24,basic,GPU sky,0.0253,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
-quick,sodium,day,24,basic,GPU gbuffer,1.2002,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
-quick,sodium,day,24,basic,GPU lighting,0.2693,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
-quick,sodium,day,24,basic,GPU translucent,0.1147,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
-quick,sodium,day,24,basic,GPU combine,0.0574,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
-quick,sodium,day,24,basic,GPU taa,0.2022,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
-quick,sodium,day,24,basic,GPU bloom_prefilter,0.0402,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
-quick,sodium,day,24,basic,GPU bloom_down_1,0.0312,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
-quick,sodium,day,24,basic,GPU bloom_down_2,0.0099,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
-quick,sodium,day,24,basic,GPU bloom_down_3,0.0049,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
-quick,sodium,day,24,basic,GPU bloom_up_2,0.0067,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
-quick,sodium,day,24,basic,GPU bloom_up_1,0.0105,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
-quick,sodium,day,24,basic,GPU bloom_up_0,0.0339,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
-quick,sodium,day,24,basic,GPU composite,0.0517,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+quick,sodium,day,24,none,GPU game: opaque terrain,0.7735,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+quick,sodium,day,24,basic,frame avg,4.3742,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+quick,sodium,day,24,basic,frame 1% low,5.2224,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+quick,sodium,day,24,basic,GPU frame,4.2721,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+quick,sodium,day,24,basic,GPU game: world + hand,3.3325,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+quick,sodium,day,24,basic,GPU pack: before the game's world,3.1664,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+quick,sodium,day,24,basic,GPU pack: hand,0.0275,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+quick,sodium,day,24,basic,GPU pack,0.8723,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+quick,sodium,day,24,basic,GPU game: effects + GUI,0.0673,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+quick,sodium,day,24,basic,GPU shadow,1.9412,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+quick,sodium,day,24,basic,GPU sky,0.0257,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+quick,sodium,day,24,basic,GPU gbuffer,1.1994,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+quick,sodium,day,24,basic,GPU lighting,0.2733,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+quick,sodium,day,24,basic,GPU translucent,0.1139,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+quick,sodium,day,24,basic,GPU combine,0.0581,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+quick,sodium,day,24,basic,GPU taa,0.2024,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+quick,sodium,day,24,basic,GPU bloom_prefilter,0.0365,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+quick,sodium,day,24,basic,GPU bloom_down_1,0.0314,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+quick,sodium,day,24,basic,GPU bloom_down_2,0.0103,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+quick,sodium,day,24,basic,GPU bloom_down_3,0.0050,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+quick,sodium,day,24,basic,GPU bloom_up_2,0.0066,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+quick,sodium,day,24,basic,GPU bloom_up_1,0.0102,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+quick,sodium,day,24,basic,GPU bloom_up_0,0.0345,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+quick,sodium,day,24,basic,GPU composite,0.0544,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,game,day,12,none,frame avg,0.7574,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,day,12,none,frame 1% low,1.6494,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,day,12,none,GPU frame,0.6493,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,day,12,none,GPU game: world + hand,0.6493,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,day,12,none,GPU game: opaque terrain,0.4690,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,day,12,basic,frame avg,2.8320,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,day,12,basic,frame 1% low,3.9336,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,day,12,basic,GPU frame,2.7314,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,day,12,basic,GPU game: world + hand,1.8264,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,day,12,basic,GPU pack: before the game's world,1.6560,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,day,12,basic,GPU pack: hand,0.0304,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,day,12,basic,GPU pack,0.8379,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,day,12,basic,GPU game: effects + GUI,0.0671,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,day,12,basic,GPU shadow,1.1587,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,day,12,basic,GPU sky,0.0263,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,day,12,basic,GPU gbuffer,0.4711,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,day,12,basic,GPU lighting,0.2694,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,day,12,basic,GPU translucent,0.0798,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,day,12,basic,GPU combine,0.0627,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,day,12,basic,GPU taa,0.2035,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,day,12,basic,GPU bloom_prefilter,0.0347,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,day,12,basic,GPU bloom_down_1,0.0315,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,day,12,basic,GPU bloom_down_2,0.0097,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,day,12,basic,GPU bloom_down_3,0.0050,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,day,12,basic,GPU bloom_up_2,0.0066,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,day,12,basic,GPU bloom_up_1,0.0103,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,day,12,basic,GPU bloom_up_0,0.0342,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,day,12,basic,GPU composite,0.0540,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,day,24,none,frame avg,1.2012,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,day,24,none,frame 1% low,2.2432,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,day,24,none,GPU frame,1.0919,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,day,24,none,GPU game: world + hand,1.0919,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,day,24,none,GPU game: opaque terrain,0.9005,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,day,24,basic,frame avg,3.8405,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,day,24,basic,frame 1% low,4.9915,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,day,24,basic,GPU frame,3.7446,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,day,24,basic,GPU game: world + hand,2.7964,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,day,24,basic,GPU pack: before the game's world,2.6222,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,day,24,basic,GPU pack: hand,0.0307,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,day,24,basic,GPU pack,0.8804,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,day,24,basic,GPU game: effects + GUI,0.0679,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,day,24,basic,GPU shadow,1.6862,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,day,24,basic,GPU sky,0.0272,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,day,24,basic,GPU gbuffer,0.9087,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,day,24,basic,GPU lighting,0.2701,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,day,24,basic,GPU translucent,0.1209,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,day,24,basic,GPU combine,0.0607,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,day,24,basic,GPU taa,0.1979,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,day,24,basic,GPU bloom_prefilter,0.0367,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,day,24,basic,GPU bloom_down_1,0.0317,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,day,24,basic,GPU bloom_down_2,0.0100,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,day,24,basic,GPU bloom_down_3,0.0048,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,day,24,basic,GPU bloom_up_2,0.0068,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,day,24,basic,GPU bloom_up_1,0.0105,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,day,24,basic,GPU bloom_up_0,0.0355,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,day,24,basic,GPU composite,0.0580,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,night,12,none,frame avg,0.7598,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,night,12,none,frame 1% low,1.5929,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,night,12,none,GPU frame,0.6544,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,night,12,none,GPU game: world + hand,0.6544,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,night,12,none,GPU game: opaque terrain,0.4722,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,night,12,basic,frame avg,2.8359,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,night,12,basic,frame 1% low,3.8771,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,night,12,basic,GPU frame,2.7414,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,night,12,basic,GPU game: world + hand,1.8349,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,night,12,basic,GPU pack: before the game's world,1.6619,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,night,12,basic,GPU pack: hand,0.0300,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,night,12,basic,GPU pack,0.8345,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,night,12,basic,GPU game: effects + GUI,0.0720,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,night,12,basic,GPU shadow,1.1628,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,night,12,basic,GPU sky,0.0277,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,night,12,basic,GPU gbuffer,0.4714,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,night,12,basic,GPU lighting,0.2733,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,night,12,basic,GPU translucent,0.0779,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,night,12,basic,GPU combine,0.0644,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,night,12,basic,GPU taa,0.2026,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,night,12,basic,GPU bloom_prefilter,0.0360,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,night,12,basic,GPU bloom_down_1,0.0304,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,night,12,basic,GPU bloom_down_2,0.0099,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,night,12,basic,GPU bloom_down_3,0.0051,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,night,12,basic,GPU bloom_up_2,0.0068,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,night,12,basic,GPU bloom_up_1,0.0108,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,night,12,basic,GPU bloom_up_0,0.0335,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,night,12,basic,GPU composite,0.0487,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,night,24,none,frame avg,1.2026,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,night,24,none,frame 1% low,2.2154,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,night,24,none,GPU frame,1.0961,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,night,24,none,GPU game: world + hand,1.0961,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,night,24,none,GPU game: opaque terrain,0.8967,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,night,24,basic,frame avg,3.8204,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,night,24,basic,frame 1% low,4.8505,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,night,24,basic,GPU frame,3.7276,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,night,24,basic,GPU game: world + hand,2.7848,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,night,24,basic,GPU pack: before the game's world,2.6109,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,night,24,basic,GPU pack: hand,0.0308,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,night,24,basic,GPU pack,0.8698,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,night,24,basic,GPU game: effects + GUI,0.0730,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,night,24,basic,GPU shadow,1.6766,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,night,24,basic,GPU sky,0.0274,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,night,24,basic,GPU gbuffer,0.9069,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,night,24,basic,GPU lighting,0.2729,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,night,24,basic,GPU translucent,0.1122,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,night,24,basic,GPU combine,0.0624,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,night,24,basic,GPU taa,0.2000,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,night,24,basic,GPU bloom_prefilter,0.0380,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,night,24,basic,GPU bloom_down_1,0.0331,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,night,24,basic,GPU bloom_down_2,0.0103,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,night,24,basic,GPU bloom_down_3,0.0051,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,night,24,basic,GPU bloom_up_2,0.0069,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,night,24,basic,GPU bloom_up_1,0.0106,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,night,24,basic,GPU bloom_up_0,0.0340,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,night,24,basic,GPU composite,0.0494,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,forest,12,none,frame avg,0.7500,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,forest,12,none,frame 1% low,1.6545,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,forest,12,none,GPU frame,0.6443,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,forest,12,none,GPU game: world + hand,0.6443,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,forest,12,none,GPU game: opaque terrain,0.4557,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,forest,12,basic,frame avg,2.6838,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,forest,12,basic,frame 1% low,3.7142,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,forest,12,basic,GPU frame,2.5879,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,forest,12,basic,GPU game: world + hand,1.6943,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,forest,12,basic,GPU pack: before the game's world,1.5170,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,forest,12,basic,GPU pack: hand,0.0313,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,forest,12,basic,GPU pack,0.8281,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,forest,12,basic,GPU game: effects + GUI,0.0655,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,forest,12,basic,GPU shadow,1.0390,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,forest,12,basic,GPU sky,0.0278,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,forest,12,basic,GPU gbuffer,0.4502,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,forest,12,basic,GPU lighting,0.2549,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,forest,12,basic,GPU translucent,0.0959,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,forest,12,basic,GPU combine,0.0548,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,forest,12,basic,GPU taa,0.2031,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,forest,12,basic,GPU bloom_prefilter,0.0355,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,forest,12,basic,GPU bloom_down_1,0.0333,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,forest,12,basic,GPU bloom_down_2,0.0098,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,forest,12,basic,GPU bloom_down_3,0.0049,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,forest,12,basic,GPU bloom_up_2,0.0067,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,forest,12,basic,GPU bloom_up_1,0.0108,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,forest,12,basic,GPU bloom_up_0,0.0345,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,forest,12,basic,GPU composite,0.0487,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,forest,24,none,frame avg,1.1561,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,forest,24,none,frame 1% low,2.1779,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,forest,24,none,GPU frame,1.0383,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,forest,24,none,GPU game: world + hand,1.0383,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,forest,24,none,GPU game: opaque terrain,0.8441,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,forest,24,basic,frame avg,3.6314,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,forest,24,basic,frame 1% low,4.6522,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,forest,24,basic,GPU frame,3.5350,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,forest,24,basic,GPU game: world + hand,2.6177,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,forest,24,basic,GPU pack: before the game's world,2.4368,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,forest,24,basic,GPU pack: hand,0.0296,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,forest,24,basic,GPU pack,0.8511,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,forest,24,basic,GPU game: effects + GUI,0.0662,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,forest,24,basic,GPU shadow,1.5511,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,forest,24,basic,GPU sky,0.0279,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,forest,24,basic,GPU gbuffer,0.8578,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,forest,24,basic,GPU lighting,0.2496,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,forest,24,basic,GPU translucent,0.1262,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,forest,24,basic,GPU combine,0.0555,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,forest,24,basic,GPU taa,0.2000,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,forest,24,basic,GPU bloom_prefilter,0.0336,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,forest,24,basic,GPU bloom_down_1,0.0336,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,forest,24,basic,GPU bloom_down_2,0.0098,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,forest,24,basic,GPU bloom_down_3,0.0052,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,forest,24,basic,GPU bloom_up_2,0.0068,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,forest,24,basic,GPU bloom_up_1,0.0108,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,forest,24,basic,GPU bloom_up_0,0.0341,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,forest,24,basic,GPU composite,0.0527,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,water,12,none,frame avg,0.6937,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,water,12,none,frame 1% low,1.5644,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,water,12,none,GPU frame,0.5907,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,water,12,none,GPU game: world + hand,0.5907,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,water,12,none,GPU game: opaque terrain,0.3920,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,water,12,basic,frame avg,3.1617,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,water,12,basic,frame 1% low,4.2348,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,water,12,basic,GPU frame,3.0672,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,water,12,basic,GPU game: world + hand,2.1293,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,water,12,basic,GPU pack: before the game's world,1.9576,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,water,12,basic,GPU pack: hand,0.0296,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,water,12,basic,GPU pack,0.8726,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,water,12,basic,GPU game: effects + GUI,0.0653,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,water,12,basic,GPU shadow,1.5304,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,water,12,basic,GPU sky,0.0245,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,water,12,basic,GPU gbuffer,0.4026,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,water,12,basic,GPU lighting,0.2564,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,water,12,basic,GPU translucent,0.1400,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,water,12,basic,GPU combine,0.0598,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,water,12,basic,GPU taa,0.2027,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,water,12,basic,GPU bloom_prefilter,0.0334,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,water,12,basic,GPU bloom_down_1,0.0325,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,water,12,basic,GPU bloom_down_2,0.0113,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,water,12,basic,GPU bloom_down_3,0.0052,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,water,12,basic,GPU bloom_up_2,0.0066,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,water,12,basic,GPU bloom_up_1,0.0101,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,water,12,basic,GPU bloom_up_0,0.0341,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,water,12,basic,GPU composite,0.0457,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,water,24,none,frame avg,0.8648,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,water,24,none,frame 1% low,1.8292,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,water,24,none,GPU frame,0.7591,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,water,24,none,GPU game: world + hand,0.7591,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,water,24,none,GPU game: opaque terrain,0.5404,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,water,24,basic,frame avg,3.6508,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,water,24,basic,frame 1% low,4.8063,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,water,24,basic,GPU frame,3.5557,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,water,24,basic,GPU game: world + hand,2.6043,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,water,24,basic,GPU pack: before the game's world,2.4332,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,water,24,basic,GPU pack: hand,0.0288,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,water,24,basic,GPU pack,0.8877,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,water,24,basic,GPU game: effects + GUI,0.0637,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,water,24,basic,GPU shadow,1.8571,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,water,24,basic,GPU sky,0.0267,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,water,24,basic,GPU gbuffer,0.5494,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,water,24,basic,GPU lighting,0.2486,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,water,24,basic,GPU translucent,0.1730,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,water,24,basic,GPU combine,0.0594,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,water,24,basic,GPU taa,0.2002,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,water,24,basic,GPU bloom_prefilter,0.0344,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,water,24,basic,GPU bloom_down_1,0.0314,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,water,24,basic,GPU bloom_down_2,0.0096,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,water,24,basic,GPU bloom_down_3,0.0046,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,water,24,basic,GPU bloom_up_2,0.0068,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,water,24,basic,GPU bloom_up_1,0.0105,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,water,24,basic,GPU bloom_up_0,0.0332,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,water,24,basic,GPU composite,0.0434,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,cave,12,none,frame avg,0.5091,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,cave,12,none,frame 1% low,1.3117,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,cave,12,none,GPU frame,0.3598,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,cave,12,none,GPU game: world + hand,0.3598,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,cave,12,none,GPU game: opaque terrain,0.1855,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,cave,12,basic,frame avg,2.2818,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,cave,12,basic,frame 1% low,3.3966,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,cave,12,basic,GPU frame,2.1770,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,cave,12,basic,GPU game: world + hand,1.2765,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,cave,12,basic,GPU pack: before the game's world,1.0940,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,cave,12,basic,GPU pack: hand,0.0310,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,cave,12,basic,GPU pack,0.8292,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,cave,12,basic,GPU game: effects + GUI,0.0713,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,cave,12,basic,GPU shadow,0.8340,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,cave,12,basic,GPU sky,0.0295,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,cave,12,basic,GPU gbuffer,0.2306,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,cave,12,basic,GPU lighting,0.2829,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,cave,12,basic,GPU translucent,0.0779,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,cave,12,basic,GPU combine,0.0578,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,cave,12,basic,GPU taa,0.1989,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,cave,12,basic,GPU bloom_prefilter,0.0351,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,cave,12,basic,GPU bloom_down_1,0.0309,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,cave,12,basic,GPU bloom_down_2,0.0109,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,cave,12,basic,GPU bloom_down_3,0.0056,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,cave,12,basic,GPU bloom_up_2,0.0068,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,cave,12,basic,GPU bloom_up_1,0.0104,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,cave,12,basic,GPU bloom_up_0,0.0334,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,cave,12,basic,GPU composite,0.0447,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,cave,24,none,frame avg,0.5133,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,cave,24,none,frame 1% low,1.3604,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,cave,24,none,GPU frame,0.3599,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,cave,24,none,GPU game: world + hand,0.3599,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,cave,24,none,GPU game: opaque terrain,0.1858,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,cave,24,basic,frame avg,2.2707,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,cave,24,basic,frame 1% low,3.4087,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,cave,24,basic,GPU frame,2.1736,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,cave,24,basic,GPU game: world + hand,1.2697,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,cave,24,basic,GPU pack: before the game's world,1.0899,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,cave,24,basic,GPU pack: hand,0.0299,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,cave,24,basic,GPU pack,0.8293,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,cave,24,basic,GPU game: effects + GUI,0.0746,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,cave,24,basic,GPU shadow,0.8253,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,cave,24,basic,GPU sky,0.0296,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,cave,24,basic,GPU gbuffer,0.2350,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,cave,24,basic,GPU lighting,0.2890,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,cave,24,basic,GPU translucent,0.0719,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,cave,24,basic,GPU combine,0.0566,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,cave,24,basic,GPU taa,0.2002,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,cave,24,basic,GPU bloom_prefilter,0.0332,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,cave,24,basic,GPU bloom_down_1,0.0314,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,cave,24,basic,GPU bloom_down_2,0.0098,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,cave,24,basic,GPU bloom_down_3,0.0048,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,cave,24,basic,GPU bloom_up_2,0.0069,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,cave,24,basic,GPU bloom_up_1,0.0107,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,cave,24,basic,GPU bloom_up_0,0.0335,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,cave,24,basic,GPU composite,0.0465,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,low-sun,12,none,frame avg,0.7276,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,low-sun,12,none,frame 1% low,1.5377,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,low-sun,12,none,GPU frame,0.6253,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,low-sun,12,none,GPU game: world + hand,0.6253,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,low-sun,12,none,GPU game: opaque terrain,0.4140,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,low-sun,12,basic,frame avg,3.9805,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,low-sun,12,basic,frame 1% low,4.9832,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,low-sun,12,basic,GPU frame,3.8784,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,low-sun,12,basic,GPU game: world + hand,2.9983,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,low-sun,12,basic,GPU pack: before the game's world,2.8265,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,low-sun,12,basic,GPU pack: hand,0.0291,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,low-sun,12,basic,GPU pack,0.8063,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,low-sun,12,basic,GPU game: effects + GUI,0.0738,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,low-sun,12,basic,GPU shadow,2.3540,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,low-sun,12,basic,GPU sky,0.0546,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,low-sun,12,basic,GPU gbuffer,0.4179,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,low-sun,12,basic,GPU lighting,0.2320,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,low-sun,12,basic,GPU translucent,0.0954,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,low-sun,12,basic,GPU combine,0.0623,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,low-sun,12,basic,GPU taa,0.2023,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,low-sun,12,basic,GPU bloom_prefilter,0.0337,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,low-sun,12,basic,GPU bloom_down_1,0.0322,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,low-sun,12,basic,GPU bloom_down_2,0.0100,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,low-sun,12,basic,GPU bloom_down_3,0.0048,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,low-sun,12,basic,GPU bloom_up_2,0.0066,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,low-sun,12,basic,GPU bloom_up_1,0.0101,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,low-sun,12,basic,GPU bloom_up_0,0.0340,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,low-sun,12,basic,GPU composite,0.0497,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,low-sun,24,none,frame avg,1.3055,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,low-sun,24,none,frame 1% low,2.3756,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,low-sun,24,none,GPU frame,1.1884,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,low-sun,24,none,GPU game: world + hand,1.1884,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,low-sun,24,none,GPU game: opaque terrain,0.9438,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,low-sun,24,basic,frame avg,6.6135,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,low-sun,24,basic,frame 1% low,7.6695,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,low-sun,24,basic,GPU frame,6.5168,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,low-sun,24,basic,GPU game: world + hand,5.5754,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,low-sun,24,basic,GPU pack: before the game's world,5.4119,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,low-sun,24,basic,GPU pack: hand,0.0286,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,low-sun,24,basic,GPU pack,0.8737,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,low-sun,24,basic,GPU game: effects + GUI,0.0677,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,low-sun,24,basic,GPU shadow,4.4627,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,low-sun,24,basic,GPU sky,0.0517,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,low-sun,24,basic,GPU gbuffer,0.8976,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,low-sun,24,basic,GPU lighting,0.2273,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,low-sun,24,basic,GPU translucent,0.1945,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,low-sun,24,basic,GPU combine,0.0569,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,low-sun,24,basic,GPU taa,0.1889,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,low-sun,24,basic,GPU bloom_prefilter,0.0322,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,low-sun,24,basic,GPU bloom_down_1,0.0282,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,low-sun,24,basic,GPU bloom_down_2,0.0095,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,low-sun,24,basic,GPU bloom_down_3,0.0046,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,low-sun,24,basic,GPU bloom_up_2,0.0067,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,low-sun,24,basic,GPU bloom_up_1,0.0102,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,low-sun,24,basic,GPU bloom_up_0,0.0338,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,game,low-sun,24,basic,GPU composite,0.0481,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / no Sodium / 1920x1080
+full,sodium,day,12,none,frame avg,0.6533,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,day,12,none,frame 1% low,1.1757,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,day,12,none,GPU frame,0.5556,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,day,12,none,GPU game: world + hand,0.5556,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,day,12,none,GPU game: opaque terrain,0.3776,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,day,12,basic,frame avg,2.9475,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,day,12,basic,frame 1% low,3.7302,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,day,12,basic,GPU frame,2.8496,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,day,12,basic,GPU game: world + hand,1.9515,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,day,12,basic,GPU pack: before the game's world,1.7850,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,day,12,basic,GPU pack: hand,0.0290,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,day,12,basic,GPU pack,0.8314,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,day,12,basic,GPU game: effects + GUI,0.0667,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,day,12,basic,GPU shadow,1.2132,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,day,12,basic,GPU sky,0.0271,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,day,12,basic,GPU gbuffer,0.5447,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,day,12,basic,GPU lighting,0.2701,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,day,12,basic,GPU translucent,0.0762,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,day,12,basic,GPU combine,0.0568,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,day,12,basic,GPU taa,0.2037,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,day,12,basic,GPU bloom_prefilter,0.0366,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,day,12,basic,GPU bloom_down_1,0.0329,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,day,12,basic,GPU bloom_down_2,0.0100,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,day,12,basic,GPU bloom_down_3,0.0049,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,day,12,basic,GPU bloom_up_2,0.0068,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,day,12,basic,GPU bloom_up_1,0.0107,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,day,12,basic,GPU bloom_up_0,0.0343,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,day,12,basic,GPU composite,0.0529,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,day,24,none,frame avg,1.0424,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,day,24,none,frame 1% low,1.7008,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,day,24,none,GPU frame,0.9472,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,day,24,none,GPU game: world + hand,0.9472,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,day,24,none,GPU game: opaque terrain,0.7660,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,day,24,basic,frame avg,4.3611,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,day,24,basic,frame 1% low,5.0837,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,day,24,basic,GPU frame,4.2603,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,day,24,basic,GPU game: world + hand,3.3276,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,day,24,basic,GPU pack: before the game's world,3.1565,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,day,24,basic,GPU pack: hand,0.0308,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,day,24,basic,GPU pack,0.8659,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,day,24,basic,GPU game: effects + GUI,0.0667,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,day,24,basic,GPU shadow,1.9392,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,day,24,basic,GPU sky,0.0254,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,day,24,basic,GPU gbuffer,1.1918,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,day,24,basic,GPU lighting,0.2699,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,day,24,basic,GPU translucent,0.1142,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,day,24,basic,GPU combine,0.0580,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,day,24,basic,GPU taa,0.1994,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,day,24,basic,GPU bloom_prefilter,0.0365,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,day,24,basic,GPU bloom_down_1,0.0337,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,day,24,basic,GPU bloom_down_2,0.0097,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,day,24,basic,GPU bloom_down_3,0.0048,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,day,24,basic,GPU bloom_up_2,0.0066,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,day,24,basic,GPU bloom_up_1,0.0106,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,day,24,basic,GPU bloom_up_0,0.0346,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,day,24,basic,GPU composite,0.0525,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,night,12,none,frame avg,0.6517,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,night,12,none,frame 1% low,1.1473,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,night,12,none,GPU frame,0.5569,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,night,12,none,GPU game: world + hand,0.5569,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,night,12,none,GPU game: opaque terrain,0.3753,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,night,12,basic,frame avg,2.9281,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,night,12,basic,frame 1% low,3.6110,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,night,12,basic,GPU frame,2.8336,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,night,12,basic,GPU game: world + hand,1.9358,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,night,12,basic,GPU pack: before the game's world,1.7690,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,night,12,basic,GPU pack: hand,0.0294,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,night,12,basic,GPU pack,0.8283,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,night,12,basic,GPU game: effects + GUI,0.0695,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,night,12,basic,GPU shadow,1.1976,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,night,12,basic,GPU sky,0.0284,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,night,12,basic,GPU gbuffer,0.5429,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,night,12,basic,GPU lighting,0.2747,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,night,12,basic,GPU translucent,0.0772,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,night,12,basic,GPU combine,0.0572,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,night,12,basic,GPU taa,0.2016,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,night,12,basic,GPU bloom_prefilter,0.0380,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,night,12,basic,GPU bloom_down_1,0.0327,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,night,12,basic,GPU bloom_down_2,0.0099,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,night,12,basic,GPU bloom_down_3,0.0048,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,night,12,basic,GPU bloom_up_2,0.0067,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,night,12,basic,GPU bloom_up_1,0.0106,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,night,12,basic,GPU bloom_up_0,0.0344,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,night,12,basic,GPU composite,0.0472,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,night,24,none,frame avg,1.0468,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,night,24,none,frame 1% low,1.6408,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,night,24,none,GPU frame,0.9505,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,night,24,none,GPU game: world + hand,0.9505,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,night,24,none,GPU game: opaque terrain,0.7611,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,night,24,basic,frame avg,4.3434,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,night,24,basic,frame 1% low,5.0325,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,night,24,basic,GPU frame,4.2469,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,night,24,basic,GPU game: world + hand,3.3106,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,night,24,basic,GPU pack: before the game's world,3.1397,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,night,24,basic,GPU pack: hand,0.0295,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,night,24,basic,GPU pack,0.8634,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,night,24,basic,GPU game: effects + GUI,0.0729,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,night,24,basic,GPU shadow,1.9244,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,night,24,basic,GPU sky,0.0284,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,night,24,basic,GPU gbuffer,1.1868,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,night,24,basic,GPU lighting,0.2832,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,night,24,basic,GPU translucent,0.1152,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,night,24,basic,GPU combine,0.0569,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,night,24,basic,GPU taa,0.1979,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,night,24,basic,GPU bloom_prefilter,0.0356,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,night,24,basic,GPU bloom_down_1,0.0302,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,night,24,basic,GPU bloom_down_2,0.0101,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,night,24,basic,GPU bloom_down_3,0.0048,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,night,24,basic,GPU bloom_up_2,0.0067,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,night,24,basic,GPU bloom_up_1,0.0102,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,night,24,basic,GPU bloom_up_0,0.0332,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,night,24,basic,GPU composite,0.0461,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,forest,12,none,frame avg,0.6872,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,forest,12,none,frame 1% low,1.1864,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,forest,12,none,GPU frame,0.5943,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,forest,12,none,GPU game: world + hand,0.5943,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,forest,12,none,GPU game: opaque terrain,0.4060,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,forest,12,basic,frame avg,2.9463,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,forest,12,basic,frame 1% low,3.7541,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,forest,12,basic,GPU frame,2.8515,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,forest,12,basic,GPU game: world + hand,1.9648,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,forest,12,basic,GPU pack: before the game's world,1.7931,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,forest,12,basic,GPU pack: hand,0.0299,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,forest,12,basic,GPU pack,0.8192,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,forest,12,basic,GPU game: effects + GUI,0.0675,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,forest,12,basic,GPU shadow,1.1899,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,forest,12,basic,GPU sky,0.0284,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,forest,12,basic,GPU gbuffer,0.5748,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,forest,12,basic,GPU lighting,0.2543,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,forest,12,basic,GPU translucent,0.0924,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,forest,12,basic,GPU combine,0.0558,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,forest,12,basic,GPU taa,0.2015,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,forest,12,basic,GPU bloom_prefilter,0.0331,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,forest,12,basic,GPU bloom_down_1,0.0323,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,forest,12,basic,GPU bloom_down_2,0.0108,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,forest,12,basic,GPU bloom_down_3,0.0047,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,forest,12,basic,GPU bloom_up_2,0.0068,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,forest,12,basic,GPU bloom_up_1,0.0103,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,forest,12,basic,GPU bloom_up_0,0.0341,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,forest,12,basic,GPU composite,0.0491,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,forest,24,none,frame avg,1.0459,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,forest,24,none,frame 1% low,1.6646,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,forest,24,none,GPU frame,0.9510,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,forest,24,none,GPU game: world + hand,0.9510,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,forest,24,none,GPU game: opaque terrain,0.7569,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,forest,24,basic,frame avg,4.2200,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,forest,24,basic,frame 1% low,4.9134,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,forest,24,basic,GPU frame,4.1229,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,forest,24,basic,GPU game: world + hand,3.2077,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,forest,24,basic,GPU pack: before the game's world,3.0337,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,forest,24,basic,GPU pack: hand,0.0306,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,forest,24,basic,GPU pack,0.8488,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,forest,24,basic,GPU game: effects + GUI,0.0664,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,forest,24,basic,GPU shadow,1.8393,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,forest,24,basic,GPU sky,0.0281,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,forest,24,basic,GPU gbuffer,1.1663,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,forest,24,basic,GPU lighting,0.2529,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,forest,24,basic,GPU translucent,0.1222,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,forest,24,basic,GPU combine,0.0535,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,forest,24,basic,GPU taa,0.1993,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,forest,24,basic,GPU bloom_prefilter,0.0346,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,forest,24,basic,GPU bloom_down_1,0.0336,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,forest,24,basic,GPU bloom_down_2,0.0096,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,forest,24,basic,GPU bloom_down_3,0.0050,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,forest,24,basic,GPU bloom_up_2,0.0066,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,forest,24,basic,GPU bloom_up_1,0.0102,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,forest,24,basic,GPU bloom_up_0,0.0342,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,forest,24,basic,GPU composite,0.0490,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,water,12,none,frame avg,0.6414,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,water,12,none,frame 1% low,1.1539,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,water,12,none,GPU frame,0.5468,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,water,12,none,GPU game: world + hand,0.5468,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,water,12,none,GPU game: opaque terrain,0.3559,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,water,12,basic,frame avg,3.7435,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,water,12,basic,frame 1% low,4.7186,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,water,12,basic,GPU frame,3.6432,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,water,12,basic,GPU game: world + hand,2.7205,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,water,12,basic,GPU pack: before the game's world,2.5470,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,water,12,basic,GPU pack: hand,0.0307,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,water,12,basic,GPU pack,0.8535,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,water,12,basic,GPU game: effects + GUI,0.0692,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,water,12,basic,GPU shadow,2.0169,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,water,12,basic,GPU sky,0.0248,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,water,12,basic,GPU gbuffer,0.5054,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,water,12,basic,GPU lighting,0.2498,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,water,12,basic,GPU translucent,0.1345,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,water,12,basic,GPU combine,0.0598,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,water,12,basic,GPU taa,0.2007,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,water,12,basic,GPU bloom_prefilter,0.0316,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,water,12,basic,GPU bloom_down_1,0.0331,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,water,12,basic,GPU bloom_down_2,0.0103,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,water,12,basic,GPU bloom_down_3,0.0049,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,water,12,basic,GPU bloom_up_2,0.0066,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,water,12,basic,GPU bloom_up_1,0.0104,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,water,12,basic,GPU bloom_up_0,0.0336,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,water,12,basic,GPU composite,0.0445,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,water,24,none,frame avg,0.8925,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,water,24,none,frame 1% low,1.4851,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,water,24,none,GPU frame,0.7976,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,water,24,none,GPU game: world + hand,0.7976,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,water,24,none,GPU game: opaque terrain,0.5886,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,water,24,basic,frame avg,5.1136,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,water,24,basic,frame 1% low,5.7925,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,water,24,basic,GPU frame,5.0145,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,water,24,basic,GPU game: world + hand,4.0593,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,water,24,basic,GPU pack: before the game's world,3.8830,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,water,24,basic,GPU pack: hand,0.0329,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,water,24,basic,GPU pack,0.8852,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,water,24,basic,GPU game: effects + GUI,0.0700,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,water,24,basic,GPU shadow,2.9955,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,water,24,basic,GPU sky,0.0246,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,water,24,basic,GPU gbuffer,0.8630,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,water,24,basic,GPU lighting,0.2463,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,water,24,basic,GPU translucent,0.1698,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,water,24,basic,GPU combine,0.0585,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,water,24,basic,GPU taa,0.2025,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,water,24,basic,GPU bloom_prefilter,0.0300,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,water,24,basic,GPU bloom_down_1,0.0298,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,water,24,basic,GPU bloom_down_2,0.0098,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,water,24,basic,GPU bloom_down_3,0.0047,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,water,24,basic,GPU bloom_up_2,0.0066,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,water,24,basic,GPU bloom_up_1,0.0101,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,water,24,basic,GPU bloom_up_0,0.0335,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,water,24,basic,GPU composite,0.0473,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,cave,12,none,frame avg,0.4448,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,cave,12,none,frame 1% low,0.9041,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,cave,12,none,GPU frame,0.3237,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,cave,12,none,GPU game: world + hand,0.3237,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,cave,12,none,GPU game: opaque terrain,0.1549,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,cave,12,basic,frame avg,2.4917,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,cave,12,basic,frame 1% low,3.2181,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,cave,12,basic,GPU frame,2.4010,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,cave,12,basic,GPU game: world + hand,1.4998,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,cave,12,basic,GPU pack: before the game's world,1.3247,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,cave,12,basic,GPU pack: hand,0.0287,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,cave,12,basic,GPU pack,0.8340,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,cave,12,basic,GPU game: effects + GUI,0.0672,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,cave,12,basic,GPU shadow,1.0146,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,cave,12,basic,GPU sky,0.0286,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,cave,12,basic,GPU gbuffer,0.2814,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,cave,12,basic,GPU lighting,0.2970,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,cave,12,basic,GPU translucent,0.0692,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,cave,12,basic,GPU combine,0.0524,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,cave,12,basic,GPU taa,0.1972,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,cave,12,basic,GPU bloom_prefilter,0.0456,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,cave,12,basic,GPU bloom_down_1,0.0332,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,cave,12,basic,GPU bloom_down_2,0.0095,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,cave,12,basic,GPU bloom_down_3,0.0046,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,cave,12,basic,GPU bloom_up_2,0.0068,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,cave,12,basic,GPU bloom_up_1,0.0105,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,cave,12,basic,GPU bloom_up_0,0.0331,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,cave,12,basic,GPU composite,0.0427,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,cave,24,none,frame avg,0.4515,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,cave,24,none,frame 1% low,0.9267,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,cave,24,none,GPU frame,0.3268,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,cave,24,none,GPU game: world + hand,0.3268,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,cave,24,none,GPU game: opaque terrain,0.1599,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,cave,24,basic,frame avg,2.6259,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,cave,24,basic,frame 1% low,3.4158,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,cave,24,basic,GPU frame,2.5350,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,cave,24,basic,GPU game: world + hand,1.6158,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,cave,24,basic,GPU pack: before the game's world,1.4464,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,cave,24,basic,GPU pack: hand,0.0296,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,cave,24,basic,GPU pack,0.8457,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,cave,24,basic,GPU game: effects + GUI,0.0734,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,cave,24,basic,GPU shadow,1.1429,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,cave,24,basic,GPU sky,0.0296,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,cave,24,basic,GPU gbuffer,0.2739,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,cave,24,basic,GPU lighting,0.2922,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,cave,24,basic,GPU translucent,0.0739,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,cave,24,basic,GPU combine,0.0561,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,cave,24,basic,GPU taa,0.2030,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,cave,24,basic,GPU bloom_prefilter,0.0339,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,cave,24,basic,GPU bloom_down_1,0.0339,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,cave,24,basic,GPU bloom_down_2,0.0106,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,cave,24,basic,GPU bloom_down_3,0.0055,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,cave,24,basic,GPU bloom_up_2,0.0069,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,cave,24,basic,GPU bloom_up_1,0.0106,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,cave,24,basic,GPU bloom_up_0,0.0338,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,cave,24,basic,GPU composite,0.0498,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,low-sun,12,none,frame avg,0.6280,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,low-sun,12,none,frame 1% low,1.0688,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,low-sun,12,none,GPU frame,0.5331,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,low-sun,12,none,GPU game: world + hand,0.5331,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,low-sun,12,none,GPU game: opaque terrain,0.3257,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,low-sun,12,basic,frame avg,4.1684,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,low-sun,12,basic,frame 1% low,4.7423,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,low-sun,12,basic,GPU frame,4.0704,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,low-sun,12,basic,GPU game: world + hand,3.1918,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,low-sun,12,basic,GPU pack: before the game's world,3.0254,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,low-sun,12,basic,GPU pack: hand,0.0294,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,low-sun,12,basic,GPU pack,0.8032,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,low-sun,12,basic,GPU game: effects + GUI,0.0754,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,low-sun,12,basic,GPU shadow,2.5124,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,low-sun,12,basic,GPU sky,0.0557,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,low-sun,12,basic,GPU gbuffer,0.4572,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,low-sun,12,basic,GPU lighting,0.2324,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,low-sun,12,basic,GPU translucent,0.0934,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,low-sun,12,basic,GPU combine,0.0588,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,low-sun,12,basic,GPU taa,0.2012,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,low-sun,12,basic,GPU bloom_prefilter,0.0349,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,low-sun,12,basic,GPU bloom_down_1,0.0301,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,low-sun,12,basic,GPU bloom_down_2,0.0095,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,low-sun,12,basic,GPU bloom_down_3,0.0050,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,low-sun,12,basic,GPU bloom_up_2,0.0065,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,low-sun,12,basic,GPU bloom_up_1,0.0101,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,low-sun,12,basic,GPU bloom_up_0,0.0341,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,low-sun,12,basic,GPU composite,0.0517,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,low-sun,24,none,frame avg,1.1449,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,low-sun,24,none,frame 1% low,1.7399,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,low-sun,24,none,GPU frame,1.0483,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,low-sun,24,none,GPU game: world + hand,1.0483,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,low-sun,24,none,GPU game: opaque terrain,0.8185,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,low-sun,24,basic,frame avg,7.7848,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,low-sun,24,basic,frame 1% low,8.5863,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,low-sun,24,basic,GPU frame,7.6931,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,low-sun,24,basic,GPU game: world + hand,6.7674,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,low-sun,24,basic,GPU pack: before the game's world,6.6056,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,low-sun,24,basic,GPU pack: hand,0.0285,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,low-sun,24,basic,GPU pack,0.8563,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,low-sun,24,basic,GPU game: effects + GUI,0.0693,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,low-sun,24,basic,GPU shadow,5.3508,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,low-sun,24,basic,GPU sky,0.0523,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,low-sun,24,basic,GPU gbuffer,1.2018,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,low-sun,24,basic,GPU lighting,0.2281,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,low-sun,24,basic,GPU translucent,0.1792,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,low-sun,24,basic,GPU combine,0.0544,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,low-sun,24,basic,GPU taa,0.1888,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,low-sun,24,basic,GPU bloom_prefilter,0.0321,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,low-sun,24,basic,GPU bloom_down_1,0.0283,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,low-sun,24,basic,GPU bloom_down_2,0.0095,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,low-sun,24,basic,GPU bloom_down_3,0.0047,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,low-sun,24,basic,GPU bloom_up_2,0.0065,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,low-sun,24,basic,GPU bloom_up_1,0.0103,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,low-sun,24,basic,GPU bloom_up_0,0.0337,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080
+full,sodium,low-sun,24,basic,GPU composite,0.0481,NVIDIA GeForce RTX 3060 / 1.4.341 NVIDIA 610.88 / Minecraft 26.4 / Sodium 0.9.4+mc26.4 / 1920x1080

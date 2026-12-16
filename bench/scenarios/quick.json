@@ -4,6 +4,6 @@
   "chunks": [24],
   "packs": [null, "basic"],
   "scenes": [
-    { "name": "day", "x": 0, "y": 139, "z": 0, "yaw": 45, "pitch": 8, "time": 6000 }
+    { "name": "day", "x": 0.5, "y": 139, "z": 0.5, "yaw": 45, "pitch": 8, "time": 6000 }
   ]
 }
