@@ -63,10 +63,13 @@ public final class ShaderInterface {
 	private int pushConstantSize;
 	/** VkSubgroupFeatureFlagBits usable in every stage a pack can write. */
 	private final int subgroupOperations;
+	/** Locations that can be passed from the vertex to the fragment shader. */
+	private final int varyingLocations;
 
-	public ShaderInterface(String pass, int subgroupOperations) {
+	public ShaderInterface(String pass, int subgroupOperations, int varyingLocations) {
 		this.pass = pass;
 		this.subgroupOperations = subgroupOperations;
+		this.varyingLocations = varyingLocations;
 	}
 
 	private ShaderInterface slot(int set, int binding, Slot slot) {
@@ -127,6 +130,12 @@ public final class ShaderInterface {
 					: "the vertices have " + expected.glsl(1) + " values there") + (this.attributes.isEmpty() ? "" : "; read them with the built-in header"));
 			}
 		}
+		for (Varying out : vertex.outputs) {
+			if (out.location() >= this.varyingLocations) {
+				throw compiler.declarations(vertexPath, ShaderCompiler.Stage.VERTEX).atLocation("out", out.location(), where() + "the vertex shader writes location "
+					+ out.location() + ", this GPU allows 0 to " + (this.varyingLocations - 1));
+			}
+		}
 		for (Varying in : fragment.inputs) {
 			Varying out = vertex.outputs.stream().filter(v -> v.location() == in.location() && v.component() == in.component()).findFirst().orElse(null);
 			if (out == null || out.type() != in.type() || out.components() != in.components()) {
@@ -161,6 +170,29 @@ public final class ShaderInterface {
 
 	public void checkCompute(ShaderCompiler compiler, String path, SpirvInfo info) throws PackError {
 		checkCommon(compiler, path, ShaderCompiler.Stage.COMPUTE, info);
+	}
+
+	/** Checks the size of a compute shader's workgroup, with the pack's options applied, against the GPU's limits. */
+	public void checkWorkgroup(ShaderCompiler compiler, String path, SpirvInfo info, int[] maxSize, int maxInvocations, int maxSharedBytes) throws PackError {
+		int[] size = info.workgroupSize;
+		long invocations = 1;
+		String problem = null;
+		for (int i = 0; i < 3; i++) {
+			invocations *= size[i];
+			if (size[i] < 1 || size[i] > maxSize[i]) {
+				problem = "local_size_" + "xyz".charAt(i) + " is " + size[i] + ", this GPU allows 1 to " + maxSize[i];
+			}
+		}
+		if (problem == null && invocations > maxInvocations) {
+			problem = "local_size " + size[0] + "x" + size[1] + " is " + invocations + " invocations per workgroup, this GPU allows " + maxInvocations;
+		}
+		if (problem != null) {
+			throw compiler.declarations(path, ShaderCompiler.Stage.COMPUTE).at("\\blayout\\s*\\([^)]*local_size_", where() + problem);
+		}
+		if (info.sharedSize > maxSharedBytes) {
+			throw compiler.declarations(path, ShaderCompiler.Stage.COMPUTE).at("\\bshared\\b", where() + "shared variables take " + info.sharedSize
+				+ " bytes, this GPU allows " + maxSharedBytes);
+		}
 	}
 
 	private void checkCommon(ShaderCompiler compiler, String path, ShaderCompiler.Stage stage, SpirvInfo info) throws PackError {

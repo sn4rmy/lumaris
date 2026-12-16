@@ -320,7 +320,7 @@ public final class RefractRenderer {
 		runtime = null;
 		VkBridge.encoder(device).queueForDestroy(failed::destroy);
 		uninstall();
-		fail(failed.pack().id(), new PackError("error while rendering: " + e, e));
+		fail(failed.pack().id(), e.getCause() instanceof PackError error ? error : new PackError("error while rendering: " + e, e));
 	}
 
 	/** Takes back what a pack changes in the game outside its runtime. */

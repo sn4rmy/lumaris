@@ -112,6 +112,22 @@ A resource with `history: true` has two images that swap roles every frame (ping
 - On the first frame after the pack loads, the window is resized or the game recreates its render target, `prev:<name>` is zero and `frame.historyValid` is `0` (§7). Temporal effects should then use the current frame only.
 - `prev:<name>` needs a pass that writes `<name>`; reading `prev:` adds no ordering constraint (§4.1).
 
+### 3.2 Limits of the GPU
+
+Refract compares the pack with the limits of the player's GPU when it loads, and refuses it with a message if it goes over one. "Every GPU" is what Vulkan guarantees; staying within it means the pack loads everywhere.
+
+| What | Every GPU | Usual on a desktop GPU |
+|---|---|---|
+| Colour outputs of a pass | 4 | 8 |
+| `inputs` of a fullscreen or compute pass | 16 | far more (macOS: 16) |
+| `inputs` of a terrain, shadow, translucent or sky pass | 13 | far more (macOS: 13) |
+| `outputs` of a compute pass | 4 | 8 or more |
+| Width and height of a resource, in pixels (mind `scale` above 1) | 4096 | 16384 |
+| Invocations in a compute workgroup (`local_size_x * local_size_y`) | 128 | 1024 |
+| `local_size_x`, `local_size_y` | 128 | 1024 |
+| `shared` variables of a compute shader | 16 KB | 32 KB |
+| Locations from the vertex to the fragment shader | 16 | 31 |
+
 ## 4. Passes
 
 A pass reads its `inputs` and writes its `outputs`. The order is computed from them (§4.1), so passes may be listed in any order.

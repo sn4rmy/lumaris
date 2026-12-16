@@ -107,7 +107,7 @@ public record PackDefinition(
 	}
 
 	/** {@code shadowSize}: {@code "size": "shadow"}, the shadow map's resolution and layers instead of a scale of the screen. */
-	public record Resource(String name, TextureFormat format, float scale, boolean clear, boolean history, boolean shadowSize) {}
+	public record Resource(String name, TextureFormat format, float scale, boolean clear, boolean history, boolean shadowSize, int line) {}
 
 	public enum PassType {
 		FULLSCREEN, COMPUTE, TERRAIN, SHADOW, TRANSLUCENT, SKY;

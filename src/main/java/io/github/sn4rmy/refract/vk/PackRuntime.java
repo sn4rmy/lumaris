@@ -103,6 +103,7 @@ public final class PackRuntime {
 	private final List<Runnable> staticDestroyers = new ArrayList<>();
 	private final List<Runnable> sizedDestroyers = new ArrayList<>();
 
+	private final GpuLimits limits;
 	private final long samplerLinear;
 	private final long samplerNearest;
 	/** Depth comparison sampler for {@code compare} inputs of shadow_depth. */
@@ -210,6 +211,9 @@ public final class PackRuntime {
 			} else {
 				this.jitter = Boolean.TRUE.equals(optionValues.get(pack.options().indexOf(pack.option(jitterOption))));
 			}
+			this.limits = GpuLimits.of(this.vk);
+			this.limits.checkPasses(pack);
+			checkSizes(sceneTarget.width, sceneTarget.height);
 			checkFormats();
 			Pass shadowPass = pack.scheduled(PassType.SHADOW);
 			if (shadowPass != null) {
@@ -477,15 +481,9 @@ public final class PackRuntime {
 
 	private void resolveShadowSettings(Pass pass, List<Object> optionValues) {
 		PackDefinition.ShadowSettings settings = pass.shadow();
-		int maxSize;
-		try (MemoryStack stack = MemoryStack.stackPush()) {
-			VkPhysicalDeviceProperties props = VkPhysicalDeviceProperties.malloc(stack);
-			vkGetPhysicalDeviceProperties(this.vk.getPhysicalDevice(), props);
-			maxSize = Math.min(props.limits().maxImageDimension2D(), Math.min(props.limits().maxFramebufferWidth(), props.limits().maxFramebufferHeight()));
-		}
 		double resolution = settingValue(settings.resolution(), optionValues);
 		double distance = settingValue(settings.distance(), optionValues);
-		this.shadowResolution = (int) Math.clamp(resolution, PackParser.MIN_SHADOW_RESOLUTION, Math.min(PackParser.MAX_SHADOW_RESOLUTION, maxSize));
+		this.shadowResolution = (int) Math.clamp(resolution, PackParser.MIN_SHADOW_RESOLUTION, Math.min(PackParser.MAX_SHADOW_RESOLUTION, this.limits.imageSize()));
 		this.shadowDistance = (float) Math.clamp(distance, PackParser.MIN_SHADOW_DISTANCE, PackParser.MAX_SHADOW_DISTANCE);
 		this.shadowEntityDistance = settings.entityDistance() == null ? this.shadowDistance
 			: (float) Math.clamp(settingValue(settings.entityDistance(), optionValues), 0.0, this.shadowDistance);
@@ -542,6 +540,14 @@ public final class PackRuntime {
 			}
 			if (!VkBridge.hasFormatFeatures(this.vk, r.format().vkFormat(), features)) {
 				throw new PackError("pack.json", "resource '" + r.name() + "': format " + r.format().id() + " is not supported for this use by the GPU");
+			}
+		}
+	}
+
+	private void checkSizes(int screenWidth, int screenHeight) throws PackError {
+		for (Resource r : this.pack.resources()) {
+			if (this.usedResources.contains(r.name()) && !r.shadowSize()) {
+				this.limits.checkSize(r, scaled(screenWidth, r.scale()), scaled(screenHeight, r.scale()));
 			}
 		}
 	}
@@ -631,7 +637,7 @@ public final class PackRuntime {
 
 	/** What the shaders of a pass can use whatever draws with them: the frame uniforms, its inputs and its colour outputs. */
 	private ShaderInterface shaderInterface(Pass pass) {
-		ShaderInterface out = new ShaderInterface(pass.name(), VkBridge.subgroupOperations(this.vk))
+		ShaderInterface out = new ShaderInterface(pass.name(), VkBridge.subgroupOperations(this.vk), this.limits.varyingLocations())
 			.uniforms(0, 0, "the frame uniforms", FrameData.SIZE)
 			.outputs(TerrainDraw.colorOutputs(pass));
 		for (int i = 0; i < pass.inputs().size(); i++) {
@@ -666,7 +672,9 @@ public final class PackRuntime {
 			for (int i = 0; i < outputs.size(); i++) {
 				shaders.storageImage(2, i, "'" + outputs.get(i) + "'", layered(outputs.get(i)), this.pack.resource(outputs.get(i)).format());
 			}
-			shaders.checkCompute(compiler, path, new SpirvInfo(spirv, this.specData));
+			SpirvInfo contents = new SpirvInfo(spirv, this.specData);
+			shaders.checkCompute(compiler, path, contents);
+			shaders.checkWorkgroup(compiler, path, contents, this.limits.workgroupSize(), this.limits.workgroupInvocations(), this.limits.sharedBytes());
 			module = createShaderModule(spirv);
 			VkComputePipelineCreateInfo.Buffer info = VkComputePipelineCreateInfo.calloc(1, stack);
 			info.get(0).sType$Default().layout(objects.pipelineLayout).stage(
@@ -811,6 +819,11 @@ public final class PackRuntime {
 		if (sceneColor == this.boundSceneColor && sceneDepth == this.boundSceneDepth && handDepth == this.boundHandDepth && sky == this.boundSky
 			&& scene.width == this.screenWidth && scene.height == this.screenHeight) {
 			return;
+		}
+		try {
+			checkSizes(scene.width, scene.height);
+		} catch (PackError e) {
+			throw new IllegalStateException(e.getMessage(), e);
 		}
 		if (this.boundSceneColor != null) {
 			vkDeviceWaitIdle(this.vk);

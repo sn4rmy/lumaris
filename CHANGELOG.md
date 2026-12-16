@@ -61,6 +61,7 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - The game's "improved transparency" is off while a pack with a terrain pass is active.
 
 ### Fixed
+- A pass with more outputs than the GPU supports, or a compute shader with a too large `local_size`, crashed the game. Packs are checked against the GPU's limits when they load.
 - Shaders that do not fit their pass (a wrong binding or type, a missing or extra output, a `buffer`, `double`...) were undefined behaviour and could crash the game. They are checked when the pack loads and reported with file and line.
 - A fullscreen pass with a `"size": "shadow"` output next to a screen-sized one crashed the game; it is an error in `pack.json` now.
 - A deeply nested `pack.json` or a zip that unpacks to gigabytes crashed the game, even from the pack list. Such packs are listed with an error; from zips only the files in use are read.

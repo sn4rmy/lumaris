@@ -425,7 +425,7 @@ public final class PackParser {
 				}
 				shadowSize = true;
 			}
-			resources.add(new Resource(name, format, scale, clear, history, shadowSize));
+			resources.add(new Resource(name, format, scale, clear, history, shadowSize, o.line()));
 		}
 		return resources;
 	}
