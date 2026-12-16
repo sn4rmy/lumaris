@@ -7,6 +7,7 @@ import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
 import io.github.sn4rmy.refract.RefractClient;
 import io.github.sn4rmy.refract.mixin.VulkanQueryPoolAccessor;
 import io.github.sn4rmy.refract.vk.VkBridge;
+import it.unimi.dsi.fastutil.doubles.DoubleArrayList;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -66,6 +67,7 @@ public final class GpuProfiler {
 	private static double publishedCpuMs;
 	private static boolean unsupported;
 	private static long frames;
+	private static @Nullable DoubleArrayList frameLog;
 
 	/** A duration in milliseconds, averaged over the last window. {@code depth} is for indentation. */
 	public record Timing(String name, double millis, int depth) {}
@@ -90,6 +92,11 @@ public final class GpuProfiler {
 	/** Frames rendered since the game started. */
 	public static long frames() {
 		return frames;
+	}
+
+	/** Adds the milliseconds of every frame to the list while the profiler is on, until called with null. */
+	public static void recordFrames(@Nullable DoubleArrayList log) {
+		frameLog = log;
 	}
 
 	public static List<Timing> timings() {
@@ -122,8 +129,12 @@ public final class GpuProfiler {
 		recording = false;
 		long now = System.nanoTime();
 		if (enabled && lastFrameNanos != 0L) {
-			cpuSum += (now - lastFrameNanos) / 1.0e6;
+			double millis = (now - lastFrameNanos) / 1.0e6;
+			cpuSum += millis;
 			cpuCount++;
+			if (frameLog != null) {
+				frameLog.add(millis);
+			}
 		}
 		lastFrameNanos = now;
 		if (!enabled || !ensurePool()) {
