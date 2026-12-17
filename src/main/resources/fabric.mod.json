@@ -15,6 +15,9 @@
 	"entrypoints": {
 		"client": [
 			"io.github.sn4rmy.refract.RefractClient"
+		],
+		"sodium:config_api_user": [
+			"io.github.sn4rmy.refract.compat.sodium.SodiumConfigPage"
 		]
 	},
 	"mixins": [

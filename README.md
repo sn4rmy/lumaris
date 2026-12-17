@@ -21,7 +21,7 @@ Iris: cannot be installed together with Refract; the loader says so at start.
 ## Using a pack
 
 1. Put the pack folder or zip into `.minecraft/refractpacks/`.
-2. Open **Options → Video Settings → Shader Pack** and pick it. **Pack Options…** on that screen changes the pack's settings. The choice is saved to `config/refract.json`.
+2. Open **Options → Video Settings → Shader Pack** (with Sodium: **Refract → Shader Packs** in Sodium's video settings) and pick it. **Pack Options…** on that screen changes the pack's settings. The choice is saved to `config/refract.json`.
 3. Press **F6** in game to reload the pack after editing its files. Errors are shown in chat with file and line; the game keeps running without the pack.
 
 ## Building

@@ -63,6 +63,7 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - The game's "improved transparency" is off while a pack with a terrain pass is active.
 
 ### Fixed
+- With Sodium the pack list could not be opened from the game, only by editing `config/refract.json`: Sodium replaces the video settings screen. Refract now has a page in Sodium's settings.
 - After the game crashed while a pack was loading or drawing a world (a GPU hang, a driver crash), the pack stayed selected and could crash the game again on the next world. It is turned off on the next start, with a message saying why.
 - An error late in loading a pack left it half active after the "pack disabled" message.
 - An error while a pack that draws the world renders still crashed the game when its "improved transparency" setting was on (the highest graphics preset turns it on). Now the pack is disabled with a message, as with the setting off.
