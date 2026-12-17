@@ -88,15 +88,17 @@ public final class ShaderInterface {
 	}
 
 	public ShaderInterface texture(int set, int binding, String name, boolean layered, boolean compare) {
-		return texture(set, binding, name, layered, compare, TextureFormat.Numbers.FLOAT);
+		return texture(set, binding, name, layered ? "2DArray" : "2D", compare, TextureFormat.Numbers.FLOAT);
 	}
 
-	public ShaderInterface texture(int set, int binding, String name, boolean layered, boolean compare, TextureFormat.Numbers numbers) {
-		return slot(set, binding, new Slot(name, numbers.prefix + "sampler2D" + (layered ? "Array" : "") + (compare ? "Shadow" : ""), null, 0, false));
+	/** {@code dims}: 2D, 2DArray or 3D. */
+	public ShaderInterface texture(int set, int binding, String name, String dims, boolean compare, TextureFormat.Numbers numbers) {
+		return slot(set, binding, new Slot(name, numbers.prefix + "sampler" + dims + (compare ? "Shadow" : ""), null, 0, false));
 	}
 
-	public ShaderInterface storageImage(int set, int binding, String name, boolean layered, TextureFormat format) {
-		return slot(set, binding, new Slot(name, format.numbers().prefix + "image2D" + (layered ? "Array" : ""), format, 0, false));
+	/** {@code dims}: 2D, 2DArray or 3D. */
+	public ShaderInterface storageImage(int set, int binding, String name, String dims, TextureFormat format) {
+		return slot(set, binding, new Slot(name, format.numbers().prefix + "image" + dims, format, 0, false));
 	}
 
 	public ShaderInterface uniforms(int set, int binding, String name, int size) {
@@ -193,8 +195,12 @@ public final class ShaderInterface {
 		checkCommon(compiler, path, ShaderCompiler.Stage.COMPUTE, info);
 	}
 
-	/** Checks the size of a compute shader's workgroup, with the pack's options applied, against the GPU's limits. */
-	public void checkWorkgroup(ShaderCompiler compiler, String path, SpirvInfo info, int[] maxSize, int maxInvocations, int maxSharedBytes) throws PackError {
+	/**
+	 * Checks the size of a compute shader's workgroup, with the pack's options applied, against the GPU's limits. {@code volume}: the pass
+	 * dispatches over the depth of a 3D resource, so local_size_z may be more than 1.
+	 */
+	public void checkWorkgroup(ShaderCompiler compiler, String path, SpirvInfo info, int[] maxSize, int maxInvocations, int maxSharedBytes, boolean volume)
+		throws PackError {
 		int[] size = info.workgroupSize;
 		long invocations = 1;
 		String problem = null;
@@ -204,8 +210,8 @@ public final class ShaderInterface {
 				problem = "local_size_" + "xyz".charAt(i) + " is " + size[i] + ", this GPU allows 1 to " + maxSize[i];
 			}
 		}
-		if (problem == null && size[2] != 1) {
-			problem = "local_size_z must be 1, not " + size[2];
+		if (problem == null && size[2] != 1 && !volume) {
+			problem = "local_size_z must be 1, not " + size[2] + " (it can be more when the pass's first output is 3D)";
 		}
 		if (problem == null && invocations > maxInvocations) {
 			problem = "local_size " + size[0] + "x" + size[1] + " is " + invocations + " invocations per workgroup, this GPU allows " + maxInvocations;

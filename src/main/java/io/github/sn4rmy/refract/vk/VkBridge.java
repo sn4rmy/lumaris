@@ -49,16 +49,21 @@ public final class VkBridge {
 	}
 
 	public static long createSampler(VkDevice device, boolean nearest) {
+		return createSampler(device, nearest, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, 0.0F);
+	}
+
+	/** {@code addressMode} on all three axes; {@code maxLod} VK_LOD_CLAMP_NONE to reach every mip level. */
+	public static long createSampler(VkDevice device, boolean nearest, int addressMode, float maxLod) {
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			int filter = nearest ? VK_FILTER_NEAREST : VK_FILTER_LINEAR;
 			var info = org.lwjgl.vulkan.VkSamplerCreateInfo.calloc(stack).sType$Default()
 				.magFilter(filter)
 				.minFilter(filter)
 				.mipmapMode(nearest ? VK_SAMPLER_MIPMAP_MODE_NEAREST : VK_SAMPLER_MIPMAP_MODE_LINEAR)
-				.addressModeU(VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE)
-				.addressModeV(VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE)
-				.addressModeW(VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE)
-				.maxLod(0.0F);
+				.addressModeU(addressMode)
+				.addressModeV(addressMode)
+				.addressModeW(addressMode)
+				.maxLod(maxLod);
 			LongBuffer out = stack.mallocLong(1);
 			check(vkCreateSampler(device, info, null, out), "vkCreateSampler");
 			return out.get(0);

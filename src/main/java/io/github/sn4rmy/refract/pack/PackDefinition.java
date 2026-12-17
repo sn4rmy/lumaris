@@ -108,8 +108,19 @@ public record PackDefinition(
 		return values;
 	}
 
-	/** {@code shadowSize}: {@code "size": "shadow"}, the shadow map's resolution and layers instead of a scale of the screen. */
-	public record Resource(String name, TextureFormat format, float scale, boolean clear, boolean history, boolean shadowSize, int line) {}
+	/**
+	 * @param size a fixed size instead of a scale of the screen: width and height, and depth for a 3D resource; null for none
+	 * @param shadowSize {@code "size": "shadow"}, the shadow map's resolution and layers instead of a scale of the screen
+	 * @param clear the value it is cleared to at the start of every frame (4 channels), null if it is not cleared
+	 * @param mipmaps a full mip chain, rebuilt from level 0 after every pass that writes it
+	 */
+	public record Resource(String name, TextureFormat format, float scale, @Nullable List<Setting> size, boolean shadowSize, @Nullable List<Double> clear,
+		boolean history, boolean mipmaps, int line) {
+		/** A 3D resource. */
+		public boolean volume() {
+			return this.size != null && this.size.size() == 3;
+		}
+	}
 
 	public enum PassType {
 		FULLSCREEN, COMPUTE, TERRAIN, SHADOW, TRANSLUCENT, SKY;
@@ -149,10 +160,20 @@ public record PackDefinition(
 	/** Vertex and fragment shader of a program inside a pass (e.g. the entity program of a terrain or shadow pass). */
 	public record Program(String vertex, String fragment) {}
 
+	/** How a sampler treats coordinates outside [0, 1]. */
+	public enum Wrap {
+		CLAMP, REPEAT, MIRROR
+	}
+
 	/**
 	 * @param compare sample through a depth comparison sampler ({@code sampler2DShadow}), only for {@code shadow_depth}
 	 */
-	public record Input(String resource, boolean nearest, boolean compare) {
+	public record Input(String resource, boolean nearest, boolean compare, Wrap wrap) {
+		/** The same input with nearest filtering and no comparison. */
+		public Input asNearest() {
+			return new Input(this.resource, true, false, this.wrap);
+		}
+
 		public boolean isPrevious() {
 			return this.resource.startsWith(PREV_PREFIX);
 		}

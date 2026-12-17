@@ -74,9 +74,10 @@ Unknown fields are an error, so typos are caught.
 | `name` | string | — | `[a-z][a-z0-9_]*`. Must not clash with built-in names. |
 | `format` | string | — | See the table below. |
 | `scale` | number | `1.0` | Size relative to the screen, `0 < scale ≤ 4`. Width and height are `max(1, floor(screen * scale))`. Resources are recreated when the window size changes. |
-| `size` | string | — | `"shadow"`: the shadow map's size instead of a scale of the screen (§4, `shadow`, "Shadow colour"): `resolution`², and a 2D **array** with one layer per cascade when the shadow pass has `cascades`. Written only by the shadow pass, compute passes, and fullscreen passes when the shadow pass has no `cascades` (a fullscreen pass draws one layer). Not with `scale`, `clear` or `history`. |
-| `clear` | bool | `false` | Clear to zero at the start of every frame. |
+| `size` | array or string | — | A size that does not follow the screen, instead of `scale`. `[width, height]`: a fixed 2D size (lookup tables, a small image for auto exposure). `[width, height, depth]`: a **3D** resource (volumes: voxels, light propagation, fog), read as `sampler3D` and written as `image3D` by compute passes only. Each entry is a number from 1 to 16384 or the id of an `int` option (§5). `"shadow"`: the shadow map's size (§4, `shadow`, "Shadow colour"): `resolution`², and a 2D **array** with one layer per cascade when the shadow pass has `cascades`; written only by the shadow pass, compute passes, and fullscreen passes when the shadow pass has no `cascades` (a fullscreen pass draws one layer); not with `clear`, `history` or `mipmaps`. |
+| `clear` | bool or array | `false` | Clear at the start of every frame: `true` to zero, or a value per channel, `[r, g, b, a]` (missing channels are 0, alpha 1 for float formats; whole numbers for integer formats). |
 | `history` | bool | `false` | Keep the previous frame's contents, readable as `prev:<name>` (§3.1). |
+| `mipmaps` | bool | `false` | A full mip chain down to 1×1. After every pass that writes the resource, Refract rebuilds the smaller levels from level 0, each a linear 2×2 average of the one before. Passes write level 0; reads can use any level (`textureLod`, or `texture` with derivatives). Not for integer formats. |
 
 Formats:
 
@@ -162,6 +163,7 @@ Refract compares the pack with the limits of the player's GPU when it loads, and
 | `inputs` of a terrain, shadow, translucent or sky pass | 13 | far more (macOS: 13) |
 | `outputs` of a compute pass | 4 | 8 or more |
 | Width and height of a resource, in pixels (mind `scale` above 1) | 4096 | 16384 |
+| Width, height and depth of a 3D resource | 256 | 2048 |
 | Invocations in a compute workgroup (`local_size_x * local_size_y`) | 128 | 1024 |
 | `local_size_x`, `local_size_y` | 128 | 1024 |
 | `shared` variables of a compute shader | 16 KB | 32 KB |
@@ -177,7 +179,7 @@ Common fields:
 |---|---|---|
 | `name` | string | Unique, used in error messages. |
 | `type` | string | `"fullscreen"`, `"compute"`, `"terrain"`, `"shadow"`, `"translucent"` (§4.8) or `"sky"` (§4.9). |
-| `inputs` | array | Resources to sample. Each entry is a name (`"bloom_0"`, `"prev:taa"`, `"scene_depth"`) or an object `{ "resource": "bloom_0", "filter": "nearest" }`. `filter` is `"linear"` (default) or `"nearest"`; addressing is always clamp-to-edge. `"compare": true` (only for `shadow_depth`) binds a depth comparison sampler (see `shadow` below). |
+| `inputs` | array | Resources to sample. Each entry is a name (`"bloom_0"`, `"prev:taa"`, `"scene_depth"`) or an object `{ "resource": "bloom_0", "filter": "nearest" }`. `filter` is `"linear"` (default) or `"nearest"`. `wrap` is what coordinates outside [0, 1] read: `"clamp"` (default, the edge), `"repeat"` (tiling noise) or `"mirror"`. Samplers reach every mip level of a resource with `mipmaps`. `"compare": true` (only for `shadow_depth`) binds a depth comparison sampler (see `shadow` below). |
 | `outputs` | array of names | Resources written by the pass. At least one. Built-in `scene_depth` and `prev:` names are not allowed; `shadow_depth` only for the shadow pass, `translucent_depth` only for the translucent pass. |
 
 A pass may not list the same resource as both input and output.
@@ -189,7 +191,7 @@ A pass may not list the same resource as both input and output.
 | `vertex` | Optional. Vertex shader path. If omitted, a built-in full-screen triangle is used; it writes `layout(location = 0) out vec2 uv` (see §7 for orientation). |
 | `fragment` | Fragment shader path. |
 
-All outputs must have the same size: the same `scale` (`scene_color` has 1.0), or all of them `"size": "shadow"`. The viewport covers the whole output. `outputs[i]` is the fragment output at `layout(location = i)`. Outputs are loaded (not cleared) before drawing, so the pass overwrites only what it draws; with the built-in vertex shader that is every pixel.
+All outputs must have the same size: the same `scale` (`scene_color` has 1.0), the same fixed `size`, or all of them `"size": "shadow"`. 3D resources cannot be outputs. The viewport covers the whole output. `outputs[i]` is the fragment output at `layout(location = i)`. Outputs are loaded (not cleared) before drawing, so the pass overwrites only what it draws; with the built-in vertex shader that is every pixel.
 
 ### `compute`
 
@@ -197,7 +199,7 @@ All outputs must have the same size: the same `scale` (`scene_color` has 1.0), o
 |---|---|
 | `compute` | Compute shader path. |
 
-The shader declares its own `local_size_x/y` (`local_size_z` must be 1). An `int` option can set it: `layout(local_size_x_id = N, local_size_y_id = N) in;`, where `N` is the `constant_id` of the option (§5). The dispatch covers the size of `outputs[0]`: `ceil(width / local_size_x) × ceil(height / local_size_y) × layers`, where `layers` is 1 except for a layered `"size": "shadow"` resource (one per cascade: `gl_GlobalInvocationID.z` is the cascade, the output is an `image2DArray`). Shaders must bounds-check (`imageSize`).
+The shader declares its own `local_size_x/y` (`local_size_z` must be 1, except when `outputs[0]` is 3D). An `int` option can set it: `layout(local_size_x_id = N, local_size_y_id = N) in;`, where `N` is the `constant_id` of the option (§5). The dispatch covers the size of `outputs[0]`: `ceil(width / local_size_x) × ceil(height / local_size_y) × z`, where `z` is `ceil(depth / local_size_z)` for a 3D output, the number of cascades for a layered `"size": "shadow"` resource (`gl_GlobalInvocationID.z` is the cascade, the output is an `image2DArray`), and 1 otherwise. Shaders must bounds-check (`imageSize`).
 
 ### `terrain`
 

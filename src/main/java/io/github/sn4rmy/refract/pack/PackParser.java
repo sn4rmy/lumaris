@@ -25,6 +25,8 @@ public final class PackParser {
 	public static final int DEFAULT_SHADOW_RESOLUTION = 2048;
 	public static final int MIN_SHADOW_RESOLUTION = 256;
 	public static final int MAX_SHADOW_RESOLUTION = 8192;
+	/** Largest literal width, height or depth of a resource with a fixed size; the GPU's own limit is checked when the pack loads. */
+	public static final int MAX_FIXED_SIZE = 16384;
 	public static final double DEFAULT_SHADOW_DISTANCE = 128.0;
 	public static final double MIN_SHADOW_DISTANCE = 16.0;
 	public static final double MAX_SHADOW_DISTANCE = 1024.0;
@@ -74,7 +76,7 @@ public final class PackParser {
 		Map<String, String> constants = new HashMap<>();
 		List<Option> options = parseOptions(obj.fields().get("options"), constants);
 		List<PackDefinition.Profile> profiles = parseProfiles(obj.fields().get("profiles"), options);
-		List<Resource> resources = parseResources(obj.fields().get("resources"));
+		List<Resource> resources = parseResources(obj.fields().get("resources"), options);
 		Set<String> resourceNames = new HashSet<>();
 		for (Resource r : resources) {
 			resourceNames.add(r.name());
@@ -399,7 +401,7 @@ public final class PackParser {
 		return (float) number;
 	}
 
-	private static List<Resource> parseResources(Json.@Nullable Value value) throws PackError {
+	private static List<Resource> parseResources(Json.@Nullable Value value, List<Option> options) throws PackError {
 		List<Resource> resources = new ArrayList<>();
 		if (value == null) {
 			return resources;
@@ -407,7 +409,7 @@ public final class PackParser {
 		Set<String> names = new HashSet<>();
 		for (Json.Value item : limitedArray(value, "resources").items()) {
 			Json.Obj o = object(item, "resource");
-			allowFields(o, "name", "format", "scale", "size", "clear", "history");
+			allowFields(o, "name", "format", "scale", "size", "clear", "history", "mipmaps");
 			Json.Value nameValue = required(o, "name");
 			String name = string(nameValue, "name");
 			checkName(nameValue, name, "resource name");
@@ -432,24 +434,60 @@ public final class PackParser {
 					throw err(scaleValue, "scale must be in (0, 4], got " + scale);
 				}
 			}
-			boolean clear = o.fields().containsKey("clear") && bool(o.fields().get("clear"), "clear");
+			List<Double> clear = parseClear(o.fields().get("clear"), format);
 			boolean history = o.fields().containsKey("history") && bool(o.fields().get("history"), "history");
+			boolean mipmaps = o.fields().containsKey("mipmaps") && bool(o.fields().get("mipmaps"), "mipmaps");
+			if (mipmaps && format.integer()) {
+				throw err(o.fields().get("mipmaps"), "resource '" + name + "': integer formats cannot have mipmaps (they are made by filtering)");
+			}
 			boolean shadowSize = false;
+			List<PackDefinition.Setting> size = null;
 			if (o.fields().containsKey("size")) {
 				Json.Value sizeValue = o.fields().get("size");
-				if (!"shadow".equals(string(sizeValue, "size"))) {
-					throw err(sizeValue, "resource '" + name + "': 'size' can only be \"shadow\" (the shadow map's resolution and cascades)");
+				if (o.fields().containsKey("scale")) {
+					throw err(o.fields().get("scale"), "resource '" + name + "': 'scale' does not go with 'size'");
 				}
-				for (String field : List.of("scale", "history", "clear")) {
-					if (o.fields().containsKey(field)) {
-						throw err(o.fields().get(field), "resource '" + name + "': '" + field + "' does not go with \"size\": \"shadow\"");
+				if (sizeValue instanceof Json.Arr list) {
+					if (list.items().size() != 2 && list.items().size() != 3) {
+						throw err(sizeValue, "resource '" + name + "': 'size' is [width, height] or [width, height, depth] for a 3D resource");
 					}
+					size = new ArrayList<>();
+					for (Json.Value v : list.items()) {
+						size.add(setting(v, "size", 1, 1, MAX_FIXED_SIZE, true, options));
+					}
+					size = List.copyOf(size);
+				} else if ("shadow".equals(string(sizeValue, "size"))) {
+					for (String field : List.of("history", "clear", "mipmaps")) {
+						if (o.fields().containsKey(field)) {
+							throw err(o.fields().get(field), "resource '" + name + "': '" + field + "' does not go with \"size\": \"shadow\"");
+						}
+					}
+					shadowSize = true;
+				} else {
+					throw err(sizeValue, "resource '" + name + "': 'size' is [width, height], [width, height, depth] or \"shadow\" (the shadow map's resolution and cascades)");
 				}
-				shadowSize = true;
 			}
-			resources.add(new Resource(name, format, scale, clear, history, shadowSize, o.line()));
+			resources.add(new Resource(name, format, scale, size, shadowSize, clear, history, mipmaps, o.line()));
 		}
 		return resources;
+	}
+
+	/** {@code "clear"}: true (zero) or a value per channel ([r, g, b, a], missing channels 0, alpha 1 for float formats); null if absent or false. */
+	private static @Nullable List<Double> parseClear(Json.@Nullable Value value, TextureFormat format) throws PackError {
+		if (value == null) {
+			return null;
+		}
+		if (!(value instanceof Json.Arr list)) {
+			return bool(value, "clear") ? List.of(0.0, 0.0, 0.0, 0.0) : null;
+		}
+		if (list.items().isEmpty() || list.items().size() > 4) {
+			throw err(value, "'clear' is true or a list of 1 to 4 values (one per channel)");
+		}
+		List<Double> out = new ArrayList<>(List.of(0.0, 0.0, 0.0, format.integer() ? 0.0 : 1.0));
+		for (int i = 0; i < list.items().size(); i++) {
+			out.set(i, format.integer() ? integer(list.items().get(i), "clear") : number(list.items().get(i), "clear"));
+		}
+		return List.copyOf(out);
 	}
 
 	private static List<Pass> parsePasses(Json.Value value, List<Resource> resources, Set<String> resourceNames, List<Option> options,
@@ -621,21 +659,21 @@ public final class PackParser {
 						throw err(in, "pass '" + name + "': " + typeName + " passes run before the game draws the rest of the frame and cannot read " + base);
 					}
 					if (base.equals(PackDefinition.SCENE_DEPTH)) {
-						input = new Input(input.resource(), true, false);
+						input = input.asNearest();
 					}
 					if (base.equals(PackDefinition.HAND_DEPTH) || base.equals(PackDefinition.TRANSLUCENT_DEPTH)) {
-						input = new Input(input.resource(), true, false);
+						input = input.asNearest();
 					}
 					if (input.compare() && !shadowDepth) {
 						throw err(in, "pass '" + name + "': \"compare\" is only allowed for shadow_depth and shadow_depth_opaque");
 					}
 					if (shadowDepth && !input.compare()) {
 						// depth is read as is: filtering depth values makes no sense
-						input = new Input(input.resource(), true, false);
+						input = input.asNearest();
 					}
 					if (!builtIn && find(resources, base).format().integer()) {
 						// GPUs cannot filter integers
-						input = new Input(input.resource(), true, false);
+						input = input.asNearest();
 					}
 					inputs.add(input);
 				}
@@ -681,8 +719,11 @@ public final class PackParser {
 					}
 				} else if (!resourceNames.contains(outName)) {
 					throw err(out, "pass '" + name + "': unknown output resource '" + outName + "'");
-				} else if ((type == PassType.TERRAIN || type == PassType.TRANSLUCENT) && find(resources, outName).scale() != 1.0F) {
-					throw err(out, "pass '" + name + "': " + typeName + " outputs must have scale 1.0 (they share the game's depth buffer)");
+				} else if ((type == PassType.TERRAIN || type == PassType.TRANSLUCENT) && (find(resources, outName).scale() != 1.0F
+					|| find(resources, outName).size() != null)) {
+					throw err(out, "pass '" + name + "': " + typeName + " outputs must have the screen's size, scale 1.0 (they share the game's depth buffer)");
+				} else if (find(resources, outName).volume() && type != PassType.COMPUTE) {
+					throw err(out, "pass '" + name + "': 3D resources are written by compute passes, not by " + typeName + " passes");
 				} else if (find(resources, outName).format().integer() && (type == PassType.TRANSLUCENT || type == PassType.SKY
 					|| type == PassType.SHADOW && shadow.translucent() != null)) {
 					throw err(out, "pass '" + name + "': integer resources cannot be written by " + (type == PassType.SHADOW ? "a shadow pass with a translucent program"
@@ -747,6 +788,9 @@ public final class PackParser {
 	/** What must agree between outputs that are drawn together. A "size": "shadow" resource has scale 1 too, but not the screen's size. */
 	private static String outputSize(List<Resource> resources, String name) {
 		Resource r = name.equals(PackDefinition.SCENE_COLOR) ? null : find(resources, name);
+		if (r != null && r.size() != null) {
+			return "size " + r.size().stream().map(v -> v.option() != null ? v.option() : fmt(v.value())).toList();
+		}
 		return r != null && r.shadowSize() ? "the shadow map's size" : "scale " + (r == null ? 1.0F : r.scale());
 	}
 
@@ -805,10 +849,10 @@ public final class PackParser {
 
 	private static Input parseInput(Json.Value value) throws PackError {
 		if (value instanceof Json.Str s) {
-			return new Input(s.value(), false, false);
+			return new Input(s.value(), false, false, PackDefinition.Wrap.CLAMP);
 		}
 		Json.Obj o = object(value, "input");
-		allowFields(o, "resource", "filter", "compare");
+		allowFields(o, "resource", "filter", "compare", "wrap");
 		String resource = string(required(o, "resource"), "resource");
 		boolean nearest = false;
 		if (o.fields().containsKey("filter")) {
@@ -821,7 +865,17 @@ public final class PackParser {
 			};
 		}
 		boolean compare = o.fields().containsKey("compare") && bool(o.fields().get("compare"), "compare");
-		return new Input(resource, nearest, compare);
+		PackDefinition.Wrap wrap = PackDefinition.Wrap.CLAMP;
+		if (o.fields().containsKey("wrap")) {
+			Json.Value wrapValue = o.fields().get("wrap");
+			wrap = switch (string(wrapValue, "wrap")) {
+				case "clamp" -> PackDefinition.Wrap.CLAMP;
+				case "repeat" -> PackDefinition.Wrap.REPEAT;
+				case "mirror" -> PackDefinition.Wrap.MIRROR;
+				default -> throw err(wrapValue, "unknown wrap '" + string(wrapValue, "wrap") + "' (expected clamp, repeat or mirror)");
+			};
+		}
+		return new Input(resource, nearest, compare, wrap);
 	}
 
 	private static PackDefinition.@Nullable Program program(Json.@Nullable Value value, String what, PackSource source) throws PackError {

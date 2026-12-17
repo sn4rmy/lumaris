@@ -17,8 +17,8 @@ import static org.lwjgl.vulkan.VK10.vkGetPhysicalDeviceProperties;
  * The limits of the GPU a pack can run into. Vulkan does not report going over them: it is undefined behaviour, usually a lost device.
  * docs/FORMAT.md §3.2 lists what every GPU allows.
  */
-record GpuLimits(int colorOutputs, int textures, int storageImages, int stageResources, int imageSize, int varyingLocations, int[] workgroupSize,
-	int workgroupInvocations, int sharedBytes) {
+record GpuLimits(int colorOutputs, int textures, int storageImages, int stageResources, int imageSize, int volumeSize, int varyingLocations,
+	int[] workgroupSize, int workgroupInvocations, int sharedBytes) {
 	/** Textures Refract binds itself in set 2, at most: entity programs have 3, terrain and game programs 2 and a texel buffer. */
 	private static final int OWN_TEXTURES = 3;
 	/** Uniform buffers Refract binds itself, at most: the frame's and the 3 of game programs. */
@@ -35,6 +35,7 @@ record GpuLimits(int colorOutputs, int textures, int storageImages, int stageRes
 				min(l.maxPerStageDescriptorStorageImages(), l.maxDescriptorSetStorageImages()),
 				min(l.maxPerStageResources()),
 				min(l.maxImageDimension2D(), l.maxFramebufferWidth(), l.maxFramebufferHeight(), l.maxViewportDimensions(0), l.maxViewportDimensions(1)),
+				min(l.maxImageDimension3D()),
 				min(l.maxVertexOutputComponents(), l.maxFragmentInputComponents()) / 4,
 				new int[] {l.maxComputeWorkGroupSize(0), l.maxComputeWorkGroupSize(1), l.maxComputeWorkGroupSize(2)},
 				min(l.maxComputeWorkGroupInvocations()),
@@ -73,11 +74,17 @@ record GpuLimits(int colorOutputs, int textures, int storageImages, int stageRes
 		}
 	}
 
-	/** The size of a resource for the current window. */
-	void checkSize(Resource resource, int width, int height) throws PackError {
-		if (Math.max(width, height) > this.imageSize) {
-			throw new PackError(PackParser.PACK_JSON, resource.line(), "resource '" + resource.name() + "' (scale " + resource.scale() + ") would be " + width + "x" + height
-				+ " pixels, this GPU allows " + this.imageSize);
+	/** The size of a resource (for the current window, if it has a scale): width, height and depth for a 3D one. */
+	void checkSize(Resource resource, int[] size) throws PackError {
+		int limit = size.length > 2 ? this.volumeSize : this.imageSize;
+		int largest = 0;
+		for (int side : size) {
+			largest = Math.max(largest, side);
+		}
+		if (largest > limit) {
+			String sides = String.join("x", java.util.Arrays.stream(size).mapToObj(String::valueOf).toList());
+			throw new PackError(PackParser.PACK_JSON, resource.line(), "resource '" + resource.name() + "'" + (resource.size() == null ? " (scale " + resource.scale() + ")" : "")
+				+ " would be " + sides + " pixels, this GPU allows " + limit + (size.length > 2 ? " for 3D images" : ""));
 		}
 	}
 }
