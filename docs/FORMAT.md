@@ -578,6 +578,25 @@ const int tonemap_none = 2;
 
 `constant_id` is the option's index in the `options` array. An enum is an `int` holding the index of the selected value, plus one `const int <id>_<value>` per value. Do not declare these yourself. Changing an option rebuilds the pipelines (reload).
 
+**Options as macros.** With `"preprocessor": true` an option is also a macro with its configured value, named after the `id` in capitals, for what constants cannot do: choosing between declarations, `#include`s, array sizes, inputs. The constant stays as well.
+
+```json
+{ "id": "volumetric_fog", "type": "bool", "default": true, "preprocessor": true },
+{ "id": "fog_samples", "type": "int", "default": 16, "min": 4, "max": 64, "preprocessor": true },
+{ "id": "tonemap", "type": "enum", "values": ["aces", "reinhard", "none"], "default": "aces", "preprocessor": true }
+```
+
+```glsl
+#define VOLUMETRIC_FOG 1      // a true bool; a false bool is not defined, so #ifdef and #if both work
+#define FOG_SAMPLES 16
+#define TONEMAP 0             // the index of the value, with a macro per value:
+#define TONEMAP_ACES 0
+#define TONEMAP_REINHARD 1
+#define TONEMAP_NONE 2
+```
+
+A `float` is written with all its digits (`0.600000024`). Changing a preprocessor option compiles the shaders again, which takes longer than changing a constant (shaders that do not change come from the cache), so use macros only where constants do not work.
+
 ### 5.1 Profiles
 
 Presets of option values ("Low", "High"...) that the player switches with one button at the top of the options screen.

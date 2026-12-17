@@ -493,15 +493,18 @@ public final class ShaderCompiler {
 	private final String optionPreamble;
 	private final String terrainHeader;
 
-	/** One compiler per pack load. {@code features}: ids of the optional GPU features the device has turned on. */
 	/** The pack's files; null only for the built-in shaders. */
 	public @Nullable PackSource source() {
 		return this.source;
 	}
 
-	public ShaderCompiler(PackSource source, PackDefinition pack, String terrainHeader, Collection<String> features) {
+	/**
+	 * One compiler per pack load. {@code features}: ids of the optional GPU features the device has turned on; {@code optionValues}: the
+	 * configured value of each option, for those the preprocessor sees.
+	 */
+	public ShaderCompiler(PackSource source, PackDefinition pack, String terrainHeader, Collection<String> features, List<Object> optionValues) {
 		this.source = source;
-		this.optionPreamble = buildFeaturePreamble(features) + buildOptionPreamble(pack.options()) + buildBlockGroupPreamble(pack.blockGroups())
+		this.optionPreamble = buildFeaturePreamble(features) + buildOptionPreamble(pack.options(), optionValues) + buildBlockGroupPreamble(pack.blockGroups())
 			+ buildEntityGroupPreamble(pack.entityGroups());
 		this.terrainHeader = terrainHeader;
 		synchronized (CACHE) {
@@ -815,10 +818,33 @@ public final class ShaderCompiler {
 		return sb.toString();
 	}
 
-	static String buildOptionPreamble(List<Option> options) {
+	/**
+	 * Every option as a specialization constant, and options with {@code "preprocessor": true} also as macros with their configured value:
+	 * a true bool as 1 (a false one is not defined), an enum as its index with a macro per value.
+	 */
+	static String buildOptionPreamble(List<Option> options, List<Object> values) {
 		StringBuilder sb = new StringBuilder();
 		for (int i = 0; i < options.size(); i++) {
 			Option option = options.get(i);
+			if (option.preprocessor()) {
+				String macro = option.id().toUpperCase(Locale.ROOT);
+				Object value = values.get(i);
+				switch (option.type()) {
+					case BOOL -> {
+						if (Boolean.TRUE.equals(value)) {
+							sb.append("#define ").append(macro).append(" 1\n");
+						}
+					}
+					case INT -> sb.append("#define ").append(macro).append(' ').append(value).append('\n');
+					case FLOAT -> sb.append("#define ").append(macro).append(' ').append(String.format(Locale.ROOT, "%.9g", (Float) value)).append('\n');
+					case ENUM -> {
+						sb.append("#define ").append(macro).append(' ').append(value).append('\n');
+						for (int v = 0; v < option.values().size(); v++) {
+							sb.append("#define ").append(macro).append('_').append(option.values().get(v).toUpperCase(Locale.ROOT)).append(' ').append(v).append('\n');
+						}
+					}
+				}
+			}
 			String head = "layout(constant_id = " + i + ") const ";
 			switch (option.type()) {
 				case BOOL -> sb.append(head).append("bool ").append(option.id()).append(" = ").append(option.defaultValue()).append(";\n");

@@ -319,10 +319,11 @@ public final class RefractRenderer {
 			Path location = PackCatalog.find(id);
 			PackSource source = PackSource.open(location);
 			PackDefinition pack = PackParser.parse(source);
+			List<Object> optionValues = config.optionValues(pack);
 			ShaderCompiler compiler = new ShaderCompiler(source, pack, PackRuntime.terrainHeader(),
-				GpuFeatures.enabled(device).stream().map(GpuFeatures.Feature::id).toList());
+				GpuFeatures.enabled(device).stream().map(GpuFeatures.Feature::id).toList(), optionValues);
 			long start = System.nanoTime();
-			loaded = new PackRuntime(device, pack, compiler, config.optionValues(pack), Minecraft.getInstance().gameRenderer.mainRenderTarget());
+			loaded = new PackRuntime(device, pack, compiler, optionValues, Minecraft.getInstance().gameRenderer.mainRenderTarget());
 			startNanos = System.nanoTime();
 			lastNanos = startNanos;
 			frameIndex = 0;
