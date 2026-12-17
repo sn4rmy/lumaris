@@ -76,7 +76,7 @@ public final class PackParser {
 		Map<String, String> constants = new HashMap<>();
 		List<Option> options = parseOptions(obj.fields().get("options"), constants);
 		List<PackDefinition.Profile> profiles = parseProfiles(obj.fields().get("profiles"), options);
-		List<Resource> resources = parseResources(obj.fields().get("resources"), options);
+		List<Resource> resources = parseResources(obj.fields().get("resources"), options, source);
 		Set<String> resourceNames = new HashSet<>();
 		for (Resource r : resources) {
 			resourceNames.add(r.name());
@@ -95,6 +95,9 @@ public final class PackParser {
 			if (!resourceNames.contains(finalResource)) {
 				throw err(finalValue, "'final' must name a pack resource, '" + finalResource + "' is not one");
 			}
+			if (find(resources, finalResource).file() != null) {
+				throw err(finalValue, "'final' cannot be a resource loaded from a file");
+			}
 			if (find(resources, finalResource).format().integer()) {
 				throw err(finalValue, "'final' cannot be an integer resource ('" + finalResource + "' is " + find(resources, finalResource).format().id() + ")");
 			}
@@ -105,7 +108,13 @@ public final class PackParser {
 		List<PackDefinition.EntityGroup> entityGroups = parseEntityGroups(obj.fields().get("entity_groups"), constants);
 		Set<String> hide = parseHide(obj.fields().get("hide"));
 		List<String> requires = parseRequires(obj.fields().get("requires"));
-		RenderGraph.Result graph = RenderGraph.build(passes, finalResource);
+		Set<String> fileResources = new HashSet<>();
+		for (Resource r : resources) {
+			if (r.file() != null) {
+				fileResources.add(r.name());
+			}
+		}
+		RenderGraph.Result graph = RenderGraph.build(passes, finalResource, fileResources);
 		return new PackDefinition(source.id(), name, description, List.copyOf(options), List.copyOf(profiles), List.copyOf(resources), List.copyOf(passes),
 			graph.schedule(), graph.unused(), finalResource, jitter, List.copyOf(blockGroups), List.copyOf(entityGroups), Set.copyOf(hide), graph.worldSlot(),
 			requires);
@@ -401,7 +410,7 @@ public final class PackParser {
 		return (float) number;
 	}
 
-	private static List<Resource> parseResources(Json.@Nullable Value value, List<Option> options) throws PackError {
+	private static List<Resource> parseResources(Json.@Nullable Value value, List<Option> options, PackSource source) throws PackError {
 		List<Resource> resources = new ArrayList<>();
 		if (value == null) {
 			return resources;
@@ -409,7 +418,7 @@ public final class PackParser {
 		Set<String> names = new HashSet<>();
 		for (Json.Value item : limitedArray(value, "resources").items()) {
 			Json.Obj o = object(item, "resource");
-			allowFields(o, "name", "format", "scale", "size", "clear", "history", "mipmaps");
+			allowFields(o, "name", "format", "scale", "size", "clear", "history", "mipmaps", "file", "file_layout");
 			Json.Value nameValue = required(o, "name");
 			String name = string(nameValue, "name");
 			checkName(nameValue, name, "resource name");
@@ -420,11 +429,18 @@ public final class PackParser {
 			if (!names.add(name)) {
 				throw err(nameValue, "duplicate resource '" + name + "'");
 			}
-			Json.Value formatValue = required(o, "format");
-			String formatName = string(formatValue, "format");
-			TextureFormat format = TextureFormat.byId(formatName);
-			if (format == null) {
-				throw err(formatValue, "unknown format '" + formatName + "' (expected one of: " + TextureFormat.allIds() + ")");
+			PackDefinition.FileTexture file = parseFile(o, name, source);
+			Json.Value formatValue = file != null && file.png() ? o.fields().get("format") : required(o, "format");
+			TextureFormat format = TextureFormat.RGBA8;
+			if (formatValue != null) {
+				String formatName = string(formatValue, "format");
+				format = TextureFormat.byId(formatName);
+				if (format == null) {
+					throw err(formatValue, "unknown format '" + formatName + "' (expected one of: " + TextureFormat.allIds() + ")");
+				}
+			}
+			if (file != null) {
+				checkFileFormat(o, name, file, format);
 			}
 			float scale = 1.0F;
 			if (o.fields().containsKey("scale")) {
@@ -467,9 +483,70 @@ public final class PackParser {
 					throw err(sizeValue, "resource '" + name + "': 'size' is [width, height], [width, height, depth] or \"shadow\" (the shadow map's resolution and cascades)");
 				}
 			}
-			resources.add(new Resource(name, format, scale, size, shadowSize, clear, history, mipmaps, o.line()));
+			if (file != null && !file.png() && (size == null || size.stream().anyMatch(v -> v.option() != null))) {
+				throw err(o, "resource '" + name + "': a raw texture file needs its size as numbers: \"size\": [width, height] or [width, height, depth]");
+			}
+			resources.add(new Resource(name, format, scale, size, shadowSize, clear, history, mipmaps, file, o.line()));
 		}
 		return resources;
+	}
+
+	/** {@code "file"}: a PNG or raw texels; such a resource is read-only and has no scale, history or clear. */
+	private static PackDefinition.@Nullable FileTexture parseFile(Json.Obj o, String name, PackSource source) throws PackError {
+		Json.Value fileValue = o.fields().get("file");
+		if (fileValue == null) {
+			if (o.fields().containsKey("file_layout")) {
+				throw err(o.fields().get("file_layout"), "resource '" + name + "': 'file_layout' needs 'file'");
+			}
+			return null;
+		}
+		String path;
+		try {
+			path = PackSource.normalize(string(fileValue, "file"));
+		} catch (PackError e) {
+			throw err(fileValue, "resource '" + name + "': " + e.getMessage());
+		}
+		if (!source.exists(path)) {
+			throw err(fileValue, "resource '" + name + "': file not found in pack: '" + path + "'");
+		}
+		for (String field : List.of("scale", "history", "clear")) {
+			if (o.fields().containsKey(field)) {
+				throw err(o.fields().get(field), "resource '" + name + "': '" + field + "' does not go with 'file' (the file is the contents)");
+			}
+		}
+		boolean png = path.toLowerCase(java.util.Locale.ROOT).endsWith(".png");
+		String layout = null;
+		if (o.fields().containsKey("file_layout")) {
+			Json.Value layoutValue = o.fields().get("file_layout");
+			layout = string(layoutValue, "file_layout");
+			if (png) {
+				throw err(layoutValue, "resource '" + name + "': 'file_layout' is for raw files, a PNG says its own");
+			}
+			if (!List.of("rgb8", "rgb16f", "rgb32f").contains(layout)) {
+				throw err(layoutValue, "resource '" + name + "': 'file_layout' is rgb8, rgb16f or rgb32f (raw texels without alpha), not '" + layout + "'");
+			}
+		}
+		if (png && o.fields().containsKey("size")) {
+			throw err(o.fields().get("size"), "resource '" + name + "': a PNG has its own size");
+		}
+		return new PackDefinition.FileTexture(path, png, layout);
+	}
+
+	private static void checkFileFormat(Json.Obj o, String name, PackDefinition.FileTexture file, TextureFormat format) throws PackError {
+		Json.Value at = o.fields().getOrDefault("format", o);
+		if (file.png() && format != TextureFormat.RGBA8 && format != TextureFormat.RG8 && format != TextureFormat.R8) {
+			throw err(at, "resource '" + name + "': a PNG is loaded as rgba8, rg8 or r8 (its first channels), not " + format.id());
+		}
+		if (file.layout() != null) {
+			TextureFormat expanded = switch (file.layout()) {
+				case "rgb8" -> TextureFormat.RGBA8;
+				case "rgb16f" -> TextureFormat.RGBA16F;
+				default -> TextureFormat.RGBA32F;
+			};
+			if (format != expanded) {
+				throw err(at, "resource '" + name + "': texels in layout " + file.layout() + " are loaded into format " + expanded.id() + ", not " + format.id());
+			}
+		}
 	}
 
 	/** {@code "clear"}: true (zero) or a value per channel ([r, g, b, a], missing channels 0, alpha 1 for float formats); null if absent or false. */
@@ -722,6 +799,8 @@ public final class PackParser {
 				} else if ((type == PassType.TERRAIN || type == PassType.TRANSLUCENT) && (find(resources, outName).scale() != 1.0F
 					|| find(resources, outName).size() != null)) {
 					throw err(out, "pass '" + name + "': " + typeName + " outputs must have the screen's size, scale 1.0 (they share the game's depth buffer)");
+				} else if (find(resources, outName).file() != null) {
+					throw err(out, "pass '" + name + "': '" + outName + "' is loaded from a file and cannot be written");
 				} else if (find(resources, outName).volume() && type != PassType.COMPUTE) {
 					throw err(out, "pass '" + name + "': 3D resources are written by compute passes, not by " + typeName + " passes");
 				} else if (find(resources, outName).format().integer() && (type == PassType.TRANSLUCENT || type == PassType.SKY

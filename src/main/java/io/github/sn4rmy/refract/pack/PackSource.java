@@ -46,6 +46,24 @@ public abstract class PackSource {
 		return new String(bytes, StandardCharsets.UTF_8);
 	}
 
+	/** Reads a binary file (a texture) of at most {@code limit} bytes. */
+	public byte[] readBinary(String path, int limit) throws PackError {
+		String normalized = normalize(path);
+		byte[] bytes;
+		try {
+			bytes = contains(normalized) ? readBytes(normalized, limit + 1) : null;
+		} catch (IOException e) {
+			throw new PackError(normalized, "cannot read file: " + e.getMessage());
+		}
+		if (bytes == null) {
+			throw new PackError(null, "file not found in pack: '" + normalized + "'");
+		}
+		if (bytes.length > limit) {
+			throw new PackError(normalized, "file is larger than " + (limit >> 20) + " MB");
+		}
+		return bytes;
+	}
+
 	public boolean exists(String path) {
 		try {
 			return contains(normalize(path));

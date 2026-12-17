@@ -77,6 +77,8 @@ Unknown fields are an error, so typos are caught.
 | `size` | array or string | — | A size that does not follow the screen, instead of `scale`. `[width, height]`: a fixed 2D size (lookup tables, a small image for auto exposure). `[width, height, depth]`: a **3D** resource (volumes: voxels, light propagation, fog), read as `sampler3D` and written as `image3D` by compute passes only. Each entry is a number from 1 to 16384 or the id of an `int` option (§5). `"shadow"`: the shadow map's size (§4, `shadow`, "Shadow colour"): `resolution`², and a 2D **array** with one layer per cascade when the shadow pass has `cascades`; written only by the shadow pass, compute passes, and fullscreen passes when the shadow pass has no `cascades` (a fullscreen pass draws one layer); not with `clear`, `history` or `mipmaps`. |
 | `clear` | bool or array | `false` | Clear at the start of every frame: `true` to zero, or a value per channel, `[r, g, b, a]` (missing channels are 0, alpha 1 for float formats; whole numbers for integer formats). |
 | `history` | bool | `false` | Keep the previous frame's contents, readable as `prev:<name>` (§3.1). |
+| `file` | string | — | Load the resource from a texture file of the pack (§3.3). Such a resource is read-only. |
+| `file_layout` | string | — | For a raw `file` without alpha: `rgb8`, `rgb16f` or `rgb32f` (§3.3). |
 | `mipmaps` | bool | `false` | A full mip chain down to 1×1. After every pass that writes the resource, Refract rebuilds the smaller levels from level 0, each a linear 2×2 average of the one before. Passes write level 0; reads can use any level (`textureLod`, or `texture` with derivatives). Not for integer formats. |
 
 Formats:
@@ -168,6 +170,22 @@ Refract compares the pack with the limits of the player's GPU when it loads, and
 | `local_size_x`, `local_size_y` | 128 | 1024 |
 | `shared` variables of a compute shader | 16 KB | 32 KB |
 | Locations from the vertex to the fragment shader | 16 | 31 |
+
+### 3.3 Texture files
+
+A resource with `file` holds the contents of a file of the pack: noise, a lookup table, a precomputed volume. Refract loads it once, when the pack loads; no pass writes it, and it has no `scale`, `clear` or `history`.
+
+```json
+{ "name": "noise", "file": "textures/noise.png" },
+{ "name": "blue_noise", "file": "textures/blue.png", "format": "r8" },
+{ "name": "worley", "file": "textures/worley.dat", "format": "r8", "size": [64, 64, 64] },
+{ "name": "scattering", "file": "textures/scattering.dat", "format": "rgba16f", "file_layout": "rgb16f", "size": [32, 64, 32] }
+```
+
+- **PNG** (`.png`): its own size; `format` is `rgba8` (default), `rg8` or `r8`, which keep the first channels. Values are loaded as stored, without sRGB decoding: a colour texture is sRGB-encoded and must be decoded in the shader.
+- **Raw texels** (any other name): `format` and `size` (`[width, height]`, or `[width, height, depth]` for a 3D texture, as numbers) are required. The file holds the texels without a header, `x` fastest, then `y`, then `z`, the first texel at texture coordinate 0 (as in a PNG, whose top row is `v` = 0), each in the layout of `format` with little-endian numbers (`r11g11b10f` packed in 32 bits as Vulkan's `B10G11R11_UFLOAT_PACK32`). Since GPUs rarely support three-channel formats, `file_layout` reads texels without alpha instead: `rgb8` into `rgba8`, `rgb16f` into `rgba16f`, `rgb32f` into `rgba32f`, with alpha 1. The file size must match exactly.
+- `"mipmaps": true` builds the mip chain once after loading.
+- Inputs read it like any resource; `"wrap": "repeat"` tiles noise. Files may be up to 256 MB. The GPU must support the format for sampling: no substitute is used (§3), because the file's texels are in that format. The formats every GPU samples are listed in §3.
 
 ## 4. Passes
 

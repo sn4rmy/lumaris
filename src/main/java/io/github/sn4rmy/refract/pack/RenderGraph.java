@@ -27,7 +27,8 @@ public final class RenderGraph {
 	private RenderGraph() {
 	}
 
-	public static Result build(List<Pass> passes, @Nullable String finalResource) throws PackError {
+	/** {@code fileResources}: resources loaded from files, which no pass writes. */
+	public static Result build(List<Pass> passes, @Nullable String finalResource, Set<String> fileResources) throws PackError {
 		Map<String, Integer> writer = new HashMap<>();
 		for (int i = 0; i < passes.size(); i++) {
 			Pass pass = passes.get(i);
@@ -59,7 +60,7 @@ public final class RenderGraph {
 					throw new PackError(PackParser.PACK_JSON, pass.line(), "pass '" + pass.name()
 						+ "' reads translucent_depth, but no translucent pass lists it in its outputs");
 				}
-				if (!isBuiltIn(base) && !writer.containsKey(base)) {
+				if (!isBuiltIn(base) && !writer.containsKey(base) && !fileResources.contains(base)) {
 					throw new PackError(PackParser.PACK_JSON, pass.line(), "pass '" + pass.name() + "' reads '" + input.resource() + "', but no pass writes '" + base + "'");
 				}
 			}

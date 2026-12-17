@@ -113,9 +113,10 @@ public record PackDefinition(
 	 * @param shadowSize {@code "size": "shadow"}, the shadow map's resolution and layers instead of a scale of the screen
 	 * @param clear the value it is cleared to at the start of every frame (4 channels), null if it is not cleared
 	 * @param mipmaps a full mip chain, rebuilt from level 0 after every pass that writes it
+	 * @param file a texture file of the pack the resource is loaded from (read-only), null for none
 	 */
 	public record Resource(String name, TextureFormat format, float scale, @Nullable List<Setting> size, boolean shadowSize, @Nullable List<Double> clear,
-		boolean history, boolean mipmaps, int line) {
+		boolean history, boolean mipmaps, @Nullable FileTexture file, int line) {
 		/** A 3D resource. */
 		public boolean volume() {
 			return this.size != null && this.size.size() == 3;
@@ -159,6 +160,12 @@ public record PackDefinition(
 
 	/** Vertex and fragment shader of a program inside a pass (e.g. the entity program of a terrain or shadow pass). */
 	public record Program(String vertex, String fragment) {}
+
+	/**
+	 * A texture file: a PNG (its size and channels as stored), or raw texels ({@code png} false) laid out row by row, slice by slice, in
+	 * {@code layout} (an RGB layout without alpha: {@code rgb8}, {@code rgb16f} or {@code rgb32f}) or, if it is null, in the resource's format.
+	 */
+	public record FileTexture(String path, boolean png, @Nullable String layout) {}
 
 	/** How a sampler treats coordinates outside [0, 1]. */
 	public enum Wrap {

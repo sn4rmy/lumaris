@@ -494,6 +494,11 @@ public final class ShaderCompiler {
 	private final String terrainHeader;
 
 	/** One compiler per pack load. {@code features}: ids of the optional GPU features the device has turned on. */
+	/** The pack's files; null only for the built-in shaders. */
+	public @Nullable PackSource source() {
+		return this.source;
+	}
+
 	public ShaderCompiler(PackSource source, PackDefinition pack, String terrainHeader, Collection<String> features) {
 		this.source = source;
 		this.optionPreamble = buildFeaturePreamble(features) + buildOptionPreamble(pack.options()) + buildBlockGroupPreamble(pack.blockGroups())

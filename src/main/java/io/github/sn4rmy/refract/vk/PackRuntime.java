@@ -71,6 +71,8 @@ public final class PackRuntime {
 	private final Set<String> nearestOnly = new HashSet<>();
 	/** Width, height and, for 3D resources, depth of resources with a fixed size, with the pack's options applied. */
 	private final Map<String, int[]> fixedSizes = new HashMap<>();
+	/** Resources loaded from the pack's files, uploaded once when the pack loads. */
+	private final Map<String, GpuImage> fileImages = new HashMap<>();
 	/** Samplers of pack inputs by filter and wrap ({@link #samplerKey}); they reach every mip level. */
 	private final Map<Integer, Long> inputSamplers = new HashMap<>();
 	private final boolean jitter;
@@ -261,6 +263,7 @@ public final class PackRuntime {
 					});
 				}
 			}
+			loadFiles(compiler);
 			this.samplerShadow = VkBridge.createShadowSampler(this.vk,
 				!VkBridge.hasFormatFeatures(this.vk, VK_FORMAT_D32_SFLOAT, VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT));
 			this.staticDestroyers.add(() -> vkDestroySampler(this.vk, this.samplerShadow, null));
@@ -603,7 +606,10 @@ public final class PackRuntime {
 			TextureFormat chosen = null;
 			List<TextureFormat> candidates = new ArrayList<>();
 			candidates.add(r.format());
-			candidates.addAll(r.format().substitutes());
+			if (r.file() == null) {
+				// a file's texels are in the declared format
+				candidates.addAll(r.format().substitutes());
+			}
 			for (TextureFormat candidate : candidates) {
 				if (VkBridge.hasFormatFeatures(this.vk, candidate.vkFormat(), features)) {
 					chosen = candidate;
@@ -650,6 +656,32 @@ public final class PackRuntime {
 		return format != null ? format : this.pack.resource(name).format();
 	}
 
+	private void loadFiles(ShaderCompiler compiler) throws PackError {
+		for (Resource r : this.pack.resources()) {
+			if (r.file() == null || !this.usedResources.contains(r.name())) {
+				continue;
+			}
+			if (compiler.source() == null) {
+				throw new PackError(PackParser.PACK_JSON, r.line(), "resource '" + r.name() + "': no pack files to load it from");
+			}
+			TextureFiles.Texels texels = TextureFiles.read(compiler.source(), r);
+			try {
+				int w = texels.width();
+				int h = texels.height();
+				int d = texels.depth();
+				this.limits.checkSize(r, r.volume() ? new int[] {w, h, d} : new int[] {w, h});
+				int usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+				GpuImage image = GpuImage.create(this.device, w, h, d, r.volume(), format(r.name()).vkFormat(), usage, 0,
+					r.mipmaps() ? GpuImage.fullMipChain(w, h, d) : 1);
+				this.staticDestroyers.add(() -> image.destroy(this.device));
+				TextureFiles.upload(this.device, image, texels);
+				this.fileImages.put(r.name(), image);
+			} finally {
+				MemoryUtil.memFree(texels.data());
+			}
+		}
+	}
+
 	private void resolveFixedSizes(List<Object> optionValues) {
 		for (Resource r : this.pack.resources()) {
 			if (r.size() != null) {
@@ -664,7 +696,7 @@ public final class PackRuntime {
 
 	private void checkSizes(int screenWidth, int screenHeight) throws PackError {
 		for (Resource r : this.pack.resources()) {
-			if (!this.usedResources.contains(r.name()) || r.shadowSize()) {
+			if (!this.usedResources.contains(r.name()) || r.shadowSize() || r.file() != null) {
 				continue;
 			}
 			int[] fixed = this.fixedSizes.get(r.name());
@@ -990,7 +1022,7 @@ public final class PackRuntime {
 		int w = scene.width;
 		int h = scene.height;
 		for (Resource r : this.pack.resources()) {
-			if (!this.usedResources.contains(r.name())) {
+			if (!this.usedResources.contains(r.name()) || r.file() != null) {
 				continue;
 			}
 			int usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
@@ -1097,6 +1129,10 @@ public final class PackRuntime {
 
 	/** The image a pass sees under {@code name} in a frame of the given parity ({@code prev:x} is the other image of x's pair). */
 	private GpuImage image(String name, int parity) {
+		GpuImage file = this.fileImages.get(name);
+		if (file != null) {
+			return file;
+		}
 		boolean previous = name.startsWith(PackDefinition.PREV_PREFIX);
 		GpuImage[] pair = this.images.get(previous ? name.substring(PackDefinition.PREV_PREFIX.length()) : name);
 		return pair[(parity + (previous ? 1 : 0)) % pair.length];
