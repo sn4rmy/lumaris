@@ -1,7 +1,6 @@
 package io.github.sn4rmy.refract.pack;
 
 import io.github.sn4rmy.refract.api.RefractMaterials;
-
 import io.github.sn4rmy.refract.pack.PackDefinition.Input;
 import io.github.sn4rmy.refract.pack.PackDefinition.Option;
 import io.github.sn4rmy.refract.pack.PackDefinition.OptionType;

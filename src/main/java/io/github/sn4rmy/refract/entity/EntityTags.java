@@ -9,6 +9,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
@@ -84,7 +85,7 @@ public final class EntityTags {
 		current = ENTITY_IDS.computeIfAbsent(type, EntityTags::idOf);
 	}
 
-	public static void beginEntity(net.minecraft.client.renderer.entity.state.EntityRenderState state) {
+	public static void beginEntity(EntityRenderState state) {
 		beginEntity(state.entityType);
 		current = EntityMotion.track(state, current);
 	}

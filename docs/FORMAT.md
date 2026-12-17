@@ -56,6 +56,8 @@ Press **F7** (rebindable) to show the timings overlay: FPS, frame time on the CP
 | `passes` | array | yes | Passes, §4. The order in which they run is derived from their inputs and outputs (§4.1). |
 | `final` | string | no | A resource whose contents are copied into `scene_color` after all passes. Use it when the last pass cannot write `scene_color` directly (for example because it also reads it). |
 | `jitter` | bool or string | no | Sub-pixel jitter of the world for temporal anti-aliasing, §4.2. `true`, `false` (default) or the id of a `bool` option that turns it on. |
+| `world_voxels` | object | no | Half extents of the streamed world volume, §3.5. |
+| `mod_materials` | bool | no | Append materials registered by client mods, §3.8. |
 | `block_groups` | array | no | Named groups of blocks whose id terrain shaders can read, §4.4. |
 | `entity_groups` | array | no | Named groups of entity and block entity types whose id entity shaders can read, §4.6. |
 | `hide` | array of strings | no | Game elements the pack replaces and the game should not draw: `"entity_shadows"` (the round shadow under mobs), `"clouds"`, `"weather"` (rain and snow), `"vignette"` (the dark corners the game puts over the picture in dark places; its red warning at the world border stays), `"water_overlay"` (the water texture over the screen while the camera is under water). |
@@ -149,6 +151,7 @@ Shaders do not change: they keep declaring the pack's format (storage image qual
 | `scene_depth` | Depth of the world and hand, `D32_FLOAT`. **Reverse-Z**: 1.0 at the near plane, 0.0 at the far plane / sky. Always sampled with nearest filtering. Where the hand is, it holds the hand's depth, which is in the hand's own projection (see `hand_depth`) and does not give a world position. In world mode the opaque terrain in it is the one the pack's terrain pass drew. | yes | no |
 | `sky_color` | The game's sky alone (sky colour, sunrise glow, sun, moon, stars, the end sky), `rgba8`, sRGB-encoded like `scene_color`, `a` = 1. Where the game draws no sky (in lava or powder snow, blindness, thick fog), the fog colour. Only drawn when a pass reads it. | yes | no |
 | `hand_depth` | Depth of the first-person hand and held items alone, `D32_FLOAT`, reverse-Z, **0 where there is no hand**. Use it as a hand mask: `texelFetch(handDepth, pixel, 0).r > 0.0`. The values are in the hand's projection (`frame.handProjectionMatrix`, its own field of view), not comparable with world depth. With a hand program (§4.7) it holds the depth of what the pack drew as well as of what the game still draws of the hand. Always sampled with nearest filtering. | yes | no |
+| `motion_vectors` | Full-resolution previous minus current UV, excluding jitter (§3.7). | post only | runtime only |
 | `shadow_depth` | The shadow map, `D32_FLOAT`, square, written by the pack's shadow pass (§4, `shadow`): everything that blocks the light, without the translucent layer. **Not** reverse-Z: 0.0 nearest to the light, cleared to 1.0. Exists only when the pack has a shadow pass. Sampled with nearest filtering, or through a comparison sampler with `"compare": true`. | yes | shadow pass only |
 | `shadow_depth_translucent` | The nearest surface of the translucent layer alone (glass, water), drawn by the shadow pass's `translucent` program; 1.0 where there is none. Same format, size and layers as `shadow_depth`. Exists when the shadow pass lists it in its `outputs`. Nearest or `"compare": true`, like `shadow_depth`. | yes | shadow pass only |
 | `translucent_depth` | Depth after the translucent pass (§4.8): `scene_depth` plus the nearest translucent surface the pack drew (water, glass, translucent models), `D32_FLOAT`, reverse-Z. Exists only when the translucent pass lists it in its `outputs`. Always sampled with nearest filtering. | yes | translucent pass only |
@@ -239,6 +242,8 @@ Reopen F8 and exit preview to restore the pack output. Changes reload the pack a
 The list includes live pass outputs and inputs, history, file textures, buffers and game inputs. The preview samples level zero.
 Slice selects a percentage along Z or through the shadow cascades. A buffer is a square grid of four bytes per word (RGBA, least significant first).
 World voxels show an XZ slice at the selected height with block light, sky light, emission and flags in RGBA. Non-finite colours are magenta.
+For `motion_vectors` the viewer adds 0.5 after gain, so stationary surfaces are grey and either direction is visible.
+This offset only affects the preview.
 
 ### 3.7 Motion vectors (v1 draft)
 

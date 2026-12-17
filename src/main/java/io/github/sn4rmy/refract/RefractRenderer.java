@@ -319,6 +319,7 @@ public final class RefractRenderer {
 	}
 
 	private static void fail(String packId, PackError error) {
+		view = ResourceView.OFF;
 		lastError = error.getMessage();
 		Notify.packError(packId, error);
 	}

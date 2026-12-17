@@ -9,7 +9,7 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - Client material registrations and draw categories for compatible mod entity pipelines.
 - Render scale in frame uniforms and reserved capability names for upscaling, ray queries and advanced GPU paths.
 - On-demand motion vectors from scene depth and tracked translations of visible opaque entities.
-- F8 resource viewer for images, history, depth, volumes and buffers with channel, gain, zoom and slice controls.
+- F8 resource viewer for images, history, depth, volumes and buffers with channel, gain, zoom and slice controls. Motion previews show both signs around neutral grey.
 - Optional world voxels with block groups, light and material flags, updated by chunk section.
 - Fabric project skeleton for Minecraft 26.4 (client-only mod, Java 25).
 - CI build on GitHub Actions.

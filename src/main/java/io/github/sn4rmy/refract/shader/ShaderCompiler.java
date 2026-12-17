@@ -1,5 +1,7 @@
 package io.github.sn4rmy.refract.shader;
 
+import io.github.sn4rmy.refract.api.RefractMaterials;
+
 import io.github.sn4rmy.refract.pack.PackDefinition;
 import io.github.sn4rmy.refract.pack.PackDefinition.Option;
 import io.github.sn4rmy.refract.pack.PackError;
@@ -956,7 +958,7 @@ public final class ShaderCompiler {
 			return "";
 		}
 		StringBuilder sb = new StringBuilder("struct RefractMaterial { int group; float emission; float reflectivity; };\n");
-		for (var group : io.github.sn4rmy.refract.api.RefractMaterials.Group.values()) {
+		for (var group : RefractMaterials.Group.values()) {
 			sb.append("const int MATERIAL_").append(group.name()).append(" = ").append(group.ordinal()).append(";\n");
 		}
 		materials(sb, "blockMaterial", pack.blockGroups().stream().map(PackDefinition.BlockGroup::material).toList());
@@ -964,7 +966,7 @@ public final class ShaderCompiler {
 		return sb.toString();
 	}
 
-	private static void materials(StringBuilder sb, String name, List<io.github.sn4rmy.refract.api.RefractMaterials.Material> entries) {
+	private static void materials(StringBuilder sb, String name, List<RefractMaterials.Material> entries) {
 		sb.append("RefractMaterial ").append(name).append("(int id) {\n");
 		for (int i = 0; i < entries.size(); i++) {
 			var material = entries.get(i);

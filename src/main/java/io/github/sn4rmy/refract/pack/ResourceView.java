@@ -10,7 +10,15 @@ import static io.github.sn4rmy.refract.pack.PackDefinition.*;
 
 /** A transient final pass. Resource names are descriptor keys, never interpolated into shader code. */
 public record ResourceView(String resource, Channel channel, float gain, int zoom, int slice) {
-	public enum Channel { RGB, R, G, B, A }
+	public enum Channel {
+		RGB("rgb"), R("rrr"), G("ggg"), B("bbb"), A("aaa");
+
+		final String swizzle;
+
+		Channel(String swizzle) {
+			this.swizzle = swizzle;
+		}
+	}
 
 	public static final ResourceView OFF = new ResourceView("", Channel.RGB, 1, 1, 50);
 	private static final String OUTPUT = "<refract:preview>";
@@ -73,7 +81,7 @@ public record ResourceView(String resource, Channel channel, float gain, int zoo
 			String coord = layered ? "vec3(st, floor(depth * float(textureSize(src, 0).z)))" : dims.equals("3D") ? "vec3(st, depth)" : "st";
 			sample = "vec4 value = vec4(textureLod(src, " + coord + ", 0.0));";
 		}
-		String channels = channel == Channel.RGB ? "rgb" : "rgba".substring(channel.ordinal() - 1, channel.ordinal()).repeat(3);
+		String offset = resource.equals(MOTION) ? " + vec3(0.5)" : "";
 		compiler.internal(FRAGMENT, """
 			#version 460
 			layout(location=0) in vec2 uv;
@@ -83,10 +91,10 @@ public record ResourceView(String resource, Channel channel, float gain, int zoo
 			    vec2 st = (uv - 0.5) / float(%d) + 0.5;
 			    float depth = min(0.999999, float(%d) / 100.0);
 			    %s
-			    vec3 color = value.%s * %s;
+			    vec3 color = value.%s * %s%s;
 			    result = vec4(any(isnan(color)) || any(isinf(color)) ? vec3(1,0,1) : color, 1);
 			}
-			""".formatted(declaration, zoom, slice, sample, channels, Float.toString(gain)));
+			""".formatted(declaration, zoom, slice, sample, channel.swizzle, Float.toString(gain), offset));
 		Program program = new Program(null, null, null, null, FRAGMENT, null, Map.of());
 		Pass pass = new Pass(OUTPUT, PassType.FULLSCREEN, program, null, buffer ? List.of() : List.of(input), List.of(OUTPUT),
 			buffer ? List.of(new Storage(resource, false)) : List.of(), null, null, null, null, Map.of(), 1);
