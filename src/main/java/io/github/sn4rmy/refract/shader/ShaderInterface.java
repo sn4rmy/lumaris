@@ -373,7 +373,8 @@ public final class ShaderInterface {
 		if (slot.vertexOnly && stage != ShaderCompiler.Stage.VERTEX) {
 			return at + " (" + slot.name + ") can only be read in the vertex shader";
 		}
-		if (r.kind() == Kind.STORAGE_IMAGE && slot.format != null && r.image().format() != slot.spirvFormat) {
+		// format 0: declared without one, which only compiles into a module that needs the features checked above
+		if (r.kind() == Kind.STORAGE_IMAGE && slot.format != null && r.image().format() != 0 && r.image().format() != slot.spirvFormat) {
 			return at + " is " + slot.name + " with format " + slot.format.id() + ": declare it with layout(" + slot.format.glsl() + ")";
 		}
 		if ((r.kind() == Kind.UNIFORM_BUFFER || r.kind() == Kind.STORAGE_BUFFER) && r.size() > slot.size) {
