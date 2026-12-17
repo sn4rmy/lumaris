@@ -232,6 +232,14 @@ Outside the volume, unloaded columns and pending sections return all zeros. The 
 `refractWorld.origin.xyz` is the inclusive minimum block and `refractWorld.size.xyz` the actual extent.
 Sections update incrementally, nearest first, up to eight per frame. Allow time for the volume to fill after a teleport.
 
+### 3.6 Inspecting resources
+
+Press F8 in a world with a pack active. Pick a resource, RGB or one channel, gain, zoom and slice, then Done.
+Reopen F8 and exit preview to restore the pack output. Changes reload the pack and reset history. The selection is local to this session.
+The list includes live pass outputs and inputs, history, file textures, buffers and game inputs. The preview samples level zero.
+Slice selects a percentage along Z or through the shadow cascades. A buffer is a square grid of four bytes per word (RGBA, least significant first).
+World voxels show an XZ slice at the selected height with block light, sky light, emission and flags in RGBA. Non-finite colours are magenta.
+
 ## 4. Passes
 
 A pass reads its `inputs` and writes its `outputs`. The order is computed from them (§4.1), so passes may be listed in any order.

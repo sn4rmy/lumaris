@@ -6,6 +6,7 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 ## [Unreleased]
 
 ### Added
+- F8 resource viewer for images, history, depth, volumes and buffers with channel, gain, zoom and slice controls.
 - Optional world voxels with block groups, light and material flags, updated by chunk section.
 - Fabric project skeleton for Minecraft 26.4 (client-only mod, Java 25).
 - CI build on GitHub Actions.

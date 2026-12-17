@@ -26,6 +26,7 @@ public class RefractClient implements ClientModInitializer {
 		KeyMapping.Category category = KeyMapping.Category.register(Identifier.fromNamespaceAndPath(MOD_ID, "main"));
 		KeyMapping reloadKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.refract.reload", InputConstants.KEY_F6, category));
 		KeyMapping profilerKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.refract.profiler", InputConstants.KEY_F7, category));
+		KeyMapping resources = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.refract.resources", InputConstants.KEY_F8, category));
 		HudElementRegistry.addLast(Identifier.fromNamespaceAndPath(MOD_ID, "profiler"), new ProfilerOverlay());
 		initCompat();
 
@@ -43,6 +44,9 @@ public class RefractClient implements ClientModInitializer {
 			RefractRenderer.updateRunningMarker();
 			while (reloadKey.consumeClick()) {
 				RefractRenderer.reload();
+			}
+			while (resources.consumeClick()) {
+				RefractRenderer.openResources();
 			}
 			while (profilerKey.consumeClick()) {
 				if (RefractRenderer.isVulkan()) {

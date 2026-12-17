@@ -20,6 +20,8 @@ import io.github.sn4rmy.refract.pack.PackDefinition;
 import io.github.sn4rmy.refract.pack.PackDefinition.GameCategory;
 import io.github.sn4rmy.refract.pack.PackError;
 import io.github.sn4rmy.refract.pack.PackParser;
+import io.github.sn4rmy.refract.pack.ResourceView;
+import io.github.sn4rmy.refract.ui.ResourceScreen;
 import io.github.sn4rmy.refract.pack.PackSource;
 import io.github.sn4rmy.refract.perf.GpuProfiler;
 import io.github.sn4rmy.refract.shader.ShaderCompiler;
@@ -350,12 +352,32 @@ public final class RefractRenderer {
 		return result;
 	}
 
+	private static ResourceView view = ResourceView.OFF;
+	private static @Nullable String viewPack;
+
+	public static void openResources() {
+		if (isActive()) {
+			Minecraft.getInstance().gui.setScreen(new ResourceScreen(runtime.pack(), view));
+		}
+	}
+
+	public static void preview(ResourceView selection) {
+		if (runtime != null && !view.equals(selection)) {
+			view = selection;
+			viewPack = runtime.pack().id();
+			load(false);
+		}
+	}
+
 	private static void load(boolean userTriggered) {
 		// block ids and the mesh format stay until the new pack is known: if they are the same, chunks are not rebuilt
 		destroyRuntime();
 		lastError = null;
 		RefractConfig config = RefractConfig.load();
 		String id = config.pack();
+		if (!Objects.equals(viewPack, id)) {
+			view = ResourceView.OFF;
+		}
 		if (id == null) {
 			uninstall();
 			if (userTriggered) {
@@ -377,6 +399,7 @@ public final class RefractRenderer {
 			PackDefinition pack = PackParser.parse(source, new PackParser.Environment(options -> config.optionValues(id, options), dimensionId(), features));
 			List<Object> optionValues = config.optionValues(pack);
 			ShaderCompiler compiler = new ShaderCompiler(source, pack, PackRuntime.terrainHeader(), features, optionValues);
+			pack = view.apply(pack, compiler);
 			long start = System.nanoTime();
 			loaded = new PackRuntime(device, pack, compiler, optionValues, Minecraft.getInstance().gameRenderer.mainRenderTarget());
 			startNanos = System.nanoTime();

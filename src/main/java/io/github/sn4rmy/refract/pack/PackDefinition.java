@@ -54,6 +54,17 @@ public record PackDefinition(
 	List<Pass> disabled,
 	Set<String> unwritten
 ) {
+	/** Attach a diagnostic pass after the normal schedule, keeping every existing writer and history update. */
+	public PackDefinition preview(Pass pass, Resource output) {
+		List<Resource> images = new ArrayList<>(resources);
+		images.add(output);
+		List<Pass> steps = new ArrayList<>(schedule);
+		steps.add(pass);
+		return new PackDefinition(id, name, description, options, profiles, List.copyOf(images), passes, List.copyOf(steps), unusedPasses,
+			output.name, jitter, blockGroups, entityGroups, hide, worldSlot, requires, buffers, voxels, directionalShade, fogCulling, wetnessTime,
+			biomeGroups, sunTilt, dimensions, dimension, disabled, unwritten);
+	}
+
 	public static final float[] DEFAULT_WETNESS_TIME = {60.0F, 30.0F};
 
 	/** The group of every dimension that the pack does not name. */

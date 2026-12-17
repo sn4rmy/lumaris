@@ -603,9 +603,22 @@ public final class ShaderCompiler {
 		this.storageFormats = changes;
 	}
 
+	private final Map<String, String> internal = new HashMap<>();
+
+	public void internal(String path, String source) {
+		this.internal.put(path, source);
+	}
+
+	private String shaderText(String path) throws PackError {
+		if (path.equals(BUILTIN_FULLSCREEN_VERTEX)) {
+			return FULLSCREEN_VERTEX;
+		}
+		return this.internal.containsKey(path) ? this.internal.get(path) : this.source.read(path);
+	}
+
 	/** Compiles a shader of the pack. The returned buffer is allocated with MemoryUtil and must be freed by the caller. */
 	public ByteBuffer compile(String path, Stage stage) throws PackError {
-		String text = path.equals(BUILTIN_FULLSCREEN_VERTEX) ? FULLSCREEN_VERTEX : this.source.read(path);
+		String text = shaderText(path);
 		ByteBuffer spirv = compileSource(path, injectPreamble(path, text, stage), stage);
 		if (!this.storageFormats.isEmpty()) {
 			SpirvInfo.patchStorageFormats(spirv, this.storageFormats);
@@ -654,7 +667,7 @@ public final class ShaderCompiler {
 
 	/** The declarations of a shader that compiled, to say where a problem found later is. */
 	Declarations declarations(String path, Stage stage) throws PackError {
-		String text = path.equals(BUILTIN_FULLSCREEN_VERTEX) ? FULLSCREEN_VERTEX : this.source.read(path);
+		String text = shaderText(path);
 		ByteBuffer preprocessed = run(path, injectPreamble(path, text, stage), stage, true);
 		try {
 			return new Declarations(path, MemoryUtil.memUTF8(preprocessed));
