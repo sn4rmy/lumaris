@@ -805,7 +805,8 @@ public final class PackParser {
 				allowFields(o, "name", "type", "enabled", "bypass", "vertex", "fragment", "blend", "inputs", "outputs", "storage");
 				program = readProgram(o, name, colors, false, source);
 			} else if (type == PassType.TERRAIN) {
-				allowFields(o, "name", "type", "enabled", "bypass", "vertex", "fragment", "writes", "blend", "entities", "hand", "inputs", "outputs", "storage");
+				allowFields(o, "name", "type", "enabled", "bypass", "vertex", "tess_control", "tess_evaluation", "geometry", "fragment", "writes", "blend",
+					"entities", "hand", "inputs", "outputs", "storage");
 				if (enabled && terrainSeen) {
 					throw err(typeValue, "pass '" + name + "': only one terrain pass is allowed");
 				}
@@ -814,7 +815,8 @@ public final class PackParser {
 				entities = program(o.fields().get("entities"), "entities", name, colors, source, conditions);
 				hand = program(o.fields().get("hand"), "hand", name, colors, source, conditions);
 			} else if (type == PassType.TRANSLUCENT) {
-				allowFields(o, "name", "type", "enabled", "bypass", "vertex", "fragment", "writes", "blend", "entities", "hand", "particles", "weather", "clouds", "inputs", "outputs", "storage");
+				allowFields(o, "name", "type", "enabled", "bypass", "vertex", "tess_control", "tess_evaluation", "geometry", "fragment", "writes", "blend",
+					"entities", "hand", "particles", "weather", "clouds", "inputs", "outputs", "storage");
 				if (enabled) {
 					if (translucentType != null) {
 						throw err(typeValue, "pass '" + name + "': only one translucent pass is allowed");
@@ -831,7 +833,7 @@ public final class PackParser {
 					}
 				}
 			} else if (type == PassType.SKY) {
-				allowFields(o, "name", "type", "enabled", "bypass", "vertex", "fragment", "writes", "blend", "inputs", "outputs");
+				allowFields(o, "name", "type", "enabled", "bypass", "vertex", "geometry", "fragment", "writes", "blend", "inputs", "outputs");
 				if (enabled) {
 					if (skyType != null) {
 						throw err(typeValue, "pass '" + name + "': only one sky pass is allowed");
@@ -840,7 +842,8 @@ public final class PackParser {
 				}
 				program = readProgram(o, name, colors, true, source);
 			} else if (type == PassType.SHADOW) {
-				allowFields(o, "name", "type", "enabled", "bypass", "vertex", "fragment", "writes", "blend", "entities", "inputs", "outputs", "storage", "resolution", "distance", "light_step",
+				allowFields(o, "name", "type", "enabled", "bypass", "vertex", "tess_control", "tess_evaluation", "geometry", "fragment", "writes", "blend",
+					"entities", "inputs", "outputs", "storage", "resolution", "distance", "light_step",
 					"cascades", "cascade_fit", "cascade_distances", "cascade_split", "entity_distance", "translucent");
 				if (enabled && shadowSeen) {
 					throw err(typeValue, "pass '" + name + "': only one shadow pass is allowed");
@@ -1247,7 +1250,12 @@ public final class PackParser {
 			return null;
 		}
 		Json.Obj o = object(value, what);
-		allowFields(o, "vertex", "fragment", "writes", "blend", "enabled");
+		allowFields(o, "vertex", "tess_control", "tess_evaluation", "geometry", "fragment", "writes", "blend", "enabled");
+		for (PackDefinition.GameCategory category : PackDefinition.GameCategory.values()) {
+			if (what.equals(category.key) && (o.fields().containsKey("tess_control") || o.fields().containsKey("tess_evaluation"))) {
+				throw err(value, "pass '" + pass + "': " + what + " cannot be tessellated");
+			}
+		}
 		boolean enabled = conditions.test(o.fields().get("enabled"));
 		PackDefinition.Program program = readProgram(o, pass, colors, true, source);
 		return enabled ? program : null;
@@ -1271,6 +1279,13 @@ public final class PackParser {
 	private static PackDefinition.Program readProgram(Json.Obj o, String pass, List<String> colors, boolean needsVertex, PackSource source) throws PackError {
 		String vertex = needsVertex || o.fields().containsKey("vertex") ? shaderPath(required(o, "vertex"), source) : null;
 		String fragment = shaderPath(required(o, "fragment"), source);
+		String geometry = o.fields().containsKey("geometry") ? shaderPath(o.fields().get("geometry"), source) : null;
+		String tessControl = o.fields().containsKey("tess_control") ? shaderPath(o.fields().get("tess_control"), source) : null;
+		String tessEvaluation = o.fields().containsKey("tess_evaluation") ? shaderPath(o.fields().get("tess_evaluation"), source) : null;
+		if ((tessControl == null) != (tessEvaluation == null)) {
+			throw err(o.fields().get(tessControl != null ? "tess_control" : "tess_evaluation"), "pass '" + pass
+				+ "': tessellation needs both 'tess_control' and 'tess_evaluation'");
+		}
 		List<String> writes = null;
 		if (o.fields().containsKey("writes")) {
 			writes = new ArrayList<>();
@@ -1291,7 +1306,7 @@ public final class PackParser {
 				blend.put(out, all);
 			}
 		}
-		return new PackDefinition.Program(vertex, fragment, writes, Map.copyOf(blend));
+		return new PackDefinition.Program(vertex, tessControl, tessEvaluation, geometry, fragment, writes, Map.copyOf(blend));
 	}
 
 	private static String colorOutput(Json.Value at, String name, String field, String pass, List<String> colors) throws PackError {

@@ -6,19 +6,21 @@ import io.github.sn4rmy.refract.pack.PackDefinition.PassType;
 import io.github.sn4rmy.refract.pack.PackDefinition.Resource;
 import io.github.sn4rmy.refract.pack.PackError;
 import io.github.sn4rmy.refract.pack.PackParser;
+import io.github.sn4rmy.refract.shader.ShaderInterface;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VkDevice;
 import org.lwjgl.vulkan.VkPhysicalDeviceLimits;
 import org.lwjgl.vulkan.VkPhysicalDeviceProperties;
 
-import static org.lwjgl.vulkan.VK10.vkGetPhysicalDeviceProperties;
+import static org.lwjgl.vulkan.VK10.*;
 
 /**
  * The limits of the GPU a pack can run into. Vulkan does not report going over them: it is undefined behaviour, usually a lost device.
  * docs/FORMAT.md §3.2 lists what every GPU allows.
  */
 record GpuLimits(int colorOutputs, int textures, int storageImages, int storageBuffers, long storageBufferRange, int stageResources, int imageSize,
-	int volumeSize, int varyingLocations, int[] workgroupSize, int[] workgroupCount, int workgroupInvocations, int sharedBytes) {
+	int volumeSize, int varyingLocations, int[] workgroupSize, int[] workgroupCount, int workgroupInvocations, int sharedBytes,
+	ShaderInterface.StageLimits stages) {
 	/** Textures Refract binds itself in set 2, at most: entity programs have 3, terrain and game programs 2 and a texel buffer. */
 	private static final int OWN_TEXTURES = 3;
 	/** Uniform buffers Refract binds itself, at most: the frame's and the 3 of game programs. */
@@ -42,7 +44,10 @@ record GpuLimits(int colorOutputs, int textures, int storageImages, int storageB
 				new int[] {l.maxComputeWorkGroupSize(0), l.maxComputeWorkGroupSize(1), l.maxComputeWorkGroupSize(2)},
 				new int[] {min(l.maxComputeWorkGroupCount(0)), min(l.maxComputeWorkGroupCount(1)), min(l.maxComputeWorkGroupCount(2))},
 				min(l.maxComputeWorkGroupInvocations()),
-				min(l.maxComputeSharedMemorySize()));
+				min(l.maxComputeSharedMemorySize()),
+				new ShaderInterface.StageLimits(min(l.maxGeometryOutputVertices()), min(l.maxGeometryTotalOutputComponents()), min(l.maxGeometryShaderInvocations()),
+					min(l.maxTessellationPatchSize()), VkBridge.subgroupOperations(device, VK_SHADER_STAGE_GEOMETRY_BIT | VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT
+						| VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT)));
 		}
 	}
 

@@ -74,13 +74,17 @@ public final class SpirvInfo {
 		}
 	}
 
-	/** One location of a stage's inputs or outputs. {@code index} is 1 for the second colour of dual-source blending. */
-	public record Varying(int location, int component, Scalar type, int components, int index) {
+	/**
+	 * One location of a stage's inputs or outputs. {@code index} is 1 for the second colour of dual-source blending, {@code patch}: one value
+	 * per patch, not per vertex.
+	 */
+	public record Varying(int location, int component, Scalar type, int components, int index, boolean patch) {
 		public String glsl() {
-			return this.type.glsl(this.components);
+			return (this.patch ? "patch " : "") + this.type.glsl(this.components);
 		}
 	}
 
+	private static final int OP_ENTRY_POINT = 15;
 	private static final int OP_EXECUTION_MODE = 16;
 	private static final int OP_CAPABILITY = 17;
 	private static final int OP_TYPE_INT = 21;
@@ -102,12 +106,24 @@ public final class SpirvInfo {
 
 	private static final int EXECUTION_MODE_LOCAL_SIZE = 17;
 
+	/** Execution modes of tessellation and geometry shaders. */
+	public static final int MODE_INVOCATIONS = 0;
+	public static final int MODE_POINTS = 10;
+	public static final int MODE_TRIANGLES = 22;
+	public static final int MODE_ISOLINES = 25;
+	public static final int MODE_OUTPUT_VERTICES = 26;
+
+	private static final int MODEL_TESS_CONTROL = 1;
+	private static final int MODEL_TESS_EVALUATION = 2;
+	private static final int MODEL_GEOMETRY = 3;
+
 	private static final int SPEC_ID = 1;
 	private static final int BUFFER_BLOCK = 3;
 	private static final int NON_WRITABLE = 24;
 	private static final int ARRAY_STRIDE = 6;
 	private static final int MATRIX_STRIDE = 7;
 	private static final int BUILT_IN = 11;
+	private static final int PATCH = 15;
 	private static final int LOCATION = 30;
 	private static final int COMPONENT = 31;
 	private static final int INDEX = 32;
@@ -138,6 +154,11 @@ public final class SpirvInfo {
 	/** Bytes of compute {@code shared} variables. */
 	public long sharedSize;
 
+	/** Execution modes with their first argument, 0 without one. */
+	public final Map<Integer, Integer> modes = new HashMap<>();
+	private int model;
+	private boolean patchVariable;
+
 	private final Map<Integer, Instruction> definitions = new HashMap<>();
 	/** Decorations with their first argument (0 without one), per id and per struct member ({@code member(id, index)}). */
 	private final Map<Long, Map<Integer, Integer>> decorations = new HashMap<>();
@@ -162,7 +183,9 @@ public final class SpirvInfo {
 			offset += count * 4;
 			switch (op) {
 				case OP_CAPABILITY -> this.capabilities.add(w[0]);
+				case OP_ENTRY_POINT -> this.model = w[0];
 				case OP_EXECUTION_MODE -> {
+					this.modes.put(w[1], w.length > 2 ? w[2] : 0);
 					if (w[1] == EXECUTION_MODE_LOCAL_SIZE) {
 						literalSize = new int[] {w[2], w[3], w[4]};
 					}
@@ -269,7 +292,12 @@ public final class SpirvInfo {
 		switch (storage) {
 			case INPUT, OUTPUT -> {
 				if (decoration(id, BUILT_IN, -1) < 0) {
-					addVaryings(storage == INPUT ? this.inputs : this.outputs, id, type);
+					Instruction t = this.definitions.get(type);
+					this.patchVariable = decoration(id, PATCH, -1) >= 0 || t.op == OP_TYPE_STRUCT && decoration(member(type, 0), PATCH, -1) >= 0;
+					boolean perVertex = storage == INPUT ? this.model == MODEL_GEOMETRY || this.model == MODEL_TESS_CONTROL || this.model == MODEL_TESS_EVALUATION
+						: this.model == MODEL_TESS_CONTROL;
+					// an array with the value of every vertex
+					addVaryings(storage == INPUT ? this.inputs : this.outputs, id, perVertex && !this.patchVariable && t.op == OP_TYPE_ARRAY ? t.operands[0] : type);
 				}
 			}
 			case PUSH_CONSTANT -> this.pushConstantSize = (int) size(type);
@@ -355,8 +383,8 @@ public final class SpirvInfo {
 				}
 				return location;
 			}
-			case OP_TYPE_VECTOR -> out.add(new Varying(location, component, scalar(t.operands[0]), t.operands[1], index));
-			default -> out.add(new Varying(location, component, scalar(type), 1, index));
+			case OP_TYPE_VECTOR -> out.add(new Varying(location, component, scalar(t.operands[0]), t.operands[1], index, this.patchVariable));
+			default -> out.add(new Varying(location, component, scalar(type), 1, index, this.patchVariable));
 		}
 		return location + 1;
 	}

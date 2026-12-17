@@ -66,8 +66,7 @@ final class GameDraw {
 	private final ByteBuffer uniformBytes;
 	private final List<Runnable> destroyers;
 	private final Map<RenderPipeline, Long> pipelines = new IdentityHashMap<>();
-	private long vertexModule;
-	private long fragmentModule;
+	private ProgramStages stages;
 	private long renderPass;
 	private Pass pass;
 	private Program program;
@@ -140,27 +139,12 @@ final class GameDraw {
 	/** Compiles the program; pipelines are made later, per game pipeline, for {@code renderPass}. */
 	void prepare(Pass pass, Program program, ShaderCompiler compiler, ShaderInterface shaders, long renderPass, ByteBuffer optionSpecData, int optionCount)
 		throws PackError {
-		ByteBuffer vertexSpirv = compiler.compile(program.vertex(), ShaderCompiler.Stage.VERTEX);
-		ByteBuffer fragmentSpirv = null;
-		try {
-			fragmentSpirv = compiler.compile(program.fragment(), ShaderCompiler.Stage.FRAGMENT);
-			shaders.program(program).texture(2, 0, "the game's texture", false, false).texture(2, 1, "the lightmap", false, false)
-				.uniforms(2, 2, "the game pass uniforms", UNIFORM_SIZE).uniforms(2, 3, "the game draw uniforms", 160).uniforms(2, 4, "the cloud uniforms", 48)
-				.texelBuffer(2, 5, "the cloud faces", "isamplerBuffer", false).pushConstants(16)
-				.attribute(0, VK_FORMAT_R32G32B32_SFLOAT).attribute(1, VK_FORMAT_R8G8B8A8_UNORM).attribute(2, VK_FORMAT_R32G32_SFLOAT).attribute(3, VK_FORMAT_R16G16_SINT)
-				.checkGraphics(compiler, program.vertex(), vertexSpirv, program.fragment(), fragmentSpirv);
-			long vm = Pipelines.module(this.vk, vertexSpirv);
-			this.destroyers.add(() -> Pipelines.destroyModule(this.vk, vm));
-			this.vertexModule = vm;
-			long fm = Pipelines.module(this.vk, fragmentSpirv);
-			this.destroyers.add(() -> Pipelines.destroyModule(this.vk, fm));
-			this.fragmentModule = fm;
-		} finally {
-			MemoryUtil.memFree(vertexSpirv);
-			if (fragmentSpirv != null) {
-				MemoryUtil.memFree(fragmentSpirv);
-			}
-		}
+		ProgramStages stages = ProgramStages.compile(this.vk, program, compiler, shaders.texture(2, 0, "the game's texture", false, false)
+			.texture(2, 1, "the lightmap", false, false).uniforms(2, 2, "the game pass uniforms", UNIFORM_SIZE).uniforms(2, 3, "the game draw uniforms", 160)
+			.uniforms(2, 4, "the cloud uniforms", 48).texelBuffer(2, 5, "the cloud faces", "isamplerBuffer", false).pushConstants(16)
+			.attribute(0, VK_FORMAT_R32G32B32_SFLOAT).attribute(1, VK_FORMAT_R8G8B8A8_UNORM).attribute(2, VK_FORMAT_R32G32_SFLOAT).attribute(3, VK_FORMAT_R16G16_SINT));
+		this.destroyers.add(stages::close);
+		this.stages = stages;
 		this.renderPass = renderPass;
 		this.pass = pass;
 		this.program = program;
@@ -237,14 +221,16 @@ final class GameDraw {
 	}
 
 	private long createPipeline(RenderPipeline source) {
+		int topology = VulkanConst.toVk(source.getPrimitiveTopology());
+		if (this.program.geometry() != null && topology != VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST && topology != VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP
+			&& topology != VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN) {
+			throw new IllegalStateException("it draws no triangles, the geometry shader reads them");
+		}
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			VkSpecializationInfo spec = VkSpecializationInfo.calloc(stack).pMapEntries(this.specEntries).pData(this.specData);
 			if (this.optionCount == 0) {
 				spec = null;
 			}
-			VkPipelineShaderStageCreateInfo.Buffer stages = VkPipelineShaderStageCreateInfo.calloc(2, stack);
-			stages.get(0).sType$Default().stage(VK_SHADER_STAGE_VERTEX_BIT).module(this.vertexModule).pName(stack.UTF8("main")).pSpecializationInfo(spec);
-			stages.get(1).sType$Default().stage(VK_SHADER_STAGE_FRAGMENT_BIT).module(this.fragmentModule).pName(stack.UTF8("main")).pSpecializationInfo(spec);
 
 			// locations: 0 position, 1 colour, 2 uv, 3 light (see ShaderCompiler.GAME_HEADER); missing ones read the zero binding
 			VertexFormat format = GameCapture.format(source);
@@ -259,8 +245,6 @@ final class GameDraw {
 			VkPipelineVertexInputStateCreateInfo vertexInput = VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default()
 				.pVertexBindingDescriptions(bindings)
 				.pVertexAttributeDescriptions(attributes);
-			VkPipelineInputAssemblyStateCreateInfo assembly = VkPipelineInputAssemblyStateCreateInfo.calloc(stack).sType$Default()
-				.topology(VulkanConst.toVk(source.getPrimitiveTopology()));
 			VkPipelineViewportStateCreateInfo viewport = VkPipelineViewportStateCreateInfo.calloc(stack).sType$Default().viewportCount(1).scissorCount(1);
 			VkPipelineRasterizationStateCreateInfo raster = VkPipelineRasterizationStateCreateInfo.calloc(stack).sType$Default()
 				.polygonMode(VK_POLYGON_MODE_FILL)
@@ -292,9 +276,7 @@ final class GameDraw {
 				.pDynamicStates(stack.ints(VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR));
 			VkGraphicsPipelineCreateInfo.Buffer info = VkGraphicsPipelineCreateInfo.calloc(1, stack);
 			info.get(0).sType$Default()
-				.pStages(stages)
 				.pVertexInputState(vertexInput)
-				.pInputAssemblyState(assembly)
 				.pViewportState(viewport)
 				.pRasterizationState(raster)
 				.pMultisampleState(multisample)
@@ -304,6 +286,7 @@ final class GameDraw {
 				.layout(this.pipelineLayout)
 				.renderPass(this.renderPass)
 				.subpass(0);
+			this.stages.apply(info.get(0), stack, spec, topology);
 			LongBuffer out = stack.mallocLong(1);
 			VkBridge.check(Pipelines.graphics(this.vk, info, out), "vkCreateGraphicsPipelines");
 			return out.get(0);

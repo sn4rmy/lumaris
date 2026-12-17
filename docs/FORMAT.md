@@ -665,6 +665,25 @@ Conditions compare `dimension` with a group. Shaders get the constants `dimensio
 
 Up to 16 groups of biome ids and tags. `biomeWeight(biome_arid)` (from `<refract.glsl>`) is 1 while the camera is in a biome of the group and 0 elsewhere, and fades between them: `fade` is the time in seconds (default 5) after which about two thirds of a change have arrived. Tags are the ones the client knows; ids that do not exist match nothing.
 
+### 4.13 Geometry and tessellation shaders
+
+Programs that draw geometry (terrain, entities, the hand, shadow programs, sky, particles, weather, clouds) may have more shaders between the vertex and the fragment shader:
+
+```json
+{ "name": "gbuffer", "type": "terrain", "enabled": "feature.tessellation",
+  "vertex": "terrain.vert", "tess_control": "terrain.tesc", "tess_evaluation": "terrain.tese", "geometry": "terrain.geom", "fragment": "terrain.frag",
+  "outputs": ["albedo"] }
+```
+
+- `geometry` needs the GPU feature `geometry_shaders`, `tess_control` with `tess_evaluation` (always both) the feature `tessellation` (§6.5). Where they are missing the pack is refused, so give such a pass an `enabled` condition and a simpler pass for the other GPUs, or name the feature in `requires`.
+- Geometry shaders read `layout(triangles) in`. Blocks are quads, drawn as two triangles; `gl_PrimitiveIDIn / 2` is the quad within a draw.
+- Patches are triangles: three vertices. `layout(triangles, ..., ccw) in` in the evaluation shader keeps the winding of the original triangle (as in OpenGL), `cw` turns it inside out and back faces are culled. Sky, particle, weather and cloud programs cannot be tessellated.
+- The last shader before the fragment shader sets `gl_Position`. `terrainClipPosition`, `entityClipPosition` and `gameClipPosition` are available in all stages, so the vertex shader can hand on the position relative to the camera. `terrainVertex()` and its siblings stay in the vertex shader.
+- Each shader is checked against the one before it: locations, types and `patch`.
+- Macros: `REFRACT_GEOMETRY_SHADER`, `REFRACT_TESS_CONTROL_SHADER`, `REFRACT_TESS_EVALUATION_SHADER`.
+
+Geometry shaders are slow on most GPUs, also when they do nothing. For writing voxels, a vertex or fragment shader with `storage` does the same job faster.
+
 ## 5. Options
 
 ```json

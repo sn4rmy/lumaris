@@ -1,5 +1,6 @@
 package io.github.sn4rmy.refract.pack;
 
+import io.github.sn4rmy.refract.shader.ShaderCompiler;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -203,10 +204,24 @@ public record PackDefinition(
 	 * A program of a pass: the pass's own or one for a kind of geometry (entities, hand...).
 	 *
 	 * @param vertex null for the built-in full-screen triangle
+	 * @param geometry optional; {@code tessControl} and {@code tessEvaluation} too, both or none (docs/FORMAT.md §4.13)
 	 * @param writes the colour outputs of the pass it writes, null for all of them
 	 * @param blend how it blends into them by output, where the pack says so; the others follow the pass
 	 */
-	public record Program(@Nullable String vertex, String fragment, @Nullable List<String> writes, Map<String, Blend> blend) {
+	public record Program(@Nullable String vertex, @Nullable String tessControl, @Nullable String tessEvaluation, @Nullable String geometry, String fragment,
+		@Nullable List<String> writes, Map<String, Blend> blend) {
+		/** The path of the program's shader for a stage, null if it has none. */
+		public @Nullable String shader(ShaderCompiler.Stage stage) {
+			return switch (stage) {
+				case VERTEX -> this.vertex != null ? this.vertex : ShaderCompiler.BUILTIN_FULLSCREEN_VERTEX;
+				case TESS_CONTROL -> this.tessControl;
+				case TESS_EVALUATION -> this.tessEvaluation;
+				case GEOMETRY -> this.geometry;
+				case FRAGMENT -> this.fragment;
+				case COMPUTE -> null;
+			};
+		}
+
 		public boolean writes(String output) {
 			return this.writes == null || this.writes.contains(output);
 		}

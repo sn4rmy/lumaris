@@ -110,31 +110,12 @@ final class EntityDraw {
 
 	void createPipelines(Pass pass, Program program, ShaderCompiler compiler, ShaderInterface shaders, long renderPass, ByteBuffer optionSpecData, int optionCount,
 		Consumer<Long> register) throws PackError {
-		ByteBuffer vertexSpirv = compiler.compile(program.vertex(), ShaderCompiler.Stage.VERTEX);
-		ByteBuffer fragmentSpirv = null;
-		long vertexModule = 0L;
-		long fragmentModule = 0L;
-		try {
-			fragmentSpirv = compiler.compile(program.fragment(), ShaderCompiler.Stage.FRAGMENT);
-			shaders.texture(2, 0, "the entity texture", false, false).texture(2, 1, "the overlay texture", false, false).texture(2, 2, "the lightmap", false, false)
-				.uniforms(2, 3, "the entity pass uniforms", TerrainDraw.UNIFORM_SIZE).uniforms(2, 4, "the entity draw uniforms", 64);
-			attributes(shaders.program(program)).checkGraphics(compiler, program.vertex(), vertexSpirv, program.fragment(), fragmentSpirv);
-			vertexModule = Pipelines.module(this.vk, vertexSpirv);
-			fragmentModule = Pipelines.module(this.vk, fragmentSpirv);
+		shaders.texture(2, 0, "the entity texture", false, false).texture(2, 1, "the overlay texture", false, false).texture(2, 2, "the lightmap", false, false)
+			.uniforms(2, 3, "the entity pass uniforms", TerrainDraw.UNIFORM_SIZE).uniforms(2, 4, "the entity draw uniforms", 64);
+		try (ProgramStages stages = ProgramStages.compile(this.vk, program, compiler, attributes(shaders))) {
 			for (Kind kind : Kind.values()) {
-				this.pipelines[kind.ordinal()] = createPipeline(pass, program, kind, vertexModule, fragmentModule, renderPass, optionSpecData, optionCount);
+				this.pipelines[kind.ordinal()] = createPipeline(pass, program, kind, stages, renderPass, optionSpecData, optionCount);
 				register.accept(this.pipelines[kind.ordinal()]);
-			}
-		} finally {
-			if (vertexModule != 0L) {
-				Pipelines.destroyModule(this.vk, vertexModule);
-			}
-			if (fragmentModule != 0L) {
-				Pipelines.destroyModule(this.vk, fragmentModule);
-			}
-			MemoryUtil.memFree(vertexSpirv);
-			if (fragmentSpirv != null) {
-				MemoryUtil.memFree(fragmentSpirv);
 			}
 		}
 	}
@@ -150,7 +131,7 @@ final class EntityDraw {
 		return format.getElement(name).offset();
 	}
 
-	private long createPipeline(Pass pass, Program program, Kind kind, long vertexModule, long fragmentModule, long renderPass, ByteBuffer optionSpecData,
+	private long createPipeline(Pass pass, Program program, Kind kind, ProgramStages stages, long renderPass, ByteBuffer optionSpecData,
 		int optionCount) throws PackError {
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			ByteBuffer specData = stack.calloc(4, optionCount * 4 + 4);
@@ -162,9 +143,6 @@ final class EntityDraw {
 			}
 			entries.get(optionCount).constantID(SPEC_ID_CUTOUT).offset(optionCount * 4).size(4);
 			VkSpecializationInfo spec = VkSpecializationInfo.calloc(stack).pMapEntries(entries).pData(specData);
-			VkPipelineShaderStageCreateInfo.Buffer stages = VkPipelineShaderStageCreateInfo.calloc(2, stack);
-			stages.get(0).sType$Default().stage(VK_SHADER_STAGE_VERTEX_BIT).module(vertexModule).pName(stack.UTF8("main")).pSpecializationInfo(spec);
-			stages.get(1).sType$Default().stage(VK_SHADER_STAGE_FRAGMENT_BIT).module(fragmentModule).pName(stack.UTF8("main")).pSpecializationInfo(spec);
 
 			// locations: 0 position, 1 colour, 2 uv, 3 overlay + entity id, 4 light, 5 normal (see ShaderCompiler.ENTITY_HEADER)
 			VertexFormat format = kind.blockFormat ? DefaultVertexFormat.BLOCK : DefaultVertexFormat.ENTITY;
@@ -186,8 +164,6 @@ final class EntityDraw {
 			VkPipelineVertexInputStateCreateInfo vertexInput = VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default()
 				.pVertexBindingDescriptions(bindings)
 				.pVertexAttributeDescriptions(attributes);
-			VkPipelineInputAssemblyStateCreateInfo assembly = VkPipelineInputAssemblyStateCreateInfo.calloc(stack).sType$Default()
-				.topology(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
 			VkPipelineViewportStateCreateInfo viewport = VkPipelineViewportStateCreateInfo.calloc(stack).sType$Default().viewportCount(1).scissorCount(1);
 			VkPipelineRasterizationStateCreateInfo raster = VkPipelineRasterizationStateCreateInfo.calloc(stack).sType$Default()
 				.polygonMode(VK_POLYGON_MODE_FILL)
@@ -208,9 +184,7 @@ final class EntityDraw {
 				.pDynamicStates(stack.ints(VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR));
 			VkGraphicsPipelineCreateInfo.Buffer info = VkGraphicsPipelineCreateInfo.calloc(1, stack);
 			info.get(0).sType$Default()
-				.pStages(stages)
 				.pVertexInputState(vertexInput)
-				.pInputAssemblyState(assembly)
 				.pViewportState(viewport)
 				.pRasterizationState(raster)
 				.pMultisampleState(multisample)
@@ -220,6 +194,7 @@ final class EntityDraw {
 				.layout(this.pipelineLayout)
 				.renderPass(renderPass)
 				.subpass(0);
+			stages.apply(info.get(0), stack, spec, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
 			LongBuffer out = stack.mallocLong(1);
 			int result = Pipelines.graphics(this.vk, info, out);
 			if (result != VK_SUCCESS) {

@@ -32,6 +32,12 @@ public final class ShaderInterface {
 		}
 	}
 
+	/** A compiled shader of a program. */
+	public record Shader(ShaderCompiler.Stage stage, String path, ByteBuffer spirv) {}
+
+	/** What the GPU allows in geometry and tessellation shaders; the components are those of all vertices together. */
+	public record StageLimits(int geometryVertices, int geometryComponents, int geometryInvocations, int patchVertices, int subgroupOperations) {}
+
 	/** Something a shader can ask for that the game's Vulkan device does not enable, and what it looks like in GLSL. */
 	private record Feature(String name, String pattern, String gpuFeature) {
 		Feature(String name, String pattern) {
@@ -86,13 +92,15 @@ public final class ShaderInterface {
 	private final Map<Integer, String> featureCapabilities;
 	/** Ids of the optional GPU features the device has turned on. */
 	private final Set<String> features;
+	private final StageLimits stageLimits;
 
-	public ShaderInterface(String pass, int subgroupOperations, int varyingLocations, Map<Integer, String> featureCapabilities, Set<String> features) {
+	public ShaderInterface(String pass, int subgroupOperations, int varyingLocations, StageLimits stageLimits, Map<Integer, String> featureCapabilities, Set<String> features) {
 		this.pass = pass;
 		this.subgroupOperations = subgroupOperations;
 		this.varyingLocations = varyingLocations;
 		this.featureCapabilities = featureCapabilities;
 		this.features = features;
+		this.stageLimits = stageLimits;
 	}
 
 	private ShaderInterface slot(int set, int binding, Slot slot) {
@@ -167,37 +175,103 @@ public final class ShaderInterface {
 		return this;
 	}
 
-	/** Checks a vertex and a fragment shader against the pass and against each other. */
-	public void checkGraphics(ShaderCompiler compiler, String vertexPath, ByteBuffer vertexSpirv, String fragmentPath, ByteBuffer fragmentSpirv)
-		throws PackError {
-		SpirvInfo vertex = new SpirvInfo(vertexSpirv, null);
-		SpirvInfo fragment = new SpirvInfo(fragmentSpirv, null);
-		checkCommon(compiler, vertexPath, ShaderCompiler.Stage.VERTEX, vertex);
-		checkCommon(compiler, fragmentPath, ShaderCompiler.Stage.FRAGMENT, fragment);
+	/** Refuses a stage this GPU does not have. */
+	public void checkStage(ShaderCompiler.Stage stage, String path) throws PackError {
+		String feature = switch (stage) {
+			case GEOMETRY -> "geometry_shaders";
+			case TESS_CONTROL, TESS_EVALUATION -> "tessellation";
+			default -> null;
+		};
+		if (feature != null && !this.features.contains(feature)) {
+			throw new PackError(path, 1, where() + "this GPU or its driver does not offer " + stage.text() + " shaders (feature '" + feature + "': give the pass \"enabled\": \"feature."
+				+ feature + "\" and another one for GPUs without it, or list the feature in \"requires\")");
+		}
+	}
 
-		for (Varying in : vertex.inputs) {
+	/** Checks the shaders of a program, in pipeline order, against the pass and against each other. */
+	public void checkGraphics(ShaderCompiler compiler, List<Shader> shaders) throws PackError {
+		SpirvInfo previous = null;
+		Shader before = null;
+		for (Shader shader : shaders) {
+			SpirvInfo info = new SpirvInfo(shader.spirv(), null);
+			checkCommon(compiler, shader.path(), shader.stage(), info);
+			if (previous == null) {
+				checkAttributes(compiler, shader, info);
+			} else {
+				checkVaryings(compiler, before, previous, shader, info);
+			}
+			switch (shader.stage()) {
+				case TESS_CONTROL -> checkCount(compiler, shader, info, "layout(vertices = ...)", SpirvInfo.MODE_OUTPUT_VERTICES, this.stageLimits.patchVertices);
+				case GEOMETRY -> checkGeometry(compiler, shader, info, before.stage() == ShaderCompiler.Stage.TESS_EVALUATION ? previous : null);
+				case FRAGMENT -> checkOutputs(compiler, shader.path(), info);
+				default -> {
+				}
+			}
+			if (shader.stage() != ShaderCompiler.Stage.FRAGMENT) {
+				for (Varying out : info.outputs) {
+					if (out.location() >= this.varyingLocations) {
+						throw compiler.declarations(shader.path(), shader.stage()).atLocation("out", out.location(), where() + "the " + shader.stage().text()
+							+ " shader writes location " + out.location() + ", this GPU allows 0 to " + (this.varyingLocations - 1));
+					}
+				}
+			}
+			previous = info;
+			before = shader;
+		}
+	}
+
+	private void checkAttributes(ShaderCompiler compiler, Shader vertex, SpirvInfo info) throws PackError {
+		for (Varying in : info.inputs) {
 			Scalar expected = this.attributes.get(in.location());
 			if (expected == null || expected != in.type()) {
-				throw compiler.declarations(vertexPath, ShaderCompiler.Stage.VERTEX).atLocation("in", in.location(), where() + "the vertex shader reads "
+				throw compiler.declarations(vertex.path(), vertex.stage()).atLocation("in", in.location(), where() + "the vertex shader reads "
 					+ in.glsl() + " from location " + in.location() + ", but " + (this.attributes.isEmpty() ? "this pass has no vertex data (use gl_VertexIndex)"
 					: expected == null ? "the vertices have only locations " + numbers(this.attributes.keySet())
 					: "the vertices have " + expected.glsl(1) + " values there") + (this.attributes.isEmpty() ? "" : "; read them with the built-in header"));
 			}
 		}
-		for (Varying out : vertex.outputs) {
-			if (out.location() >= this.varyingLocations) {
-				throw compiler.declarations(vertexPath, ShaderCompiler.Stage.VERTEX).atLocation("out", out.location(), where() + "the vertex shader writes location "
-					+ out.location() + ", this GPU allows 0 to " + (this.varyingLocations - 1));
-			}
-		}
-		for (Varying in : fragment.inputs) {
-			Varying out = vertex.outputs.stream().filter(v -> v.location() == in.location() && v.component() == in.component()).findFirst().orElse(null);
-			if (out == null || out.type() != in.type() || out.components() != in.components()) {
-				throw compiler.declarations(fragmentPath, ShaderCompiler.Stage.FRAGMENT).atLocation("in", in.location(), where() + "the fragment shader reads "
-					+ in.glsl() + " from location " + in.location() + ", but the vertex shader " + vertexPath + " writes "
+	}
+
+	private void checkVaryings(ShaderCompiler compiler, Shader from, SpirvInfo fromInfo, Shader to, SpirvInfo toInfo) throws PackError {
+		for (Varying in : toInfo.inputs) {
+			Varying out = fromInfo.outputs.stream().filter(v -> v.location() == in.location() && v.component() == in.component()).findFirst().orElse(null);
+			if (out == null || out.type() != in.type() || out.components() != in.components() || out.patch() != in.patch()) {
+				throw compiler.declarations(to.path(), to.stage()).atLocation("in", in.location(), where() + "the " + to.stage().text() + " shader reads "
+					+ in.glsl() + " from location " + in.location() + ", but the " + from.stage().text() + " shader " + from.path() + " writes "
 					+ (out == null ? "nothing there" : out.glsl() + " there"));
 			}
 		}
+	}
+
+	private void checkCount(ShaderCompiler compiler, Shader shader, SpirvInfo info, String what, int mode, int limit) throws PackError {
+		int count = info.modes.getOrDefault(mode, 1);
+		if (count > limit) {
+			throw compiler.declarations(shader.path(), shader.stage()).at("\\blayout\\s*\\(", where() + what + " is " + count + ", this GPU allows " + limit);
+		}
+	}
+
+	/** {@code tessellation}: the evaluation shader before it, null without tessellation. */
+	private void checkGeometry(ShaderCompiler compiler, Shader shader, SpirvInfo info, @Nullable SpirvInfo tessellation) throws PackError {
+		String problem = null;
+		if (!info.modes.containsKey(SpirvInfo.MODE_TRIANGLES)) {
+			problem = "a geometry shader gets triangles: declare layout(triangles) in";
+		} else if (tessellation != null && (tessellation.modes.containsKey(SpirvInfo.MODE_ISOLINES) || tessellation.modes.containsKey(SpirvInfo.MODE_POINTS))) {
+			problem = "the tessellation evaluation shader makes lines or points, but the geometry shader reads triangles";
+		}
+		if (problem != null) {
+			throw compiler.declarations(shader.path(), shader.stage()).at("\\blayout\\s*\\(", where() + problem);
+		}
+		checkCount(compiler, shader, info, "layout(max_vertices = ...)", SpirvInfo.MODE_OUTPUT_VERTICES, this.stageLimits.geometryVertices);
+		checkCount(compiler, shader, info, "layout(invocations = ...)", SpirvInfo.MODE_INVOCATIONS, this.stageLimits.geometryInvocations);
+		int components = 4 + info.outputs.stream().mapToInt(Varying::components).sum();
+		int vertices = info.modes.getOrDefault(SpirvInfo.MODE_OUTPUT_VERTICES, 0);
+		if ((long) components * vertices > this.stageLimits.geometryComponents) {
+			throw compiler.declarations(shader.path(), shader.stage()).at("\\bmax_vertices\\b", where() + "max_vertices " + vertices + " with " + components
+				+ " values per vertex (gl_Position is 4 of them) makes " + components * vertices + ", this GPU allows " + this.stageLimits.geometryComponents);
+		}
+	}
+
+	private void checkOutputs(ShaderCompiler compiler, String fragmentPath, SpirvInfo fragment) throws PackError {
 		Set<Integer> written = new HashSet<>();
 		for (Varying out : fragment.outputs) {
 			written.add(out.location());
@@ -259,9 +333,13 @@ public final class ShaderInterface {
 
 	private void checkCommon(ShaderCompiler compiler, String path, ShaderCompiler.Stage stage, SpirvInfo info) throws PackError {
 		for (int capability : info.capabilities) {
+			int subgroupOperations = switch (stage) {
+				case TESS_CONTROL, TESS_EVALUATION, GEOMETRY -> this.stageLimits.subgroupOperations;
+				default -> this.subgroupOperations;
+			};
 			boolean subgroup = capability >= CAPABILITY_GROUP_NON_UNIFORM && capability <= CAPABILITY_GROUP_NON_UNIFORM_QUAD;
 			if (CAPABILITIES.contains(capability) || this.featureCapabilities.containsKey(capability)
-				|| subgroup && (this.subgroupOperations & 1 << capability - CAPABILITY_GROUP_NON_UNIFORM) != 0) {
+				|| subgroup && (subgroupOperations & 1 << capability - CAPABILITY_GROUP_NON_UNIFORM) != 0) {
 				continue;
 			}
 			Feature feature = subgroup ? new Feature("these subgroup operations", "\\bsubgroup\\w+\\b")
@@ -304,9 +382,9 @@ public final class ShaderInterface {
 		if (slot.access == 1 && r.writable()) {
 			return at + " is " + slot.name + ", which this pass only reads: declare it readonly (or give it \"access\": \"read_write\")";
 		}
-		String feature = stage == ShaderCompiler.Stage.VERTEX ? "vertex_stores" : stage == ShaderCompiler.Stage.FRAGMENT ? "fragment_stores" : null;
+		String feature = stage == ShaderCompiler.Stage.COMPUTE ? null : stage == ShaderCompiler.Stage.FRAGMENT ? "fragment_stores" : "vertex_stores";
 		if (slot.access == 2 && r.writable() && feature != null && !this.features.contains(feature)) {
-			return at + " is " + slot.name + ": writing storage in a " + stage.name().toLowerCase(java.util.Locale.ROOT) + " shader needs the GPU feature '"
+			return at + " is " + slot.name + ": writing storage in a " + stage.text() + " shader needs the GPU feature '"
 				+ feature + "', which this GPU or its driver does not offer (test REFRACT_FEATURE_" + feature.toUpperCase(java.util.Locale.ROOT)
 				+ "; declare it readonly to only read it)";
 		}

@@ -61,6 +61,7 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - Several passes can write one resource; they run in the listed order.
 - Each program can choose which outputs it writes (`writes`) and how it blends (`blend`), also per output.
 - `enabled` and `bypass`: passes and programs switched by options, dimension and GPU features. `dimensions`: named groups of dimensions, so the Nether and the End can have passes and shader code of their own.
+- Geometry and tessellation shaders in programs that draw geometry, on GPUs that have them.
 - `biome_groups` with smoothed weights at the camera, `sun_tilt`, and much more frame data: world time, dimension, fluid, light and climate at the camera, effects, held light, lightning, end flashes.
 - Benchmark for development: `./gradlew bench` and `benchFull`, with a baseline and reference pictures to compare with (`bench/README.md`). Not part of the jar.
 

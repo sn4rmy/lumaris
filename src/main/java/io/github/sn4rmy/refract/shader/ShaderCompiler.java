@@ -24,8 +24,12 @@ import static org.lwjgl.util.shaderc.Shaderc.*;
  * Compiles pack GLSL to SPIR-V with shaderc (shipped with the game through LWJGL).
  */
 public final class ShaderCompiler {
+	/** In pipeline order. */
 	public enum Stage {
 		VERTEX(shaderc_vertex_shader),
+		TESS_CONTROL(shaderc_tess_control_shader),
+		TESS_EVALUATION(shaderc_tess_evaluation_shader),
+		GEOMETRY(shaderc_geometry_shader),
 		FRAGMENT(shaderc_fragment_shader),
 		COMPUTE(shaderc_compute_shader);
 
@@ -33,6 +37,11 @@ public final class ShaderCompiler {
 
 		Stage(int kind) {
 			this.kind = kind;
+		}
+
+		/** For messages: "tess control", "vertex"... */
+		public String text() {
+			return this.name().toLowerCase(Locale.ROOT).replace('_', ' ');
 		}
 	}
 
@@ -283,11 +292,12 @@ public final class ShaderCompiler {
 		    v.normal = vec3(0.0);
 		    return v;
 		}
+		#endif
 
+		// the game's transform of GameVertex.position, for gl_Position (in the last shader before the fragment shader)
 		vec4 gameClipPosition(vec3 position) {
 		    return gamePass.projection * gamePass.viewRotation * vec4(position, 1.0);
 		}
-		#endif
 
 		// the game's lightmap colour for GameVertex.light, sampled as the game does
 		vec3 gameLightmapColor(vec2 light) {
@@ -351,13 +361,13 @@ public final class ShaderCompiler {
 		    v.entityId = (refract_UV1.x >> 4) | ((refract_UV1.y >> 4) << 11);
 		    return v;
 		}
+		#endif
 
 		// The game's transform: use it for gl_Position so entities and terrain share one depth.
 		vec4 entityClipPosition(vec3 position) {
 		    mat4 modelView = entityPass.cameraBlockPosition.w != 0 ? refract_entityDraw.modelView : entityPass.modelView;
 		    return entityPass.projection * modelView * vec4(position, 1.0);
 		}
-		#endif
 
 		// The overlay colour for EntityVertex.overlay: mix(overlay.rgb, albedo, overlay.a) as the game does.
 		vec4 entityOverlayColor(ivec2 overlay) {
@@ -460,11 +470,12 @@ public final class ShaderCompiler {
 			#ifdef REFRACT_VERTEX_SHADER
 			invariant gl_Position;
 			%s
+			#endif
+
 			// The game's transform: use it for gl_Position so the depth matches the game's depth buffer.
 			vec4 terrainClipPosition(vec3 position) {
 			    return terrain.projection * terrain.modelView * vec4(position, 1.0);
 			}
-			#endif
 
 			#ifdef REFRACT_FRAGMENT_SHADER
 			// The block atlas as the game shows it: each texel flat, only the border between two texels blended over about one

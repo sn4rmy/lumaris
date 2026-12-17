@@ -156,6 +156,8 @@ public final class PackRuntime {
 
 	private final Barriers barriers = new Barriers();
 	private final Barriers.State uniformSync = new Barriers.State();
+	/** The shader stages of graphics passes on this GPU, for barriers. */
+	private final int graphicsStages;
 	private final Barriers.State sceneColorSync = new Barriers.State();
 	private final Barriers.State sceneDepthSync = new Barriers.State();
 	private final Barriers.State handDepthSync = new Barriers.State();
@@ -260,6 +262,10 @@ public final class PackRuntime {
 			}
 			this.limits = GpuLimits.of(this.vk);
 			this.features = GpuFeatures.enabled(device);
+			this.graphicsStages = VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT
+				| (this.features.contains(GpuFeatures.Feature.GEOMETRY_SHADERS) ? VK_PIPELINE_STAGE_GEOMETRY_SHADER_BIT : 0)
+				| (this.features.contains(GpuFeatures.Feature.TESSELLATION)
+					? VK_PIPELINE_STAGE_TESSELLATION_CONTROL_SHADER_BIT | VK_PIPELINE_STAGE_TESSELLATION_EVALUATION_SHADER_BIT : 0);
 			checkRequired();
 			this.limits.checkPasses(pack);
 			if (!this.features.contains(GpuFeatures.Feature.INDEPENDENT_BLEND)) {
@@ -854,7 +860,8 @@ public final class PackRuntime {
 
 	/** What the shaders of a pass can use whatever draws with them: the frame uniforms, its inputs and its colour outputs. */
 	private ShaderInterface shaderInterface(Pass pass) {
-		ShaderInterface out = new ShaderInterface(pass.name(), VkBridge.subgroupOperations(this.vk), this.limits.varyingLocations(),
+		ShaderInterface out = new ShaderInterface(pass.name(), VkBridge.subgroupOperations(this.vk, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT
+			| VK_SHADER_STAGE_COMPUTE_BIT), this.limits.varyingLocations(), this.limits.stages(),
 			GpuFeatures.capabilities(this.features), this.features.stream().map(GpuFeatures.Feature::id).collect(java.util.stream.Collectors.toSet()))
 			.uniforms(0, 0, "the frame uniforms", FrameData.SIZE)
 			.outputs(pass.colorOutputs(), pass.colorOutputs().stream().map(this::numbers).toList());
@@ -1101,24 +1108,8 @@ public final class PackRuntime {
 
 	private void createFullscreenPipeline(PassObjects objects, ShaderCompiler compiler) throws PackError {
 		Pass pass = objects.def;
-		String vertexPath = pass.vertex() != null ? pass.vertex() : ShaderCompiler.BUILTIN_FULLSCREEN_VERTEX;
-		ByteBuffer vertexSpirv = compiler.compile(vertexPath, ShaderCompiler.Stage.VERTEX);
-		ByteBuffer fragmentSpirv = null;
-		long vertexModule = 0L;
-		long fragmentModule = 0L;
-		try (MemoryStack stack = MemoryStack.stackPush()) {
-			fragmentSpirv = compiler.compile(pass.fragment(), ShaderCompiler.Stage.FRAGMENT);
-			passInterface(pass).checkGraphics(compiler, vertexPath, vertexSpirv, pass.fragment(), fragmentSpirv);
-			vertexModule = Pipelines.module(this.vk, vertexSpirv);
-			fragmentModule = Pipelines.module(this.vk, fragmentSpirv);
-			VkSpecializationInfo spec = specialization(stack);
-			VkPipelineShaderStageCreateInfo.Buffer stages = VkPipelineShaderStageCreateInfo.calloc(2, stack);
-			stages.get(0).sType$Default().stage(VK_SHADER_STAGE_VERTEX_BIT).module(vertexModule).pName(stack.UTF8("main")).pSpecializationInfo(spec);
-			stages.get(1).sType$Default().stage(VK_SHADER_STAGE_FRAGMENT_BIT).module(fragmentModule).pName(stack.UTF8("main")).pSpecializationInfo(spec);
-
+		try (MemoryStack stack = MemoryStack.stackPush(); ProgramStages program = ProgramStages.compile(this.vk, pass.program(), compiler, passInterface(pass))) {
 			VkPipelineVertexInputStateCreateInfo vertexInput = VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default();
-			VkPipelineInputAssemblyStateCreateInfo assembly = VkPipelineInputAssemblyStateCreateInfo.calloc(stack).sType$Default()
-				.topology(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
 			VkPipelineViewportStateCreateInfo viewport = VkPipelineViewportStateCreateInfo.calloc(stack).sType$Default().viewportCount(1).scissorCount(1);
 			VkPipelineRasterizationStateCreateInfo raster = VkPipelineRasterizationStateCreateInfo.calloc(stack).sType$Default()
 				.polygonMode(VK_POLYGON_MODE_FILL)
@@ -1134,9 +1125,7 @@ public final class PackRuntime {
 
 			VkGraphicsPipelineCreateInfo.Buffer info = VkGraphicsPipelineCreateInfo.calloc(1, stack);
 			info.get(0).sType$Default()
-				.pStages(stages)
 				.pVertexInputState(vertexInput)
-				.pInputAssemblyState(assembly)
 				.pViewportState(viewport)
 				.pRasterizationState(raster)
 				.pMultisampleState(multisample)
@@ -1145,6 +1134,7 @@ public final class PackRuntime {
 				.layout(objects.pipelineLayout)
 				.renderPass(objects.renderPass)
 				.subpass(0);
+			program.apply(info.get(0), stack, specialization(stack), VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
 			LongBuffer out = stack.mallocLong(1);
 			int result = Pipelines.graphics(this.vk, info, out);
 			if (result != VK_SUCCESS) {
@@ -1153,17 +1143,6 @@ public final class PackRuntime {
 			long pipeline = out.get(0);
 			objects.pipeline = pipeline;
 			this.staticDestroyers.add(() -> vkDestroyPipeline(this.vk, pipeline, null));
-		} finally {
-			if (vertexModule != 0L) {
-				Pipelines.destroyModule(this.vk, vertexModule);
-			}
-			if (fragmentModule != 0L) {
-				Pipelines.destroyModule(this.vk, fragmentModule);
-			}
-			MemoryUtil.memFree(vertexSpirv);
-			if (fragmentSpirv != null) {
-				MemoryUtil.memFree(fragmentSpirv);
-			}
 		}
 	}
 
@@ -1669,7 +1648,7 @@ public final class PackRuntime {
 		if (translucentPass) {
 			copySceneDepth(cmd, stack, image(PackDefinition.TRANSLUCENT_DEPTH, parity));
 		}
-		int readStages = compute ? VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT : VK_PIPELINE_STAGE_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+		int readStages = compute ? VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT : this.graphicsStages;
 		for (Input input : p.def.inputs()) {
 			this.barriers.read(syncOf(input.resource(), parity), readStages, VK_ACCESS_SHADER_READ_BIT);
 		}
