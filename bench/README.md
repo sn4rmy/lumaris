@@ -43,7 +43,7 @@ world back. Results from different worlds can't be compared: make a new baseline
 | `measure_seconds` | length of the measurement |
 | `chunks` | render distances |
 | `packs` | pack ids, `null` for no pack |
-| `scenes` | `name`, position, `yaw`, `pitch` and `time` (ticks of the day) |
+| `scenes` | `name`, position, `yaw`, `pitch` and `time` (ticks of the day); optional `commands`, run when the chunks are there |
 
 Every scene is measured at every distance with every pack. Before that the game loads all chunks, looks around once (it builds only what
 was seen, and the shadow map shows everything built) and waits until nothing changes any more. Weather, daylight cycle, mob spawning and

@@ -55,7 +55,7 @@ public record PackDefinition(
 	public static final String DEFAULT_DIMENSION = "default";
 
 	/** Game elements a pack can turn off with {@code hide}. */
-	public static final Set<String> HIDEABLE = Set.of("entity_shadows", "clouds", "weather");
+	public static final Set<String> HIDEABLE = Set.of("entity_shadows", "clouds", "weather", "vignette", "water_overlay");
 
 	public static final String SCENE_COLOR = "scene_color";
 	public static final String SCENE_DEPTH = "scene_depth";

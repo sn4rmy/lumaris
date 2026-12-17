@@ -158,6 +158,10 @@ public final class Bench implements ClientModInitializer {
 				if (settled(mc, SETTLED_TICKS) && chunksLoaded(mc)) {
 					// mobs saved with the world
 					command(mc, "kill @e[type=!player]");
+					List<String> commands = this.steps.get(this.step).scene().commands();
+					if (commands != null) {
+						commands.forEach(c -> command(mc, c));
+					}
 					// which sections get built depends on the order the chunks came in: build them again with all chunks there
 					mc.levelExtractor.allChanged();
 					this.look = 0;

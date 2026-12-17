@@ -58,7 +58,7 @@ Press **F7** (rebindable) to show the timings overlay: FPS, frame time on the CP
 | `jitter` | bool or string | no | Sub-pixel jitter of the world for temporal anti-aliasing, §4.2. `true`, `false` (default) or the id of a `bool` option that turns it on. |
 | `block_groups` | array | no | Named groups of blocks whose id terrain shaders can read, §4.4. |
 | `entity_groups` | array | no | Named groups of entity and block entity types whose id entity shaders can read, §4.6. |
-| `hide` | array of strings | no | Game elements the pack replaces and the game should not draw: `"entity_shadows"` (the round shadow under mobs), `"clouds"`, `"weather"` (rain and snow). |
+| `hide` | array of strings | no | Game elements the pack replaces and the game should not draw: `"entity_shadows"` (the round shadow under mobs), `"clouds"`, `"weather"` (rain and snow), `"vignette"` (the dark corners the game puts over the picture in dark places; its red warning at the world border stays), `"water_overlay"` (the water texture over the screen while the camera is under water). |
 | `requires` | array of strings | no | Optional GPU features (§6.5) the pack cannot do without. On a GPU that lacks one, the pack is refused with a message naming it. |
 | `biome_groups` | array | no | Named groups of biomes whose share at the camera shaders can read, §4.12. |
 | `sun_tilt` | number or string | no | Degrees (-90 to 90, or an `int`/`float` option) by which the path of the sun, the moon and the stars is tilted, so that the noon sun is not straight above and shadows get a direction. Moves `sunDirection`, `moonDirection`, the shadow light and the sun and moon the game draws. Like `sunPathRotation` in OptiFine, with the same sign. Default 0. |

@@ -37,7 +37,7 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - Frame uniforms `thunder`, `moonPhase`, `starBrightness`, `skyColor`, `fogColor`, `sunsetColor`, `fogRange`.
 - Entity programs (`entities` in terrain and shadow passes): the pack draws mobs, block entities and items in the world into its gbuffer and the shadow map, through `<refract_entity.glsl>`; the game skips them.
 - `entity_groups` in pack.json: entity and block entity types mapped to ids that entity shaders read, as `entity_<name>` constants.
-- `hide` in pack.json: turn off the game's round entity shadows, clouds or weather.
+- `hide` in pack.json: turn off the game's round entity shadows, clouds, weather, vignette or the water texture over the screen.
 - Hand programs (`hand` in the terrain pass): the pack draws the first-person arm and held items into its gbuffer and `hand_depth` with the hand's projection; the game draws only glint and translucent parts on top.
 - Frame uniforms `handProjectionMatrix` and `handProjectionMatrixInverse`.
 - `translucent` passes: the pack draws water, other translucent blocks, translucent models and translucent parts of the hand with forward shading into its own layer, after its opaque world; the game leaves them out of the overlay. Works with Sodium.

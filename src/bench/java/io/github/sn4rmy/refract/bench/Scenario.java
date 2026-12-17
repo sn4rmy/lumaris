@@ -15,7 +15,7 @@ record Scenario(double warmupSeconds, double measureSeconds, List<Integer> chunk
 
 	private static final Gson GSON = new GsonBuilder().setFieldNamingPolicy(FieldNamingPolicy.LOWER_CASE_WITH_UNDERSCORES).create();
 
-	record Scene(String name, double x, double y, double z, float yaw, float pitch, int time) {}
+	record Scene(String name, double x, double y, double z, float yaw, float pitch, int time, @Nullable List<String> commands) {}
 
 	record Step(Scene scene, int chunks, @Nullable String pack) {
 		@Override
