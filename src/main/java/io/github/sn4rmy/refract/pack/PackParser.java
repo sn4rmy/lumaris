@@ -27,6 +27,10 @@ public final class PackParser {
 	public static final int MAX_SHADOW_RESOLUTION = 8192;
 	/** Largest literal width, height or depth of a resource with a fixed size; the GPU's own limit is checked when the pack loads. */
 	public static final int MAX_FIXED_SIZE = 16384;
+	/** Largest literal entry of a compute pass's {@code invocations}. */
+	public static final int MAX_INVOCATIONS = 1 << 24;
+	/** Largest literal size of a storage buffer; the GPU's own limit is checked when the pack loads. */
+	public static final int MAX_BUFFER_BYTES = 1 << 30;
 	public static final double DEFAULT_SHADOW_DISTANCE = 128.0;
 	public static final double MIN_SHADOW_DISTANCE = 16.0;
 	public static final double MAX_SHADOW_DISTANCE = 1024.0;
@@ -76,14 +80,15 @@ public final class PackParser {
 		Map<String, String> constants = new HashMap<>();
 		List<Option> options = parseOptions(obj.fields().get("options"), constants);
 		List<PackDefinition.Profile> profiles = parseProfiles(obj.fields().get("profiles"), options);
-		List<Resource> resources = parseResources(obj.fields().get("resources"), options, source);
+		List<PackDefinition.Buffer> buffers = new ArrayList<>();
+		List<Resource> resources = parseResources(obj.fields().get("resources"), options, source, buffers);
 		Set<String> resourceNames = new HashSet<>();
 		for (Resource r : resources) {
 			resourceNames.add(r.name());
 		}
 
 		Json.Value passesValue = required(obj, "passes");
-		List<Pass> passes = parsePasses(passesValue, resources, resourceNames, options, source);
+		List<Pass> passes = parsePasses(passesValue, resources, resourceNames, buffers, options, source);
 		if (passes.isEmpty()) {
 			throw err(passesValue, "'passes' must contain at least one pass");
 		}
@@ -117,7 +122,7 @@ public final class PackParser {
 		RenderGraph.Result graph = RenderGraph.build(passes, finalResource, fileResources);
 		return new PackDefinition(source.id(), name, description, List.copyOf(options), List.copyOf(profiles), List.copyOf(resources), List.copyOf(passes),
 			graph.schedule(), graph.unused(), finalResource, jitter, List.copyOf(blockGroups), List.copyOf(entityGroups), Set.copyOf(hide), graph.worldSlot(),
-			requires);
+			requires, List.copyOf(buffers));
 	}
 
 	/** Block ids are 16 bits in some vertex formats (Sodium's). */
@@ -411,7 +416,9 @@ public final class PackParser {
 		return (float) number;
 	}
 
-	private static List<Resource> parseResources(Json.@Nullable Value value, List<Option> options, PackSource source) throws PackError {
+	/** Images go to the returned list, storage buffers ({@code "buffer"}) to {@code buffers}. */
+	private static List<Resource> parseResources(Json.@Nullable Value value, List<Option> options, PackSource source, List<PackDefinition.Buffer> buffers)
+		throws PackError {
 		List<Resource> resources = new ArrayList<>();
 		if (value == null) {
 			return resources;
@@ -419,7 +426,6 @@ public final class PackParser {
 		Set<String> names = new HashSet<>();
 		for (Json.Value item : limitedArray(value, "resources").items()) {
 			Json.Obj o = object(item, "resource");
-			allowFields(o, "name", "format", "scale", "size", "clear", "history", "mipmaps", "file", "file_layout");
 			Json.Value nameValue = required(o, "name");
 			String name = string(nameValue, "name");
 			checkName(nameValue, name, "resource name");
@@ -430,6 +436,14 @@ public final class PackParser {
 			if (!names.add(name)) {
 				throw err(nameValue, "duplicate resource '" + name + "'");
 			}
+			if (o.fields().containsKey("buffer")) {
+				allowFields(o, "name", "buffer", "clear");
+				PackDefinition.Setting size = setting(o.fields().get("buffer"), "buffer", 0, 4, MAX_BUFFER_BYTES, true, options);
+				boolean clear = o.fields().containsKey("clear") && bool(o.fields().get("clear"), "clear");
+				buffers.add(new PackDefinition.Buffer(name, size, clear, o.line()));
+				continue;
+			}
+			allowFields(o, "name", "format", "scale", "size", "clear", "history", "mipmaps", "file", "file_layout");
 			PackDefinition.FileTexture file = parseFile(o, name, source);
 			Json.Value formatValue = file != null && file.png() ? o.fields().get("format") : required(o, "format");
 			TextureFormat format = TextureFormat.RGBA8;
@@ -568,8 +582,8 @@ public final class PackParser {
 		return List.copyOf(out);
 	}
 
-	private static List<Pass> parsePasses(Json.Value value, List<Resource> resources, Set<String> resourceNames, List<Option> options,
-		PackSource source) throws PackError {
+	private static List<Pass> parsePasses(Json.Value value, List<Resource> resources, Set<String> resourceNames, List<PackDefinition.Buffer> buffers,
+		List<Option> options, PackSource source) throws PackError {
 		List<Pass> passes = new ArrayList<>();
 		Set<String> passNames = new HashSet<>();
 		boolean terrainSeen = false;
@@ -602,17 +616,18 @@ public final class PackParser {
 			String fragment = null;
 			String compute = null;
 			PackDefinition.ShadowSettings shadow = null;
+			List<PackDefinition.Setting> invocations = null;
 			PackDefinition.Program entities = null;
 			PackDefinition.Program hand = null;
 			Map<PackDefinition.GameCategory, PackDefinition.Program> gamePrograms = new EnumMap<>(PackDefinition.GameCategory.class);
 			if (type == PassType.FULLSCREEN) {
-				allowFields(o, "name", "type", "vertex", "fragment", "inputs", "outputs");
+				allowFields(o, "name", "type", "vertex", "fragment", "inputs", "outputs", "storage");
 				if (o.fields().containsKey("vertex")) {
 					vertex = shaderPath(o.fields().get("vertex"), source);
 				}
 				fragment = shaderPath(required(o, "fragment"), source);
 			} else if (type == PassType.TERRAIN) {
-				allowFields(o, "name", "type", "vertex", "fragment", "entities", "hand", "inputs", "outputs");
+				allowFields(o, "name", "type", "vertex", "fragment", "entities", "hand", "inputs", "outputs", "storage");
 				if (terrainSeen) {
 					throw err(typeValue, "pass '" + name + "': only one terrain pass is allowed");
 				}
@@ -622,7 +637,7 @@ public final class PackParser {
 				entities = program(o.fields().get("entities"), "entities", source);
 				hand = program(o.fields().get("hand"), "hand", source);
 			} else if (type == PassType.TRANSLUCENT) {
-				allowFields(o, "name", "type", "vertex", "fragment", "entities", "hand", "particles", "weather", "clouds", "inputs", "outputs");
+				allowFields(o, "name", "type", "vertex", "fragment", "entities", "hand", "particles", "weather", "clouds", "inputs", "outputs", "storage");
 				if (translucentType != null) {
 					throw err(typeValue, "pass '" + name + "': only one translucent pass is allowed");
 				}
@@ -646,7 +661,7 @@ public final class PackParser {
 				vertex = shaderPath(required(o, "vertex"), source);
 				fragment = shaderPath(required(o, "fragment"), source);
 			} else if (type == PassType.SHADOW) {
-				allowFields(o, "name", "type", "vertex", "fragment", "entities", "inputs", "outputs", "resolution", "distance", "light_step",
+				allowFields(o, "name", "type", "vertex", "fragment", "entities", "inputs", "outputs", "storage", "resolution", "distance", "light_step",
 					"cascades", "cascade_fit", "cascade_distances", "cascade_split", "entity_distance", "translucent");
 				if (shadowSeen) {
 					throw err(typeValue, "pass '" + name + "': only one shadow pass is allowed");
@@ -707,8 +722,21 @@ public final class PackParser {
 					multiply
 				);
 			} else {
-				allowFields(o, "name", "type", "compute", "inputs", "outputs");
+				allowFields(o, "name", "type", "compute", "inputs", "outputs", "storage", "invocations");
 				compute = shaderPath(required(o, "compute"), source);
+				if (o.fields().containsKey("invocations")) {
+					Json.Arr arr = array(o.fields().get("invocations"), "invocations");
+					if (arr.items().isEmpty() || arr.items().size() > 3) {
+						throw err(arr, "pass '" + name + "': 'invocations' is [x], [x, y] or [x, y, z]");
+					}
+					invocations = new ArrayList<>();
+					for (Json.Value v : arr.items()) {
+						invocations.add(setting(v, "invocations", 1, 1, MAX_INVOCATIONS, true, options));
+					}
+					while (invocations.size() < 3) {
+						invocations.add(new PackDefinition.Setting(1, null));
+					}
+				}
 			}
 
 			List<Input> inputs = new ArrayList<>();
@@ -757,7 +785,8 @@ public final class PackParser {
 				}
 			}
 
-			Json.Value outputsValue = required(o, "outputs");
+			// a compute pass with its own dispatch size may write only storage
+			Json.Value outputsValue = invocations != null && !o.fields().containsKey("outputs") ? new Json.Arr(List.of(), o.line()) : required(o, "outputs");
 			List<String> outputs = new ArrayList<>();
 			for (Json.Value out : array(outputsValue, "outputs").items()) {
 				String outName = string(out, "output");
@@ -817,8 +846,8 @@ public final class PackParser {
 				}
 				outputs.add(outName);
 			}
-			if (outputs.isEmpty()) {
-				throw err(outputsValue, "pass '" + name + "': needs at least one output");
+			if (outputs.isEmpty() && invocations == null) {
+				throw err(outputsValue, "pass '" + name + "': needs at least one output" + (type == PassType.COMPUTE ? " (or 'invocations' and storage it writes)" : ""));
 			}
 			if (type == PassType.SHADOW && !outputs.contains(PackDefinition.SHADOW_DEPTH)) {
 				throw err(outputsValue, "pass '" + name + "': a shadow pass writes shadow_depth");
@@ -839,7 +868,12 @@ public final class PackParser {
 					}
 				}
 			}
-			passes.add(new Pass(name, type, vertex, fragment, compute, List.copyOf(inputs), List.copyOf(outputs), shadow, entities, hand,
+			List<PackDefinition.Storage> storage = parseStorage(o.fields().get("storage"), name, type, resources, buffers, inputNames, outputs);
+			if (outputs.isEmpty() && storage.stream().noneMatch(PackDefinition.Storage::write)) {
+				throw err(o, "pass '" + name + "': writes nothing: it has no outputs and no storage it may write");
+			}
+			passes.add(new Pass(name, type, vertex, fragment, compute, List.copyOf(inputs), List.copyOf(outputs), storage,
+				invocations != null ? List.copyOf(invocations) : null, shadow, entities, hand,
 				Map.copyOf(gamePrograms), o.line()));
 		}
 		// a fullscreen pass draws one layer: with cascades, shadow-sized resources have one per cascade
@@ -863,6 +897,55 @@ public final class PackParser {
 			throw err(skyType, "a sky pass needs a terrain pass: without one the game draws its own sky into scene_color");
 		}
 		return passes;
+	}
+
+	/**
+	 * {@code "storage"}: images and buffers bound in set 3, by name or as {@code { "resource": ..., "access": "read" | "read_write" }}.
+	 * Storage that the pass only reads makes it a reader in the graph, storage it may write a writer.
+	 */
+	private static List<PackDefinition.Storage> parseStorage(Json.@Nullable Value value, String pass, PassType type, List<Resource> resources,
+		List<PackDefinition.Buffer> buffers, Set<String> inputs, List<String> outputs) throws PackError {
+		if (value == null) {
+			return List.of();
+		}
+		if (type == PassType.SKY) {
+			throw err(value, "pass '" + pass + "': sky passes cannot bind storage");
+		}
+		List<PackDefinition.Storage> out = new ArrayList<>();
+		Set<String> seen = new HashSet<>();
+		for (Json.Value item : array(value, "storage").items()) {
+			String resource;
+			boolean write = true;
+			if (item instanceof Json.Str s) {
+				resource = s.value();
+			} else {
+				Json.Obj o = object(item, "storage");
+				allowFields(o, "resource", "access");
+				resource = string(required(o, "resource"), "resource");
+				if (o.fields().containsKey("access")) {
+					Json.Value accessValue = o.fields().get("access");
+					write = switch (string(accessValue, "access")) {
+						case "read" -> false;
+						case "read_write" -> true;
+						default -> throw err(accessValue, "pass '" + pass + "': unknown access '" + string(accessValue, "access") + "' (expected read or read_write)");
+					};
+				}
+			}
+			Resource image = resources.stream().filter(r -> r.name().equals(resource)).findFirst().orElse(null);
+			boolean buffer = buffers.stream().anyMatch(b -> b.name().equals(resource));
+			if (image == null && !buffer) {
+				throw err(item, "pass '" + pass + "': storage '" + resource + "' is not a pack resource or buffer");
+			}
+			if (image != null && (image.file() != null && write || image.shadowSize())) {
+				throw err(item, "pass '" + pass + "': '" + resource + "' cannot be storage" + (image.shadowSize() ? " (it has the shadow map's size)"
+					: " that is written: it is loaded from a file (use \"access\": \"read\")"));
+			}
+			if (!seen.add(resource) || inputs.contains(resource) || outputs.contains(resource)) {
+				throw err(item, "pass '" + pass + "': '" + resource + "' is listed twice among its inputs, outputs and storage");
+			}
+			out.add(new PackDefinition.Storage(resource, write));
+		}
+		return List.copyOf(out);
 	}
 
 	/** What must agree between outputs that are drawn together. A "size": "shadow" resource has scale 1 too, but not the screen's size. */

@@ -95,6 +95,8 @@ final class TerrainDraw {
 	private final boolean shadow;
 	private final ChunkSectionLayer[] layers;
 	final long setLayout;
+	/** Set 3 of the pass in this frame, its storage; 0 without storage. */
+	long storageSet;
 	final long uniformBuffer;
 	final Barriers.State uniformSync = new Barriers.State();
 	private final ByteBuffer uniformBytes;
@@ -629,7 +631,7 @@ final class TerrainDraw {
 		writes.get(2).sType$Default().dstSet(set).dstBinding(3).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(1)
 			.pBufferInfo(VkDescriptorBufferInfo.calloc(1, stack).buffer(this.uniformBuffer).offset(uniformOffset(cascade)).range(UNIFORM_SIZE));
 		vkUpdateDescriptorSets(this.vk, writes, null);
-		vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout, 2, stack.longs(set), null);
+		VkBridge.bindDrawSets(cmd, stack, pipelineLayout, set, this.storageSet);
 
 		RenderSystem.AutoStorageIndexBuffer quads = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
 		long boundIndex = -1L;
@@ -784,7 +786,7 @@ final class TerrainDraw {
 			long texelView = createTexelView(stack, group.vertexBuffer());
 			encoder.queueForDestroy(() -> vkDestroyBufferView(this.vk, texelView, null));
 			writeSet(stack, set, texelView, atlasView, atlasSampler, lightmapView, lightmapSampler, uniformOffset(cascade));
-			vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout, 2, stack.longs(set), null);
+			VkBridge.bindDrawSets(cmd, stack, pipelineLayout, set, this.storageSet);
 
 			if (group.indexBuffer() != null) {
 				vkCmdBindIndexBuffer(cmd, ((VulkanGpuBuffer) group.indexBuffer()).vkBuffer(), group.indexOffset(), indexType(group.indexType()));

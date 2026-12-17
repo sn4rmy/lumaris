@@ -57,8 +57,11 @@ public final class SpirvInfo {
 		}
 	}
 
-	/** A variable with a set and a binding. {@code count} is the array size (1 if it is none, 0 if unknown), {@code size} a uniform block's bytes. */
-	public record Resource(int set, int binding, Kind kind, @Nullable Image image, int count, int size) {
+	/**
+	 * A variable with a set and a binding. {@code count} is the array size (1 if it is none, 0 if unknown), {@code size} a uniform or storage
+	 * block's bytes (without a runtime array at its end), {@code writable} false for storage declared {@code readonly}.
+	 */
+	public record Resource(int set, int binding, Kind kind, @Nullable Image image, int count, int size, boolean writable) {
 		public String glsl() {
 			String type = switch (this.kind) {
 				case SAMPLER, TEXEL_BUFFER -> this.image.glsl("sampler");
@@ -101,6 +104,7 @@ public final class SpirvInfo {
 
 	private static final int SPEC_ID = 1;
 	private static final int BUFFER_BLOCK = 3;
+	private static final int NON_WRITABLE = 24;
 	private static final int ARRAY_STRIDE = 6;
 	private static final int MATRIX_STRIDE = 7;
 	private static final int BUILT_IN = 11;
@@ -212,12 +216,11 @@ public final class SpirvInfo {
 	}
 
 	/**
-	 * A copy of the module in which storage image types with a format in {@code changes} (SPIR-V image formats, old to new) have the new
-	 * one. The new format must have the same kind of numbers; a shader may write more channels than a format has.
+	 * Changes, in place, the format of storage image types with a format in {@code changes} (SPIR-V image formats, old to new). The new
+	 * format must have the same kind of numbers; a shader may write more channels than a format has.
 	 */
-	public static ByteBuffer withStorageFormats(ByteBuffer spirv, Map<Integer, Integer> changes) {
-		ByteBuffer copy = ByteBuffer.allocateDirect(spirv.remaining()).order(ByteOrder.LITTLE_ENDIAN);
-		copy.put(spirv.duplicate()).flip();
+	public static void patchStorageFormats(ByteBuffer spirv, Map<Integer, Integer> changes) {
+		ByteBuffer copy = spirv.duplicate().order(ByteOrder.LITTLE_ENDIAN);
 		for (int offset = 5 * 4; offset + 4 <= copy.limit(); ) {
 			int count = copy.getInt(offset) >>> 16;
 			if (count == 0) {
@@ -232,7 +235,6 @@ public final class SpirvInfo {
 			}
 			offset += count * 4;
 		}
-		return copy;
 	}
 
 	private static long member(int id, int index) {
@@ -289,8 +291,16 @@ public final class SpirvInfo {
 		Kind kind = Kind.OTHER;
 		Image image = null;
 		int size = 0;
+		boolean writable = decoration(id, NON_WRITABLE, -1) < 0;
 		if (storage == STORAGE_BUFFER || storage == UNIFORM && decoration(type, BUFFER_BLOCK, -1) >= 0) {
 			kind = Kind.STORAGE_BUFFER;
+			size = (int) size(type);
+			if (writable && t != null && t.op == OP_TYPE_STRUCT) {
+				writable = false;
+				for (int i = 0; i < t.operands.length; i++) {
+					writable |= decoration(member(type, i), NON_WRITABLE, -1) < 0;
+				}
+			}
 		} else if (storage == UNIFORM) {
 			kind = Kind.UNIFORM_BUFFER;
 			size = (int) size(type);
@@ -308,7 +318,7 @@ public final class SpirvInfo {
 				kind = Kind.SAMPLER;
 			}
 		}
-		this.resources.add(new Resource(decoration(id, DESCRIPTOR_SET, 0), decoration(id, BINDING, 0), kind, image, count, size));
+		this.resources.add(new Resource(decoration(id, DESCRIPTOR_SET, 0), decoration(id, BINDING, 0), kind, image, count, size, writable));
 	}
 
 	/** Adds one entry per location; blocks and arrays of them have their locations on the members or counted from the variable's. */

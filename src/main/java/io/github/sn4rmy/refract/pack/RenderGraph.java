@@ -16,7 +16,8 @@ import org.jspecify.annotations.Nullable;
 /**
  * Orders passes by their inputs and outputs (docs/FORMAT.md §4.1).
  *
- * <p>Every resource has at most one writer per frame. A pass that reads a resource runs after its writer; the pass that writes
+ * <p>Every resource has at most one writer per frame (outputs and storage it may write). A pass that reads a resource (inputs and
+ * storage it only reads) runs after its writer; the pass that writes
  * {@code scene_color} runs after every pass that reads it. {@code prev:} inputs read last frame's image and add no ordering.
  * Passes that contribute nothing to {@code scene_color} or {@code final} are dropped. Among passes that are ready at the same
  * time the one listed first in pack.json runs first, so a pack listed in a valid order keeps that order.
@@ -32,7 +33,7 @@ public final class RenderGraph {
 		Map<String, Integer> writer = new HashMap<>();
 		for (int i = 0; i < passes.size(); i++) {
 			Pass pass = passes.get(i);
-			for (String out : pass.outputs()) {
+			for (String out : pass.writes()) {
 				Integer other = writer.putIfAbsent(out, i);
 				if (other != null) {
 					throw new PackError(PackParser.PACK_JSON, pass.line(), "'" + out + "' is written by passes '" + passes.get(other).name() + "' and '"
@@ -51,7 +52,7 @@ public final class RenderGraph {
 		}
 
 		for (Pass pass : passes) {
-			for (Input input : pass.inputs()) {
+			for (Input input : pass.reads()) {
 				String base = input.baseName();
 				if ((base.equals(PackDefinition.SHADOW_DEPTH) || base.equals(PackDefinition.SHADOW_DEPTH_OPAQUE)) && !writer.containsKey(base)) {
 					throw new PackError(PackParser.PACK_JSON, pass.line(), "pass '" + pass.name() + "' reads " + base + ", but no shadow pass lists it in its outputs");
@@ -77,7 +78,7 @@ public final class RenderGraph {
 		}
 		while (!pending.isEmpty()) {
 			Pass reader = passes.get(pending.pop());
-			for (Input input : reader.inputs()) {
+			for (Input input : reader.reads()) {
 				Integer w = input.isPrevious() ? null : writer.get(input.baseName());
 				if (w == null || world.contains(w)) {
 					continue;
@@ -113,7 +114,7 @@ public final class RenderGraph {
 				continue;
 			}
 			live[i] = true;
-			for (Input input : passes.get(i).inputs()) {
+			for (Input input : passes.get(i).reads()) {
 				Integer w = writer.get(input.baseName());
 				if (w != null && !live[w]) {
 					work.push(w);
@@ -132,7 +133,7 @@ public final class RenderGraph {
 			if (!live[i]) {
 				continue;
 			}
-			for (Input input : passes.get(i).inputs()) {
+			for (Input input : passes.get(i).reads()) {
 				if (input.isPrevious()) {
 					continue;
 				}

@@ -21,8 +21,15 @@ import static org.lwjgl.vulkan.VK10.*;
  * Vulkan does not: a shader that does not fit its pipeline is undefined behaviour, from wrong colours to a lost device.
  */
 public final class ShaderInterface {
-	/** {@code type} as {@link Resource#glsl()} names it; {@code size} of a uniform block in bytes. */
-	private record Slot(String name, String type, @Nullable TextureFormat format, int size, boolean vertexOnly) {}
+	/**
+	 * {@code type} as {@link Resource#glsl()} names it; {@code size} of a uniform block or storage buffer in bytes; {@code access} for storage:
+	 * 1 read only, 2 read and write, 0 for anything else.
+	 */
+	private record Slot(String name, String type, @Nullable TextureFormat format, int size, boolean vertexOnly, int access, int spirvFormat) {
+		Slot(String name, String type, @Nullable TextureFormat format, int size, boolean vertexOnly) {
+			this(name, type, format, size, vertexOnly, 0, format != null ? format.spirvFormat() : 0);
+		}
+	}
 
 	/** Something a shader can ask for that the game's Vulkan device does not enable, and what it looks like in GLSL. */
 	private record Feature(String name, String pattern, String gpuFeature) {
@@ -74,12 +81,15 @@ public final class ShaderInterface {
 	private final int varyingLocations;
 	/** SPIR-V capabilities of the optional GPU features the device has turned on (docs/FORMAT.md §6.5), with the feature names. */
 	private final Map<Integer, String> featureCapabilities;
+	/** Ids of the optional GPU features the device has turned on. */
+	private final Set<String> features;
 
-	public ShaderInterface(String pass, int subgroupOperations, int varyingLocations, Map<Integer, String> featureCapabilities) {
+	public ShaderInterface(String pass, int subgroupOperations, int varyingLocations, Map<Integer, String> featureCapabilities, Set<String> features) {
 		this.pass = pass;
 		this.subgroupOperations = subgroupOperations;
 		this.varyingLocations = varyingLocations;
 		this.featureCapabilities = featureCapabilities;
+		this.features = features;
 	}
 
 	private ShaderInterface slot(int set, int binding, Slot slot) {
@@ -96,9 +106,22 @@ public final class ShaderInterface {
 		return slot(set, binding, new Slot(name, numbers.prefix + "sampler" + dims + (compare ? "Shadow" : ""), null, 0, false));
 	}
 
-	/** {@code dims}: 2D, 2DArray or 3D. */
-	public ShaderInterface storageImage(int set, int binding, String name, String dims, TextureFormat format) {
-		return slot(set, binding, new Slot(name, format.numbers().prefix + "image" + dims, format, 0, false));
+	/**
+	 * {@code dims}: 2D, 2DArray or 3D. {@code format} is the pack's, {@code used} the one this GPU has for it (docs/FORMAT.md §3): the
+	 * compiler has already changed the shader's format qualifiers to it.
+	 */
+	public ShaderInterface storageImage(int set, int binding, String name, String dims, TextureFormat format, TextureFormat used) {
+		return slot(set, binding, new Slot(name, format.numbers().prefix + "image" + dims, format, 0, false, 2, used.spirvFormat()));
+	}
+
+	/** A storage image of the pass's {@code storage} (set 3), as {@link #storageImage}; {@code write}: the pass may write it. */
+	public ShaderInterface storage(int set, int binding, String name, String dims, TextureFormat format, TextureFormat used, boolean write) {
+		return slot(set, binding, new Slot(name, format.numbers().prefix + "image" + dims, format, 0, false, write ? 2 : 1, used.spirvFormat()));
+	}
+
+	/** A storage buffer of {@code size} bytes; {@code write}: the pass may write it. */
+	public ShaderInterface storageBuffer(int set, int binding, String name, long size, boolean write) {
+		return slot(set, binding, new Slot(name, "storage buffer", null, (int) Math.min(size, Integer.MAX_VALUE), false, write ? 2 : 1, 0));
 	}
 
 	public ShaderInterface uniforms(int set, int binding, String name, int size) {
@@ -211,7 +234,7 @@ public final class ShaderInterface {
 			}
 		}
 		if (problem == null && size[2] != 1 && !volume) {
-			problem = "local_size_z must be 1, not " + size[2] + " (it can be more when the pass's first output is 3D)";
+			problem = "local_size_z must be 1, not " + size[2] + " (it can be more when the pass's first output is 3D or it has 'invocations')";
 		}
 		if (problem == null && invocations > maxInvocations) {
 			problem = "local_size " + size[0] + "x" + size[1] + " is " + invocations + " invocations per workgroup, this GPU allows " + maxInvocations;
@@ -263,11 +286,20 @@ public final class ShaderInterface {
 		if (slot.vertexOnly && stage != ShaderCompiler.Stage.VERTEX) {
 			return at + " (" + slot.name + ") can only be read in the vertex shader";
 		}
-		if (r.kind() == Kind.STORAGE_IMAGE && slot.format != null && r.image().format() != slot.format.spirvFormat()) {
+		if (r.kind() == Kind.STORAGE_IMAGE && slot.format != null && r.image().format() != slot.spirvFormat) {
 			return at + " is " + slot.name + " with format " + slot.format.id() + ": declare it with layout(" + slot.format.glsl() + ")";
 		}
-		if (r.kind() == Kind.UNIFORM_BUFFER && r.size() > slot.size) {
+		if ((r.kind() == Kind.UNIFORM_BUFFER || r.kind() == Kind.STORAGE_BUFFER) && r.size() > slot.size) {
 			return at + " is " + slot.name + " with " + slot.size + " bytes, but the shader declares a block of " + r.size() + " bytes";
+		}
+		if (slot.access == 1 && r.writable()) {
+			return at + " is " + slot.name + ", which this pass only reads: declare it readonly (or give it \"access\": \"read_write\")";
+		}
+		String feature = stage == ShaderCompiler.Stage.VERTEX ? "vertex_stores" : stage == ShaderCompiler.Stage.FRAGMENT ? "fragment_stores" : null;
+		if (slot.access == 2 && r.writable() && feature != null && !this.features.contains(feature)) {
+			return at + " is " + slot.name + ": writing storage in a " + stage.name().toLowerCase(java.util.Locale.ROOT) + " shader needs the GPU feature '"
+				+ feature + "', which this GPU or its driver does not offer (test REFRACT_FEATURE_" + feature.toUpperCase(java.util.Locale.ROOT)
+				+ "; declare it readonly to only read it)";
 		}
 		return null;
 	}

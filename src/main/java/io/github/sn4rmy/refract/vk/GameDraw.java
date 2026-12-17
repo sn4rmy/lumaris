@@ -73,7 +73,11 @@ final class GameDraw {
 	private int optionCount;
 	private VkSpecializationMapEntry.Buffer specEntries;
 
-	GameDraw(VulkanDevice device, List<Runnable> destroyers, Mode mode, String what, long frameSetLayout, long inputSetLayout) {
+	/** Set 3 of the pass in this frame, its storage; 0 without storage. */
+	long storageSet;
+
+	/** {@code storageSetLayout}: set 3 of the pass (its storage), 0 if it has none. */
+	GameDraw(VulkanDevice device, List<Runnable> destroyers, Mode mode, String what, long frameSetLayout, long inputSetLayout, long storageSetLayout) {
 		this.device = device;
 		this.vk = device.vkDevice();
 		this.mode = mode;
@@ -99,7 +103,7 @@ final class GameDraw {
 			VkPushConstantRange.Buffer push = VkPushConstantRange.calloc(1, stack);
 			push.get(0).stageFlags(VK_SHADER_STAGE_ALL_GRAPHICS).offset(0).size(16);
 			VkPipelineLayoutCreateInfo layoutInfo = VkPipelineLayoutCreateInfo.calloc(stack).sType$Default()
-				.pSetLayouts(stack.longs(frameSetLayout, inputSetLayout, layout))
+				.pSetLayouts(VkBridge.drawSetLayouts(stack, frameSetLayout, inputSetLayout, layout, storageSetLayout))
 				.pPushConstantRanges(push);
 			VkBridge.check(vkCreatePipelineLayout(this.vk, layoutInfo, null, out), "vkCreatePipelineLayout");
 			long pipelineLayout = out.get(0);
@@ -389,7 +393,7 @@ final class GameDraw {
 				writes.get(5).sType$Default().dstSet(set).dstBinding(5).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER).descriptorCount(1)
 					.pTexelBufferView(frame.longs(facesView));
 				vkUpdateDescriptorSets(this.vk, writes, null);
-				vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, this.pipelineLayout, 2, frame.longs(set), null);
+				VkBridge.bindDrawSets(cmd, frame, this.pipelineLayout, set, this.storageSet);
 				long vertexBuffer = draw.vertexBuffer() != 0L ? draw.vertexBuffer() : this.constantBuffer;
 				vkCmdBindVertexBuffers(cmd, 0, frame.longs(vertexBuffer, this.constantBuffer), frame.longs(draw.vertexBuffer() != 0L ? draw.vertexOffset() : 0L, 0L));
 				if (draw.indexBuffer() != 0L) {

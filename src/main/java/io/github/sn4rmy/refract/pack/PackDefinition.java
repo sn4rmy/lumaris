@@ -14,6 +14,7 @@ import org.jspecify.annotations.Nullable;
  * @param unusedPasses passes that contribute nothing to the image and are skipped
  * @param jitter jitter mode: {@code null} for off, {@code ""} for always, otherwise the id of the bool option that enables it
  * @param requires optional GPU features the pack cannot run without (docs/FORMAT.md §6.5)
+ * @param buffers storage buffers, declared among the resources
  */
 public record PackDefinition(
 	String id,
@@ -31,7 +32,8 @@ public record PackDefinition(
 	List<EntityGroup> entityGroups,
 	Set<String> hide,
 	Set<String> worldSlot,
-	List<String> requires
+	List<String> requires,
+	List<Buffer> buffers
 ) {
 	/** Game elements a pack can turn off with {@code hide}. */
 	public static final Set<String> HIDEABLE = Set.of("entity_shadows", "clouds", "weather");
@@ -124,6 +126,12 @@ public record PackDefinition(
 		}
 	}
 
+	/** A storage buffer of {@code size} bytes (docs/FORMAT.md §3.4); {@code clear}: filled with zeros at the start of every frame. */
+	public record Buffer(String name, Setting size, boolean clear, int line) {}
+
+	/** An image or buffer a pass binds as storage (set 3); {@code write}: it may write it, which makes the pass a writer in the graph. */
+	public record Storage(String resource, boolean write) {}
+
 	public enum PassType {
 		FULLSCREEN, COMPUTE, TERRAIN, SHADOW, TRANSLUCENT, SKY;
 
@@ -215,6 +223,7 @@ public record PackDefinition(
 		}
 	}
 
+	/** {@code invocations}: what a compute pass's dispatch covers, x, y and z, when it is not the size of its first output (docs/FORMAT.md §4). */
 	public record Pass(
 		String name,
 		PassType type,
@@ -223,12 +232,36 @@ public record PackDefinition(
 		@Nullable String compute,
 		List<Input> inputs,
 		List<String> outputs,
+		List<Storage> storage,
+		@Nullable List<Setting> invocations,
 		@Nullable ShadowSettings shadow,
 		@Nullable Program entities,
 		@Nullable Program hand,
 		Map<GameCategory, Program> gamePrograms,
 		int line
-	) {}
+	) {
+		/** What the pass writes: its outputs and the storage it may write. */
+		public List<String> writes() {
+			List<String> out = new ArrayList<>(this.outputs);
+			for (Storage s : this.storage) {
+				if (s.write()) {
+					out.add(s.resource());
+				}
+			}
+			return out;
+		}
+
+		/** What the pass reads: its inputs and the storage it only reads. */
+		public List<Input> reads() {
+			List<Input> out = new ArrayList<>(this.inputs);
+			for (Storage s : this.storage) {
+				if (!s.write()) {
+					out.add(new Input(s.resource(), true, false, Wrap.CLAMP));
+				}
+			}
+			return out;
+		}
+	}
 
 	/** The entity program of the world pass of the given type, if the pack has that pass and the pass has one. */
 	public @Nullable Program entityProgram(PassType type) {
@@ -320,6 +353,15 @@ public record PackDefinition(
 		for (Option option : this.options) {
 			if (option.id.equals(id)) {
 				return option;
+			}
+		}
+		return null;
+	}
+
+	public @Nullable Buffer buffer(String name) {
+		for (Buffer buffer : this.buffers) {
+			if (buffer.name.equals(name)) {
+				return buffer;
 			}
 		}
 		return null;

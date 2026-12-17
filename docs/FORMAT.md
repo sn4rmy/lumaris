@@ -79,6 +79,7 @@ Unknown fields are an error, so typos are caught.
 | `history` | bool | `false` | Keep the previous frame's contents, readable as `prev:<name>` (§3.1). |
 | `file` | string | — | Load the resource from a texture file of the pack (§3.3). Such a resource is read-only. |
 | `file_layout` | string | — | For a raw `file` without alpha: `rgb8`, `rgb16f` or `rgb32f` (§3.3). |
+| `buffer` | number or string | — | Makes the entry a storage buffer of this many bytes instead of an image (§3.4). |
 | `mipmaps` | bool | `false` | A full mip chain down to 1×1. After every pass that writes the resource, Refract rebuilds the smaller levels from level 0, each a linear 2×2 average of the one before. Passes write level 0; reads can use any level (`textureLod`, or `texture` with derivatives). Not for integer formats. |
 
 Formats:
@@ -109,7 +110,7 @@ Formats:
 | `r32i` | `R32_SINT` | int | `r32i` |
 | `rgba32i` | `R32G32B32A32_SINT` | int | `rgba32i` |
 
-Every format can be read by any pass and written by fullscreen, terrain and compute passes. Compute passes write through storage images declared with the qualifier from the table, for example `layout(set = 2, binding = 0, r11f_g11f_b10f) uniform writeonly image2D outColor;`. Image atomics (`imageAtomicAdd` and the like) work on `r32ui` and `r32i`.
+Every format can be read by any pass and written by fullscreen, terrain and compute passes. Compute passes write through storage images declared with the qualifier from the table, for example `layout(set = 2, binding = 0, r11f_g11f_b10f) uniform writeonly image2D outColor;`; any pass can also read and write images it binds as `storage` (§4). Image atomics (`imageAtomicAdd` and the like) work on `r32ui` and `r32i`.
 
 Integer formats (`...ui`, `...i`):
 
@@ -163,7 +164,10 @@ Refract compares the pack with the limits of the player's GPU when it loads, and
 | Colour outputs of a pass | 4 | 8 |
 | `inputs` of a fullscreen or compute pass | 16 | far more (macOS: 16) |
 | `inputs` of a terrain, shadow, translucent or sky pass | 13 | far more (macOS: 13) |
-| `outputs` of a compute pass | 4 | 8 or more |
+| `outputs` of a compute pass, together with its storage images | 4 | 8 or more |
+| Storage images of a pass (`storage`) | 4 | far more |
+| Storage buffers of a pass (`storage`) | 4 | far more |
+| Bytes of a storage buffer | 128 MB | 1 GB or more (the most a pack can declare is 1 GB) |
 | Width and height of a resource, in pixels (mind `scale` above 1) | 4096 | 16384 |
 | Width, height and depth of a 3D resource | 256 | 2048 |
 | Invocations in a compute workgroup (`local_size_x * local_size_y`) | 128 | 1024 |
@@ -187,6 +191,22 @@ A resource with `file` holds the contents of a file of the pack: noise, a lookup
 - `"mipmaps": true` builds the mip chain once after loading.
 - Inputs read it like any resource; `"wrap": "repeat"` tiles noise. Files may be up to 256 MB. The GPU must support the format for sampling: no substitute is used (§3), because the file's texels are in that format. The formats every GPU samples are listed in §3.
 
+### 3.4 Storage buffers
+
+A resource with `buffer` is a block of memory that passes read and write freely through `storage` (§4): counters, lists, histograms, data a compute pass prepares for later passes.
+
+```json
+{ "name": "histogram", "buffer": 1024, "clear": true },
+{ "name": "lights", "buffer": "LIGHT_BUFFER_BYTES" }
+```
+
+| Field | Meaning |
+|---|---|
+| `buffer` | Size in bytes, from 4 to 1 GB, or the id of an `int` option (§5). Rounded up to a multiple of 4. |
+| `clear` | `true`: filled with zeros at the start of every frame. Otherwise the contents stay from frame to frame. |
+
+Buffers start as zeros when the pack loads and when the window size changes (as history does, §3.1). Shaders declare them as `buffer` blocks with the `std430` layout (the default for storage blocks); the last member may be an array without a size, which takes the rest of the buffer. Refract checks that the fixed part of the block fits.
+
 ## 4. Passes
 
 A pass reads its `inputs` and writes its `outputs`. The order is computed from them (§4.1), so passes may be listed in any order.
@@ -199,8 +219,11 @@ Common fields:
 | `type` | string | `"fullscreen"`, `"compute"`, `"terrain"`, `"shadow"`, `"translucent"` (§4.8) or `"sky"` (§4.9). |
 | `inputs` | array | Resources to sample. Each entry is a name (`"bloom_0"`, `"prev:taa"`, `"scene_depth"`) or an object `{ "resource": "bloom_0", "filter": "nearest" }`. `filter` is `"linear"` (default) or `"nearest"`. `wrap` is what coordinates outside [0, 1] read: `"clamp"` (default, the edge), `"repeat"` (tiling noise) or `"mirror"`. Samplers reach every mip level of a resource with `mipmaps`. `"compare": true` (only for `shadow_depth`) binds a depth comparison sampler (see `shadow` below). |
 | `outputs` | array of names | Resources written by the pass. At least one. Built-in `scene_depth` and `prev:` names are not allowed; `shadow_depth` only for the shadow pass, `translucent_depth` only for the translucent pass. |
+| `storage` | array | Images and buffers the pass binds as storage in set 3 (§6), in this order: random reads, writes and atomics from any of its shaders (in vertex and fragment shaders writes need a GPU feature, §6.5). Each entry is a name (read and write) or `{ "resource": "voxels", "access": "read" }`. Not for sky passes. |
 
-A pass may not list the same resource as both input and output.
+A pass may not list the same resource twice among its inputs, outputs and storage.
+
+**Storage.** Images in `storage` are pack resources (not built-in ones, not `"size": "shadow"`), declared in the shader as `image2D`/`image3D` (`uimage`, `iimage` for integer formats) with the format qualifier of §3; buffers are `buffer` blocks (§3.4). Storage the pass may write (`"access": "read_write"`, the default) makes it a writer of that resource for the execution order (§4.1), storage it only reads (`"access": "read"`) a reader; a storage image that a file fills (§3.3) can only be read. Shaders must declare `readonly` what the pass only reads. Every program of a world pass sees the pass's storage: the terrain, entity, hand, particle, weather and cloud programs. Within a pass, the GPU runs shader invocations in no fixed order: writes to the same place from different invocations race unless they use atomics, and a fragment shader may run for pixels that are hidden later.
 
 ### `fullscreen`
 
@@ -216,8 +239,9 @@ All outputs must have the same size: the same `scale` (`scene_color` has 1.0), t
 | Field | Meaning |
 |---|---|
 | `compute` | Compute shader path. |
+| `invocations` | Optional. `[x]`, `[x, y]` or `[x, y, z]`: what the dispatch covers instead of the size of `outputs[0]` (missing entries are 1). Each entry is a number or the id of an `int` option. With it, `outputs` may be left out when the pass writes only `storage`: a pass that fills a buffer, or computes 9 coefficients with `"invocations": [9]`. |
 
-The shader declares its own `local_size_x/y` (`local_size_z` must be 1, except when `outputs[0]` is 3D). An `int` option can set it: `layout(local_size_x_id = N, local_size_y_id = N) in;`, where `N` is the `constant_id` of the option (§5). The dispatch covers the size of `outputs[0]`: `ceil(width / local_size_x) × ceil(height / local_size_y) × z`, where `z` is `ceil(depth / local_size_z)` for a 3D output, the number of cascades for a layered `"size": "shadow"` resource (`gl_GlobalInvocationID.z` is the cascade, the output is an `image2DArray`), and 1 otherwise. Shaders must bounds-check (`imageSize`).
+The shader declares its own `local_size_x/y` (`local_size_z` must be 1, except when `outputs[0]` is 3D or the pass has `invocations`). An `int` option can set it: `layout(local_size_x_id = N, local_size_y_id = N) in;`, where `N` is the `constant_id` of the option (§5). Without `invocations`, the dispatch covers the size of `outputs[0]`: `ceil(width / local_size_x) × ceil(height / local_size_y) × z`, where `z` is `ceil(depth / local_size_z)` for a 3D output, the number of cascades for a layered `"size": "shadow"` resource (`gl_GlobalInvocationID.z` is the cascade, the output is an `image2DArray`), and 1 otherwise. Shaders must bounds-check (`imageSize`).
 
 ### `terrain`
 
@@ -374,8 +398,8 @@ The example pack's debug view `cascades` colours the scene by cascade.
 
 Refract builds a graph from the inputs and outputs:
 
-- Every resource, including `scene_color`, is written by **at most one** pass per frame.
-- A pass that reads a resource runs after the pass that writes it.
+- Every resource, including `scene_color`, is written by **at most one** pass per frame. Storage a pass may write counts as writing it.
+- A pass that reads a resource (an input, or storage with `"access": "read"`) runs after the pass that writes it.
 - Reading `scene_color` means reading the game's image. The pass that writes `scene_color` therefore runs after every pass that reads it.
 - `prev:<name>` reads last frame's image and does not order anything, which is how a pass can use its own previous output.
 - Passes that do not contribute to what reaches the screen (`scene_color` or `final`) are skipped and listed in the log.
@@ -644,6 +668,7 @@ Presets of option values ("Low", "High"...) that the player switches with one bu
 | 2 | 0–3 | terrain data, declared by `<refract_terrain.glsl>` (§6.1) | terrain and shadow passes |
 | 2 | 0–4 | entity data, declared by `<refract_entity.glsl>` (§6.3) | entity programs |
 | 2 | 0–5 | the game's draws, declared by `<refract_game.glsl>` (§6.4) | sky, particle, weather and cloud programs |
+| 3 | *i* | `storage[i]`: an image (`image2D`, `image3D`... with a format qualifier) or a `buffer` block (§4) | all |
 
 Inputs with `"compare": true` are `sampler2DShadow` instead of `sampler2D`; shadow resources with cascades are the `Array` forms.
 
@@ -651,11 +676,11 @@ Fullscreen outputs are `layout(location = i) out vec4` in the fragment shader (`
 
 **Refract checks every shader against this table when the pack loads** and refuses the pack, with file and line, when something does not fit. Vulkan itself would not complain: the result would be undefined, from garbage to a crash of the game. What a shader declares but does not use is ignored. The rules:
 
-- every set and binding the shader uses exists for its pass, with the same type (`sampler2D`, `sampler2DArray`, `sampler2DShadow`, `image2D`...); for storage images the format qualifier is the resource's format;
+- every set and binding the shader uses exists for its pass, with the same type (`sampler2D`, `sampler2DArray`, `sampler2DShadow`, `image2D`, `buffer`...); for storage images the format qualifier is the resource's format; a storage buffer's block (without a final array of no size) fits in the buffer; storage the pass only reads is `readonly`;
 - a fragment shader reads only locations its vertex shader writes, with the same type;
 - a fragment shader writes every colour output of its pass and no other location, as `float`/`vec` types, or `uint`/`uvec` and `int`/`ivec` for integer formats;
 - vertex attributes come from the built-in headers; fullscreen passes have none (`gl_VertexIndex` only);
-- no storage buffers, push constants or arrays of samplers;
+- no push constants or arrays of samplers;
 - nothing that needs a GPU feature the device does not have (§6.5): `double`, 64- and 16-bit integers, `gl_ClipDistance`, `gl_CullDistance`, `textureGatherOffsets` (or `textureGatherOffset` with an offset that is not constant), images without a format qualifier work only where their feature is on; 16-bit floats, 8-bit types, per-sample shading and `interpolateAt*` never. Subgroup operations work where the GPU has them.
 
 Example fragment shader:

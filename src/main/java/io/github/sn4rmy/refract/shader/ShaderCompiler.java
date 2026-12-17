@@ -492,6 +492,7 @@ public final class ShaderCompiler {
 	private final @Nullable PackSource source;
 	private final String optionPreamble;
 	private final String terrainHeader;
+	private Map<Integer, Integer> storageFormats = Map.of();
 
 	/** The pack's files; null only for the built-in shaders. */
 	public @Nullable PackSource source() {
@@ -513,10 +514,22 @@ public final class ShaderCompiler {
 		}
 	}
 
+	/**
+	 * Format qualifiers of storage images to change in what {@link #compile} returns (SPIR-V image formats, old to new): the formats this GPU
+	 * uses instead of the pack's (docs/FORMAT.md §3), for the pass whose shaders are being compiled.
+	 */
+	public void storageFormats(Map<Integer, Integer> changes) {
+		this.storageFormats = changes;
+	}
+
 	/** Compiles a shader of the pack. The returned buffer is allocated with MemoryUtil and must be freed by the caller. */
 	public ByteBuffer compile(String path, Stage stage) throws PackError {
 		String text = path.equals(BUILTIN_FULLSCREEN_VERTEX) ? FULLSCREEN_VERTEX : this.source.read(path);
-		return compileSource(path, injectPreamble(path, text, stage), stage);
+		ByteBuffer spirv = compileSource(path, injectPreamble(path, text, stage), stage);
+		if (!this.storageFormats.isEmpty()) {
+			SpirvInfo.patchStorageFormats(spirv, this.storageFormats);
+		}
+		return spirv;
 	}
 
 	/** Compiles one of Refract's own shaders: no pack options or includes. Free the result with MemoryUtil. */

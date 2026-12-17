@@ -58,7 +58,11 @@ final class EntityDraw {
 	private final long constantBuffer;
 	private final long[] pipelines = new long[Kind.values().length];
 
-	EntityDraw(VulkanDevice device, List<Runnable> destroyers, Mode mode, long frameSetLayout, long inputSetLayout) {
+	/** Set 3 of the pass in this frame, its storage; 0 without storage. */
+	long storageSet;
+
+	/** {@code storageSetLayout}: set 3 of the pass (its storage), 0 if it has none. */
+	EntityDraw(VulkanDevice device, List<Runnable> destroyers, Mode mode, long frameSetLayout, long inputSetLayout, long storageSetLayout) {
 		this.device = device;
 		this.vk = device.vkDevice();
 		this.mode = mode;
@@ -78,7 +82,7 @@ final class EntityDraw {
 			destroyers.add(() -> vkDestroyDescriptorSetLayout(this.vk, layout, null));
 
 			VkPipelineLayoutCreateInfo layoutInfo = VkPipelineLayoutCreateInfo.calloc(stack).sType$Default()
-				.pSetLayouts(stack.longs(frameSetLayout, inputSetLayout, layout));
+				.pSetLayouts(VkBridge.drawSetLayouts(stack, frameSetLayout, inputSetLayout, layout, storageSetLayout));
 			VkBridge.check(vkCreatePipelineLayout(this.vk, layoutInfo, null, out), "vkCreatePipelineLayout");
 			long pipelineLayout = out.get(0);
 			this.pipelineLayout = pipelineLayout;
@@ -276,7 +280,7 @@ final class EntityDraw {
 				writes.get(4).sType$Default().dstSet(set).dstBinding(4).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(1)
 					.pBufferInfo(VkDescriptorBufferInfo.calloc(1, frame).buffer(draw.transformsBuffer()).offset(draw.transformsOffset()).range(draw.transformsSize()));
 				vkUpdateDescriptorSets(this.vk, writes, null);
-				vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, this.pipelineLayout, 2, frame.longs(set), null);
+				VkBridge.bindDrawSets(cmd, frame, this.pipelineLayout, set, this.storageSet);
 				vkCmdBindVertexBuffers(cmd, 0, frame.longs(draw.vertexBuffer(), this.constantBuffer), frame.longs(0L, 0L));
 				vkCmdBindIndexBuffer(cmd, draw.indexBuffer(), 0L, draw.vkIndexType());
 				vkCmdDrawIndexed(cmd, draw.indexCount(), 1, draw.firstIndex(), draw.baseVertex(), 0);

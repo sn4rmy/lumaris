@@ -61,7 +61,8 @@ final class HandDraw {
 	private int height;
 
 	HandDraw(VulkanDevice device, List<Runnable> destroyers, Pass pass, Program program, ShaderCompiler compiler, ShaderInterface shaders, long frameSetLayout,
-		long inputSetLayout, List<Integer> colorFormats, int sceneFormat, ByteBuffer specData, int optionCount, boolean translucent) throws PackError {
+		long inputSetLayout, long storageSetLayout, List<Integer> colorFormats, int sceneFormat, ByteBuffer specData, int optionCount, boolean translucent)
+		throws PackError {
 		this.vk = device.vkDevice();
 		this.translucent = translucent;
 		this.uniformBytes = MemoryUtil.memCalloc(TerrainDraw.UNIFORM_SIZE);
@@ -70,7 +71,7 @@ final class HandDraw {
 		this.renderPass = TerrainDraw.renderPass(this.vk, colorFormats, VK_FORMAT_D32_SFLOAT, false,
 			rp -> destroyers.add(() -> vkDestroyRenderPass(this.vk, rp, null)));
 		this.entities = new EntityDraw(device, destroyers, translucent ? EntityDraw.Mode.TRANSLUCENT_HAND : EntityDraw.Mode.GBUFFER, frameSetLayout,
-			inputSetLayout);
+			inputSetLayout, storageSetLayout);
 		this.entities.createPipelines(pass, program, compiler, shaders, this.renderPass, specData, optionCount,
 			pipeline -> destroyers.add(() -> vkDestroyPipeline(this.vk, pipeline, null)));
 		if (translucent) {
@@ -200,6 +201,11 @@ final class HandDraw {
 		b.putInt(128, bx).putInt(132, by).putInt(136, bz).putInt(140, 1);
 		b.putFloat(144, (float) (bx - frame.cameraX)).putFloat(148, (float) (by - frame.cameraY)).putFloat(152, (float) (bz - frame.cameraZ)).putFloat(156, 0.0F);
 		vkCmdUpdateBuffer(cmd, this.uniformBuffer, 0, b);
+	}
+
+	/** Set 3 of the pass in this frame (its storage), 0 without storage. */
+	void storageSet(long set) {
+		this.entities.storageSet = set;
 	}
 
 	/** Records the hand's draws; around them the caller puts barriers (the terrain pass's: full ones, in the hand slot). */

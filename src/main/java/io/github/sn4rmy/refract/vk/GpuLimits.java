@@ -17,8 +17,8 @@ import static org.lwjgl.vulkan.VK10.vkGetPhysicalDeviceProperties;
  * The limits of the GPU a pack can run into. Vulkan does not report going over them: it is undefined behaviour, usually a lost device.
  * docs/FORMAT.md §3.2 lists what every GPU allows.
  */
-record GpuLimits(int colorOutputs, int textures, int storageImages, int stageResources, int imageSize, int volumeSize, int varyingLocations,
-	int[] workgroupSize, int workgroupInvocations, int sharedBytes) {
+record GpuLimits(int colorOutputs, int textures, int storageImages, int storageBuffers, long storageBufferRange, int stageResources, int imageSize,
+	int volumeSize, int varyingLocations, int[] workgroupSize, int[] workgroupCount, int workgroupInvocations, int sharedBytes) {
 	/** Textures Refract binds itself in set 2, at most: entity programs have 3, terrain and game programs 2 and a texel buffer. */
 	private static final int OWN_TEXTURES = 3;
 	/** Uniform buffers Refract binds itself, at most: the frame's and the 3 of game programs. */
@@ -33,11 +33,14 @@ record GpuLimits(int colorOutputs, int textures, int storageImages, int stageRes
 				min(l.maxColorAttachments(), l.maxFragmentOutputAttachments()),
 				min(l.maxPerStageDescriptorSamplers(), l.maxPerStageDescriptorSampledImages(), l.maxDescriptorSetSamplers(), l.maxDescriptorSetSampledImages()),
 				min(l.maxPerStageDescriptorStorageImages(), l.maxDescriptorSetStorageImages()),
+				min(l.maxPerStageDescriptorStorageBuffers(), l.maxDescriptorSetStorageBuffers()),
+				Integer.toUnsignedLong(l.maxStorageBufferRange()),
 				min(l.maxPerStageResources()),
 				min(l.maxImageDimension2D(), l.maxFramebufferWidth(), l.maxFramebufferHeight(), l.maxViewportDimensions(0), l.maxViewportDimensions(1)),
 				min(l.maxImageDimension3D()),
 				min(l.maxVertexOutputComponents(), l.maxFragmentInputComponents()) / 4,
 				new int[] {l.maxComputeWorkGroupSize(0), l.maxComputeWorkGroupSize(1), l.maxComputeWorkGroupSize(2)},
+				new int[] {min(l.maxComputeWorkGroupCount(0)), min(l.maxComputeWorkGroupCount(1)), min(l.maxComputeWorkGroupCount(2))},
 				min(l.maxComputeWorkGroupInvocations()),
 				min(l.maxComputeSharedMemorySize()));
 		}
@@ -52,19 +55,29 @@ record GpuLimits(int colorOutputs, int textures, int storageImages, int stageRes
 		return out;
 	}
 
-	/** Counts of inputs and outputs of every pass that runs. */
+	/** Counts of inputs, outputs and storage of every pass that runs. */
 	void checkPasses(PackDefinition pack) throws PackError {
 		for (Pass pass : pack.schedule()) {
 			boolean compute = pass.type() == PassType.COMPUTE;
 			int outputs = compute ? pass.outputs().size() : TerrainDraw.colorOutputs(pass).size();
+			int buffers = 0;
+			for (PackDefinition.Storage storage : pass.storage()) {
+				if (pack.buffer(storage.resource()) != null) {
+					buffers++;
+				}
+			}
+			int images = pass.storage().size() - buffers;
 			if (compute) {
-				check(pass, outputs, this.storageImages, "outputs of a compute pass");
+				check(pass, outputs + images, this.storageImages, "outputs and storage images of a compute pass");
 			} else {
 				check(pass, outputs, this.colorOutputs, "colour outputs");
+				check(pass, images, this.storageImages, "storage images");
 			}
+			check(pass, buffers, this.storageBuffers, "storage buffers");
 			boolean own = !compute && pass.type() != PassType.FULLSCREEN;
 			check(pass, pass.inputs().size(), this.textures - (own ? OWN_TEXTURES : 0), "inputs");
-			check(pass, pass.inputs().size() + outputs, this.stageResources - (own ? OWN_TEXTURES : 0) - OWN_BUFFERS, "inputs and outputs");
+			check(pass, pass.inputs().size() + outputs + pass.storage().size(), this.stageResources - (own ? OWN_TEXTURES : 0) - OWN_BUFFERS,
+				"inputs, outputs and storage");
 		}
 	}
 
