@@ -80,18 +80,56 @@ Unknown fields are an error, so typos are caught.
 
 Formats:
 
-| `format` | Vulkan format | Fullscreen output | Compute output (storage) | GLSL image qualifier |
-|---|---|---|---|---|
-| `rgba8` | `R8G8B8A8_UNORM` | yes | yes | `rgba8` |
-| `rgba16f` | `R16G16B16A16_SFLOAT` | yes | yes | `rgba16f` |
-| `rgba32f` | `R32G32B32A32_SFLOAT` | yes | yes | `rgba32f` |
-| `r32f` | `R32_SFLOAT` | yes | yes | `r32f` |
-| `rg32f` | `R32G32_SFLOAT` | yes | yes | `rg32f` |
-| `r16f` | `R16_SFLOAT` | yes | no | — |
-| `rg16f` | `R16G16_SFLOAT` | yes | no | — |
-| `r11g11b10f` | `B10G11R11_UFLOAT_PACK32` | yes | no | — |
+| `format` | Vulkan format | Values in shaders | GLSL image qualifier |
+|---|---|---|---|
+| `rgba8` | `R8G8B8A8_UNORM` | float, 0 to 1 | `rgba8` |
+| `rgba16f` | `R16G16B16A16_SFLOAT` | float | `rgba16f` |
+| `rgba32f` | `R32G32B32A32_SFLOAT` | float | `rgba32f` |
+| `r32f` | `R32_SFLOAT` | float | `r32f` |
+| `rg32f` | `R32G32_SFLOAT` | float | `rg32f` |
+| `r16f` | `R16_SFLOAT` | float | `r16f` |
+| `rg16f` | `R16G16_SFLOAT` | float | `rg16f` |
+| `r11g11b10f` | `B10G11R11_UFLOAT_PACK32` | float, no sign, no alpha | `r11f_g11f_b10f` |
+| `r8` | `R8_UNORM` | float, 0 to 1 | `r8` |
+| `rg8` | `R8G8_UNORM` | float, 0 to 1 | `rg8` |
+| `rgb10a2` | `A2B10G10R10_UNORM_PACK32` | float, 0 to 1 | `rgb10_a2` |
+| `r16` | `R16_UNORM` | float, 0 to 1 | `r16` |
+| `rg16` | `R16G16_UNORM` | float, 0 to 1 | `rg16` |
+| `rgba16` | `R16G16B16A16_UNORM` | float, 0 to 1 | `rgba16` |
+| `r8ui` | `R8_UINT` | uint | `r8ui` |
+| `r16ui` | `R16_UINT` | uint | `r16ui` |
+| `r32ui` | `R32_UINT` | uint | `r32ui` |
+| `rg32ui` | `R32G32_UINT` | uint | `rg32ui` |
+| `rgba8ui` | `R8G8B8A8_UINT` | uint | `rgba8ui` |
+| `rgba16ui` | `R16G16B16A16_UINT` | uint | `rgba16ui` |
+| `rgba32ui` | `R32G32B32A32_UINT` | uint | `rgba32ui` |
+| `r32i` | `R32_SINT` | int | `r32i` |
+| `rgba32i` | `R32G32B32A32_SINT` | int | `rgba32i` |
 
-Compute passes can only write the "storage" formats: the game's Vulkan device does not enable `shaderStorageImageExtendedFormats`.
+Every format can be read by any pass and written by fullscreen, terrain and compute passes. Compute passes write through storage images declared with the qualifier from the table, for example `layout(set = 2, binding = 0, r11f_g11f_b10f) uniform writeonly image2D outColor;`. Image atomics (`imageAtomicAdd` and the like) work on `r32ui` and `r32i`.
+
+Integer formats (`...ui`, `...i`):
+
+- are read as `usampler2D` or `isampler2D` (`texelFetch` or `texture`, always with nearest filtering: GPUs do not filter integers) and written as `uimage2D` or `iimage2D` and fragment outputs of type `uint`/`uvec*` or `int`/`ivec*`;
+- cannot be written by translucent passes, sky passes and a shadow pass with a `translucent` program, since those blend, and cannot be `final`;
+- are cleared to 0 by `clear`.
+
+**Formats the GPU cannot use.** Not every GPU supports every format for everything: Vulkan guarantees `rgba8`, `rgba16f`, `rgba32f`, `r32f`, `rg32f`, `r32ui`, `rg32ui`, `rgba8ui`, `rgba16ui`, `rgba32ui`, `r32i` and `rgba32i` for sampling, rendering and compute writes, and `rgba8` and `rgba16f` also for blending and linear filtering. When the GPU cannot use a resource's format for what the pack does with it (sampling, rendering, blending in the translucent pass, compute writes, the copy of `final` to the screen), Refract uses a format with at least the same channels and precision instead and says so in the log:
+
+| Format | Substitutes, in order |
+|---|---|
+| `r8`, `rg8` | `rgba8` |
+| `r16`, `rg16` | `rgba16`, `rgba32f` |
+| `rgba16` | `rgba32f` |
+| `r16f` | `r32f`, `rgba16f` |
+| `rg16f`, `r11g11b10f`, `rgb10a2` | `rgba16f` |
+| `r32f`, `rg32f` | `rgba32f`, `rgba16f` (32-bit floats may lack blending) |
+| `rgba32f` | `rgba16f` |
+| `r8ui`, `r16ui` | `r32ui` |
+| `rgba8ui` | `rgba16ui`, `rgba32ui` |
+| `rgba16ui`, `rg32ui` | `rgba32ui` |
+
+Shaders do not change: they keep declaring the pack's format (storage image qualifiers are changed for them). Channels the declared format lacks hold undefined values in the substitute, so do not read them (`r11g11b10f` has no alpha). A resource the GPU cannot filter linearly (32-bit floats on some GPUs) is read with nearest filtering, also logged. If no substitute works either, the pack does not load and says which resource and use.
 
 ### Built-in resources
 
@@ -562,21 +600,21 @@ Presets of option values ("Low", "High"...) that the player switches with one bu
 | Set | Binding | Contents | Stages |
 |---|---|---|---|
 | 0 | 0 | `RefractFrame` uniform block (§7) | all |
-| 1 | *i* | `inputs[i]`: `uniform sampler2D` | all |
-| 2 | *i* | `outputs[i]`: `uniform writeonly image2D` with a format qualifier (table in §3) | compute only |
+| 1 | *i* | `inputs[i]`: `uniform sampler2D` (`usampler2D`, `isampler2D` for integer formats) | all |
+| 2 | *i* | `outputs[i]`: `uniform writeonly image2D` (`uimage2D`, `iimage2D`) with a format qualifier (table in §3) | compute only |
 | 2 | 0–3 | terrain data, declared by `<refract_terrain.glsl>` (§6.1) | terrain and shadow passes |
 | 2 | 0–4 | entity data, declared by `<refract_entity.glsl>` (§6.3) | entity programs |
 | 2 | 0–5 | the game's draws, declared by `<refract_game.glsl>` (§6.4) | sky, particle, weather and cloud programs |
 
 Inputs with `"compare": true` are `sampler2DShadow` instead of `sampler2D`; shadow resources with cascades are the `Array` forms.
 
-Fullscreen outputs are `layout(location = i) out vec4` in the fragment shader.
+Fullscreen outputs are `layout(location = i) out vec4` in the fragment shader (`uvec4`, `ivec4` or fewer components for integer formats).
 
 **Refract checks every shader against this table when the pack loads** and refuses the pack, with file and line, when something does not fit. Vulkan itself would not complain: the result would be undefined, from garbage to a crash of the game. What a shader declares but does not use is ignored. The rules:
 
 - every set and binding the shader uses exists for its pass, with the same type (`sampler2D`, `sampler2DArray`, `sampler2DShadow`, `image2D`...); for storage images the format qualifier is the resource's format;
 - a fragment shader reads only locations its vertex shader writes, with the same type;
-- a fragment shader writes every colour output of its pass and no other location, as `float` or `vec` types;
+- a fragment shader writes every colour output of its pass and no other location, as `float`/`vec` types, or `uint`/`uvec` and `int`/`ivec` for integer formats;
 - vertex attributes come from the built-in headers; fullscreen passes have none (`gl_VertexIndex` only);
 - no storage buffers, push constants or arrays of samplers;
 - nothing that needs a GPU feature the device does not have (§6.5): `double`, 64- and 16-bit integers, `gl_ClipDistance`, `gl_CullDistance`, `textureGatherOffsets` (or `textureGatherOffset` with an offset that is not constant), images without a format qualifier work only where their feature is on; 16-bit floats, 8-bit types, per-sample shading and `interpolateAt*` never. Subgroup operations work where the GPU has them.

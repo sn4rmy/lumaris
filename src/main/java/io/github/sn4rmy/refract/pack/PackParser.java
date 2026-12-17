@@ -93,6 +93,9 @@ public final class PackParser {
 			if (!resourceNames.contains(finalResource)) {
 				throw err(finalValue, "'final' must name a pack resource, '" + finalResource + "' is not one");
 			}
+			if (find(resources, finalResource).format().integer()) {
+				throw err(finalValue, "'final' cannot be an integer resource ('" + finalResource + "' is " + find(resources, finalResource).format().id() + ")");
+			}
 		}
 
 		String jitter = parseJitter(obj.fields().get("jitter"), options);
@@ -630,6 +633,10 @@ public final class PackParser {
 						// depth is read as is: filtering depth values makes no sense
 						input = new Input(input.resource(), true, false);
 					}
+					if (!builtIn && find(resources, base).format().integer()) {
+						// GPUs cannot filter integers
+						input = new Input(input.resource(), true, false);
+					}
 					inputs.add(input);
 				}
 			}
@@ -676,9 +683,10 @@ public final class PackParser {
 					throw err(out, "pass '" + name + "': unknown output resource '" + outName + "'");
 				} else if ((type == PassType.TERRAIN || type == PassType.TRANSLUCENT) && find(resources, outName).scale() != 1.0F) {
 					throw err(out, "pass '" + name + "': " + typeName + " outputs must have scale 1.0 (they share the game's depth buffer)");
-				} else if (type == PassType.COMPUTE && !find(resources, outName).format().storage()) {
-					throw err(out, "pass '" + name + "': compute passes cannot write format '" + find(resources, outName).format().id()
-						+ "' (storage formats: rgba8, rgba16f, rgba32f, r32f, rg32f)");
+				} else if (find(resources, outName).format().integer() && (type == PassType.TRANSLUCENT || type == PassType.SKY
+					|| type == PassType.SHADOW && shadow.translucent() != null)) {
+					throw err(out, "pass '" + name + "': integer resources cannot be written by " + (type == PassType.SHADOW ? "a shadow pass with a translucent program"
+						: typeName + " passes") + ": they blend, and integers do not");
 				}
 				if (outputs.contains(outName)) {
 					throw err(out, "pass '" + name + "': output '" + outName + "' listed twice");

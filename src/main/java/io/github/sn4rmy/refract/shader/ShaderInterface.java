@@ -66,6 +66,7 @@ public final class ShaderInterface {
 	private final Map<Integer, Map<Integer, Slot>> sets = new TreeMap<>();
 	private final Map<Integer, Scalar> attributes = new TreeMap<>();
 	private List<String> outputs = List.of();
+	private List<Scalar> outputTypes = List.of();
 	private int pushConstantSize;
 	/** VkSubgroupFeatureFlagBits usable in every stage a pack can write. */
 	private final int subgroupOperations;
@@ -87,11 +88,15 @@ public final class ShaderInterface {
 	}
 
 	public ShaderInterface texture(int set, int binding, String name, boolean layered, boolean compare) {
-		return slot(set, binding, new Slot(name, "sampler2D" + (layered ? "Array" : "") + (compare ? "Shadow" : ""), null, 0, false));
+		return texture(set, binding, name, layered, compare, TextureFormat.Numbers.FLOAT);
+	}
+
+	public ShaderInterface texture(int set, int binding, String name, boolean layered, boolean compare, TextureFormat.Numbers numbers) {
+		return slot(set, binding, new Slot(name, numbers.prefix + "sampler2D" + (layered ? "Array" : "") + (compare ? "Shadow" : ""), null, 0, false));
 	}
 
 	public ShaderInterface storageImage(int set, int binding, String name, boolean layered, TextureFormat format) {
-		return slot(set, binding, new Slot(name, "image2D" + (layered ? "Array" : ""), format, 0, false));
+		return slot(set, binding, new Slot(name, format.numbers().prefix + "image2D" + (layered ? "Array" : ""), format, 0, false));
 	}
 
 	public ShaderInterface uniforms(int set, int binding, String name, int size) {
@@ -112,8 +117,14 @@ public final class ShaderInterface {
 		return this;
 	}
 
-	public ShaderInterface outputs(List<String> outputs) {
+	/** The colour outputs by location, with what each takes. */
+	public ShaderInterface outputs(List<String> outputs, List<TextureFormat.Numbers> numbers) {
 		this.outputs = outputs;
+		this.outputTypes = numbers.stream().map(n -> switch (n) {
+			case FLOAT -> Scalar.FLOAT;
+			case UINT -> Scalar.UINT;
+			case INT -> Scalar.INT;
+		}).toList();
 		return this;
 	}
 
@@ -160,8 +171,9 @@ public final class ShaderInterface {
 			if (out.location() >= this.outputs.size()) {
 				problem = "the fragment shader writes location " + out.location() + ", but the pass has " + (this.outputs.isEmpty() ? "no colour outputs"
 					: this.outputs.size() + " colour output" + (this.outputs.size() == 1 ? "" : "s") + " (locations from 0: " + String.join(", ", this.outputs) + ")");
-			} else if (out.type() != Scalar.FLOAT) {
-				problem = "output '" + this.outputs.get(out.location()) + "' takes float values, but the fragment shader writes " + out.glsl();
+			} else if (out.type() != this.outputTypes.get(out.location())) {
+				problem = "output '" + this.outputs.get(out.location()) + "' takes " + this.outputTypes.get(out.location()).glsl(1)
+					+ " values, but the fragment shader writes " + out.glsl();
 			} else if (out.index() != 0) {
 				problem = "layout(index = ...) on outputs is not supported";
 			}
@@ -246,7 +258,7 @@ public final class ShaderInterface {
 			return at + " (" + slot.name + ") can only be read in the vertex shader";
 		}
 		if (r.kind() == Kind.STORAGE_IMAGE && slot.format != null && r.image().format() != slot.format.spirvFormat()) {
-			return at + " is " + slot.name + " with format " + slot.format.id() + ": declare it with layout(" + slot.format.id() + ")";
+			return at + " is " + slot.name + " with format " + slot.format.id() + ": declare it with layout(" + slot.format.glsl() + ")";
 		}
 		if (r.kind() == Kind.UNIFORM_BUFFER && r.size() > slot.size) {
 			return at + " is " + slot.name + " with " + slot.size + " bytes, but the shader declares a block of " + r.size() + " bytes";

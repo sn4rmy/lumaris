@@ -20,6 +20,7 @@ import io.github.sn4rmy.refract.pack.PackDefinition.Program;
 import io.github.sn4rmy.refract.pack.PackDefinition.Resource;
 import io.github.sn4rmy.refract.pack.PackError;
 import io.github.sn4rmy.refract.pack.PackParser;
+import io.github.sn4rmy.refract.pack.TextureFormat;
 import io.github.sn4rmy.refract.shader.ShaderCompiler;
 import io.github.sn4rmy.refract.shader.ShaderInterface;
 import io.github.sn4rmy.refract.shader.SpirvInfo;
@@ -31,6 +32,7 @@ import java.nio.ByteBuffer;
 import java.nio.LongBuffer;
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -58,8 +60,15 @@ public final class PackRuntime {
 	private final PackDefinition pack;
 	private final ByteBuffer specData;
 	private final Set<String> storageResources = new HashSet<>();
+	/** Resources a graphics pass writes (colour attachments) and those of them that are blended into. */
+	private final Set<String> attachmentResources = new HashSet<>();
+	private final Set<String> blendedResources = new HashSet<>();
 	/** Resources some scheduled pass or 'final' uses; unused ones are not allocated. */
 	private final Set<String> usedResources = new HashSet<>();
+	/** The format of each used resource on this GPU: the declared one or its substitute (VK-14). */
+	private final Map<String, TextureFormat> formats = new HashMap<>();
+	/** Resources this GPU cannot filter linearly: their inputs use nearest filtering. */
+	private final Set<String> nearestOnly = new HashSet<>();
 	private final boolean jitter;
 	private @Nullable TerrainDraw terrain;
 	private @Nullable TerrainDraw shadow;
@@ -196,6 +205,11 @@ public final class PackRuntime {
 			for (Pass pass : pack.schedule()) {
 				if (pass.type() == PassType.COMPUTE) {
 					this.storageResources.addAll(pass.outputs());
+				} else {
+					this.attachmentResources.addAll(TerrainDraw.colorOutputs(pass));
+					if (pass.type() == PassType.TRANSLUCENT || pass.type() == PassType.SKY || pass.type() == PassType.SHADOW && pass.shadow().translucent() != null) {
+						this.blendedResources.addAll(TerrainDraw.colorOutputs(pass));
+					}
 				}
 				for (Input input : pass.inputs()) {
 					this.usedResources.add(input.baseName());
@@ -218,7 +232,7 @@ public final class PackRuntime {
 			checkRequired();
 			this.limits.checkPasses(pack);
 			checkSizes(sceneTarget.width, sceneTarget.height);
-			checkFormats();
+			chooseFormats();
 			Pass shadowPass = pack.scheduled(PassType.SHADOW);
 			if (shadowPass != null) {
 				resolveShadowSettings(shadowPass, optionValues);
@@ -259,7 +273,7 @@ public final class PackRuntime {
 					objects.pipelineLayout = createPipelineLayout(this.frameSetLayout, objects.inputSetLayout, draw.setLayout);
 					List<Integer> formats = new ArrayList<>();
 					for (String out : pass.outputs()) {
-						formats.add(pack.resource(out).format().vkFormat());
+						formats.add(format(out).vkFormat());
 					}
 					objects.renderPass = draw.renderPass(formats, depthFormat, rp -> this.staticDestroyers.add(() -> vkDestroyRenderPass(this.vk, rp, null)));
 					draw.createPipelines(pass, compiler, shaderInterface(pass), objects.pipelineLayout, objects.renderPass, this.specData, pack.options().size(),
@@ -280,7 +294,7 @@ public final class PackRuntime {
 					objects.pipelineLayout = createPipelineLayout(this.frameSetLayout, objects.inputSetLayout, draw.setLayout);
 					List<Integer> formats = new ArrayList<>();
 					for (String out : TerrainDraw.colorOutputs(pass)) {
-						formats.add(pack.resource(out).format().vkFormat());
+						formats.add(format(out).vkFormat());
 					}
 					objects.renderPass = draw.renderPass(formats, VK_FORMAT_D32_SFLOAT,
 						rp -> this.staticDestroyers.add(() -> vkDestroyRenderPass(this.vk, rp, null)));
@@ -303,7 +317,7 @@ public final class PackRuntime {
 					objects.pipelineLayout = createPipelineLayout(this.frameSetLayout, objects.inputSetLayout, draw.setLayout);
 					List<Integer> formats = new ArrayList<>();
 					for (String out : TerrainDraw.colorOutputs(pass)) {
-						formats.add(pack.resource(out).format().vkFormat());
+						formats.add(format(out).vkFormat());
 					}
 					objects.renderPass = draw.renderPass(formats, depthFormat, rp -> this.staticDestroyers.add(() -> vkDestroyRenderPass(this.vk, rp, null)));
 					draw.createPipelines(pass, compiler, shaderInterface(pass), objects.pipelineLayout, objects.renderPass, this.specData, pack.options().size(),
@@ -542,24 +556,73 @@ public final class PackRuntime {
 		}
 	}
 
-	private void checkFormats() throws PackError {
-		int base = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_TRANSFER_SRC_BIT
-			| VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
+	/**
+	 * Picks each used resource's format on this GPU: the declared one if it can do everything the pack does with it, otherwise the first
+	 * substitute that can (logged). A resource this GPU cannot filter linearly is read with nearest filtering instead.
+	 */
+	private void chooseFormats() throws PackError {
 		for (Resource r : this.pack.resources()) {
 			if (!this.usedResources.contains(r.name())) {
 				continue;
 			}
-			int features = base;
+			int features = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_TRANSFER_SRC_BIT | VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
+			if (this.attachmentResources.contains(r.name())) {
+				features |= VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT;
+			}
+			if (this.blendedResources.contains(r.name())) {
+				features |= VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT;
+			}
 			if (this.storageResources.contains(r.name())) {
 				features |= VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT;
 			}
 			if (r.name().equals(this.pack.finalResource())) {
 				features |= VK_FORMAT_FEATURE_BLIT_SRC_BIT;
 			}
-			if (!VkBridge.hasFormatFeatures(this.vk, r.format().vkFormat(), features)) {
-				throw new PackError("pack.json", "resource '" + r.name() + "': format " + r.format().id() + " is not supported for this use by the GPU");
+			TextureFormat chosen = null;
+			List<TextureFormat> candidates = new ArrayList<>();
+			candidates.add(r.format());
+			candidates.addAll(r.format().substitutes());
+			for (TextureFormat candidate : candidates) {
+				if (VkBridge.hasFormatFeatures(this.vk, candidate.vkFormat(), features)) {
+					chosen = candidate;
+					break;
+				}
+			}
+			if (chosen == null) {
+				throw new PackError(PackParser.PACK_JSON, "resource '" + r.name() + "': this GPU cannot use format " + r.format().id()
+					+ " for what the pack does with it (" + formatUses(r.name()) + ")" + (candidates.size() > 1 ? ", nor its substitutes" : ""));
+			}
+			if (chosen != r.format()) {
+				RefractClient.LOGGER.info("Pack '{}': resource '{}' is {} on this GPU, which cannot use {} for {}", this.pack.id(), r.name(), chosen.id(),
+					r.format().id(), formatUses(r.name()));
+			}
+			this.formats.put(r.name(), chosen);
+			if (!chosen.integer() && !VkBridge.hasFormatFeatures(this.vk, chosen.vkFormat(), VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT)) {
+				this.nearestOnly.add(r.name());
+				RefractClient.LOGGER.info("Pack '{}': this GPU cannot filter {} linearly, resource '{}' is read with nearest filtering", this.pack.id(),
+					chosen.id(), r.name());
 			}
 		}
+	}
+
+	private String formatUses(String name) {
+		List<String> uses = new ArrayList<>(List.of("sampling"));
+		if (this.attachmentResources.contains(name)) {
+			uses.add(this.blendedResources.contains(name) ? "blended rendering" : "rendering");
+		}
+		if (this.storageResources.contains(name)) {
+			uses.add("compute writes");
+		}
+		if (name.equals(this.pack.finalResource())) {
+			uses.add("the copy to the screen");
+		}
+		return String.join(", ", uses);
+	}
+
+	/** The format of a pack resource on this GPU. */
+	private TextureFormat format(String name) {
+		TextureFormat format = this.formats.get(name);
+		return format != null ? format : this.pack.resource(name).format();
 	}
 
 	private void checkSizes(int screenWidth, int screenHeight) throws PackError {
@@ -650,12 +713,18 @@ public final class PackRuntime {
 		ShaderInterface out = new ShaderInterface(pass.name(), VkBridge.subgroupOperations(this.vk), this.limits.varyingLocations(),
 			GpuFeatures.capabilities(this.features))
 			.uniforms(0, 0, "the frame uniforms", FrameData.SIZE)
-			.outputs(TerrainDraw.colorOutputs(pass));
+			.outputs(TerrainDraw.colorOutputs(pass), TerrainDraw.colorOutputs(pass).stream().map(this::numbers).toList());
 		for (int i = 0; i < pass.inputs().size(); i++) {
 			Input input = pass.inputs().get(i);
-			out.texture(1, i, "'" + input.resource() + "'", layered(input.baseName()), input.compare());
+			out.texture(1, i, "'" + input.resource() + "'", layered(input.baseName()), input.compare(), numbers(input.baseName()));
 		}
 		return out;
+	}
+
+	/** What shaders read from and write to a resource; built-in ones hold floats. */
+	private TextureFormat.Numbers numbers(String name) {
+		Resource resource = this.pack.resource(name);
+		return resource != null ? resource.format().numbers() : TextureFormat.Numbers.FLOAT;
 	}
 
 	/** True if the resource is a 2D array, one layer per shadow cascade. */
@@ -682,7 +751,7 @@ public final class PackRuntime {
 			}
 			shaders.checkCompute(compiler, path, contents);
 			shaders.checkWorkgroup(compiler, path, contents, this.limits.workgroupSize(), this.limits.workgroupInvocations(), this.limits.sharedBytes());
-			module = Pipelines.module(this.vk, spirv);
+			module = Pipelines.module(this.vk, substituteStorageFormats(path, objects.def, spirv));
 			VkComputePipelineCreateInfo.Buffer info = VkComputePipelineCreateInfo.calloc(1, stack);
 			info.get(0).sType$Default().layout(objects.pipelineLayout).stage(
 				VkPipelineShaderStageCreateInfo.calloc(stack).sType$Default()
@@ -707,6 +776,27 @@ public final class PackRuntime {
 		}
 	}
 
+	/**
+	 * The shader with the format qualifiers of its storage images changed to the formats this GPU uses for them, or itself if none was
+	 * substituted. Images that share a declared format share a type in SPIR-V, so they must share the substitute too.
+	 */
+	private ByteBuffer substituteStorageFormats(String path, Pass pass, ByteBuffer spirv) throws PackError {
+		Map<Integer, Integer> changes = new HashMap<>();
+		Map<Integer, String> owners = new HashMap<>();
+		for (String out : pass.outputs()) {
+			TextureFormat declared = this.pack.resource(out).format();
+			TextureFormat used = format(out);
+			Integer earlier = changes.putIfAbsent(declared.spirvFormat(), used.spirvFormat());
+			if (earlier != null && earlier != used.spirvFormat()) {
+				throw new PackError(path, "pass '" + pass.name() + "': this GPU needs different formats for '" + owners.get(declared.spirvFormat()) + "' and '"
+					+ out + "' (both " + declared.id() + "); give one of them the format it gets here, " + used.id());
+			}
+			owners.putIfAbsent(declared.spirvFormat(), out);
+		}
+		changes.entrySet().removeIf(e -> e.getKey().equals(e.getValue()));
+		return changes.isEmpty() ? spirv : SpirvInfo.withStorageFormats(spirv, changes);
+	}
+
 	private long createRenderPass(Pass pass, int sceneFormat, boolean clear) {
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			int count = pass.outputs().size();
@@ -714,7 +804,7 @@ public final class PackRuntime {
 			VkAttachmentReference.Buffer refs = VkAttachmentReference.calloc(count, stack);
 			for (int i = 0; i < count; i++) {
 				String out = pass.outputs().get(i);
-				int format = out.equals(PackDefinition.SCENE_COLOR) ? sceneFormat : this.pack.resource(out).format().vkFormat();
+				int format = out.equals(PackDefinition.SCENE_COLOR) ? sceneFormat : format(out).vkFormat();
 				attachments.get(i)
 					.format(format)
 					.samples(VK_SAMPLE_COUNT_1_BIT)
@@ -849,16 +939,19 @@ public final class PackRuntime {
 			if (!this.usedResources.contains(r.name())) {
 				continue;
 			}
-			int usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+			int usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+			if (this.attachmentResources.contains(r.name())) {
+				usage |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+			}
 			if (this.storageResources.contains(r.name())) {
 				usage |= VK_IMAGE_USAGE_STORAGE_BIT;
 			}
+			int vkFormat = format(r.name()).vkFormat();
 			GpuImage[] pair = new GpuImage[r.history() ? 2 : 1];
 			for (int i = 0; i < pair.length; i++) {
 				GpuImage image = r.shadowSize()
-					? GpuImage.create(this.device, this.shadowResolution, this.shadowResolution, r.format().vkFormat(), usage,
-						this.shadowLayered ? shadowCascades() : 0)
-					: GpuImage.create(this.device, scaled(w, r.scale()), scaled(h, r.scale()), r.format().vkFormat(), usage);
+					? GpuImage.create(this.device, this.shadowResolution, this.shadowResolution, vkFormat, usage, this.shadowLayered ? shadowCascades() : 0)
+					: GpuImage.create(this.device, scaled(w, r.scale()), scaled(h, r.scale()), vkFormat, usage);
 				pair[i] = image;
 				this.sizedDestroyers.add(() -> image.destroy(this.device));
 			}
@@ -967,7 +1060,8 @@ public final class PackRuntime {
 						case PackDefinition.SKY_COLOR -> this.skyView;
 						default -> image(input.resource(), parity).view;
 					};
-					long sampler = input.compare() ? this.samplerShadow : input.nearest() ? this.samplerNearest : this.samplerLinear;
+					long sampler = input.compare() ? this.samplerShadow
+						: input.nearest() || this.nearestOnly.contains(input.baseName()) ? this.samplerNearest : this.samplerLinear;
 					VkDescriptorImageInfo.Buffer imageInfo = VkDescriptorImageInfo.calloc(1, stack)
 						.sampler(sampler)
 						.imageView(view)
@@ -1189,7 +1283,7 @@ public final class PackRuntime {
 				region.dstOffsets(1).set(this.screenWidth, this.screenHeight, 1);
 				boolean sameSize = src.width == this.screenWidth && src.height == this.screenHeight;
 				vkCmdBlitImage(cmd, src.image, VK_IMAGE_LAYOUT_GENERAL, sceneColorImage, VK_IMAGE_LAYOUT_GENERAL, region,
-					sameSize ? VK_FILTER_NEAREST : VK_FILTER_LINEAR);
+					sameSize || this.nearestOnly.contains(finalName) ? VK_FILTER_NEAREST : VK_FILTER_LINEAR);
 			}
 
 			GpuProfiler.mark(cmd, GpuProfiler.PACK_END);

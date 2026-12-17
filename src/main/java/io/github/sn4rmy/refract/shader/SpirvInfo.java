@@ -211,6 +211,30 @@ public final class SpirvInfo {
 		return ids.stream().mapToInt(Integer::intValue).toArray();
 	}
 
+	/**
+	 * A copy of the module in which storage image types with a format in {@code changes} (SPIR-V image formats, old to new) have the new
+	 * one. The new format must have the same kind of numbers; a shader may write more channels than a format has.
+	 */
+	public static ByteBuffer withStorageFormats(ByteBuffer spirv, Map<Integer, Integer> changes) {
+		ByteBuffer copy = ByteBuffer.allocateDirect(spirv.remaining()).order(ByteOrder.LITTLE_ENDIAN);
+		copy.put(spirv.duplicate()).flip();
+		for (int offset = 5 * 4; offset + 4 <= copy.limit(); ) {
+			int count = copy.getInt(offset) >>> 16;
+			if (count == 0) {
+				break;
+			}
+			// OpTypeImage: result id, sampled type, dim, depth, arrayed, multisampled, sampled (2 for storage), format
+			if ((copy.getInt(offset) & 0xFFFF) == OP_TYPE_IMAGE && count >= 9 && copy.getInt(offset + 7 * 4) == 2) {
+				Integer format = changes.get(copy.getInt(offset + 8 * 4));
+				if (format != null) {
+					copy.putInt(offset + 8 * 4, format);
+				}
+			}
+			offset += count * 4;
+		}
+		return copy;
+	}
+
 	private static long member(int id, int index) {
 		return (long) (index + 1) << 32 | id;
 	}
