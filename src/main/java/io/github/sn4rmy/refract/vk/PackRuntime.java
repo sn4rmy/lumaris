@@ -224,9 +224,11 @@ public final class PackRuntime {
 				if (pass.type() == PassType.COMPUTE) {
 					this.storageResources.addAll(pass.outputs());
 				} else {
-					this.attachmentResources.addAll(TerrainDraw.colorOutputs(pass));
-					if (pass.type() == PassType.TRANSLUCENT || pass.type() == PassType.SKY || pass.type() == PassType.SHADOW && pass.shadow().translucent() != null) {
-						this.blendedResources.addAll(TerrainDraw.colorOutputs(pass));
+					this.attachmentResources.addAll(pass.colorOutputs());
+					for (String out : pass.colorOutputs()) {
+						if (Blending.blendsInto(pass, out)) {
+							this.blendedResources.add(out);
+						}
 					}
 				}
 				for (Input input : pass.inputs()) {
@@ -255,6 +257,11 @@ public final class PackRuntime {
 			this.features = GpuFeatures.enabled(device);
 			checkRequired();
 			this.limits.checkPasses(pack);
+			if (!this.features.contains(GpuFeatures.Feature.INDEPENDENT_BLEND)) {
+				for (Pass pass : pack.schedule()) {
+					Blending.checkUniform(pass);
+				}
+			}
 			resolveFixedSizes(optionValues);
 			checkSizes(sceneTarget.width, sceneTarget.height);
 			chooseFormats();
@@ -355,7 +362,7 @@ public final class PackRuntime {
 					this.shadow = draw;
 					objects.pipelineLayout = createPipelineLayout(objects, this.frameSetLayout, objects.inputSetLayout, draw.setLayout);
 					List<Integer> formats = new ArrayList<>();
-					for (String out : TerrainDraw.colorOutputs(pass)) {
+					for (String out : pass.colorOutputs()) {
 						formats.add(format(out).vkFormat());
 					}
 					objects.renderPass = draw.renderPass(formats, cleared(pass), VK_FORMAT_D32_SFLOAT,
@@ -379,7 +386,7 @@ public final class PackRuntime {
 					this.translucentObjects = objects;
 					objects.pipelineLayout = createPipelineLayout(objects, this.frameSetLayout, objects.inputSetLayout, draw.setLayout);
 					List<Integer> formats = new ArrayList<>();
-					for (String out : TerrainDraw.colorOutputs(pass)) {
+					for (String out : pass.colorOutputs()) {
 						formats.add(format(out).vkFormat());
 					}
 					objects.renderPass = draw.renderPass(formats, cleared(pass), depthFormat, rp -> this.staticDestroyers.add(() -> vkDestroyRenderPass(this.vk, rp, null)));
@@ -400,14 +407,14 @@ public final class PackRuntime {
 						if (program != null) {
 							GameDraw game = new GameDraw(device, this.staticDestroyers, GameDraw.Mode.TRANSLUCENT, category.key, this.frameSetLayout,
 								objects.inputSetLayout, objects.storageSetLayout);
-							game.prepare(pass, program, compiler, passInterface(pass), objects.renderPass, formats.size(), this.specData, pack.options().size());
+							game.prepare(pass, program, compiler, passInterface(pass), objects.renderPass, this.specData, pack.options().size());
 							this.gameDraws.put(category, game);
 						}
 					}
 				} else if (pass.type() == PassType.SKY) {
 					objects.renderPass = createRenderPass(pass, sceneFormat, true);
 					GameDraw game = new GameDraw(device, this.staticDestroyers, GameDraw.Mode.SKY, "sky", this.frameSetLayout, objects.inputSetLayout, 0L);
-					game.prepare(pass, new Program(pass.vertex(), pass.fragment()), compiler, shaderInterface(pass), objects.renderPass, pass.outputs().size(), this.specData,
+					game.prepare(pass, pass.program(), compiler, shaderInterface(pass), objects.renderPass, this.specData,
 						pack.options().size());
 					this.sky = game;
 				} else {
@@ -832,7 +839,7 @@ public final class PackRuntime {
 		ShaderInterface out = new ShaderInterface(pass.name(), VkBridge.subgroupOperations(this.vk), this.limits.varyingLocations(),
 			GpuFeatures.capabilities(this.features), this.features.stream().map(GpuFeatures.Feature::id).collect(java.util.stream.Collectors.toSet()))
 			.uniforms(0, 0, "the frame uniforms", FrameData.SIZE)
-			.outputs(TerrainDraw.colorOutputs(pass), TerrainDraw.colorOutputs(pass).stream().map(this::numbers).toList());
+			.outputs(pass.colorOutputs(), pass.colorOutputs().stream().map(this::numbers).toList());
 		for (int i = 0; i < pass.inputs().size(); i++) {
 			Input input = pass.inputs().get(i);
 			out.texture(1, i, "'" + input.resource() + "'", dims(input.baseName()), input.compare(), numbers(input.baseName()));
@@ -1036,7 +1043,7 @@ public final class PackRuntime {
 
 	/** The colour outputs a pass that draws geometry starts with a clear: those no earlier pass wrote this frame. */
 	private boolean[] cleared(Pass pass) {
-		List<String> outputs = TerrainDraw.colorOutputs(pass);
+		List<String> outputs = pass.colorOutputs();
 		boolean[] clear = new boolean[outputs.size()];
 		for (int i = 0; i < clear.length; i++) {
 			clear[i] = this.pack.firstWriter(pass, outputs.get(i));
@@ -1102,14 +1109,8 @@ public final class PackRuntime {
 				.lineWidth(1.0F);
 			VkPipelineMultisampleStateCreateInfo multisample = VkPipelineMultisampleStateCreateInfo.calloc(stack).sType$Default()
 				.rasterizationSamples(VK_SAMPLE_COUNT_1_BIT);
-			int count = pass.outputs().size();
-			VkPipelineColorBlendAttachmentState.Buffer blendAttachments = VkPipelineColorBlendAttachmentState.calloc(count, stack);
-			for (int i = 0; i < count; i++) {
-				blendAttachments.get(i).blendEnable(false).colorWriteMask(
-					VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT
-				);
-			}
-			VkPipelineColorBlendStateCreateInfo blend = VkPipelineColorBlendStateCreateInfo.calloc(stack).sType$Default().pAttachments(blendAttachments);
+			VkPipelineColorBlendStateCreateInfo blend = VkPipelineColorBlendStateCreateInfo.calloc(stack).sType$Default()
+				.pAttachments(Blending.states(stack, pass, pass.program(), PackDefinition.Blend.OFF));
 			VkPipelineDynamicStateCreateInfo dynamic = VkPipelineDynamicStateCreateInfo.calloc(stack).sType$Default()
 				.pDynamicStates(stack.ints(VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR));
 
@@ -1269,7 +1270,7 @@ public final class PackRuntime {
 			this.hand.createFramebuffers(views, sceneColorView, handDepthView, this.terrainObjects.width, this.terrainObjects.height, this.sizedDestroyers);
 		}
 		if (this.translucentHand != null && this.translucentObjects != null) {
-			List<String> outputs = TerrainDraw.colorOutputs(this.translucentObjects.def);
+			List<String> outputs = this.translucentObjects.def.colorOutputs();
 			long[][] views = new long[2][outputs.size()];
 			for (int parity = 0; parity < 2; parity++) {
 				for (int i = 0; i < outputs.size(); i++) {
@@ -1367,7 +1368,7 @@ public final class PackRuntime {
 			} else {
 				boolean terrainPass = pass.type() == PassType.TERRAIN;
 				boolean translucentPass = pass.type() == PassType.TRANSLUCENT;
-				List<String> colors = TerrainDraw.colorOutputs(pass);
+				List<String> colors = pass.colorOutputs();
 				boolean shadowPass = pass.type() == PassType.SHADOW;
 				LongBuffer attachments = stack.mallocLong(colors.size() + (terrainPass || translucentPass || shadowPass ? 1 : 0));
 				for (int i = 0; i < colors.size(); i++) {
@@ -1667,7 +1668,7 @@ public final class PackRuntime {
 		if (translucentPass && this.translucentHand != null && !this.handTranslucentDraws.isEmpty()) {
 			this.barriers.read(this.handDepthSync, VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
 				VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT);
-			for (String out : TerrainDraw.colorOutputs(p.def)) {
+			for (String out : p.def.colorOutputs()) {
 				this.barriers.write(syncOf(out, parity), VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
 					VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
 			}
@@ -1874,7 +1875,7 @@ public final class PackRuntime {
 				preparedShadow[c] = shadow.prepareShadow(volume, frame);
 			}
 		}
-		int colorCount = TerrainDraw.colorOutputs(p.def).size();
+		int colorCount = p.def.colorOutputs().size();
 		// colour targets start white ("no tint"), depth at the far plane
 		VkClearValue.Buffer clear = VkClearValue.calloc(colorCount + 1, stack);
 		for (int i = 0; i < colorCount; i++) {
@@ -1914,7 +1915,7 @@ public final class PackRuntime {
 				0, between, null, null);
 			beginShadowPass(cmd, stack, p, p.loadRenderPass, p.layerFramebuffers[parity][c], null, viewport, scissor, parity);
 			drawShadowPhase(cmd, stack, p, shadow, preparedShadow[c], preparedExternal[c], c, TerrainDraw.Phase.TRANSLUCENT);
-			if (shadow.translucentMultiplies()) {
+			if (shadow.translucentTints()) {
 				drawShadowPhase(cmd, stack, p, shadow, preparedShadow[c], preparedExternal[c], c, TerrainDraw.Phase.TRANSLUCENT_DEPTH);
 			}
 			vkCmdEndRenderPass(cmd);

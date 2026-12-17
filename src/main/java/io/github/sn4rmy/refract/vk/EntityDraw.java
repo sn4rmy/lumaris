@@ -6,6 +6,7 @@ import com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder;
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
 import io.github.sn4rmy.refract.entity.EntityCapture;
 import io.github.sn4rmy.refract.entity.EntityPipelines.Kind;
+import io.github.sn4rmy.refract.pack.PackDefinition.Blend;
 import io.github.sn4rmy.refract.pack.PackDefinition.Pass;
 import io.github.sn4rmy.refract.pack.PackDefinition.Program;
 import io.github.sn4rmy.refract.pack.PackError;
@@ -117,7 +118,7 @@ final class EntityDraw {
 			fragmentSpirv = compiler.compile(program.fragment(), ShaderCompiler.Stage.FRAGMENT);
 			shaders.texture(2, 0, "the entity texture", false, false).texture(2, 1, "the overlay texture", false, false).texture(2, 2, "the lightmap", false, false)
 				.uniforms(2, 3, "the entity pass uniforms", TerrainDraw.UNIFORM_SIZE).uniforms(2, 4, "the entity draw uniforms", 64);
-			attributes(shaders).checkGraphics(compiler, program.vertex(), vertexSpirv, program.fragment(), fragmentSpirv);
+			attributes(shaders.program(program)).checkGraphics(compiler, program.vertex(), vertexSpirv, program.fragment(), fragmentSpirv);
 			vertexModule = Pipelines.module(this.vk, vertexSpirv);
 			fragmentModule = Pipelines.module(this.vk, fragmentSpirv);
 			for (Kind kind : Kind.values()) {
@@ -199,14 +200,9 @@ final class EntityDraw {
 				.depthCompareOp(this.shadow ? VK_COMPARE_OP_LESS_OR_EQUAL : VK_COMPARE_OP_GREATER_OR_EQUAL);
 			VkPipelineMultisampleStateCreateInfo multisample = VkPipelineMultisampleStateCreateInfo.calloc(stack).sType$Default()
 				.rasterizationSamples(VK_SAMPLE_COUNT_1_BIT);
-			int count = TerrainDraw.colorOutputs(pass).size();
-			VkPipelineColorBlendAttachmentState.Buffer blendAttachments = VkPipelineColorBlendAttachmentState.calloc(Math.max(1, count), stack);
-			for (int i = 0; i < count; i++) {
-				TerrainDraw.blendState(blendAttachments.get(i), this.mode.blended());
-			}
 			VkPipelineColorBlendStateCreateInfo blend = VkPipelineColorBlendStateCreateInfo.calloc(stack).sType$Default();
-			if (count > 0) {
-				blend.pAttachments(blendAttachments);
+			if (!pass.colorOutputs().isEmpty()) {
+				blend.pAttachments(Blending.states(stack, pass, program, this.mode.blended() ? Blend.OVER : Blend.OFF));
 			}
 			VkPipelineDynamicStateCreateInfo dynamic = VkPipelineDynamicStateCreateInfo.calloc(stack).sType$Default()
 				.pDynamicStates(stack.ints(VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR));

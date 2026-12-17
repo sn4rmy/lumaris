@@ -13,6 +13,7 @@ import com.mojang.renderpearl.backend.vulkan.VulkanConst;
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
 import io.github.sn4rmy.refract.RefractClient;
 import io.github.sn4rmy.refract.game.GameCapture;
+import io.github.sn4rmy.refract.pack.PackDefinition.Blend;
 import io.github.sn4rmy.refract.pack.PackDefinition.Pass;
 import io.github.sn4rmy.refract.pack.PackDefinition.Program;
 import io.github.sn4rmy.refract.pack.PackError;
@@ -68,7 +69,8 @@ final class GameDraw {
 	private long vertexModule;
 	private long fragmentModule;
 	private long renderPass;
-	private int colorCount;
+	private Pass pass;
+	private Program program;
 	private ByteBuffer specData;
 	private int optionCount;
 	private VkSpecializationMapEntry.Buffer specEntries;
@@ -135,14 +137,14 @@ final class GameDraw {
 		return b;
 	}
 
-	/** Compiles the program; pipelines are made later, per game pipeline, for {@code renderPass} with {@code colorCount} attachments. */
-	void prepare(Pass pass, Program program, ShaderCompiler compiler, ShaderInterface shaders, long renderPass, int colorCount, ByteBuffer optionSpecData, int optionCount)
+	/** Compiles the program; pipelines are made later, per game pipeline, for {@code renderPass}. */
+	void prepare(Pass pass, Program program, ShaderCompiler compiler, ShaderInterface shaders, long renderPass, ByteBuffer optionSpecData, int optionCount)
 		throws PackError {
 		ByteBuffer vertexSpirv = compiler.compile(program.vertex(), ShaderCompiler.Stage.VERTEX);
 		ByteBuffer fragmentSpirv = null;
 		try {
 			fragmentSpirv = compiler.compile(program.fragment(), ShaderCompiler.Stage.FRAGMENT);
-			shaders.texture(2, 0, "the game's texture", false, false).texture(2, 1, "the lightmap", false, false)
+			shaders.program(program).texture(2, 0, "the game's texture", false, false).texture(2, 1, "the lightmap", false, false)
 				.uniforms(2, 2, "the game pass uniforms", UNIFORM_SIZE).uniforms(2, 3, "the game draw uniforms", 160).uniforms(2, 4, "the cloud uniforms", 48)
 				.texelBuffer(2, 5, "the cloud faces", "isamplerBuffer", false).pushConstants(16)
 				.attribute(0, VK_FORMAT_R32G32B32_SFLOAT).attribute(1, VK_FORMAT_R8G8B8A8_UNORM).attribute(2, VK_FORMAT_R32G32_SFLOAT).attribute(3, VK_FORMAT_R16G16_SINT)
@@ -160,7 +162,8 @@ final class GameDraw {
 			}
 		}
 		this.renderPass = renderPass;
-		this.colorCount = colorCount;
+		this.pass = pass;
+		this.program = program;
 		this.optionCount = optionCount;
 		ByteBuffer spec = MemoryUtil.memAlloc(Math.max(4, optionCount * 4));
 		MemoryUtil.memCopy(MemoryUtil.memAddress(optionSpecData), MemoryUtil.memAddress(spec), optionCount * 4L);
@@ -273,13 +276,15 @@ final class GameDraw {
 			}
 			VkPipelineMultisampleStateCreateInfo multisample = VkPipelineMultisampleStateCreateInfo.calloc(stack).sType$Default()
 				.rasterizationSamples(VK_SAMPLE_COUNT_1_BIT);
-			VkPipelineColorBlendAttachmentState.Buffer blendAttachments = VkPipelineColorBlendAttachmentState.calloc(this.colorCount, stack);
-			ColorTargetState target = source.getColorTargetStates().isEmpty() ? null : source.getColorTargetStates().getFirst();
-			for (int i = 0; i < this.colorCount; i++) {
-				if (this.mode == Mode.TRANSLUCENT) {
-					TerrainDraw.blendState(blendAttachments.get(i), true);
-				} else {
-					gameBlend(blendAttachments.get(i), target);
+			VkPipelineColorBlendAttachmentState.Buffer blendAttachments = Blending.states(stack, this.pass, this.program, Blend.OVER);
+			if (this.mode == Mode.SKY) {
+				// the game's own blending, where the pack does not say otherwise
+				List<String> outputs = this.pass.colorOutputs();
+				ColorTargetState target = source.getColorTargetStates().isEmpty() ? null : source.getColorTargetStates().getFirst();
+				for (int i = 0; i < outputs.size(); i++) {
+					if (this.program.writes(outputs.get(i)) && !this.program.blend().containsKey(outputs.get(i))) {
+						gameBlend(blendAttachments.get(i), target);
+					}
 				}
 			}
 			VkPipelineColorBlendStateCreateInfo blend = VkPipelineColorBlendStateCreateInfo.calloc(stack).sType$Default().pAttachments(blendAttachments);

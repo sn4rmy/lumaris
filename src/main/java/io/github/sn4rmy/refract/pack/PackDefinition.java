@@ -167,8 +167,58 @@ public record PackDefinition(
 	 */
 	public record EntityGroup(String name, List<String> types) {}
 
-	/** Vertex and fragment shader of a program inside a pass (e.g. the entity program of a terrain or shadow pass). */
-	public record Program(String vertex, String fragment) {}
+	/**
+	 * A program of a pass: the pass's own or one for a kind of geometry (entities, hand...).
+	 *
+	 * @param vertex null for the built-in full-screen triangle
+	 * @param writes the colour outputs of the pass it writes, null for all of them
+	 * @param blend how it blends into them by output, where the pack says so; the others follow the pass
+	 */
+	public record Program(@Nullable String vertex, String fragment, @Nullable List<String> writes, Map<String, Blend> blend) {
+		public boolean writes(String output) {
+			return this.writes == null || this.writes.contains(output);
+		}
+
+		/** The blending for an output the program writes; {@code fallback}: the pass's own rule. */
+		public Blend blend(String output, Blend fallback) {
+			return this.blend.getOrDefault(output, fallback);
+		}
+	}
+
+	/** How a program's colour goes into an output: {@code src * srcFactor op dst * dstFactor}, for colour and alpha. */
+	public record Blend(boolean enabled, BlendOp op, BlendFactor srcColor, BlendFactor dstColor, BlendFactor srcAlpha, BlendFactor dstAlpha) {
+		public static final Blend OFF = new Blend(false, BlendOp.ADD, BlendFactor.ONE, BlendFactor.ZERO, BlendFactor.ONE, BlendFactor.ZERO);
+		/** Premultiplied colour over what is there. */
+		public static final Blend OVER = new Blend(true, BlendOp.ADD, BlendFactor.ONE, BlendFactor.ONE_MINUS_SRC_ALPHA, BlendFactor.ONE,
+			BlendFactor.ONE_MINUS_SRC_ALPHA);
+
+		/** The words pack.json has for common rules. */
+		public static final Map<String, Blend> PRESETS = Map.of(
+			"off", OFF,
+			"over", OVER,
+			"alpha", new Blend(true, BlendOp.ADD, BlendFactor.SRC_ALPHA, BlendFactor.ONE_MINUS_SRC_ALPHA, BlendFactor.ONE, BlendFactor.ONE_MINUS_SRC_ALPHA),
+			"add", new Blend(true, BlendOp.ADD, BlendFactor.ONE, BlendFactor.ONE, BlendFactor.ONE, BlendFactor.ONE),
+			"multiply", new Blend(true, BlendOp.ADD, BlendFactor.DST_COLOR, BlendFactor.ZERO, BlendFactor.DST_ALPHA, BlendFactor.ZERO),
+			"min", new Blend(true, BlendOp.MIN, BlendFactor.ONE, BlendFactor.ONE, BlendFactor.ONE, BlendFactor.ONE),
+			"max", new Blend(true, BlendOp.MAX, BlendFactor.ONE, BlendFactor.ONE, BlendFactor.ONE, BlendFactor.ONE)
+		);
+	}
+
+	public enum BlendOp { ADD, MIN, MAX }
+
+	public enum BlendFactor {
+		ZERO, ONE, SRC_COLOR, ONE_MINUS_SRC_COLOR, DST_COLOR, ONE_MINUS_DST_COLOR, SRC_ALPHA, ONE_MINUS_SRC_ALPHA, DST_ALPHA, ONE_MINUS_DST_ALPHA,
+		SRC_ALPHA_SATURATE;
+
+		public static @Nullable BlendFactor byId(String id) {
+			for (BlendFactor factor : values()) {
+				if (factor.name().toLowerCase(java.util.Locale.ROOT).equals(id)) {
+					return factor;
+				}
+			}
+			return null;
+		}
+	}
 
 	/**
 	 * A texture file: a PNG (its size and channels as stored), or raw texels ({@code png} false) laid out row by row, slice by slice, in
@@ -217,18 +267,27 @@ public record PackDefinition(
 	 * the camera's view are added; null is as far as the map reaches.
 	 */
 	public record ShadowSettings(Setting resolution, Setting distance, Setting lightStep, @Nullable Setting cascades, Choice cascadeFit,
-		List<Setting> cascadeDistances, Setting cascadeSplit, @Nullable Setting entityDistance, @Nullable Program translucent, boolean multiply) {
+		List<Setting> cascadeDistances, Setting cascadeSplit, @Nullable Setting entityDistance, @Nullable Program translucent) {
 		public boolean layered() {
 			return this.cascades != null;
 		}
 	}
 
-	/** {@code invocations}: what a compute pass's dispatch covers, x, y and z, when it is not the size of its first output (docs/FORMAT.md §4). */
+	/**
+	 * A program of a pass and what it is for, as in pack.json ("" for the pass's own); {@code blends}: it blends into its outputs unless the
+	 * pack says otherwise.
+	 */
+	public record PassProgram(String what, Program program, boolean blends) {
+		public boolean blendsInto(String output) {
+			return this.program.writes(output) && this.program.blend(output, this.blends ? Blend.OVER : Blend.OFF).enabled();
+		}
+	}
+
+	/** {@code program} is null for compute passes. {@code invocations}: what a compute pass's dispatch covers, x, y and z, when it is not the size of its first output (docs/FORMAT.md §4). */
 	public record Pass(
 		String name,
 		PassType type,
-		@Nullable String vertex,
-		@Nullable String fragment,
+		@Nullable Program program,
 		@Nullable String compute,
 		List<Input> inputs,
 		List<String> outputs,
@@ -240,6 +299,39 @@ public record PackDefinition(
 		Map<GameCategory, Program> gamePrograms,
 		int line
 	) {
+		public @Nullable String vertex() {
+			return this.program != null ? this.program.vertex() : null;
+		}
+
+		public @Nullable String fragment() {
+			return this.program != null ? this.program.fragment() : null;
+		}
+
+		/** The outputs that are colour attachments (all but the depth outputs). */
+		public List<String> colorOutputs() {
+			return this.outputs.stream().filter(out -> !out.equals(TRANSLUCENT_DEPTH) && !out.equals(SHADOW_DEPTH) && !out.equals(SHADOW_DEPTH_OPAQUE)).toList();
+		}
+
+		/** Every program of a pass that draws (none for compute passes). */
+		public List<PassProgram> programs() {
+			boolean blends = this.type == PassType.TRANSLUCENT || this.type == PassType.SKY;
+			List<PassProgram> out = new ArrayList<>();
+			if (this.program != null) {
+				out.add(new PassProgram("", this.program, blends));
+			}
+			if (this.entities != null) {
+				out.add(new PassProgram("entities", this.entities, blends));
+			}
+			if (this.hand != null) {
+				out.add(new PassProgram("hand", this.hand, blends));
+			}
+			this.gamePrograms.forEach((category, p) -> out.add(new PassProgram(category.key, p, blends)));
+			if (this.shadow != null && this.shadow.translucent() != null) {
+				out.add(new PassProgram("translucent", this.shadow.translucent(), false));
+			}
+			return out;
+		}
+
 		/** What the pass writes: its outputs and the storage it may write. */
 		public List<String> writes() {
 			List<String> out = new ArrayList<>(this.outputs);
@@ -282,7 +374,7 @@ public record PackDefinition(
 	public @Nullable Program gameProgram(GameCategory category) {
 		if (category == GameCategory.SKY) {
 			Pass sky = scheduled(PassType.SKY);
-			return sky != null && worldMode() ? new Program(sky.vertex(), sky.fragment()) : null;
+			return sky != null && worldMode() ? sky.program() : null;
 		}
 		Pass translucent = translucentPass();
 		return translucent != null ? translucent.gamePrograms().get(category) : null;

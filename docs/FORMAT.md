@@ -115,7 +115,7 @@ Every format can be read by any pass and written by fullscreen, terrain and comp
 Integer formats (`...ui`, `...i`):
 
 - are read as `usampler2D` or `isampler2D` (`texelFetch` or `texture`, always with nearest filtering: GPUs do not filter integers) and written as `uimage2D` or `iimage2D` and fragment outputs of type `uint`/`uvec*` or `int`/`ivec*`;
-- cannot be written by translucent passes, sky passes and a shadow pass with a `translucent` program, since those blend, and cannot be `final`;
+- are never blended: a program of a translucent or sky pass that writes one needs `"blend": { "<output>": "off" }` (§4.10). They cannot be `final`;
 - are cleared to 0 by `clear`.
 
 **Formats the GPU cannot use.** Not every GPU supports every format for everything: Vulkan guarantees `rgba8`, `rgba16f`, `rgba32f`, `r32f`, `rg32f`, `r32ui`, `rg32ui`, `rgba8ui`, `rgba16ui`, `rgba32ui`, `r32i` and `rgba32i` for sampling, rendering and compute writes, and `rgba8` and `rgba16f` also for blending and linear filtering. When the GPU cannot use a resource's format for what the pack does with it (sampling, rendering, blending in the translucent pass, compute writes, the copy of `final` to the screen), Refract uses a format with at least the same channels and precision instead and says so in the log:
@@ -273,7 +273,7 @@ At most one shadow pass per pack. If nothing reads `shadow_depth`, the pass is s
 | `fragment` | Fragment shader path. Required. With colour outputs it writes them (`layout(location = i)` for the i-th of them, in `outputs` order without the depth outputs); otherwise it writes no colour and only discards (alpha cutout). |
 | `entities` | Optional `{ "vertex": ..., "fragment": ... }`: an entity program (§4.5) for models, so they cast shadows; see "Entities" below. It writes the same colour outputs. |
 | `entity_distance` | How far from the camera entities outside its view still cast shadows, in blocks, 0 to `distance` (the default). A number or the id of an `int` or `float` option. Only with `entities`. |
-| `translucent` | Optional `{ "vertex": ..., "fragment": ..., "blend": "replace" \| "multiply" }`: the program for the translucent layer, drawn after the opaque geometry. See below. |
+| `translucent` | Optional `{ "vertex": ..., "fragment": ..., "blend": ... }`: the program for the translucent layer, drawn after the opaque geometry. See below. |
 | `outputs` | `"shadow_depth"`, optionally `"shadow_depth_opaque"` (needs `translucent`), and any number of resources with `"size": "shadow"` (colour outputs). |
 | `resolution` | Width and height of the map in texels, 256–8192, default 2048. A number or the id of an `int` option. |
 | `distance` | How far from the camera the map reaches, in blocks, 16–1024, default 128. A number or the id of an `int` or `float` option. |
@@ -323,8 +323,8 @@ Per cascade, the shadow pass draws in this order:
 1. The colour outputs are cleared to `(1, 1, 1, 1)` ("no tint") and `shadow_depth` to 1. The opaque terrain (and the `entities` program) is drawn with the main programs: depth test and write as described above, colour outputs written (not blended).
 2. If `shadow_depth_opaque` is an output, the depth is copied into it.
 3. The translucent layer is drawn with the `translucent` program, depth-tested against the opaque depth:
-   - `"blend": "replace"` (default): it writes depth and colour like the opaque layers, so each texel keeps the translucent surface nearest to the light;
-   - `"blend": "multiply"`: its colour outputs are multiplied into what is there (`dst * src`, alpha too) without writing depth, so stacked panes multiply their colours; then the same geometry is drawn again, depth only, so `shadow_depth` still ends up with the nearest translucent surface.
+   - without `blend` (or `"off"`): it writes depth and colour like the opaque layers, so each texel keeps the translucent surface nearest to the light;
+   - with a `blend` (§4.10), usually `"multiply"`: its colour outputs are blended into what is there without writing depth, so stacked panes multiply their colours; then the same geometry is drawn again, depth only, so `shadow_depth` still ends up with the nearest translucent surface.
 
 A lookup then has three cases: behind `shadow_depth_opaque` → in shadow; behind `shadow_depth` but not behind the opaque depth → light that passed the translucent layer, with the colour outputs telling how; in front of both → lit. The colour outputs can hold anything the pack wants (tint, flux and normals for reflective shadow maps, caustics data): their meaning is the pack's. Shadow resources are read like any resource (`sampler2DArray` with cascades, `sampler2D` without) and can be processed by compute passes (`image2DArray`, one z slice per cascade) before the passes that read them; such passes run in the world slot when a world pass reads their result (§4.1).
 
@@ -337,7 +337,7 @@ vec3 tint = mix(texture(shadowColor, vec3(s.xy, float(cascade))).rgb, vec3(1.0),
 vec3 sun = lit * tint;
 ```
 
-The translucent layer's draw order within a section is the one sorted for the camera; it does not matter for `replace` (depth-tested) or `multiply` (order-independent). Block ids tell what is drawn: the pack decides per block what water, ice or stained glass does to the light (discard, tint, caustics).
+The translucent layer's draw order within a section is the one sorted for the camera; it does not matter without blending (depth-tested) or for order-independent blending like `"multiply"`. Block ids tell what is drawn: the pack decides per block what water, ice or stained glass does to the light (discard, tint, caustics).
 
 To leave a block out completely (water is often most of the layer), drop it in the vertex shader instead of discarding its fragments: `if (v.blockId == block_water) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);` is outside the clip volume and costs no rasterisation. `shadow_depth_opaque` is a copy, about 0.1 ms per 2048² layer on an RTX 3060: list it only if a pass reads it.
 
@@ -572,6 +572,39 @@ They are drawn into the translucent pass's outputs with the same premultiplied "
 
 Not covered: particles drawn as models (item pickups, the elder guardian), block-breaking cracks, the world border, beacon beams, and the glint of enchanted items, which stay with the game.
 
+### 4.10 What a program writes, and blending
+
+Two optional fields say what a program does with the pass's colour outputs. They go into a pass, for its own `vertex`/`fragment`, and into every program inside one (`entities`, `hand`, `translucent`, `particles`, `clouds`, `weather`):
+
+```json
+{
+  "name": "translucent", "type": "translucent",
+  "vertex": "shaders/water.vert", "fragment": "shaders/water.frag",
+  "blend": { "water_data": "off" },
+  "particles": { "vertex": "shaders/game.vert", "fragment": "shaders/particles.frag", "writes": ["layer"], "blend": "add" },
+  "outputs": ["layer", "water_data"]
+}
+```
+
+- `writes`: the outputs the program writes; the others keep what they have, whatever the shader does. Without it, all of them. Locations do not move: `layout(location = i)` is always `outputs[i]` of the pass.
+- `blend`: one rule for all outputs, or an object with a rule per output (outputs it leaves out follow the pass). A rule is a word or four factors.
+
+| Rule | Result (`src` is the shader's value, `dst` what the output holds) |
+|---|---|
+| `"off"` | `src` |
+| `"over"` | premultiplied: `src + dst * (1 - src.a)` |
+| `"alpha"` | `src.rgb * src.a + dst.rgb * (1 - src.a)`, alpha like `"over"` |
+| `"add"` | `src + dst` |
+| `"multiply"` | `src * dst` |
+| `"min"`, `"max"` | the smaller or larger value, per channel |
+| `["src_alpha", "one", "zero", "one"]` | `src.rgb * F0 + dst.rgb * F1`, `src.a * F2 + dst.a * F3` |
+
+Factors: `zero`, `one`, `src_color`, `one_minus_src_color`, `dst_color`, `one_minus_dst_color`, `src_alpha`, `one_minus_src_alpha`, `dst_alpha`, `one_minus_dst_alpha`, `src_alpha_saturate`.
+
+Where a pack says nothing, `translucent` passes use `"over"`, `sky` passes the game's blending of each element (§4.9), all others `"off"`. `fullscreen` passes take `blend` too: the way to add light to a target that an earlier pass wrote (§4.1). Integer outputs cannot be blended; a translucent pass can still write one with `"off"`, for example a material id of the nearest water.
+
+Treating the outputs of one program differently needs the GPU feature `independent_blend` (§6.5), which practically every desktop GPU has; without it the pack is refused with a message.
+
 ## 5. Options
 
 ```json
@@ -680,7 +713,7 @@ Fullscreen outputs are `layout(location = i) out vec4` in the fragment shader (`
 
 - every set and binding the shader uses exists for its pass, with the same type (`sampler2D`, `sampler2DArray`, `sampler2DShadow`, `image2D`, `buffer`...); for storage images the format qualifier is the resource's format; a storage buffer's block (without a final array of no size) fits in the buffer; storage the pass only reads is `readonly`;
 - a fragment shader reads only locations its vertex shader writes, with the same type;
-- a fragment shader writes every colour output of its pass and no other location, as `float`/`vec` types, or `uint`/`uvec` and `int`/`ivec` for integer formats;
+- a fragment shader writes every colour output of its pass (those in its program's `writes`, §4.10, if it has one) and no location past them, as `float`/`vec` types, or `uint`/`uvec` and `int`/`ivec` for integer formats;
 - vertex attributes come from the built-in headers; fullscreen passes have none (`gl_VertexIndex` only);
 - no push constants or arrays of samplers;
 - nothing that needs a GPU feature the device does not have (§6.5): `double`, 64- and 16-bit integers, `gl_ClipDistance`, `gl_CullDistance`, `textureGatherOffsets` (or `textureGatherOffset` with an offset that is not constant), images without a format qualifier work only where their feature is on; 16-bit floats, 8-bit types, per-sample shading and `interpolateAt*` never. Subgroup operations work where the GPU has them.

@@ -612,79 +612,58 @@ public final class PackParser {
 				default -> throw err(typeValue, "pass '" + name + "': unknown type '" + typeName
 					+ "' (expected fullscreen, compute, terrain, shadow, translucent or sky)");
 			};
-			String vertex = null;
-			String fragment = null;
+			PackDefinition.Program program = null;
 			String compute = null;
+			List<String> colors = colorNames(o.fields().get("outputs"));
 			PackDefinition.ShadowSettings shadow = null;
 			List<PackDefinition.Setting> invocations = null;
 			PackDefinition.Program entities = null;
 			PackDefinition.Program hand = null;
 			Map<PackDefinition.GameCategory, PackDefinition.Program> gamePrograms = new EnumMap<>(PackDefinition.GameCategory.class);
 			if (type == PassType.FULLSCREEN) {
-				allowFields(o, "name", "type", "vertex", "fragment", "inputs", "outputs", "storage");
-				if (o.fields().containsKey("vertex")) {
-					vertex = shaderPath(o.fields().get("vertex"), source);
-				}
-				fragment = shaderPath(required(o, "fragment"), source);
+				allowFields(o, "name", "type", "vertex", "fragment", "blend", "inputs", "outputs", "storage");
+				program = readProgram(o, name, colors, false, source);
 			} else if (type == PassType.TERRAIN) {
-				allowFields(o, "name", "type", "vertex", "fragment", "entities", "hand", "inputs", "outputs", "storage");
+				allowFields(o, "name", "type", "vertex", "fragment", "writes", "blend", "entities", "hand", "inputs", "outputs", "storage");
 				if (terrainSeen) {
 					throw err(typeValue, "pass '" + name + "': only one terrain pass is allowed");
 				}
 				terrainSeen = true;
-				vertex = shaderPath(required(o, "vertex"), source);
-				fragment = shaderPath(required(o, "fragment"), source);
-				entities = program(o.fields().get("entities"), "entities", source);
-				hand = program(o.fields().get("hand"), "hand", source);
+				program = readProgram(o, name, colors, true, source);
+				entities = program(o.fields().get("entities"), "entities", name, colors, source);
+				hand = program(o.fields().get("hand"), "hand", name, colors, source);
 			} else if (type == PassType.TRANSLUCENT) {
-				allowFields(o, "name", "type", "vertex", "fragment", "entities", "hand", "particles", "weather", "clouds", "inputs", "outputs", "storage");
+				allowFields(o, "name", "type", "vertex", "fragment", "writes", "blend", "entities", "hand", "particles", "weather", "clouds", "inputs", "outputs", "storage");
 				if (translucentType != null) {
 					throw err(typeValue, "pass '" + name + "': only one translucent pass is allowed");
 				}
 				translucentType = typeValue;
-				vertex = shaderPath(required(o, "vertex"), source);
-				fragment = shaderPath(required(o, "fragment"), source);
-				entities = program(o.fields().get("entities"), "entities", source);
-				hand = program(o.fields().get("hand"), "hand", source);
+				program = readProgram(o, name, colors, true, source);
+				entities = program(o.fields().get("entities"), "entities", name, colors, source);
+				hand = program(o.fields().get("hand"), "hand", name, colors, source);
 				for (PackDefinition.GameCategory category : PackDefinition.GameCategory.values()) {
-					PackDefinition.Program program = program(o.fields().get(category.key), category.key, source);
-					if (program != null) {
-						gamePrograms.put(category, program);
+					PackDefinition.Program game = program(o.fields().get(category.key), category.key, name, colors, source);
+					if (game != null) {
+						gamePrograms.put(category, game);
 					}
 				}
 			} else if (type == PassType.SKY) {
-				allowFields(o, "name", "type", "vertex", "fragment", "inputs", "outputs");
+				allowFields(o, "name", "type", "vertex", "fragment", "writes", "blend", "inputs", "outputs");
 				if (skyType != null) {
 					throw err(typeValue, "pass '" + name + "': only one sky pass is allowed");
 				}
 				skyType = typeValue;
-				vertex = shaderPath(required(o, "vertex"), source);
-				fragment = shaderPath(required(o, "fragment"), source);
+				program = readProgram(o, name, colors, true, source);
 			} else if (type == PassType.SHADOW) {
-				allowFields(o, "name", "type", "vertex", "fragment", "entities", "inputs", "outputs", "storage", "resolution", "distance", "light_step",
+				allowFields(o, "name", "type", "vertex", "fragment", "writes", "blend", "entities", "inputs", "outputs", "storage", "resolution", "distance", "light_step",
 					"cascades", "cascade_fit", "cascade_distances", "cascade_split", "entity_distance", "translucent");
 				if (shadowSeen) {
 					throw err(typeValue, "pass '" + name + "': only one shadow pass is allowed");
 				}
 				shadowSeen = true;
-				vertex = shaderPath(required(o, "vertex"), source);
-				fragment = shaderPath(required(o, "fragment"), source);
-				entities = program(o.fields().get("entities"), "entities", source);
-				PackDefinition.Program translucent = null;
-				boolean multiply = false;
-				Json.Value translucentValue = o.fields().get("translucent");
-				if (translucentValue != null && !(translucentValue instanceof Json.Null)) {
-					Json.Obj t = object(translucentValue, "translucent");
-					allowFields(t, "vertex", "fragment", "blend");
-					translucent = new PackDefinition.Program(shaderPath(required(t, "vertex"), source), shaderPath(required(t, "fragment"), source));
-					if (t.fields().containsKey("blend")) {
-						String blend = string(t.fields().get("blend"), "blend");
-						if (!blend.equals("multiply") && !blend.equals("replace")) {
-							throw err(t.fields().get("blend"), "pass '" + name + "': translucent 'blend' must be replace or multiply, got '" + blend + "'");
-						}
-						multiply = blend.equals("multiply");
-					}
-				}
+				program = readProgram(o, name, colors, true, source);
+				entities = program(o.fields().get("entities"), "entities", name, colors, source);
+				PackDefinition.Program translucent = program(o.fields().get("translucent"), "translucent", name, colors, source);
 				Json.Value entityDistance = o.fields().get("entity_distance");
 				if (entityDistance != null && entities == null) {
 					throw err(entityDistance, "pass '" + name + "': 'entity_distance' needs an 'entities' program");
@@ -718,8 +697,7 @@ public final class PackParser {
 					List.copyOf(cascadeDistances),
 					setting(o.fields().get("cascade_split"), "cascade_split", DEFAULT_CASCADE_SPLIT, 0.0, 1.0, false, options),
 					entityDistance != null ? setting(entityDistance, "entity_distance", 0.0, 0.0, MAX_SHADOW_DISTANCE, false, options) : null,
-					translucent,
-					multiply
+					translucent
 				);
 			} else {
 				allowFields(o, "name", "type", "compute", "inputs", "outputs", "storage", "invocations");
@@ -833,10 +811,6 @@ public final class PackParser {
 					throw err(out, "pass '" + name + "': '" + outName + "' is loaded from a file and cannot be written");
 				} else if (find(resources, outName).volume() && type != PassType.COMPUTE) {
 					throw err(out, "pass '" + name + "': 3D resources are written by compute passes, not by " + typeName + " passes");
-				} else if (find(resources, outName).format().integer() && (type == PassType.TRANSLUCENT || type == PassType.SKY
-					|| type == PassType.SHADOW && shadow.translucent() != null)) {
-					throw err(out, "pass '" + name + "': integer resources cannot be written by " + (type == PassType.SHADOW ? "a shadow pass with a translucent program"
-						: typeName + " passes") + ": they blend, and integers do not");
 				}
 				if (outputs.contains(outName)) {
 					throw err(out, "pass '" + name + "': output '" + outName + "' listed twice");
@@ -872,9 +846,17 @@ public final class PackParser {
 			if (outputs.isEmpty() && storage.stream().noneMatch(PackDefinition.Storage::write)) {
 				throw err(o, "pass '" + name + "': writes nothing: it has no outputs and no storage it may write");
 			}
-			passes.add(new Pass(name, type, vertex, fragment, compute, List.copyOf(inputs), List.copyOf(outputs), storage,
-				invocations != null ? List.copyOf(invocations) : null, shadow, entities, hand,
-				Map.copyOf(gamePrograms), o.line()));
+			Pass pass = new Pass(name, type, program, compute, List.copyOf(inputs), List.copyOf(outputs), storage,
+				invocations != null ? List.copyOf(invocations) : null, shadow, entities, hand, Map.copyOf(gamePrograms), o.line());
+			for (PackDefinition.PassProgram p : pass.programs()) {
+				for (String out : pass.colorOutputs()) {
+					if (!out.equals(PackDefinition.SCENE_COLOR) && find(resources, out).format().integer() && p.blendsInto(out)) {
+						throw err(o, "pass '" + name + "': " + (p.what().isEmpty() ? "it" : "its '" + p.what() + "' program") + " blends into '" + out
+							+ "', and integers do not blend (give the program \"blend\": { \"" + out + "\": \"off\" }, or leave '" + out + "' out of its \"writes\")");
+					}
+				}
+			}
+			passes.add(pass);
 		}
 		// a fullscreen pass draws one layer: with cascades, shadow-sized resources have one per cascade
 		PackDefinition.Pass shadowPass = passes.stream().filter(p -> p.type() == PassType.SHADOW).findFirst().orElse(null);
@@ -1041,13 +1023,87 @@ public final class PackParser {
 		return new Input(resource, nearest, compare, wrap);
 	}
 
-	private static PackDefinition.@Nullable Program program(Json.@Nullable Value value, String what, PackSource source) throws PackError {
+	private static PackDefinition.@Nullable Program program(Json.@Nullable Value value, String what, String pass, List<String> colors, PackSource source)
+		throws PackError {
 		if (value == null || value instanceof Json.Null) {
 			return null;
 		}
 		Json.Obj o = object(value, what);
-		allowFields(o, "vertex", "fragment");
-		return new PackDefinition.Program(shaderPath(required(o, "vertex"), source), shaderPath(required(o, "fragment"), source));
+		allowFields(o, "vertex", "fragment", "writes", "blend");
+		return readProgram(o, pass, colors, true, source);
+	}
+
+	/** The names in a pass's {@code outputs} that are colour attachments, before the outputs themselves are checked. */
+	private static List<String> colorNames(Json.@Nullable Value outputs) {
+		List<String> names = new ArrayList<>();
+		if (outputs instanceof Json.Arr list) {
+			for (Json.Value out : list.items()) {
+				if (out instanceof Json.Str s && !s.value().equals(PackDefinition.TRANSLUCENT_DEPTH) && !s.value().equals(PackDefinition.SHADOW_DEPTH)
+					&& !s.value().equals(PackDefinition.SHADOW_DEPTH_OPAQUE)) {
+					names.add(s.value());
+				}
+			}
+		}
+		return names;
+	}
+
+	/** The shaders, {@code writes} and {@code blend} of a pass or of a program inside one. */
+	private static PackDefinition.Program readProgram(Json.Obj o, String pass, List<String> colors, boolean needsVertex, PackSource source) throws PackError {
+		String vertex = needsVertex || o.fields().containsKey("vertex") ? shaderPath(required(o, "vertex"), source) : null;
+		String fragment = shaderPath(required(o, "fragment"), source);
+		List<String> writes = null;
+		if (o.fields().containsKey("writes")) {
+			writes = new ArrayList<>();
+			for (Json.Value v : array(o.fields().get("writes"), "writes").items()) {
+				writes.add(colorOutput(v, string(v, "writes"), "writes", pass, colors));
+			}
+			writes = List.copyOf(writes);
+		}
+		Map<String, PackDefinition.Blend> blend = new HashMap<>();
+		Json.Value blendValue = o.fields().get("blend");
+		if (blendValue instanceof Json.Obj perOutput) {
+			for (Map.Entry<String, Json.Value> entry : perOutput.fields().entrySet()) {
+				blend.put(colorOutput(entry.getValue(), entry.getKey(), "blend", pass, colors), blend(entry.getValue(), pass));
+			}
+		} else if (blendValue != null) {
+			PackDefinition.Blend all = blend(blendValue, pass);
+			for (String out : colors) {
+				blend.put(out, all);
+			}
+		}
+		return new PackDefinition.Program(vertex, fragment, writes, Map.copyOf(blend));
+	}
+
+	private static String colorOutput(Json.Value at, String name, String field, String pass, List<String> colors) throws PackError {
+		if (!colors.contains(name)) {
+			throw err(at, "pass '" + pass + "': '" + field + "' names '" + name + "', which is not one of the pass's colour outputs (" + String.join(", ", colors) + ")");
+		}
+		return name;
+	}
+
+	/** A preset or {@code [srcColor, dstColor, srcAlpha, dstAlpha]}. */
+	private static PackDefinition.Blend blend(Json.Value value, String pass) throws PackError {
+		if (value instanceof Json.Arr list) {
+			if (list.items().size() != 4) {
+				throw err(value, "pass '" + pass + "': 'blend' factors are [source colour, destination colour, source alpha, destination alpha]");
+			}
+			List<PackDefinition.BlendFactor> factors = new ArrayList<>();
+			for (Json.Value v : list.items()) {
+				PackDefinition.BlendFactor factor = PackDefinition.BlendFactor.byId(string(v, "blend"));
+				if (factor == null) {
+					throw err(v, "pass '" + pass + "': unknown blend factor '" + string(v, "blend") + "' (known: " + String.join(", ",
+						java.util.Arrays.stream(PackDefinition.BlendFactor.values()).map(x -> x.name().toLowerCase(java.util.Locale.ROOT)).toList()) + ")");
+				}
+				factors.add(factor);
+			}
+			return new PackDefinition.Blend(true, PackDefinition.BlendOp.ADD, factors.get(0), factors.get(1), factors.get(2), factors.get(3));
+		}
+		PackDefinition.Blend preset = PackDefinition.Blend.PRESETS.get(string(value, "blend"));
+		if (preset == null) {
+			throw err(value, "pass '" + pass + "': unknown blend '" + string(value, "blend") + "' (expected one of "
+				+ String.join(", ", PackDefinition.Blend.PRESETS.keySet().stream().sorted().toList()) + ", or four factors)");
+		}
+		return preset;
 	}
 
 	private static String shaderPath(Json.Value value, PackSource source) throws PackError {

@@ -59,7 +59,7 @@ record GpuLimits(int colorOutputs, int textures, int storageImages, int storageB
 	void checkPasses(PackDefinition pack) throws PackError {
 		for (Pass pass : pack.schedule()) {
 			boolean compute = pass.type() == PassType.COMPUTE;
-			int outputs = compute ? pass.outputs().size() : TerrainDraw.colorOutputs(pass).size();
+			int outputs = compute ? pass.outputs().size() : pass.colorOutputs().size();
 			int buffers = 0;
 			for (PackDefinition.Storage storage : pass.storage()) {
 				if (pack.buffer(storage.resource()) != null) {

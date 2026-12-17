@@ -1,5 +1,6 @@
 package io.github.sn4rmy.refract.shader;
 
+import io.github.sn4rmy.refract.pack.PackDefinition;
 import io.github.sn4rmy.refract.pack.PackError;
 import io.github.sn4rmy.refract.pack.TextureFormat;
 import io.github.sn4rmy.refract.shader.SpirvInfo.Kind;
@@ -74,6 +75,8 @@ public final class ShaderInterface {
 	private final Map<Integer, Scalar> attributes = new TreeMap<>();
 	private List<String> outputs = List.of();
 	private List<Scalar> outputTypes = List.of();
+	/** The outputs the program being checked writes; null for all. */
+	private @Nullable List<String> written;
 	private int pushConstantSize;
 	/** VkSubgroupFeatureFlagBits usable in every stage a pack can write. */
 	private final int subgroupOperations;
@@ -153,6 +156,12 @@ public final class ShaderInterface {
 		return this;
 	}
 
+	/** The program that is checked next: the outputs it does not write need no value. */
+	public ShaderInterface program(PackDefinition.Program program) {
+		this.written = program.writes();
+		return this;
+	}
+
 	public ShaderInterface pushConstants(int size) {
 		this.pushConstantSize = size;
 		return this;
@@ -207,9 +216,9 @@ public final class ShaderInterface {
 			}
 		}
 		for (int i = 0; i < this.outputs.size(); i++) {
-			if (!written.contains(i)) {
+			if (!written.contains(i) && (this.written == null || this.written.contains(this.outputs.get(i)))) {
 				throw compiler.declarations(fragmentPath, ShaderCompiler.Stage.FRAGMENT).atLocation("out", i, where() + "the fragment shader does not write location "
-					+ i + " (output '" + this.outputs.get(i) + "'); without it the contents are undefined");
+					+ i + " (output '" + this.outputs.get(i) + "'); without it the contents are undefined (a program that leaves it alone lists the others in \"writes\")");
 			}
 		}
 	}

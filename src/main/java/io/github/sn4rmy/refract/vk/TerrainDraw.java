@@ -14,6 +14,7 @@ import io.github.sn4rmy.refract.RefractClient;
 import io.github.sn4rmy.refract.mixin.DrawIndirectAccessor;
 import io.github.sn4rmy.refract.mixin.VulkanGpuSamplerAccessor;
 import io.github.sn4rmy.refract.pack.PackDefinition;
+import io.github.sn4rmy.refract.pack.PackDefinition.Blend;
 import io.github.sn4rmy.refract.pack.PackDefinition.Pass;
 import io.github.sn4rmy.refract.pack.PackError;
 import io.github.sn4rmy.refract.shader.ShaderCompiler;
@@ -101,7 +102,7 @@ final class TerrainDraw {
 	final Barriers.State uniformSync = new Barriers.State();
 	private final ByteBuffer uniformBytes;
 	private final long[] pipelines;
-	/** Shadow pass with a multiplying translucent program: the translucent layer again, depth only (colour came from the first draw). */
+	/** Shadow pass with a blending translucent program: the translucent layer again, depth only (colour came from the first draw). */
 	private long translucentDepthPipeline;
 	private final List<Runnable> destroyers;
 	/** Instance data and indirect commands built on the CPU each frame: shadow pass, and terrain pass with an external renderer. */
@@ -237,8 +238,8 @@ final class TerrainDraw {
 		return this.shadow && this.layers[this.layers.length - 1] == ChunkSectionLayer.TRANSLUCENT;
 	}
 
-	/** True if the translucent layer multiplies into the colour targets and needs the depth-only second draw. */
-	boolean translucentMultiplies() {
+	/** True if the translucent layer blends into the colour targets and needs the depth-only second draw. */
+	boolean translucentTints() {
 		return this.translucentDepthPipeline != 0L;
 	}
 
@@ -253,18 +254,16 @@ final class TerrainDraw {
 		};
 	}
 
-	/** How a pipeline writes its colour targets. */
-	private enum Blend { NONE, OVER, MULTIPLY, DEPTH_ONLY }
-
 	/**
 	 * One pipeline per layer, with the layer's alpha threshold (0 for solid) as specialization constant 1000. The shadow pass draws its
 	 * translucent layer with the pass's translucent program.
 	 */
 	void createPipelines(Pass pass, ShaderCompiler compiler, ShaderInterface shaders, long pipelineLayout, long renderPass, ByteBuffer optionSpecData, int optionCount,
 		Consumer<Long> register) throws PackError {
-		PackDefinition.Program main = new PackDefinition.Program(pass.vertex(), pass.fragment());
+		PackDefinition.Program main = pass.program();
 		PackDefinition.Program translucent = this.shadow && pass.shadow() != null ? pass.shadow().translucent() : null;
-		boolean multiply = translucent != null && pass.shadow().multiply();
+		// a blending translucent layer tints without hiding what lies further from the light; its depth comes from a second draw
+		boolean tints = translucent != null && pass.colorOutputs().stream().anyMatch(out -> translucent.writes(out) && translucent.blend(out, Blend.OFF).enabled());
 		List<Long> modules = new ArrayList<>();
 		shaders.texelBuffer(2, 0, "the terrain data", "usamplerBuffer", true).texture(2, 1, "the block atlas", false, false)
 			.texture(2, 2, "the lightmap", false, false).uniforms(2, 3, "the terrain uniforms", UNIFORM_SIZE);
@@ -274,8 +273,8 @@ final class TerrainDraw {
 			}
 		}
 		try {
-			long[] mainModules = modules(compiler, shaders, main, modules);
-			long[] translucentModules = translucent != null ? modules(compiler, shaders, translucent, modules) : mainModules;
+			long[] mainModules = modules(compiler, shaders.program(main), main, modules);
+			long[] translucentModules = translucent != null ? modules(compiler, shaders.program(translucent), translucent, modules) : mainModules;
 			for (int i = 0; i < this.layers.length; i++) {
 				TerrainRenderPipelineVariant variant = switch (this.layers[i]) {
 					case CUTOUT -> TerrainRenderPipelineVariant.CUTOUT;
@@ -285,12 +284,13 @@ final class TerrainDraw {
 				float cutout = variant.hasAlphaCutout() ? variant.alphaCutoutThreshold() : 0.0F;
 				boolean shadowTranslucent = this.shadow && this.layers[i] == ChunkSectionLayer.TRANSLUCENT;
 				long[] m = shadowTranslucent ? translucentModules : mainModules;
-				Blend blend = this.mode == Mode.TRANSLUCENT ? Blend.OVER : shadowTranslucent && multiply ? Blend.MULTIPLY : Blend.NONE;
-				this.pipelines[i] = createPipeline(pass, m[0], m[1], pipelineLayout, renderPass, optionSpecData, optionCount, cutout, blend);
+				PackDefinition.Program program = shadowTranslucent ? translucent : main;
+				this.pipelines[i] = createPipeline(pass, program, m[0], m[1], pipelineLayout, renderPass, optionSpecData, optionCount, cutout,
+					!(shadowTranslucent && tints));
 				register.accept(this.pipelines[i]);
-				if (shadowTranslucent && multiply) {
-					this.translucentDepthPipeline = createPipeline(pass, m[0], m[1], pipelineLayout, renderPass, optionSpecData, optionCount, cutout,
-						Blend.DEPTH_ONLY);
+				if (shadowTranslucent && tints) {
+					PackDefinition.Program depthOnly = new PackDefinition.Program(program.vertex(), program.fragment(), List.of(), java.util.Map.of());
+					this.translucentDepthPipeline = createPipeline(pass, depthOnly, m[0], m[1], pipelineLayout, renderPass, optionSpecData, optionCount, cutout, true);
 					register.accept(this.translucentDepthPipeline);
 				}
 			}
@@ -336,8 +336,8 @@ final class TerrainDraw {
 	}
 
 
-	private long createPipeline(Pass pass, long vertexModule, long fragmentModule, long pipelineLayout, long renderPass, ByteBuffer optionSpecData,
-		int optionCount, float cutout, Blend blendMode) throws PackError {
+	private long createPipeline(Pass pass, PackDefinition.Program program, long vertexModule, long fragmentModule, long pipelineLayout, long renderPass, ByteBuffer optionSpecData,
+		int optionCount, float cutout, boolean depthWrite) throws PackError {
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			ByteBuffer specData = stack.calloc(4, optionCount * 4 + 4);
 			MemoryUtil.memCopy(MemoryUtil.memAddress(optionSpecData), MemoryUtil.memAddress(specData), optionCount * 4L);
@@ -363,8 +363,7 @@ final class TerrainDraw {
 			if (this.shadow) {
 				// both sides: thin geometry (leaves, plants, panes) must cast shadows whichever side faces the light
 				raster.cullMode(VK_CULL_MODE_NONE).frontFace(VK_FRONT_FACE_CLOCKWISE);
-				// a multiplying translucent layer tints without hiding what lies further from the light; its depth comes from a second draw
-				depth.depthWriteEnable(blendMode != Blend.MULTIPLY).depthCompareOp(VK_COMPARE_OP_LESS_OR_EQUAL);
+				depth.depthWriteEnable(depthWrite).depthCompareOp(VK_COMPARE_OP_LESS_OR_EQUAL);
 			} else {
 				// same culling and depth test as the game's terrain (reverse-Z); this depth is what the game draws everything else against
 				raster.cullMode(VK_CULL_MODE_BACK_BIT).frontFace(VK_FRONT_FACE_CLOCKWISE);
@@ -372,22 +371,9 @@ final class TerrainDraw {
 			}
 			VkPipelineMultisampleStateCreateInfo multisample = VkPipelineMultisampleStateCreateInfo.calloc(stack).sType$Default()
 				.rasterizationSamples(VK_SAMPLE_COUNT_1_BIT);
-			int count = colorOutputs(pass).size();
-			VkPipelineColorBlendAttachmentState.Buffer blendAttachments = VkPipelineColorBlendAttachmentState.calloc(Math.max(1, count), stack);
-			for (int i = 0; i < count; i++) {
-				VkPipelineColorBlendAttachmentState state = blendAttachments.get(i);
-				blendState(state, blendMode == Blend.OVER);
-				if (blendMode == Blend.MULTIPLY) {
-					state.blendEnable(true)
-						.srcColorBlendFactor(VK_BLEND_FACTOR_DST_COLOR).dstColorBlendFactor(VK_BLEND_FACTOR_ZERO).colorBlendOp(VK_BLEND_OP_ADD)
-						.srcAlphaBlendFactor(VK_BLEND_FACTOR_DST_ALPHA).dstAlphaBlendFactor(VK_BLEND_FACTOR_ZERO).alphaBlendOp(VK_BLEND_OP_ADD);
-				} else if (blendMode == Blend.DEPTH_ONLY) {
-					state.colorWriteMask(0);
-				}
-			}
 			VkPipelineColorBlendStateCreateInfo blend = VkPipelineColorBlendStateCreateInfo.calloc(stack).sType$Default();
-			if (count > 0) {
-				blend.pAttachments(blendAttachments);
+			if (!pass.colorOutputs().isEmpty()) {
+				blend.pAttachments(Blending.states(stack, pass, program, this.mode == Mode.TRANSLUCENT ? Blend.OVER : Blend.OFF));
 			}
 			VkPipelineDynamicStateCreateInfo dynamic = VkPipelineDynamicStateCreateInfo.calloc(stack).sType$Default()
 				.pDynamicStates(stack.ints(VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR));
@@ -409,25 +395,9 @@ final class TerrainDraw {
 			LongBuffer out = stack.mallocLong(1);
 			int result = Pipelines.graphics(this.vk, info, out);
 			if (result != VK_SUCCESS) {
-				throw new PackError(pass.fragment(), "pass '" + pass.name() + "': vkCreateGraphicsPipelines failed (VkResult " + result + ")");
+				throw new PackError(program.fragment(), "pass '" + pass.name() + "': vkCreateGraphicsPipelines failed (VkResult " + result + ")");
 			}
 			return out.get(0);
-		}
-	}
-
-	/** The outputs of a pass that are colour attachments (all but the depth outputs). */
-	static List<String> colorOutputs(Pass pass) {
-		return pass.outputs().stream().filter(out -> !out.equals(PackDefinition.TRANSLUCENT_DEPTH) && !out.equals(PackDefinition.SHADOW_DEPTH)
-			&& !out.equals(PackDefinition.SHADOW_DEPTH_OPAQUE)).toList();
-	}
-
-	/** Writes all channels; {@code blend}: premultiplied "over" for colour and alpha, the translucent pass's rule (docs/FORMAT.md §4.8). */
-	static void blendState(VkPipelineColorBlendAttachmentState state, boolean blend) {
-		state.colorWriteMask(VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT);
-		state.blendEnable(blend);
-		if (blend) {
-			state.srcColorBlendFactor(VK_BLEND_FACTOR_ONE).dstColorBlendFactor(VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA).colorBlendOp(VK_BLEND_OP_ADD)
-				.srcAlphaBlendFactor(VK_BLEND_FACTOR_ONE).dstAlphaBlendFactor(VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA).alphaBlendOp(VK_BLEND_OP_ADD);
 		}
 	}
 
