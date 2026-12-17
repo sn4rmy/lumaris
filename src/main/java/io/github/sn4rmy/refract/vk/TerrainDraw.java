@@ -184,9 +184,9 @@ final class TerrainDraw {
 		return renderPass(this.vk, colorFormats, clear, depthFormat, this.mode != Mode.TRANSLUCENT, register);
 	}
 
-	/** Colour targets and a depth target, all loaded. */
-	static long loadRenderPass(VkDevice vk, List<Integer> colorFormats, int depthFormat, Consumer<Long> register) {
-		return renderPass(vk, colorFormats, new boolean[colorFormats.size()], depthFormat, false, register);
+	/** Colour targets that are loaded and a depth target that is loaded or cleared. */
+	static long loadRenderPass(VkDevice vk, List<Integer> colorFormats, int depthFormat, boolean clearDepth, Consumer<Long> register) {
+		return renderPass(vk, colorFormats, new boolean[colorFormats.size()], depthFormat, clearDepth, register);
 	}
 
 	private static long renderPass(VkDevice vk, List<Integer> colorFormats, boolean[] clear, int depthFormat, boolean clearDepth, Consumer<Long> register) {
@@ -238,7 +238,7 @@ final class TerrainDraw {
 		return this.shadow && this.layers[this.layers.length - 1] == ChunkSectionLayer.TRANSLUCENT;
 	}
 
-	/** True if the translucent layer blends into the colour targets and needs the depth-only second draw. */
+	/** True if the translucent layer blends into the colour targets: its depth comes from a second, depth-only draw. */
 	boolean translucentTints() {
 		return this.translucentDepthPipeline != 0L;
 	}

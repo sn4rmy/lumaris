@@ -167,10 +167,11 @@ public final class ShaderCompiler {
 
 		// Depth units per block along the light in a cascade's map (for a depth bias given in blocks).
 		float shadowCascadeDepthPerBlock(int cascade) {
-		    return 1.0 / (2.0 * frame.shadowCascadeSize[cascade] + REFRACT_TOWARDS_LIGHT);
+		    mat4 m = frame.shadowCascadeViewProjection[cascade];
+		    return length(vec3(m[0][2], m[1][2], m[2][2]));
 		}
 		#endif
-		""".replace("REFRACT_TOWARDS_LIGHT", Float.toString(io.github.sn4rmy.refract.shadow.ShadowFrustum.TOWARDS_LIGHT));
+		""";
 
 	/**
 	 * {@code <refract_game.glsl>}: the game's sky, particle, weather and cloud draws (docs/FORMAT.md §6.4). Vertex attributes a draw's

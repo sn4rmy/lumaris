@@ -25,7 +25,7 @@ public final class ShadowFrustum {
 	/**
 	 * Resolved shadow settings.
 	 *
-	 * @param ends where each cascade ends (view depth for the view fit, half side for the camera fit); the last one is {@code distance}
+	 * @param ends where each cascade ends (distance from the camera for the view fit, half side for the camera fit); the last one is {@code distance}
 	 */
 	public record Layout(int resolution, float distance, boolean viewFit, float[] ends) {
 		public int cascades() {
@@ -75,6 +75,13 @@ public final class ShadowFrustum {
 		double tanY = 1.0 / Math.abs(frame.projection.m11());
 		double spread = tanX * tanX + tanY * tanY;
 
+		// the view fit's cascades end at distances from the camera; up to that depth the whole width of the view is closer than that
+		double depthOfDistance = layout.viewFit() ? 1.0 / Math.sqrt(1.0 + spread) : 1.0;
+		// every cascade reaches as far towards the light as the last one: a mountain far away shades the ground at the camera too
+		int last = layout.cascades() - 1;
+		Slice lastSlice = slice(last > 0 ? layout.ends()[last - 1] * depthOfDistance : 0.0, layout.ends()[last] * depthOfDistance, spread);
+		double lastReach = layout.viewFit() ? lastSlice.radius + TOWARDS_LIGHT + lastSlice.along * forward.dot(light) : layout.ends()[last] + TOWARDS_LIGHT;
+
 		Vector3f[] rays = layout.viewFit() ? viewRays(frame) : null;
 		Matrix4f view = new Matrix4f();
 		Matrix4f projection = new Matrix4f();
@@ -86,19 +93,13 @@ public final class ShadowFrustum {
 				frame.shadowCascadeSplit[i] = 0.0F;
 				continue;
 			}
-			float end = layout.ends()[i];
+			float end = (float) (layout.ends()[i] * depthOfDistance);
 			Vector3f center = new Vector3f();
 			float radius;
 			if (layout.viewFit()) {
-				// the smallest sphere around this slice of the view: its corners at depth `start` and `end`; the radius depends only on the
-				// field of view, so the map's scale does not change while the camera turns
-				double along = (end + start) * (1.0 + spread) / 2.0;
-				if (along > end) {
-					along = end;
-				}
-				double r = Math.sqrt((end - along) * (end - along) + end * end * spread);
-				radius = (float) Math.ceil(r);
-				center.set(forward).mul((float) along);
+				Slice slice = slice(start, end, spread);
+				radius = (float) slice.radius;
+				center.set(forward).mul((float) slice.along);
 			} else {
 				radius = end;
 			}
@@ -110,19 +111,20 @@ public final class ShadowFrustum {
 			double snappedX = Math.floor(worldX / texel) * texel;
 			double snappedY = Math.floor(worldY / texel) * texel;
 			view.translation((float) (cameraLight.x - snappedX), (float) (cameraLight.y - snappedY), -centerLight.z).mul(rotationF);
-			projection.setOrtho(-radius, radius, -radius, radius, -(radius + TOWARDS_LIGHT), radius, true);
+			float reach = Math.max(radius + TOWARDS_LIGHT, (float) (lastReach - center.dot(light)));
+			projection.setOrtho(-radius, radius, -radius, radius, -reach, radius, true);
 			projection.mul(view, frame.shadowCascadeViewProjection[i]);
 			ShadowVolume volume = frame.shadowVolumes[i];
 			volume.set(frame.shadowCascadeViewProjection[i]);
 			if (rays != null) {
-				// the deepest point of the view inside the cascade's box, at most
-				float deepest = center.length() + radius * 1.75F;
+				// the deepest point of the view inside the cascade's box, at most; looking towards the light the box goes on for its reach
+				float deepest = center.length() + radius * 1.75F + Math.max(0.0F, forward.dot(light)) * (reach - radius);
 				volume.limitToView(rays, forward, light, deepest, Math.max(CULL_MARGIN_BLOCKS, (float) texel * CULL_MARGIN_TEXELS));
 			}
 			frame.shadowCascadeView[i].set(view);
 			frame.shadowCascadeProjection[i].set(projection);
 			frame.shadowCascadeSize[i] = radius;
-			frame.shadowCascadeSplit[i] = end;
+			frame.shadowCascadeSplit[i] = layout.ends()[i];
 			if (i == 0) {
 				frame.shadowView.set(view);
 				frame.shadowProjection.set(projection);
@@ -132,6 +134,18 @@ public final class ShadowFrustum {
 		frame.shadowCascadeCount = layout.cascades();
 		frame.shadowResolution = layout.resolution();
 		frame.shadowDistance = layout.distance();
+	}
+
+	/** The smallest sphere around a slice of the view: its centre's depth along the view and its radius. */
+	private record Slice(double along, double radius) {}
+
+	/**
+	 * The slice between two depths; the sphere goes through its corners. It depends only on the field of view, so the map's scale does not
+	 * change while the camera turns. {@code spread}: squared extent of the view's corners per block of depth.
+	 */
+	private static Slice slice(double start, double end, double spread) {
+		double along = Math.min(end, (end + start) * (1.0 + spread) / 2.0);
+		return new Slice(along, Math.ceil(Math.sqrt((end - along) * (end - along) + end * end * spread)));
 	}
 
 	/** Directions of the view's corners in camera-relative space, in order around the view. */

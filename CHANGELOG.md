@@ -48,15 +48,27 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - Frame uniform `fogEnd`: the distances at which the game fades the sky into the fog and clouds out, so packs can fade far clouds like the game.
 - Cascaded shadow maps: `cascades` (1–4), `cascade_fit` (`view` around what the camera sees, or `camera` squares), `cascade_distances` and `cascade_split` on the shadow pass, all of them bindable to options. `shadow_depth` is then a 2D array with a layer per cascade; per-cascade matrices, sizes and ends in the frame uniforms; `shadowCascade` in the terrain and entity uniforms.
 - `<refract_shadow.glsl>`: picking the cascade for a position, fading between cascades, texel size and depth scale per cascade.
-- Coloured and translucent shadows: resources with `"size": "shadow"` as colour outputs of the shadow pass (cleared to white, layered with cascades), a `translucent` program for the translucent layer (`"blend": "replace"` or `"multiply"`), and the built-in `shadow_depth_opaque` (depth before the translucent layer).
+- Coloured and translucent shadows: resources with `"size": "shadow"` as colour outputs of the shadow pass (cleared to white, layered with cascades), a `translucent` program for the translucent layer with blending, and the built-in `shadow_depth_translucent` (depth of the translucent layer alone; `shadow_depth` holds only what blocks the light).
 - Fullscreen and compute passes whose results a world pass reads run in the world slot too (shadowcomp-style processing of the shadow targets); compute passes over layered resources dispatch one z slice per cascade.
 - The player casts a shadow in first person, and so do entities and block entities outside the camera's view (with an `entities` program in the shadow pass; `entity_distance` limits it).
 - Option profiles: `profiles` in pack.json are presets of option values with a button on the options screen.
+- Optional GPU features (`requires`, `REFRACT_FEATURE_...` macros, `feature.<name>` in conditions): stores in vertex and fragment shaders, independent blending and others, as far as the GPU has them.
+- More resource formats: 8-bit, 16-bit UNORM, `rgb10a2` and integer ones. Compute passes write any format the GPU can store; a format the GPU cannot use is replaced by a wider one.
+- Resources with a fixed size or three dimensions, clear values, mipmaps; `wrap` on inputs.
+- Textures from the pack's files: PNG and raw texels, 2D and 3D.
+- Options as preprocessor macros (`"preprocessor": true`).
+- Storage images and storage buffers for any pass (`storage`), `invocations` for compute passes.
+- Several passes can write one resource; they run in the listed order.
+- Each program can choose which outputs it writes (`writes`) and how it blends (`blend`), also per output.
+- `enabled` and `bypass`: passes and programs switched by options, dimension and GPU features. `dimensions`: named groups of dimensions, so the Nether and the End can have passes and shader code of their own.
+- `biome_groups` with smoothed weights at the camera, `sun_tilt`, and much more frame data: world time, dimension, fluid, light and climate at the camera, effects, held light, lightning, end flashes.
 - Benchmark for development: `./gradlew bench` and `benchFull`, with a baseline and reference pictures to compare with (`bench/README.md`). Not part of the jar.
 
 ### Changed
 - F6, option changes and profiles reload a pack much faster: shaders whose text and includes did not change are not compiled again, pipelines come from a cache kept for the session, and chunks are rebuilt only if the pack's block groups or vertex format changed.
 - Refract refuses to start next to Iris: both change Sodium's chunk vertex format, so together a pack's terrain would read the wrong vertex layout.
+- With cascades, shadows near the camera are about as sharp at the sides of the screen as in the middle: cascades end at distances from the camera. Every cascade reaches as far towards the light as the last one, so far mountains shade the ground nearby in the morning and evening.
+- With Sodium, chunks behind the game's fog are drawn for packs (`fog_culling` turns that off).
 - Cascades with `cascade_fit: "view"` draw only casters that can shadow something in view: with Sodium up to 65% fewer chunk sections and about 20% more FPS in the example pack.
 - `block_groups` is limited to 65535 groups.
 - Format version 0: passes no longer run in listed order; a resource can have only one writer per frame. The `_pad0` uniform became `historyValid`.
@@ -64,6 +76,9 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - The game's "improved transparency" is off while a pack with a terrain pass is active.
 
 ### Fixed
+- Casters at a low sun went missing from the shadow map when looking towards the sun through a spyglass.
+- With Sodium, `sky_color` and the pack's sky were missing under water.
+- Temporal effects carried over the old picture after a teleport or a change of world; `time` lost precision after hours of play.
 - With Sodium the pack list could not be opened from the game, only by editing `config/refract.json`: Sodium replaces the video settings screen. Refract now has a page in Sodium's settings.
 - After the game crashed while a pack was loading or drawing a world (a GPU hang, a driver crash), the pack stayed selected and could crash the game again on the next world. It is turned off on the next start, with a message saying why.
 - An error late in loading a pack left it half active after the "pack disabled" message.

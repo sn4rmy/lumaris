@@ -32,5 +32,10 @@
 	},
 	"breaks": {
 		"iris": "*"
+	},
+	"custom": {
+		"sodium:options": {
+			"mixin.features.render.world.sky": false
+		}
 	}
 }

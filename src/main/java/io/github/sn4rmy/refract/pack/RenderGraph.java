@@ -58,7 +58,7 @@ public final class RenderGraph {
 		for (Pass pass : passes) {
 			for (Input input : pass.reads()) {
 				String base = input.baseName();
-				if ((base.equals(PackDefinition.SHADOW_DEPTH) || base.equals(PackDefinition.SHADOW_DEPTH_OPAQUE)) && !writers.containsKey(base)
+				if ((base.equals(PackDefinition.SHADOW_DEPTH) || base.equals(PackDefinition.SHADOW_DEPTH_TRANSLUCENT)) && !writers.containsKey(base)
 					&& !fileResources.contains(base)) {
 					throw new PackError(PackParser.PACK_JSON, pass.line(), "pass '" + pass.name() + "' reads " + base + ", but no shadow pass lists it in its outputs");
 				}

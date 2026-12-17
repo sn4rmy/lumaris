@@ -90,7 +90,7 @@ public final class PackParser {
 		Json.Value root = Json.parse(PACK_JSON, source.read(PACK_JSON));
 		Json.Obj obj = object(root, "pack.json root");
 		allowFields(obj, "format_version", "name", "description", "options", "profiles", "resources", "passes", "final", "jitter", "block_groups", "entity_groups", "hide",
-			"requires", "dimensions", "biome_groups", "sun_tilt");
+			"requires", "dimensions", "biome_groups", "sun_tilt", "fog_culling");
 
 		Json.Value versionValue = required(obj, "format_version");
 		int version = integer(versionValue, "format_version");
@@ -168,7 +168,9 @@ public final class PackParser {
 		RenderGraph.Result graph = RenderGraph.build(passes, finalResource, ready);
 		return new PackDefinition(source.id(), name, description, List.copyOf(options), List.copyOf(profiles), List.copyOf(resources), List.copyOf(passes),
 			graph.schedule(), graph.unused(), finalResource, jitter, List.copyOf(blockGroups), List.copyOf(entityGroups), Set.copyOf(hide), graph.worldSlot(),
-			requires, List.copyOf(buffers), List.copyOf(biomeGroups), sunTilt, List.copyOf(dimensions), dimension, List.copyOf(disabled), Set.copyOf(unwritten));
+			requires, List.copyOf(buffers),
+			obj.fields().containsKey("fog_culling") && bool(obj.fields().get("fog_culling"), "fog_culling"), List.copyOf(biomeGroups), sunTilt,
+			List.copyOf(dimensions), dimension, List.copyOf(disabled), Set.copyOf(unwritten));
 	}
 
 	/**
@@ -606,7 +608,7 @@ public final class PackParser {
 			Json.Value nameValue = required(o, "name");
 			String name = string(nameValue, "name");
 			checkName(nameValue, name, "resource name");
-			if (PackDefinition.isGameResource(name) || name.equals(PackDefinition.SHADOW_DEPTH) || name.equals(PackDefinition.SHADOW_DEPTH_OPAQUE)
+			if (PackDefinition.isGameResource(name) || name.equals(PackDefinition.SHADOW_DEPTH) || name.equals(PackDefinition.SHADOW_DEPTH_TRANSLUCENT)
 				|| name.equals(PackDefinition.TRANSLUCENT_DEPTH)) {
 				throw err(nameValue, "'" + name + "' is a built-in resource and cannot be declared");
 			}
@@ -906,7 +908,7 @@ public final class PackParser {
 				for (Json.Value in : array(o.fields().get("inputs"), "inputs").items()) {
 					Input input = parseInput(in);
 					String base = input.baseName();
-					boolean shadowDepth = base.equals(PackDefinition.SHADOW_DEPTH) || base.equals(PackDefinition.SHADOW_DEPTH_OPAQUE);
+					boolean shadowDepth = base.equals(PackDefinition.SHADOW_DEPTH) || base.equals(PackDefinition.SHADOW_DEPTH_TRANSLUCENT);
 					boolean builtIn = PackDefinition.isGameResource(base) || shadowDepth || base.equals(PackDefinition.TRANSLUCENT_DEPTH);
 					if (input.isPrevious()) {
 						Resource r = resourceNames.contains(base) ? find(resources, base) : null;
@@ -932,7 +934,7 @@ public final class PackParser {
 						input = input.asNearest();
 					}
 					if (input.compare() && !shadowDepth) {
-						throw err(in, "pass '" + name + "': \"compare\" is only allowed for shadow_depth and shadow_depth_opaque");
+						throw err(in, "pass '" + name + "': \"compare\" is only allowed for shadow_depth and shadow_depth_translucent");
 					}
 					if (shadowDepth && !input.compare()) {
 						// depth is read as is: filtering depth values makes no sense
@@ -961,12 +963,12 @@ public final class PackParser {
 					if (type != PassType.TRANSLUCENT) {
 						throw err(out, "pass '" + name + "': only the translucent pass writes translucent_depth");
 					}
-				} else if (outName.equals(PackDefinition.SHADOW_DEPTH) || outName.equals(PackDefinition.SHADOW_DEPTH_OPAQUE)) {
+				} else if (outName.equals(PackDefinition.SHADOW_DEPTH) || outName.equals(PackDefinition.SHADOW_DEPTH_TRANSLUCENT)) {
 					if (type != PassType.SHADOW) {
 						throw err(out, "pass '" + name + "': only a shadow pass writes " + outName);
 					}
 				} else if (type == PassType.SHADOW && !(resourceNames.contains(outName) && find(resources, outName).shadowSize())) {
-					throw err(out, "pass '" + name + "': a shadow pass writes shadow_depth, shadow_depth_opaque and resources with \"size\": \"shadow\", not '"
+					throw err(out, "pass '" + name + "': a shadow pass writes shadow_depth, shadow_depth_translucent and resources with \"size\": \"shadow\", not '"
 						+ outName + "'");
 				} else if (resourceNames.contains(outName) && find(resources, outName).shadowSize() && type != PassType.SHADOW && type != PassType.COMPUTE
 					&& type != PassType.FULLSCREEN) {
@@ -1009,8 +1011,8 @@ public final class PackParser {
 			if (type == PassType.SHADOW && !outputs.contains(PackDefinition.SHADOW_DEPTH)) {
 				throw err(outputsValue, "pass '" + name + "': a shadow pass writes shadow_depth");
 			}
-			if (type == PassType.SHADOW && outputs.contains(PackDefinition.SHADOW_DEPTH_OPAQUE) && shadow.translucent() == null) {
-				throw err(outputsValue, "pass '" + name + "': shadow_depth_opaque needs a 'translucent' program (without one it equals shadow_depth)");
+			if (type == PassType.SHADOW && outputs.contains(PackDefinition.SHADOW_DEPTH_TRANSLUCENT) && !o.fields().containsKey("translucent")) {
+				throw err(outputsValue, "pass '" + name + "': shadow_depth_translucent needs a 'translucent' program");
 			}
 			if (type == PassType.TRANSLUCENT && outputs.equals(List.of(PackDefinition.TRANSLUCENT_DEPTH))) {
 				throw err(outputsValue, "pass '" + name + "': needs at least one output resource besides translucent_depth");
@@ -1257,7 +1259,7 @@ public final class PackParser {
 		if (outputs instanceof Json.Arr list) {
 			for (Json.Value out : list.items()) {
 				if (out instanceof Json.Str s && !s.value().equals(PackDefinition.TRANSLUCENT_DEPTH) && !s.value().equals(PackDefinition.SHADOW_DEPTH)
-					&& !s.value().equals(PackDefinition.SHADOW_DEPTH_OPAQUE)) {
+					&& !s.value().equals(PackDefinition.SHADOW_DEPTH_TRANSLUCENT)) {
 					names.add(s.value());
 				}
 			}

@@ -279,6 +279,12 @@ public final class RefractRenderer {
 		return active == null ? null : active.pack().id();
 	}
 
+	/** Chunks behind the game's fog may be left out: without a pack that draws the terrain, or if it says so (fog_culling). */
+	public static boolean fogHidesTerrain() {
+		PackRuntime active = runtime;
+		return active == null || !active.worldMode() || active.pack().fogCulling();
+	}
+
 	/** The loaded pack's sun_tilt in radians, 0 without one. */
 	public static float sunTilt() {
 		PackRuntime active = runtime;

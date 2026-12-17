@@ -15,6 +15,7 @@ import org.jspecify.annotations.Nullable;
  * @param jitter jitter mode: {@code null} for off, {@code ""} for always, otherwise the id of the bool option that enables it
  * @param requires optional GPU features the pack cannot run without (docs/FORMAT.md §6.5)
  * @param buffers storage buffers, declared among the resources
+ * @param fogCulling chunks hidden by the game's fog may be left out (a chunk renderer such as Sodium does that)
  * @param sunTilt degrees by which the path of sun and moon is tilted, null for none
  * @param dimensions named groups of dimensions (docs/FORMAT.md §2); every other dimension is {@code default}
  * @param dimension name of the group the pack was parsed for
@@ -39,6 +40,7 @@ public record PackDefinition(
 	Set<String> worldSlot,
 	List<String> requires,
 	List<Buffer> buffers,
+	boolean fogCulling,
 	List<BiomeGroup> biomeGroups,
 	@Nullable Setting sunTilt,
 	List<DimensionGroup> dimensions,
@@ -56,8 +58,8 @@ public record PackDefinition(
 	public static final String SCENE_DEPTH = "scene_depth";
 	/** Depth written by the shadow pass (§4.5). Not a declared resource: it exists when the pack has a shadow pass. */
 	public static final String SHADOW_DEPTH = "shadow_depth";
-	/** shadow_depth after the opaque geometry, before the shadow pass's translucent program (§4.4): exists when the shadow pass lists it. */
-	public static final String SHADOW_DEPTH_OPAQUE = "shadow_depth_opaque";
+	/** Depth of the translucent layer alone, for the shadow pass's translucent program (§4.4): exists when the shadow pass lists it. */
+	public static final String SHADOW_DEPTH_TRANSLUCENT = "shadow_depth_translucent";
 	/**
 	 * Depth with the translucent geometry: a copy of scene_depth that the translucent pass's draws write into (§4.8). Not a declared
 	 * resource: it exists when the pack has a translucent pass, which lists it as an output to make it readable.
@@ -349,7 +351,7 @@ public record PackDefinition(
 
 		/** The outputs that are colour attachments (all but the depth outputs). */
 		public List<String> colorOutputs() {
-			return this.outputs.stream().filter(out -> !out.equals(TRANSLUCENT_DEPTH) && !out.equals(SHADOW_DEPTH) && !out.equals(SHADOW_DEPTH_OPAQUE)).toList();
+			return this.outputs.stream().filter(out -> !out.equals(TRANSLUCENT_DEPTH) && !out.equals(SHADOW_DEPTH) && !out.equals(SHADOW_DEPTH_TRANSLUCENT)).toList();
 		}
 
 		/** Every program of a pass that draws (none for compute passes). */
@@ -499,9 +501,9 @@ public record PackDefinition(
 		return this.worldSlot.contains(pass.name());
 	}
 
-	/** True for shadow_depth, shadow_depth_opaque and resources with {@code "size": "shadow"}. */
+	/** True for shadow_depth, shadow_depth_translucent and resources with {@code "size": "shadow"}. */
 	public boolean shadowSized(String name) {
-		if (name.equals(SHADOW_DEPTH) || name.equals(SHADOW_DEPTH_OPAQUE)) {
+		if (name.equals(SHADOW_DEPTH) || name.equals(SHADOW_DEPTH_TRANSLUCENT)) {
 			return true;
 		}
 		Resource r = resource(name);
