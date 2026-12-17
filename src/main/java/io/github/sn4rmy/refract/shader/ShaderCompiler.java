@@ -136,6 +136,9 @@ public final class ShaderCompiler {
 		    vec4  biomeWeights[4];
 		    int   dimensionFlags;
 		    int   cameraView;
+		#ifdef REFRACT_ENTITY_MOTION
+		    vec4  entityMotion[512];
+		#endif
 		} frame;
 
 		const int FLUID_NONE = 0;
@@ -338,6 +341,9 @@ public final class ShaderCompiler {
 	public static final String ENTITY_HEADER = """
 		#ifndef REFRACT_ENTITY_GLSL
 		#define REFRACT_ENTITY_GLSL
+		#ifdef REFRACT_ENTITY_MOTION
+		#include <refract.glsl>
+		#endif
 		// 0.0 for solid models, the game's cutout threshold otherwise
 		layout(constant_id = 1000) const float entityAlphaCutout = 0.0;
 
@@ -384,6 +390,9 @@ public final class ShaderCompiler {
 		    v.light = clamp(vec2(refract_UV2) / 240.0, 0.0, 1.0);
 		    v.overlay = refract_UV1 & 15;
 		    v.entityId = (refract_UV1.x >> 4) | ((refract_UV1.y >> 4) << 11);
+		#ifdef REFRACT_ENTITY_MOTION
+		    if ((v.entityId & 65536) != 0) v.entityId = int(frame.entityMotion[v.entityId & 511].w);
+		#endif
 		    return v;
 		}
 		#endif
@@ -587,7 +596,11 @@ public final class ShaderCompiler {
 	public ShaderCompiler(PackSource source, PackDefinition pack, String terrainHeader, Collection<String> features, List<Object> optionValues) {
 		this.source = source;
 		this.optionPreamble = buildFeaturePreamble(features) + buildOptionPreamble(pack.options(), optionValues) + buildBlockGroupPreamble(pack.blockGroups())
-			+ buildEntityGroupPreamble(pack.entityGroups()) + buildBiomeGroupPreamble(pack.biomeGroups()) + buildDimensionPreamble(pack);
+			+ buildEntityGroupPreamble(pack.entityGroups()) + buildBiomeGroupPreamble(pack.biomeGroups()) + buildDimensionPreamble(pack)
+			+ (pack.reads(PackDefinition.MOTION) && pack.drawsEntities() ? "#define REFRACT_ENTITY_MOTION 1\n" : "");
+		if (pack.reads(PackDefinition.MOTION)) {
+			MotionShaders.install(this);
+		}
 		this.terrainHeader = terrainHeader;
 		synchronized (CACHE) {
 			int load = ++loads;

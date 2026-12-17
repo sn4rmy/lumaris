@@ -73,6 +73,8 @@ public record PackDefinition(
 	/** Game elements a pack can turn off with {@code hide}. */
 	public static final Set<String> HIDEABLE = Set.of("entity_shadows", "clouds", "weather", "vignette", "water_overlay");
 
+	public static final String MOTION = "motion_vectors";
+	public static final String MOTION_PASS = "<refract:motion>";
 	public static final String SCENE_COLOR = "scene_color";
 	public static final String SCENE_DEPTH = "scene_depth";
 	/** Depth written by the shadow pass (§4.5). Not a declared resource: it exists when the pack has a shadow pass. */
@@ -97,7 +99,7 @@ public record PackDefinition(
 
 	/** Built-in resources that are complete only after the game has drawn the frame: passes of the world slot cannot read them. */
 	public static boolean isFrameResource(String name) {
-		return name.equals(SCENE_COLOR) || name.equals(SCENE_DEPTH) || name.equals(HAND_DEPTH);
+		return name.equals(SCENE_COLOR) || name.equals(SCENE_DEPTH) || name.equals(HAND_DEPTH) || name.equals(MOTION);
 	}
 
 	public enum OptionType { BOOL, INT, FLOAT, ENUM }

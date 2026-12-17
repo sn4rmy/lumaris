@@ -34,6 +34,7 @@ final class EntityDraw {
 	enum Mode {
 		/** Opaque models into the gbuffer, writing depth. */
 		GBUFFER,
+		MOTION,
 		SHADOW,
 		/** Translucent models, blended, writing translucent_depth. */
 		TRANSLUCENT,
@@ -171,8 +172,8 @@ final class EntityDraw {
 				.frontFace(VK_FRONT_FACE_CLOCKWISE)
 				.cullMode(this.shadow || !kind.cull ? VK_CULL_MODE_NONE : VK_CULL_MODE_BACK_BIT);
 			VkPipelineDepthStencilStateCreateInfo depth = VkPipelineDepthStencilStateCreateInfo.calloc(stack).sType$Default()
-				.depthTestEnable(true)
-				.depthWriteEnable(this.mode != Mode.TRANSLUCENT_HAND)
+				.depthTestEnable(this.mode != Mode.MOTION)
+				.depthWriteEnable(this.mode != Mode.TRANSLUCENT_HAND && this.mode != Mode.MOTION)
 				.depthCompareOp(this.shadow ? VK_COMPARE_OP_LESS_OR_EQUAL : VK_COMPARE_OP_GREATER_OR_EQUAL);
 			VkPipelineMultisampleStateCreateInfo multisample = VkPipelineMultisampleStateCreateInfo.calloc(stack).sType$Default()
 				.rasterizationSamples(VK_SAMPLE_COUNT_1_BIT);

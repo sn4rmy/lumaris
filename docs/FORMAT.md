@@ -240,6 +240,18 @@ The list includes live pass outputs and inputs, history, file textures, buffers 
 Slice selects a percentage along Z or through the shadow cascades. A buffer is a square grid of four bytes per word (RGBA, least significant first).
 World voxels show an XZ slice at the selected height with block light, sky light, emission and flags in RGBA. Non-finite colours are magenta.
 
+### 3.7 Motion vectors (v1 draft)
+
+List `motion_vectors` in a post pass's `inputs`. Refract adds a full-resolution RG16F pass only when read.
+The two components are previous minus current unjittered UV (bottom left origin), clamped to ±2.
+For history sampled with jitter, use `uv + velocity + (frame.jitter.zw - frame.jitter.xy) * frame.screenSize.zw`.
+The sky follows camera rotation. First frame, reset, points behind the previous camera and pixels covered by hand depth return zero.
+
+When the terrain pass takes entities, Refract also tracks rigid translation of up to 512 moving models per frame, using the last rendered
+position. The correction covers opaque and cutout models with overlay coordinates, depth matched against scene_depth. Newly visible entities,
+moves of 16 blocks or more, excess models and models without overlay use camera motion. Limb animation, rotation, shader displacement,
+translucent surfaces and models drawn by the game have no separate motion. Keep using `entityVertex().entityId` for group ids.
+
 ## 4. Passes
 
 A pass reads its `inputs` and writes its `outputs`. The order is computed from them (§4.1), so passes may be listed in any order.

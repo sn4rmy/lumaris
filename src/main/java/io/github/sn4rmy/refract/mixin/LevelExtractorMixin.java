@@ -2,6 +2,7 @@ package io.github.sn4rmy.refract.mixin;
 
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import io.github.sn4rmy.refract.entity.EntityMotion;
 import io.github.sn4rmy.refract.shadow.ShadowEntities;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.client.renderer.extract.LevelExtractor;
@@ -25,6 +26,8 @@ abstract class LevelExtractorMixin {
 	)
 	private EntityRenderState refract$markExtracted(LevelExtractor extractor, Entity entity, float partialTicks, Operation<EntityRenderState> original) {
 		ShadowEntities.markExtracted(entity);
-		return original.call(extractor, entity, partialTicks);
+		EntityRenderState state = original.call(extractor, entity, partialTicks);
+		EntityMotion.extracted(state, entity);
+		return state;
 	}
 }

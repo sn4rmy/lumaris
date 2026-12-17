@@ -181,6 +181,14 @@ public final class PackParser {
 			ready.add(PackDefinition.WORLD_VOXELS);
 		}
 		ready.addAll(unwritten);
+		if (passes.stream().anyMatch(p -> p.inputs().stream().anyMatch(i -> i.resource().equals(PackDefinition.MOTION)))) {
+			resources.add(new Resource(PackDefinition.MOTION, TextureFormat.RG16F, 1, null, false, null, false, false, null, 1));
+			PackDefinition.Program motion = new PackDefinition.Program(null, null, null, null, PackDefinition.MOTION_PASS, null, Map.of());
+			passes.add(0, new Pass(PackDefinition.MOTION_PASS, PassType.FULLSCREEN, motion, null,
+				List.of(new Input(PackDefinition.SCENE_DEPTH, true, false, PackDefinition.Wrap.CLAMP),
+					new Input(PackDefinition.HAND_DEPTH, true, false, PackDefinition.Wrap.CLAMP)),
+				List.of(PackDefinition.MOTION), List.of(), null, null, null, null, Map.of(), 1));
+		}
 		RenderGraph.Result graph = RenderGraph.build(passes, finalResource, ready);
 		return new PackDefinition(source.id(), name, description, List.copyOf(options), List.copyOf(profiles), List.copyOf(resources), List.copyOf(passes),
 			graph.schedule(), graph.unused(), finalResource, jitter, List.copyOf(blockGroups), List.copyOf(entityGroups), Set.copyOf(hide), graph.worldSlot(),
@@ -643,7 +651,7 @@ public final class PackParser {
 			Json.Value nameValue = required(o, "name");
 			String name = string(nameValue, "name");
 			checkName(nameValue, name, "resource name");
-			if (PackDefinition.isGameResource(name) || name.equals(PackDefinition.WORLD_VOXELS) || name.equals(PackDefinition.SHADOW_DEPTH) || name.equals(PackDefinition.SHADOW_DEPTH_TRANSLUCENT)
+			if (PackDefinition.isGameResource(name) || name.equals(PackDefinition.WORLD_VOXELS) || name.equals(PackDefinition.MOTION) || name.equals(PackDefinition.SHADOW_DEPTH) || name.equals(PackDefinition.SHADOW_DEPTH_TRANSLUCENT)
 				|| name.equals(PackDefinition.TRANSLUCENT_DEPTH)) {
 				throw err(nameValue, "'" + name + "' is a built-in resource and cannot be declared");
 			}
@@ -947,7 +955,7 @@ public final class PackParser {
 					Input input = parseInput(in);
 					String base = input.baseName();
 					boolean shadowDepth = base.equals(PackDefinition.SHADOW_DEPTH) || base.equals(PackDefinition.SHADOW_DEPTH_TRANSLUCENT);
-					boolean builtIn = PackDefinition.isGameResource(base) || shadowDepth || base.equals(PackDefinition.TRANSLUCENT_DEPTH);
+					boolean builtIn = PackDefinition.isGameResource(base) || base.equals(PackDefinition.MOTION) || shadowDepth || base.equals(PackDefinition.TRANSLUCENT_DEPTH);
 					if (input.isPrevious()) {
 						Resource r = resourceNames.contains(base) ? find(resources, base) : null;
 						if (r == null) {

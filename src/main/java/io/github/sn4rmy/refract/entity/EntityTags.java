@@ -84,6 +84,11 @@ public final class EntityTags {
 		current = ENTITY_IDS.computeIfAbsent(type, EntityTags::idOf);
 	}
 
+	public static void beginEntity(net.minecraft.client.renderer.entity.state.EntityRenderState state) {
+		beginEntity(state.entityType);
+		current = EntityMotion.track(state, current);
+	}
+
 	public static void beginBlockEntity(BlockEntityType<?> type) {
 		current = BLOCK_ENTITY_IDS.computeIfAbsent(type, EntityTags::idOf);
 	}

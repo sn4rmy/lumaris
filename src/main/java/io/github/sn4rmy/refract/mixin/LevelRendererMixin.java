@@ -90,7 +90,7 @@ abstract class LevelRendererMixin {
 			original.call(dispatcher, state, camera, x, y, z, poseStack, collector);
 			return;
 		}
-		EntityTags.beginEntity(state.entityType);
+		EntityTags.beginEntity(state);
 		try {
 			original.call(dispatcher, state, camera, x, y, z, poseStack, collector);
 		} finally {

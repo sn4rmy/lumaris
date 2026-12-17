@@ -9,6 +9,7 @@ import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder;
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
+import io.github.sn4rmy.refract.entity.EntityMotion;
 import io.github.sn4rmy.refract.entity.EntityCapture;
 import io.github.sn4rmy.refract.entity.EntityPipelines.Takes;
 import io.github.sn4rmy.refract.entity.EntityTags;
@@ -411,6 +412,7 @@ public final class RefractRenderer {
 			installMeshData(pack.hasTerrain() || loaded.voxels() != null ? pack.blockGroups() : List.of(), pack.hasTerrain() || pack.scheduled(PackDefinition.PassType.SHADOW) != null,
 				!pack.hasTerrain() || pack.directionalShade());
 			PackDefinition.Pass translucent = pack.translucentPass();
+			EntityMotion.install(pack.drawsEntities() && pack.reads(PackDefinition.MOTION));
 			EntityTags.install(pack.entityGroups(), new Takes(pack.drawsEntities(), false, translucent != null && translucent.entities() != null),
 				pack.handProgram() != null || (translucent != null && translucent.hand() != null));
 			Set<GameCategory> gameCategories = EnumSet.noneOf(GameCategory.class);
@@ -488,6 +490,7 @@ public final class RefractRenderer {
 	/** Takes back what a pack changes in the game outside its runtime. */
 	private static void uninstall() {
 		installMeshData(List.of(), false, true);
+		EntityMotion.install(false);
 		EntityTags.install(List.of(), Takes.NONE, false);
 		GameCapture.install(Set.of());
 	}
@@ -685,6 +688,7 @@ public final class RefractRenderer {
 			translucentTerrainTaken = false;
 			TerrainCapture.endFrame();
 			EntityCapture.endFrame();
+			EntityMotion.endFrame();
 			ShadowEntities.endFrame();
 			GameCapture.endFrame();
 			TerrainCapture.runDeferredUpload();

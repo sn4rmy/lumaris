@@ -21,6 +21,8 @@ import io.github.sn4rmy.refract.pack.PackDefinition.Resource;
 import io.github.sn4rmy.refract.pack.PackError;
 import io.github.sn4rmy.refract.pack.PackParser;
 import io.github.sn4rmy.refract.pack.TextureFormat;
+import io.github.sn4rmy.refract.shader.MotionShaders;
+import io.github.sn4rmy.refract.entity.EntityMotion;
 import io.github.sn4rmy.refract.shader.ShaderCompiler;
 import io.github.sn4rmy.refract.shader.ShaderInterface;
 import io.github.sn4rmy.refract.shader.SpirvInfo;
@@ -89,6 +91,7 @@ public final class PackRuntime {
 	private @Nullable TerrainDraw shadow;
 	/** Entity programs of the terrain and shadow passes. */
 	private @Nullable EntityDraw entities;
+	private @Nullable EntityDraw motionEntities;
 	private @Nullable EntityDraw shadowEntities;
 	/** Hand program of the terrain pass, drawn in the hand slot. */
 	private @Nullable HandDraw hand;
@@ -215,7 +218,7 @@ public final class PackRuntime {
 		this.vk = device.vkDevice();
 		this.pack = pack;
 		this.specData = MemoryUtil.memCalloc(Math.max(4, optionValues.size() * 4));
-		this.frameBytes = MemoryUtil.memCalloc(FrameData.SIZE);
+		this.frameBytes = MemoryUtil.memCalloc(FrameData.SIZE + (pack.reads(PackDefinition.MOTION) && pack.drawsEntities() ? EntityMotion.BYTES : 0));
 		this.staticDestroyers.add(() -> {
 			MemoryUtil.memFree(this.specData);
 			MemoryUtil.memFree(this.frameBytes);
@@ -445,6 +448,12 @@ public final class PackRuntime {
 					objects.pipelineLayout = createPipelineLayout(objects, this.frameSetLayout, objects.inputSetLayout);
 					objects.renderPass = createRenderPass(pass, sceneFormat, false);
 					createFullscreenPipeline(objects, compiler);
+					if (pass.name().equals(PackDefinition.MOTION_PASS) && pack.drawsEntities()) {
+						this.motionEntities = new EntityDraw(device, this.staticDestroyers, EntityDraw.Mode.MOTION, this.frameSetLayout, objects.inputSetLayout, 0L);
+						var program = new PackDefinition.Program(MotionShaders.ENTITY_VERTEX, null, null, null, MotionShaders.ENTITY_FRAGMENT, null, Map.of());
+						this.motionEntities.createPipelines(pass, program, compiler, passInterface(pass), objects.renderPass, this.specData, pack.options().size(),
+							pipeline -> this.staticDestroyers.add(() -> vkDestroyPipeline(this.vk, pipeline, null)));
+					}
 				}
 				compiler.storageFormats(Map.of());
 			}
@@ -790,7 +799,7 @@ public final class PackRuntime {
 	private long createUniformBuffer() {
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			VkBufferCreateInfo info = VkBufferCreateInfo.calloc(stack).sType$Default()
-				.size(FrameData.SIZE)
+				.size(this.frameBytes.capacity())
 				.usage(VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT)
 				.sharingMode(VK_SHARING_MODE_EXCLUSIVE);
 			VmaAllocationCreateInfo alloc = VmaAllocationCreateInfo.calloc(stack).usage(VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE);
@@ -868,7 +877,7 @@ public final class PackRuntime {
 		ShaderInterface out = new ShaderInterface(pass.name(), VkBridge.subgroupOperations(this.vk, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT
 			| VK_SHADER_STAGE_COMPUTE_BIT), this.limits.varyingLocations(), this.limits.stages(),
 			GpuFeatures.capabilities(this.features), this.features.stream().map(GpuFeatures.Feature::id).collect(java.util.stream.Collectors.toSet()))
-			.uniforms(0, 0, "the frame uniforms", FrameData.SIZE)
+			.uniforms(0, 0, "the frame uniforms", this.frameBytes.capacity())
 			.outputs(pass.colorOutputs(), pass.colorOutputs().stream().map(this::numbers).toList());
 		for (int i = 0; i < pass.inputs().size(); i++) {
 			Input input = pass.inputs().get(i);
@@ -1248,7 +1257,7 @@ public final class PackRuntime {
 		VkBridge.check(vkResetDescriptorPool(this.vk, this.descriptorPool, 0), "vkResetDescriptorPool");
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			this.frameSet = allocateSet(stack, this.frameSetLayout);
-			VkDescriptorBufferInfo.Buffer bufferInfo = VkDescriptorBufferInfo.calloc(1, stack).buffer(this.uniformBuffer).offset(0).range(FrameData.SIZE);
+			VkDescriptorBufferInfo.Buffer bufferInfo = VkDescriptorBufferInfo.calloc(1, stack).buffer(this.uniformBuffer).offset(0).range(this.frameBytes.capacity());
 			VkWriteDescriptorSet.Buffer write = VkWriteDescriptorSet.calloc(1, stack);
 			write.get(0).sType$Default().dstSet(this.frameSet).dstBinding(0).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(1).pBufferInfo(bufferInfo);
 			vkUpdateDescriptorSets(this.vk, write, null);
@@ -1480,6 +1489,9 @@ public final class PackRuntime {
 			frame.height = this.screenHeight;
 			updateShadowFrustum(frame);
 			frame.write(this.frameBytes);
+			if (this.motionEntities != null) {
+				EntityMotion.write(this.frameBytes, FrameData.SIZE);
+			}
 			vkCmdUpdateBuffer(cmd, this.uniformBuffer, 0, this.frameBytes);
 			if (this.terrain != null) {
 				this.terrain.updateUniforms(cmd, frame.drawProjection, frame.view, frame);
@@ -1869,6 +1881,10 @@ public final class PackRuntime {
 			vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p.pipeline);
 			bindStorage(cmd, stack, p, parity, VK_PIPELINE_BIND_POINT_GRAPHICS);
 			vkCmdDraw(cmd, 3, 1, 0, 0);
+			if (this.motionEntities != null && p.def.name().equals(PackDefinition.MOTION_PASS) && this.entitiesDrawn) {
+				this.motionEntities.draw(cmd, stack, this.entityDraws, this.frameSet, p.inputSet[parity], this.terrain.uniformBuffer, TerrainDraw.UNIFORM_SIZE,
+					this.samplerLinear, this.samplerNearest);
+			}
 		}
 		vkCmdEndRenderPass(cmd);
 	}

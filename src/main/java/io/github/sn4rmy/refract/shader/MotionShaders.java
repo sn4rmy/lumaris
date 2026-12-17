@@ -1,0 +1,62 @@
+package io.github.sn4rmy.refract.shader;
+
+import io.github.sn4rmy.refract.pack.PackDefinition;
+
+/** Motion is previous UV minus current UV, excluding the sampling jitter of both frames. */
+public final class MotionShaders {
+	public static final String ENTITY_VERTEX = "<refract:motion.vert>";
+	public static final String ENTITY_FRAGMENT = "<refract:motion.frag>";
+
+	private MotionShaders() {
+	}
+
+	private static final String FRAGMENT = """
+		#version 460
+		#include <refract.glsl>
+		layout(set=1,binding=0) uniform sampler2D sceneZ;
+		layout(set=1,binding=1) uniform sampler2D handZ;
+		layout(location=0) out vec2 velocity;
+		#ifdef MODEL
+		#include <refract_entity.glsl>
+		layout(location=0) in vec2 texCoord;
+		layout(location=1) flat in vec3 delta;
+		#else
+		layout(location=0) in vec2 uv;
+		const vec3 delta = vec3(0);
+		#endif
+		void main() {
+		    ivec2 p = ivec2(gl_FragCoord.xy);
+		    float z = texelFetch(sceneZ, p, 0).r;
+		#ifdef MODEL
+		    if (abs(z - gl_FragCoord.z) > max(1e-7, z * 1e-5)) discard;
+		    if (texture(entityTexture, texCoord).a < entityAlphaCutout) discard;
+		#endif
+		    velocity = vec2(0);
+		    if (frame.historyValid == 0 || texelFetch(handZ, p, 0).r > 0.0) return;
+		    vec2 current = (gl_FragCoord.xy - frame.jitter.xy) * frame.screenSize.zw;
+		    vec4 ray = frame.viewMatrixInverse * frame.projectionMatrixInverse * vec4(current * 2.0 - 1.0, z, 1.0);
+		    if (z == 0.0) ray.w = 0.0;
+		    ray.xyz += (frame.cameraMotion.xyz - delta) * ray.w;
+		    vec4 old = frame.prevProjectionMatrix * frame.prevViewMatrix * ray;
+		    if (old.w > 1e-6) velocity = clamp(old.xy / old.w * 0.5 + 0.5 - current, -2.0, 2.0);
+		}
+		""";
+
+	static void install(ShaderCompiler compiler) {
+		compiler.internal(PackDefinition.MOTION_PASS, FRAGMENT);
+		compiler.internal(ENTITY_FRAGMENT, FRAGMENT.replace("#version 460", "#version 460\n#define MODEL"));
+		compiler.internal(ENTITY_VERTEX, """
+			#version 460
+			#include <refract_entity.glsl>
+			layout(location=0) out vec2 texCoord;
+			layout(location=1) flat out vec3 delta;
+			void main() {
+			    EntityVertex v = entityVertex();
+			    gl_Position = entityClipPosition(v.position);
+			    texCoord = v.uv;
+			    int tag = (refract_UV1.x >> 4) | ((refract_UV1.y >> 4) << 11);
+			    delta = (tag & 65536) != 0 ? frame.entityMotion[tag & 511].xyz : vec3(0);
+			}
+			""");
+	}
+}
