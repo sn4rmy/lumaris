@@ -43,6 +43,7 @@ public record PackDefinition(
 	Set<String> worldSlot,
 	List<String> requires,
 	List<Buffer> buffers,
+	@Nullable VoxelVolume voxels,
 	boolean directionalShade,
 	boolean fogCulling,
 	float[] wetnessTime,
@@ -151,6 +152,15 @@ public record PackDefinition(
 
 	/** A storage buffer of {@code size} bytes (docs/FORMAT.md §3.4); {@code clear}: filled with zeros at the start of every frame. */
 	public record Buffer(String name, Setting size, boolean clear, int line) {}
+
+	public static final String WORLD_VOXELS = "world_voxels";
+
+	/** Half extents in blocks. A header and a page table precede the 16 cubed sections. */
+	public record VoxelVolume(int x, int y, int z) {
+		public int bytes() {
+			return 32 + (x / 8) * (y / 8) * (z / 8) * (4 + 4096 * 4);
+		}
+	}
 
 	/** An image or buffer a pass binds as storage (set 3); {@code write}: it may write it, which makes the pass a writer in the graph. */
 	public record Storage(String resource, boolean write) {}

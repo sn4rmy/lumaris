@@ -213,6 +213,25 @@ A resource with `buffer` is a block of memory that passes read and write freely 
 
 Buffers start as zeros when the pack loads and when the window size changes (as history does, §3.1). Shaders declare them as `buffer` blocks with the `std430` layout (the default for storage blocks); the last member may be an array without a size, which takes the rest of the buffer. Refract checks that the fixed part of the block fits.
 
+### 3.5 World voxels (v1 draft)
+
+Add `"world_voxels": {"radius": [64, 32, 64]}` at the top level. Half extents in X, Y, Z are multiples of 16 from 16 through 128 blocks.
+This example gives 128 × 64 × 128 blocks (about 4 MiB). The centre follows the camera, rounded to the nearest section boundary.
+Use `{"resource":"world_voxels","access":"read"}` as the **first** entry in a pass's `storage` (set 3, binding 0).
+A pack without a reader pays no allocation or upload cost.
+
+```glsl
+#include <refract_voxels.glsl>
+// Absolute integer block coordinates. The block below the camera, for example:
+WorldVoxel v = worldVoxel(frame.cameraBlock.xyz - ivec3(0, 1, 0));
+```
+
+All fields are uint. `groupId` uses the same block groups as terrain, `blockLight`, `skyLight` and `emission` are 0–15.
+Test `flags` with `VOXEL_LOADED`, `VOXEL_BLOCK` (non-air), `VOXEL_OCCLUDER` (can occlude), `VOXEL_FLUID` (including waterlogged blocks).
+Outside the volume, unloaded columns and pending sections return all zeros. The runtime never loads chunks for the pack.
+`refractWorld.origin.xyz` is the inclusive minimum block and `refractWorld.size.xyz` the actual extent.
+Sections update incrementally, nearest first, up to eight per frame. Allow time for the volume to fill after a teleport.
+
 ## 4. Passes
 
 A pass reads its `inputs` and writes its `outputs`. The order is computed from them (§4.1), so passes may be listed in any order.

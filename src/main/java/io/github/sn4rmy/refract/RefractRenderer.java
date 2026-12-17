@@ -32,6 +32,7 @@ import io.github.sn4rmy.refract.vk.FrameData;
 import io.github.sn4rmy.refract.vk.GpuFeatures;
 import io.github.sn4rmy.refract.vk.PackRuntime;
 import io.github.sn4rmy.refract.vk.Pipelines;
+import io.github.sn4rmy.refract.vk.WorldVoxels;
 import io.github.sn4rmy.refract.vk.VkBridge;
 import java.io.IOException;
 import java.lang.ref.WeakReference;
@@ -211,6 +212,11 @@ public final class RefractRenderer {
 		return runtime != null && Minecraft.getInstance().level != null;
 	}
 
+	public static @Nullable WorldVoxels voxels() {
+		PackRuntime active = runtime;
+		return active != null ? active.voxels() : null;
+	}
+
 	/** A pack in world mode is loaded and a world is rendered: the pack draws the opaque world itself (docs/FORMAT.md §4.5). */
 	public static boolean worldMode() {
 		PackRuntime active = runtime;
@@ -379,7 +385,7 @@ public final class RefractRenderer {
 			havePrevious = false;
 			frameDataReady = false;
 			RefractClient.LOGGER.info("Loaded pack '{}' ({}) from {} in {} ms", id, pack.name(), location, (System.nanoTime() - start) / 1_000_000);
-			installMeshData(pack.hasTerrain() ? pack.blockGroups() : List.of(), pack.hasTerrain() || pack.scheduled(PackDefinition.PassType.SHADOW) != null,
+			installMeshData(pack.hasTerrain() || loaded.voxels() != null ? pack.blockGroups() : List.of(), pack.hasTerrain() || pack.scheduled(PackDefinition.PassType.SHADOW) != null,
 				!pack.hasTerrain() || pack.directionalShade());
 			PackDefinition.Pass translucent = pack.translucentPass();
 			EntityTags.install(pack.entityGroups(), new Takes(pack.drawsEntities(), false, translucent != null && translucent.entities() != null),

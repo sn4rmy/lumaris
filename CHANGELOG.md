@@ -6,6 +6,7 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 ## [Unreleased]
 
 ### Added
+- Optional world voxels with block groups, light and material flags, updated by chunk section.
 - Fabric project skeleton for Minecraft 26.4 (client-only mod, Java 25).
 - CI build on GitHub Actions.
 - Pack format version 0 (`docs/FORMAT.md`): `pack.json` with resources, fullscreen and compute passes, options, built-in `scene_color`/`scene_depth`, frame uniforms.

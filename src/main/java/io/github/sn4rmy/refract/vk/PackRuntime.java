@@ -73,6 +73,11 @@ public final class PackRuntime {
 	private final Map<String, int[]> fixedSizes = new HashMap<>();
 	/** Storage buffers of the pack by name (docs/FORMAT.md §3.4). */
 	private final Map<String, StorageBuffer> buffers = new LinkedHashMap<>();
+	private @Nullable WorldVoxels voxels;
+
+	public @Nullable WorldVoxels voxels() {
+		return this.voxels;
+	}
 	/** Set 2 of passes that have nothing there but bind storage in set 3. */
 	private long emptySetLayout;
 	/** Resources loaded from the pack's files, uploaded once when the pack loads. */
@@ -1039,6 +1044,9 @@ public final class PackRuntime {
 				StorageBuffer created = new StorageBuffer(buffer.get(0), allocation.get(0), size, b.clear(), new Barriers.State());
 				this.staticDestroyers.add(() -> vmaDestroyBuffer(this.device.vma(), created.buffer(), created.allocation()));
 				this.buffers.put(b.name(), created);
+				if (b.name().equals(PackDefinition.WORLD_VOXELS)) {
+					this.voxels = new WorldVoxels(this.pack.voxels(), created.buffer());
+				}
 			}
 		}
 	}
@@ -1465,6 +1473,9 @@ public final class PackRuntime {
 				this.needsInit = false;
 			}
 			resetSyncs();
+			if (this.voxels != null) {
+				this.voxels.update(cmd, frame);
+			}
 			frame.width = this.screenWidth;
 			frame.height = this.screenHeight;
 			updateShadowFrustum(frame);
@@ -1967,8 +1978,10 @@ public final class PackRuntime {
 	}
 
 	private void initImages(VkCommandBuffer cmd, MemoryStack stack) {
-		for (StorageBuffer buffer : this.buffers.values()) {
-			vkCmdFillBuffer(cmd, buffer.buffer(), 0, VK_WHOLE_SIZE, 0);
+		for (var entry : this.buffers.entrySet()) {
+			if (!entry.getKey().equals(PackDefinition.WORLD_VOXELS)) {
+				vkCmdFillBuffer(cmd, entry.getValue().buffer(), 0, VK_WHOLE_SIZE, 0);
+			}
 		}
 		List<GpuImage> all = new ArrayList<>();
 		for (GpuImage[] pair : this.images.values()) {

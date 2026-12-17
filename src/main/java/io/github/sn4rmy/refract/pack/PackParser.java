@@ -92,7 +92,7 @@ public final class PackParser {
 		Json.Value root = Json.parse(PACK_JSON, source.read(PACK_JSON));
 		Json.Obj obj = object(root, "pack.json root");
 		allowFields(obj, "format_version", "name", "description", "options", "profiles", "resources", "passes", "final", "jitter", "block_groups", "entity_groups", "hide",
-			"requires", "dimensions", "biome_groups", "sun_tilt", "fog_culling", "directional_shade", "wetness_time");
+			"requires", "dimensions", "biome_groups", "sun_tilt", "fog_culling", "directional_shade", "wetness_time", "world_voxels");
 
 		Json.Value versionValue = required(obj, "format_version");
 		int version = integer(versionValue, "format_version");
@@ -113,6 +113,17 @@ public final class PackParser {
 		List<PackDefinition.Profile> profiles = parseProfiles(obj.fields().get("profiles"), options);
 		List<PackDefinition.Buffer> buffers = new ArrayList<>();
 		List<Resource> resources = parseResources(obj.fields().get("resources"), options, source, buffers);
+		PackDefinition.VoxelVolume voxels = null;
+		if (obj.fields().containsKey(PackDefinition.WORLD_VOXELS)) {
+			Json.Obj world = object(obj.fields().get(PackDefinition.WORLD_VOXELS), "world_voxels");
+			allowFields(world, "radius");
+			List<Json.Value> radius = array(required(world, "radius"), "radius").items();
+			if (radius.size() != 3) {
+				throw err(world, "world_voxels.radius needs three half extents in blocks");
+			}
+			voxels = new PackDefinition.VoxelVolume(radius(radius.get(0)), radius(radius.get(1)), radius(radius.get(2)));
+			buffers.add(new PackDefinition.Buffer(PackDefinition.WORLD_VOXELS, new PackDefinition.Setting(voxels.bytes(), null), false, world.line()));
+		}
 		Set<String> resourceNames = new HashSet<>();
 		for (Resource r : resources) {
 			resourceNames.add(r.name());
@@ -166,11 +177,14 @@ public final class PackParser {
 		}
 		unwritten.removeAll(List.of(PackDefinition.TRANSLUCENT_DEPTH, PackDefinition.SCENE_COLOR));
 		Set<String> ready = new HashSet<>(fileResources);
+		if (voxels != null) {
+			ready.add(PackDefinition.WORLD_VOXELS);
+		}
 		ready.addAll(unwritten);
 		RenderGraph.Result graph = RenderGraph.build(passes, finalResource, ready);
 		return new PackDefinition(source.id(), name, description, List.copyOf(options), List.copyOf(profiles), List.copyOf(resources), List.copyOf(passes),
 			graph.schedule(), graph.unused(), finalResource, jitter, List.copyOf(blockGroups), List.copyOf(entityGroups), Set.copyOf(hide), graph.worldSlot(),
-			requires, List.copyOf(buffers),
+			requires, List.copyOf(buffers), voxels,
 			!obj.fields().containsKey("directional_shade") || bool(obj.fields().get("directional_shade"), "directional_shade"),
 			obj.fields().containsKey("fog_culling") && bool(obj.fields().get("fog_culling"), "fog_culling"),
 			parseWetnessTime(obj.fields().get("wetness_time")), List.copyOf(biomeGroups), sunTilt,
@@ -629,7 +643,7 @@ public final class PackParser {
 			Json.Value nameValue = required(o, "name");
 			String name = string(nameValue, "name");
 			checkName(nameValue, name, "resource name");
-			if (PackDefinition.isGameResource(name) || name.equals(PackDefinition.SHADOW_DEPTH) || name.equals(PackDefinition.SHADOW_DEPTH_TRANSLUCENT)
+			if (PackDefinition.isGameResource(name) || name.equals(PackDefinition.WORLD_VOXELS) || name.equals(PackDefinition.SHADOW_DEPTH) || name.equals(PackDefinition.SHADOW_DEPTH_TRANSLUCENT)
 				|| name.equals(PackDefinition.TRANSLUCENT_DEPTH)) {
 				throw err(nameValue, "'" + name + "' is a built-in resource and cannot be declared");
 			}
@@ -1160,6 +1174,9 @@ public final class PackParser {
 			if (image == null && !buffer) {
 				throw err(item, "pass '" + pass + "': storage '" + resource + "' is not a pack resource or buffer");
 			}
+			if (resource.equals(PackDefinition.WORLD_VOXELS) && (write || !out.isEmpty())) {
+				throw err(item, "world_voxels must be first in storage with access 'read'");
+			}
 			if (image != null && (image.file() != null && write || image.shadowSize())) {
 				throw err(item, "pass '" + pass + "': '" + resource + "' cannot be storage" + (image.shadowSize() ? " (it has the shadow map's size)"
 					: " that is written: it is loaded from a file (use \"access\": \"read\")"));
@@ -1466,6 +1483,14 @@ public final class PackParser {
 			return n.value();
 		}
 		throw err(v, "'" + what + "' must be a number");
+	}
+
+	private static int radius(Json.Value v) throws PackError {
+		int blocks = integer(v, "radius");
+		if (blocks < 16 || blocks > 128 || blocks % 16 != 0) {
+			throw err(v, "world_voxels.radius must be multiples of 16 from 16 to 128");
+		}
+		return blocks;
 	}
 
 	private static int integer(Json.Value v, String what) throws PackError {

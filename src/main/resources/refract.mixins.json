@@ -5,6 +5,7 @@
 	"client": [
 		"BlockEntityRenderDispatcherMixin",
 		"ChunkSectionsToRenderMixin",
+		"ClientChunkCacheMixin",
 		"ClientLevelAccessor",
 		"ClientLevelMixin",
 		"CloudRendererMixin",

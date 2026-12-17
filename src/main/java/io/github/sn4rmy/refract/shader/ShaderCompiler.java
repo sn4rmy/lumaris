@@ -24,6 +24,31 @@ import static org.lwjgl.util.shaderc.Shaderc.*;
  * Compiles pack GLSL to SPIR-V with shaderc (shipped with the game through LWJGL).
  */
 public final class ShaderCompiler {
+	private static final String VOXEL_HEADER = """
+		#ifndef REFRACT_VOXELS
+		#define REFRACT_VOXELS
+		layout(std430, set=3, binding=0) readonly buffer RefractWorld {
+		    ivec4 origin;
+		    ivec4 size;
+		    uint data[];
+		} refractWorld;
+		const uint VOXEL_LOADED = 1u, VOXEL_BLOCK = 2u, VOXEL_OCCLUDER = 4u, VOXEL_FLUID = 8u;
+		struct WorldVoxel { uint groupId, blockLight, skyLight, emission, flags; };
+		WorldVoxel worldVoxel(ivec3 blockPos) {
+		    ivec3 p = blockPos - refractWorld.origin.xyz;
+		    ivec3 n = refractWorld.size.xyz;
+		    uint v = 0u;
+		    if (all(greaterThanEqual(p, ivec3(0))) && all(lessThan(p, n))) {
+		        ivec3 s = p >> 4;
+		        uint page = refractWorld.data[s.x + (n.x >> 4) * (s.z + (n.z >> 4) * s.y)];
+		        ivec3 q = p & 15;
+		        if (page != 0u) v = refractWorld.data[page + uint(q.x + 16 * q.z + 256 * q.y)];
+		    }
+		    return WorldVoxel(v & 65535u, (v >> 16) & 15u, (v >> 20) & 15u, (v >> 24) & 15u, v >> 28);
+		}
+		#endif
+		""";
+
 	/** In pipeline order. */
 	public enum Stage {
 		VERTEX(shaderc_vertex_shader),
@@ -781,6 +806,10 @@ public final class ShaderCompiler {
 				case BUILTIN_HEADER -> {
 					name = "<" + requested + ">";
 					text = FRAME_HEADER;
+				}
+				case "refract_voxels.glsl" -> {
+					name = "<" + requested + ">";
+					text = VOXEL_HEADER;
 				}
 				case TERRAIN_HEADER_NAME -> {
 					name = "<" + requested + ">";

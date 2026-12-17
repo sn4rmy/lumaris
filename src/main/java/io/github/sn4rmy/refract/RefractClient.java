@@ -31,7 +31,13 @@ public class RefractClient implements ClientModInitializer {
 
 		ClientLifecycleEvents.CLIENT_STARTED.register(client -> RefractRenderer.onClientStarted());
 		ClientLifecycleEvents.CLIENT_STOPPING.register(client -> RefractRenderer.shutdown());
-		CommonLifecycleEvents.TAGS_LOADED.register((registries, client) -> BlockIds.tagsChanged());
+		CommonLifecycleEvents.TAGS_LOADED.register((registries, client) -> {
+			BlockIds.tagsChanged();
+			var world = RefractRenderer.voxels();
+			if (world != null) {
+				world.invalidate();
+			}
+		});
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
 			RefractRenderer.updateDimension();
 			RefractRenderer.updateRunningMarker();
