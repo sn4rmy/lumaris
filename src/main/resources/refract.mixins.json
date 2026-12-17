@@ -5,6 +5,7 @@
 	"client": [
 		"BlockEntityRenderDispatcherMixin",
 		"ChunkSectionsToRenderMixin",
+		"ClientLevelAccessor",
 		"CloudRendererMixin",
 		"DrawIndirectAccessor",
 		"FrontendGpuDeviceAccessor",
@@ -20,6 +21,7 @@
 		"RenderSystemMixin",
 		"RenderTypeAccessor",
 		"VideoSettingsScreenMixin",
+		"SkyRendererMixin",
 		"SectionBufferBuilderMixin",
 		"SectionCompilerMixin",
 		"SubmitNodeCollectionMixin",

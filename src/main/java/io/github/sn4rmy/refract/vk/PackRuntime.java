@@ -114,6 +114,7 @@ public final class PackRuntime {
 	private float shadowEntityDistance;
 	/** Cascades and where they end, resolved from the pass and the options; null without a shadow pass. */
 	private ShadowFrustum.@Nullable Layout shadowLayout;
+	private final float sunTilt;
 	/** True if shadow_depth is a 2D array (the pass has {@code cascades}). */
 	private boolean shadowLayered;
 	/** Step of the shadow light's angle in radians, 0 for continuous. */
@@ -265,6 +266,8 @@ public final class PackRuntime {
 			resolveFixedSizes(optionValues);
 			checkSizes(sceneTarget.width, sceneTarget.height);
 			chooseFormats();
+			this.sunTilt = pack.sunTilt() == null ? 0.0F
+				: (float) Math.toRadians(Math.clamp(settingValue(pack.sunTilt(), optionValues), -PackParser.MAX_SUN_TILT, PackParser.MAX_SUN_TILT));
 			Pass shadowPass = pack.scheduled(PassType.SHADOW);
 			if (shadowPass != null) {
 				resolveShadowSettings(shadowPass, optionValues);
@@ -568,6 +571,11 @@ public final class PackRuntime {
 	/** Whether the pack asked for a sub-pixel jitter of the world projection (with its options as configured). */
 	public boolean jitter() {
 		return this.jitter;
+	}
+
+	/** How far the path of sun and moon is tilted, in radians (sun_tilt). */
+	public float sunTilt() {
+		return this.sunTilt;
 	}
 
 	// ---------------------------------------------------------------- creation
@@ -1451,6 +1459,11 @@ public final class PackRuntime {
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			// waits for the game's work so far and for our own work of the previous frames
 			VkBridge.fullBarrier(cmd);
+			if (frame.historyReset) {
+				// what earlier frames left is about another place: prev: starts from zeros again
+				this.needsInit = true;
+				frame.historyReset = false;
+			}
 			frame.historyValid = !this.needsInit;
 			if (this.needsInit) {
 				initImages(cmd, stack);

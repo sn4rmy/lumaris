@@ -18,6 +18,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.regex.Pattern;
+import io.github.sn4rmy.refract.vk.FrameData;
 import io.github.sn4rmy.refract.vk.GpuFeatures;
 import org.jspecify.annotations.Nullable;
 
@@ -40,6 +41,8 @@ public final class PackParser {
 	public static final double DEFAULT_SHADOW_LIGHT_STEP = 0.5;
 	public static final double MAX_SHADOW_LIGHT_STEP = 10.0;
 	public static final int MAX_SHADOW_CASCADES = 4;
+	public static final double MAX_SUN_TILT = 90.0;
+	public static final double DEFAULT_BIOME_FADE = 5.0;
 	public static final double DEFAULT_CASCADE_SPLIT = 0.75;
 
 	private static final Pattern NAME = Pattern.compile("[a-z][a-z0-9_]*");
@@ -87,7 +90,7 @@ public final class PackParser {
 		Json.Value root = Json.parse(PACK_JSON, source.read(PACK_JSON));
 		Json.Obj obj = object(root, "pack.json root");
 		allowFields(obj, "format_version", "name", "description", "options", "profiles", "resources", "passes", "final", "jitter", "block_groups", "entity_groups", "hide",
-			"requires", "dimensions");
+			"requires", "dimensions", "biome_groups", "sun_tilt");
 
 		Json.Value versionValue = required(obj, "format_version");
 		int version = integer(versionValue, "format_version");
@@ -139,6 +142,9 @@ public final class PackParser {
 		String jitter = parseJitter(obj.fields().get("jitter"), options);
 		List<PackDefinition.BlockGroup> blockGroups = parseBlockGroups(obj.fields().get("block_groups"), constants);
 		List<PackDefinition.EntityGroup> entityGroups = parseEntityGroups(obj.fields().get("entity_groups"), constants);
+		List<PackDefinition.BiomeGroup> biomeGroups = parseBiomeGroups(obj.fields().get("biome_groups"), constants);
+		PackDefinition.Setting sunTilt = obj.fields().containsKey("sun_tilt")
+			? setting(obj.fields().get("sun_tilt"), "sun_tilt", 0.0, -MAX_SUN_TILT, MAX_SUN_TILT, false, options) : null;
 		Set<String> hide = parseHide(obj.fields().get("hide"));
 		List<String> requires = parseRequires(obj.fields().get("requires"));
 		Set<String> fileResources = new HashSet<>();
@@ -162,7 +168,7 @@ public final class PackParser {
 		RenderGraph.Result graph = RenderGraph.build(passes, finalResource, ready);
 		return new PackDefinition(source.id(), name, description, List.copyOf(options), List.copyOf(profiles), List.copyOf(resources), List.copyOf(passes),
 			graph.schedule(), graph.unused(), finalResource, jitter, List.copyOf(blockGroups), List.copyOf(entityGroups), Set.copyOf(hide), graph.worldSlot(),
-			requires, List.copyOf(buffers), List.copyOf(dimensions), dimension, List.copyOf(disabled), Set.copyOf(unwritten));
+			requires, List.copyOf(buffers), List.copyOf(biomeGroups), sunTilt, List.copyOf(dimensions), dimension, List.copyOf(disabled), Set.copyOf(unwritten));
 	}
 
 	/**
@@ -329,6 +335,43 @@ public final class PackParser {
 				types.add(id);
 			}
 			groups.add(new PackDefinition.EntityGroup(name, List.copyOf(types)));
+		}
+		return groups;
+	}
+
+	private static List<PackDefinition.BiomeGroup> parseBiomeGroups(Json.@Nullable Value value, Map<String, String> constants) throws PackError {
+		List<PackDefinition.BiomeGroup> groups = new ArrayList<>();
+		if (value == null) {
+			return groups;
+		}
+		Set<String> names = new HashSet<>();
+		Json.Arr items = array(value, "biome_groups");
+		if (items.items().size() > FrameData.MAX_BIOME_GROUPS) {
+			throw err(value, "at most " + FrameData.MAX_BIOME_GROUPS + " biome groups");
+		}
+		for (Json.Value item : items.items()) {
+			Json.Obj o = object(item, "biome group");
+			allowFields(o, "name", "biomes", "fade");
+			Json.Value nameValue = required(o, "name");
+			String name = string(nameValue, "name");
+			checkName(nameValue, name, "biome group name");
+			if (!names.add(name)) {
+				throw err(nameValue, "duplicate biome group '" + name + "'");
+			}
+			declare(constants, nameValue, "biome_" + name, "biome group '" + name + "'");
+			List<String> biomes = new ArrayList<>();
+			for (Json.Value entry : array(required(o, "biomes"), "biomes").items()) {
+				String id = string(entry, "biome");
+				if (!BLOCK_ID.matcher(id.startsWith("#") ? id.substring(1) : id).matches()) {
+					throw err(entry, "'" + id + "' is not a biome id (namespace:path) or a tag (#namespace:path)");
+				}
+				biomes.add(id);
+			}
+			double fade = o.fields().containsKey("fade") ? number(o.fields().get("fade"), "fade") : DEFAULT_BIOME_FADE;
+			if (fade < 0.0 || fade > 3600.0) {
+				throw err(o.fields().get("fade"), "'fade' is a number of seconds from 0 to 3600");
+			}
+			groups.add(new PackDefinition.BiomeGroup(name, List.copyOf(biomes), (float) fade));
 		}
 		return groups;
 	}

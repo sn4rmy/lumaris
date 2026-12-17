@@ -34,6 +34,7 @@ import io.github.sn4rmy.refract.vk.PackRuntime;
 import io.github.sn4rmy.refract.vk.Pipelines;
 import io.github.sn4rmy.refract.vk.VkBridge;
 import java.io.IOException;
+import java.lang.ref.WeakReference;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -55,6 +56,8 @@ import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.client.renderer.state.level.LevelRenderState;
 import net.minecraft.client.renderer.state.level.SkyRenderState;
+import net.minecraft.world.level.dimension.DimensionType;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.joml.Vector3fc;
@@ -83,6 +86,14 @@ public final class RefractRenderer {
 	private static long lastNanos;
 	private static int frameIndex;
 	private static boolean havePrevious;
+	/** The world the last frame showed. */
+	private static WeakReference<ClientLevel> lastLevel = new WeakReference<>(null);
+	/** Blocks the camera can move within a frame before it counts as a teleport: far more than anything flies, even at a few FPS. */
+	private static final double TELEPORT_DISTANCE = 48.0;
+	/** Seconds a frame can last for shaders: a loading screen or a stall should not make adaptation and simulations jump. */
+	private static final float MAX_DELTA_TIME = 0.25F;
+	/** {@code frame.time} starts over after this many seconds, before a float gets too coarse for smooth animation. */
+	private static final double TIME_PERIOD = 3600.0;
 	private static double cameraX;
 	private static double cameraY;
 	private static double cameraZ;
@@ -268,6 +279,12 @@ public final class RefractRenderer {
 		return active == null ? null : active.pack().id();
 	}
 
+	/** The loaded pack's sun_tilt in radians, 0 without one. */
+	public static float sunTilt() {
+		PackRuntime active = runtime;
+		return active == null ? 0.0F : active.sunTilt();
+	}
+
 	/** Display name of the loaded pack, or null. */
 	public static @Nullable String activePackName() {
 		PackRuntime active = runtime;
@@ -360,6 +377,7 @@ public final class RefractRenderer {
 				}
 			}
 			GameCapture.install(gameCategories);
+			WorldFrame.install(pack.biomeGroups());
 			runtime = loaded;
 			if (!pack.unusedPasses().isEmpty()) {
 				RefractClient.LOGGER.info("Pack '{}': skipping passes that do not reach the screen: {}", id,
@@ -669,7 +687,7 @@ public final class RefractRenderer {
 
 	/** Same rotation the sky renderer applies to the sun and moon quads (SkyRenderer.renderSunMoonAndStars). */
 	private static Vector3f celestialDirection(float angle) {
-		return new Matrix4f().rotateY((float) Math.toRadians(-90.0)).rotateX(angle).transformDirection(new Vector3f(0.0F, 1.0F, 0.0F)).normalize();
+		return new Matrix4f().rotateY((float) Math.toRadians(-90.0)).rotateZ(sunTilt()).rotateX(angle).transformDirection(new Vector3f(0.0F, 1.0F, 0.0F)).normalize();
 	}
 
 	/** Fills {@link #frame} once per frame, at the first of Refract's entry points that needs it. */
@@ -690,6 +708,13 @@ public final class RefractRenderer {
 		CameraRenderState camera = level.cameraRenderState;
 		SkyRenderState sky = level.skyRenderState;
 
+		double moved = camera.pos.distanceTo(new Vec3(cameraX, cameraY, cameraZ));
+		if (havePrevious && (lastLevel.get() != mc.level || moved > TELEPORT_DISTANCE)) {
+			havePrevious = false;
+		}
+		lastLevel = new WeakReference<>(mc.level);
+		boolean jumped = !havePrevious;
+		frame.historyReset = jumped;
 		if (havePrevious) {
 			frame.prevView.set(frame.view);
 			frame.prevProjection.set(frame.projection);
@@ -716,32 +741,41 @@ public final class RefractRenderer {
 			havePrevious = true;
 		}
 
-		frame.sunDirection.set(celestialDirection(sky.sunAngle));
-		frame.moonDirection.set(celestialDirection(sky.moonAngle));
-		// shadows follow the light in steps: a map rendered from a slightly different direction every frame makes edges crawl
+		// the game fills the sky's state only under an Overworld sky and leaves the last values there otherwise
+		boolean hasSun = sky.skybox == DimensionType.Skybox.OVERWORLD;
 		PackRuntime active = runtime;
-		float step = active != null ? active.shadowLightStep() : 0.0F;
-		Vector3f sun = celestialDirection(quantize(sky.sunAngle, step));
-		frame.shadowLightDirection.set(sun.y >= 0.0F ? sun : celestialDirection(quantize(sky.moonAngle, step)));
+		if (hasSun) {
+			frame.sunDirection.set(celestialDirection(sky.sunAngle));
+			frame.moonDirection.set(celestialDirection(sky.moonAngle));
+			// shadows follow the light in steps: a map rendered from a slightly different direction every frame makes edges crawl
+			float step = active != null ? active.shadowLightStep() : 0.0F;
+			Vector3f sun = celestialDirection(quantize(sky.sunAngle, step));
+			frame.shadowLightDirection.set(sun.y >= 0.0F ? sun : celestialDirection(quantize(sky.moonAngle, step)));
+		} else {
+			frame.sunDirection.set(0.0F, -1.0F, 0.0F);
+			frame.moonDirection.set(0.0F, -1.0F, 0.0F);
+			// for packs that want shadows there all the same: the sun at noon
+			frame.shadowLightDirection.set(celestialDirection(0.0F));
+		}
 
 		long now = System.nanoTime();
-		frame.time = (now - startNanos) / 1.0e9F;
-		frame.deltaTime = (now - lastNanos) / 1.0e9F;
+		frame.time = (float) ((now - startNanos) / 1.0e9 % TIME_PERIOD);
+		frame.deltaTime = Math.min((now - lastNanos) / 1.0e9F, MAX_DELTA_TIME);
 		lastNanos = now;
 		frame.frameIndex = frameIndex;
-		frame.rain = Math.clamp(1.0F - sky.rainBrightness, 0.0F, 1.0F);
+		frame.rain = hasSun ? Math.clamp(1.0F - sky.rainBrightness, 0.0F, 1.0F) : 0.0F;
 		float t = Math.clamp((frame.sunDirection.y + 0.1F) / 0.2F, 0.0F, 1.0F);
 		frame.dayFactor = t * t * (3.0F - 2.0F * t);
 		frame.nearPlane = 0.05F;
 		frame.farPlane = camera.depthFar;
 
-		frame.thunder = Minecraft.getInstance().level != null ? Minecraft.getInstance().level.getThunderLevel(level.worldPartialTicks) : 0.0F;
-		frame.moonPhase = sky.moonPhase.index();
-		frame.starBrightness = sky.starBrightness;
-		Vector3fc skyColor = sky.skyColor;
+		frame.thunder = hasSun && mc.level != null ? mc.level.getThunderLevel(level.worldPartialTicks) : 0.0F;
+		frame.moonPhase = hasSun ? sky.moonPhase.index() : 0;
+		frame.starBrightness = hasSun ? sky.starBrightness : 0.0F;
+		Vector3fc skyColor = hasSun ? sky.skyColor : null;
 		frame.skyColor.set(skyColor != null ? skyColor.x() : 0.0F, skyColor != null ? skyColor.y() : 0.0F, skyColor != null ? skyColor.z() : 0.0F, 1.0F);
 		frame.fogColor.set(camera.fogData.color);
-		Vector4fc sunset = sky.sunriseAndSunsetColor;
+		Vector4fc sunset = hasSun ? sky.sunriseAndSunsetColor : null;
 		if (sunset != null) {
 			frame.sunsetColor.set(sunset);
 		} else {
@@ -754,5 +788,6 @@ public final class RefractRenderer {
 		frame.fogRange.set(camera.fogData.renderDistanceStart, camera.fogData.renderDistanceEnd, camera.fogData.environmentalStart,
 			camera.fogData.environmentalEnd);
 		frame.fogEnd.set(camera.fogData.skyEnd, camera.fogData.cloudEnd, 0.0F, 0.0F);
+		WorldFrame.update(frame, mc, level, jumped);
 	}
 }

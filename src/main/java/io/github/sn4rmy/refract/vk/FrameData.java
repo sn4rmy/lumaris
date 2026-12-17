@@ -5,11 +5,19 @@ import java.nio.ByteBuffer;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
+import org.joml.Vector4i;
 
 /** Contents of the RefractFrame uniform block (std140, see docs/FORMAT.md §7). */
 public final class FrameData {
 	public static final int MAX_CASCADES = 4;
-	public static final int SIZE = 10 * 64 + 14 * 16 + 8 * 4 + 16 + MAX_CASCADES * 64 + 3 * 16;
+	public static final int MAX_BIOME_GROUPS = 16;
+	// dimensionFlags
+	public static final int DIMENSION_SKY_LIGHT = 1;
+	public static final int DIMENSION_CEILING = 2;
+	public static final int DIMENSION_SUN = 4;
+	public static final int DIMENSION_END_SKY = 8;
+	public static final int DIMENSION_FIXED_TIME = 16;
+	public static final int SIZE = 10 * 64 + 14 * 16 + 8 * 4 + 16 + MAX_CASCADES * 64 + 3 * 16 + 15 * 16;
 
 	public final Matrix4f view = new Matrix4f();
 	public final Matrix4f projection = new Matrix4f();
@@ -66,8 +74,40 @@ public final class FrameData {
 	public final float[] shadowCascadeSplit = new float[MAX_CASCADES];
 	/** 1 for a pack without cascades, 0 without a shadow pass. */
 	public int shadowCascadeCount;
+	/** 0 = air, 1 = water, 2 = lava, 3 = powder snow. */
+	public int cameraFluid;
+	public int worldDay;
+	/** Ticks of the day, 0 to 24000, with the fraction of the current tick. */
+	public float worldTime;
+	public final Vector4i cameraBlock = new Vector4i();
+	public final Vector4f cameraFract = new Vector4f();
+	/** x, y: block and sky light at the camera, 0..1; z, w: the same, smoothed over time. */
+	public final Vector4f cameraLight = new Vector4f();
+	/** x: temperature, y: downfall of the biome at the camera; z, w: how much it rains or snows there when it does. Smoothed over time. */
+	public final Vector4f climate = new Vector4f();
+	/** x: night vision, y: blindness, z: darkness, w: the darkness effect's pulse. */
+	public final Vector4f effects = new Vector4f();
+	/** xyz: the player's eyes relative to the camera. */
+	public final Vector4f playerEye = new Vector4f();
+	/** x: lowest block, y: height, z: sea level. */
+	public final Vector4i worldBounds = new Vector4i();
+	/** x, y: light the blocks in the main hand and off hand give, 0..15; z, w: their block ids. */
+	public final Vector4i heldLight = new Vector4i();
+	public float wetness;
+	public float lightningFlash;
+	public float gamma;
+	public float cloudHeight;
+	public int dimensionFlags;
+	/** 0 = first person, 1 = third person. */
+	public int cameraView;
+	/** xyz: towards the End's flash, w: its strength. */
+	public final Vector4f endFlash = new Vector4f(0.0F, 1.0F, 0.0F, 0.0F);
+	/** How much of each of the pack's biome groups the camera is in, faded over time. */
+	public final float[] biomeWeights = new float[MAX_BIOME_GROUPS];
 
 	// not part of the uniform block
+	/** The view has jumped (a teleport, another world): nothing of earlier frames fits this one. */
+	public boolean historyReset;
 	/** The projection the game draws the world with this frame (jitter included). */
 	public final Matrix4f drawProjection = new Matrix4f();
 	/** Per cascade: the view and projection the shadow programs draw it with (their product is shadowCascadeViewProjection). */
@@ -154,6 +194,32 @@ public final class FrameData {
 		}
 		o += 32;
 		buffer.putInt(o, this.shadowCascadeCount);
-		buffer.putInt(o + 4, 0).putInt(o + 8, 0).putInt(o + 12, 0);
+		buffer.putInt(o + 4, this.cameraFluid).putInt(o + 8, this.worldDay).putFloat(o + 12, this.worldTime);
+		o += 16;
+		this.cameraBlock.get(o, buffer);
+		o += 16;
+		this.cameraFract.get(o, buffer);
+		o += 16;
+		this.cameraLight.get(o, buffer);
+		o += 16;
+		this.climate.get(o, buffer);
+		o += 16;
+		this.effects.get(o, buffer);
+		o += 16;
+		this.playerEye.get(o, buffer);
+		o += 16;
+		this.worldBounds.get(o, buffer);
+		o += 16;
+		this.heldLight.get(o, buffer);
+		o += 16;
+		buffer.putFloat(o, this.wetness).putFloat(o + 4, this.lightningFlash).putFloat(o + 8, this.gamma).putFloat(o + 12, this.cloudHeight);
+		o += 16;
+		this.endFlash.get(o, buffer);
+		o += 16;
+		for (int i = 0; i < MAX_BIOME_GROUPS; i++) {
+			buffer.putFloat(o + i * 4, this.biomeWeights[i]);
+		}
+		o += MAX_BIOME_GROUPS * 4;
+		buffer.putInt(o, this.dimensionFlags).putInt(o + 4, this.cameraView);
 	}
 }

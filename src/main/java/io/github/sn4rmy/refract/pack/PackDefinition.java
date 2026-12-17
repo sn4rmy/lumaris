@@ -15,6 +15,7 @@ import org.jspecify.annotations.Nullable;
  * @param jitter jitter mode: {@code null} for off, {@code ""} for always, otherwise the id of the bool option that enables it
  * @param requires optional GPU features the pack cannot run without (docs/FORMAT.md §6.5)
  * @param buffers storage buffers, declared among the resources
+ * @param sunTilt degrees by which the path of sun and moon is tilted, null for none
  * @param dimensions named groups of dimensions (docs/FORMAT.md §2); every other dimension is {@code default}
  * @param dimension name of the group the pack was parsed for
  * @param disabled passes that {@code "enabled"} turned off: not among {@code passes}
@@ -38,6 +39,8 @@ public record PackDefinition(
 	Set<String> worldSlot,
 	List<String> requires,
 	List<Buffer> buffers,
+	List<BiomeGroup> biomeGroups,
+	@Nullable Setting sunTilt,
 	List<DimensionGroup> dimensions,
 	String dimension,
 	List<Pass> disabled,
@@ -165,6 +168,9 @@ public record PackDefinition(
 			this.key = key;
 		}
 	}
+
+	/** Biomes (ids or {@code #tags}) whose share of the camera's surroundings shaders read; {@code fade}: seconds a change takes. */
+	public record BiomeGroup(String name, List<String> biomes, float fade) {}
 
 	/** Dimensions ({@code minecraft:the_nether}) that share shaders and {@code enabled} conditions. */
 	public record DimensionGroup(String name, List<String> ids) {}

@@ -83,7 +83,41 @@ public final class ShaderCompiler {
 		    vec4  shadowCascadeSize;
 		    vec4  shadowCascadeSplit;
 		    int   shadowCascadeCount;
+		    int   cameraFluid;
+		    int   worldDay;
+		    float worldTime;
+		    ivec4 cameraBlock;
+		    vec4  cameraFract;
+		    vec4  cameraLight;
+		    vec4  climate;
+		    vec4  effects;
+		    vec4  playerEye;
+		    ivec4 worldBounds;
+		    ivec4 heldLight;
+		    float wetness;
+		    float lightningFlash;
+		    float gamma;
+		    float cloudHeight;
+		    vec4  endFlash;
+		    vec4  biomeWeights[4];
+		    int   dimensionFlags;
+		    int   cameraView;
 		} frame;
+
+		const int FLUID_NONE = 0;
+		const int FLUID_WATER = 1;
+		const int FLUID_LAVA = 2;
+		const int FLUID_POWDER_SNOW = 3;
+		const int DIMENSION_SKY_LIGHT = 1;
+		const int DIMENSION_CEILING = 2;
+		const int DIMENSION_SUN = 4;
+		const int DIMENSION_END_SKY = 8;
+		const int DIMENSION_FIXED_TIME = 16;
+
+		// how much of a biome group (biome_<name>) the camera is in, 0..1
+		float biomeWeight(int group) {
+		    return frame.biomeWeights[group >> 2][group & 3];
+		}
 		#endif
 		""";
 
@@ -508,7 +542,7 @@ public final class ShaderCompiler {
 	public ShaderCompiler(PackSource source, PackDefinition pack, String terrainHeader, Collection<String> features, List<Object> optionValues) {
 		this.source = source;
 		this.optionPreamble = buildFeaturePreamble(features) + buildOptionPreamble(pack.options(), optionValues) + buildBlockGroupPreamble(pack.blockGroups())
-			+ buildEntityGroupPreamble(pack.entityGroups()) + buildDimensionPreamble(pack);
+			+ buildEntityGroupPreamble(pack.entityGroups()) + buildBiomeGroupPreamble(pack.biomeGroups()) + buildDimensionPreamble(pack);
 		this.terrainHeader = terrainHeader;
 		synchronized (CACHE) {
 			int load = ++loads;
@@ -813,6 +847,14 @@ public final class ShaderCompiler {
 		StringBuilder sb = new StringBuilder();
 		for (String feature : features) {
 			sb.append("#define REFRACT_FEATURE_").append(feature.toUpperCase(Locale.ROOT)).append('\n');
+		}
+		return sb.toString();
+	}
+
+	static String buildBiomeGroupPreamble(List<PackDefinition.BiomeGroup> groups) {
+		StringBuilder sb = new StringBuilder();
+		for (int i = 0; i < groups.size(); i++) {
+			sb.append("const int biome_").append(groups.get(i).name()).append(" = ").append(i).append(";\n");
 		}
 		return sb.toString();
 	}

@@ -61,6 +61,8 @@ Press **F7** (rebindable) to show the timings overlay: FPS, frame time on the CP
 | `hide` | array of strings | no | Game elements the pack replaces and the game should not draw: `"entity_shadows"` (the round shadow under mobs), `"clouds"`, `"weather"` (rain and snow). |
 | `requires` | array of strings | no | Optional GPU features (§6.5) the pack cannot do without. On a GPU that lacks one, the pack is refused with a message naming it. |
 
+| `biome_groups` | array | no | Named groups of biomes whose share at the camera shaders can read, §4.12. |
+| `sun_tilt` | number or string | no | Degrees (-90 to 90, or an `int`/`float` option) by which the path of the sun, the moon and the stars is tilted, so that the noon sun is not straight above and shadows get a direction. Moves `sunDirection`, `moonDirection`, the shadow light and the sun and moon the game draws. Like `sunPathRotation` in OptiFine, with the same sign. Default 0. |
 | `dimensions` | object | no | Named groups of dimensions that need their own passes or shaders, §4.11. |
 
 Unknown fields are an error, so typos are caught.
@@ -652,6 +654,17 @@ A pass that reads the output of a disabled pass still runs. If another enabled p
 
 Conditions compare `dimension` with a group. Shaders get the constants `dimension`, `dimension_default`, `dimension_<name>` (`if (dimension == dimension_nether)`) and the macro `REFRACT_DIMENSION_<NAME>` of the current group (`#ifdef REFRACT_DIMENSION_NETHER`). When the player enters a dimension of another group the pack is loaded again for it; shaders already compiled for that group come from the cache. Without `dimensions` a pack is the same everywhere and is not reloaded.
 
+### 4.12 Biome groups
+
+```json
+"biome_groups": [
+  { "name": "arid",  "biomes": ["minecraft:desert", "#minecraft:is_badlands", "#minecraft:is_savanna"], "fade": 30 },
+  { "name": "swamp", "biomes": ["minecraft:swamp", "minecraft:mangrove_swamp"] }
+]
+```
+
+Up to 16 groups of biome ids and tags. `biomeWeight(biome_arid)` (from `<refract.glsl>`) is 1 while the camera is in a biome of the group and 0 elsewhere, and fades between them: `fade` is the time in seconds (default 5) after which about two thirds of a change have arrived. Tags are the ones the client knows; ids that do not exist match nothing.
+
 ## 5. Options
 
 ```json
@@ -1038,14 +1051,14 @@ layout(set = 0, binding = 0, std140) uniform RefractFrame {
     vec4  moonDirection;           // xyz: unit vector towards the moon, world space
     vec4  screenSize;              // width, height, 1/width, 1/height
     vec4  jitter;                  // xy: this frame's jitter in pixels, zw: last frame's; 0 without jitter (§4.2)
-    float time;                    // seconds since the pack was loaded
-    float deltaTime;               // seconds since the previous frame
+    float time;                    // seconds since the pack was loaded; starts over at 0 every hour (3600) to stay precise
+    float deltaTime;               // seconds since the previous frame, at most 0.25
     int   frameIndex;              // frames since the pack was loaded, from 0
     float rain;                    // 0 = clear, 1 = full rain
     float dayFactor;               // 1 = day, 0 = night (from sun height), smooth around sunrise/sunset
     float nearPlane;
     float farPlane;
-    int   historyValid;            // 0 when prev: resources were just (re)created and hold zeros, 1 otherwise
+    int   historyValid;            // 0 when prev: resources and storage buffers were just filled with zeros, 1 otherwise (below)
     mat4  shadowViewMatrix;        // camera-relative position -> shadow view (§4, shadow pass; cascade 0); identity without a shadow pass
     mat4  shadowProjectionMatrix;  // shadow view -> shadow clip: orthographic, z in [0, 1], 0 nearest to the light
     vec4  shadowLightDirection;    // xyz: unit vector towards the light that casts shadows: the sun, or the moon while the sun is below the horizon; moves in steps of light_step (§4, shadow)
@@ -1068,8 +1081,36 @@ layout(set = 0, binding = 0, std140) uniform RefractFrame {
     vec4  shadowCascadeSize;       // per cascade: half the side of its square, blocks; 0 for unused cascades
     vec4  shadowCascadeSplit;      // per cascade: where it ends (view depth for the "view" fit, half side for "camera"), blocks
     int   shadowCascadeCount;      // cascades of the shadow pass; 1 without "cascades"; 0 without a shadow pass
+    int   cameraFluid;             // what the camera is in: FLUID_NONE, FLUID_WATER, FLUID_LAVA, FLUID_POWDER_SNOW
+    int   worldDay;                // days the world's clock has counted
+    float worldTime;               // ticks of the day, 0 (sunrise) to 24000, with the fraction of the current tick
+    ivec4 cameraBlock;             // xyz: the block the camera is in
+    vec4  cameraFract;             // xyz: where in that block, 0..1
+    vec4  cameraLight;             // x, y: block and sky light at the camera, 0..1; z, w: the same, smoothed over about a second
+    vec4  climate;                 // biome at the camera: x: temperature, y: downfall, z: 1 where it can rain, w: 1 where it snows instead;
+                                   // smoothed over about 5 seconds
+    vec4  effects;                 // x: night vision (also conduit power under water), y: blindness, z: darkness, w: pulse of the
+                                   // Darkness effect, as dark as the game makes the lightmap with it; 0..1
+    vec4  playerEye;               // xyz: the player's eyes relative to the camera (0 in first person), where a held light is
+    ivec4 worldBounds;             // x: lowest block y, y: height in blocks, z: sea level
+    ivec4 heldLight;               // x, y: light of the blocks in the main hand and off hand, 0..15; z, w: their block ids (§4.4), 0 for none
+    float wetness;                 // rain that stays a while: follows rain over about a minute, dries in half of that
+    float lightningFlash;          // 1 while lightning lights the sky, 0 otherwise and with the game's flashes turned off
+    float gamma;                   // the player's brightness setting, 0 = moody, 1 = bright
+    float cloudHeight;             // y of the game's clouds
+    vec4  endFlash;                // xyz: unit vector towards the flash in the End's sky, w: its strength, 0 when there is none
+    vec4  biomeWeights[4];         // read with biomeWeight(biome_<name>), §4.12
+    int   dimensionFlags;          // DIMENSION_SKY_LIGHT, DIMENSION_CEILING, DIMENSION_SUN (the game draws sun, moon and stars),
+                                   // DIMENSION_END_SKY, DIMENSION_FIXED_TIME, added up
+    int   cameraView;              // 0 = first person, 1 = third person
 } frame;
 ```
+
+**Without a sun.** In dimensions without an Overworld sky (`(frame.dimensionFlags & DIMENSION_SUN) == 0`: the Nether, the End, many of mods) `sunDirection` and `moonDirection` point straight down, `rain`, `thunder`, `dayFactor`, `starBrightness`, `moonPhase`, `skyColor` and `sunsetColor` are 0, and `shadowLightDirection` is where the sun would be at noon. A shadow pass still runs there unless the pack turns it off (`"enabled": "dimension == default"`, §4.11).
+
+**History.** `historyValid` is 0 in the first frame after loading, after the window was resized, in the first frame of another world or dimension, and after the camera jumped by more than 48 blocks (a teleport). `prev:` resources and storage buffers hold zeros then, and the previous matrices and camera position equal the current ones.
+
+**Far from the origin** `cameraPosition` is a float and gets coarse (1/16 of a block at a million blocks). Patterns tied to the world, such as waves and noise, stay smooth with `cameraBlock` and `cameraFract`: take the block modulo the pattern's period as an integer, then add the fraction.
 
 `skyColor`, `fogColor` and `sunsetColor` are colours the game puts on the screen as they are. A pack that lights in linear HDR and tonemaps should turn them into the scene value that its tonemap maps back to the same display colour, not only decode sRGB: through the toe of a filmic curve the dark blue fog under water otherwise turns almost black. The game's own shaders mix fog in display space with `max(environmental, render distance)` as the factor (see `fogRange`).
 
