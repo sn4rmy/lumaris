@@ -62,6 +62,8 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - The game's "improved transparency" is off while a pack with a terrain pass is active.
 
 ### Fixed
+- After the game crashed while a pack was loading or drawing a world (a GPU hang, a driver crash), the pack stayed selected and could crash the game again on the next world. It is turned off on the next start, with a message saying why.
+- An error late in loading a pack left it half active after the "pack disabled" message.
 - An error while a pack that draws the world renders still crashed the game when its "improved transparency" setting was on (the highest graphics preset turns it on). Now the pack is disabled with a message, as with the setting off.
 - Compute shaders whose workgroup size comes from an option (`local_size_x_id`) ran with the wrong number of workgroups: far too many, or too few to fill the image.
 - With a pack that draws the world (a `terrain` pass), glowing entities had no outline, the game's post effects (the view of a spectated creeper or enderman, `/posteffect`) hid the whole world, and new worlds got an empty icon. The pack now finishes its image before the game does all that, so it works on the pack's picture. `scene_color` therefore no longer contains the game's post effects.

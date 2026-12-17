@@ -56,6 +56,37 @@ public final class RefractConfig {
 		}
 	}
 
+	/** config/refract.running: the id of the pack that is loading or drawing a world, so a crash in that time can be traced to it. */
+	private static Path runningPath() {
+		return FabricLoader.getInstance().getConfigDir().resolve("refract.running");
+	}
+
+	/** The pack that was loading or drawing a world when the game last stopped without cleaning up, or null. */
+	public static @Nullable String readRunning() {
+		try {
+			Path path = runningPath();
+			String id = Files.exists(path) ? Files.readString(path, StandardCharsets.UTF_8).strip() : "";
+			return id.isEmpty() ? null : id;
+		} catch (IOException e) {
+			RefractClient.LOGGER.warn("Cannot read {}: {}", runningPath(), e.getMessage());
+			return null;
+		}
+	}
+
+	/** Writes (or with null removes) the running-pack marker. */
+	public static void writeRunning(@Nullable String id) {
+		try {
+			if (id == null) {
+				Files.deleteIfExists(runningPath());
+			} else {
+				Files.createDirectories(runningPath().getParent());
+				Files.writeString(runningPath(), id, StandardCharsets.UTF_8);
+			}
+		} catch (IOException e) {
+			RefractClient.LOGGER.warn("Cannot write {}: {}", runningPath(), e.getMessage());
+		}
+	}
+
 	public void save() {
 		JsonObject root = new JsonObject();
 		if (this.pack == null) {

@@ -94,7 +94,7 @@ public final class PackListScreen extends OptionsSubScreen {
 		if (this.packs.isEmpty()) {
 			this.list.addHeader(Component.translatable("refract.packs.empty").withStyle(ChatFormatting.GRAY));
 		}
-		if (RefractRenderer.lastError() != null && this.selected != null) {
+		if (RefractRenderer.lastError() != null) {
 			this.list.addHeader(Component.literal(RefractRenderer.lastError().lines().findFirst().orElse("")).withStyle(ChatFormatting.RED));
 		}
 	}

@@ -37,6 +37,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import net.fabricmc.loader.api.FabricLoader;
@@ -67,6 +68,8 @@ public final class RefractRenderer {
 	private static @Nullable Boolean vulkan;
 	private static @Nullable PackRuntime runtime;
 	private static @Nullable String lastError;
+	/** The pack named by the running-pack marker on disk (RefractConfig.writeRunning), or null when there is none. */
+	private static @Nullable String markedRunning;
 
 	private static final FrameData frame = new FrameData();
 	private static final Matrix4f capturedProjection = new Matrix4f();
@@ -110,7 +113,44 @@ public final class RefractRenderer {
 			return;
 		}
 		RefractClient.LOGGER.info("Vulkan backend detected, Refract is active");
+		String notice = turnOffCrashedPack();
 		load(false);
+		if (notice != null) {
+			lastError = notice;
+		}
+	}
+
+	/**
+	 * If the game stopped without cleaning up while the selected pack was loading or drawing a world (a driver crash, a GPU hang), the
+	 * pack would take it down again on the next world: deselect it and say why. Returns the message for the pack screen, or null.
+	 */
+	private static @Nullable String turnOffCrashedPack() {
+		String crashed = RefractConfig.readRunning();
+		if (crashed == null) {
+			return null;
+		}
+		RefractConfig.writeRunning(null);
+		RefractConfig config = RefractConfig.load();
+		if (!crashed.equals(config.pack())) {
+			return null;
+		}
+		config.setPack(null);
+		config.save();
+		Notify.warn("Refract: pack '" + crashed + "' turned off", "The game closed unexpectedly while it was running. Select it again if it was not the cause.");
+		return "Pack '" + crashed + "' was turned off: the game closed unexpectedly while it was running.";
+	}
+
+	/** Keeps the running-pack marker on disk while a pack is loaded and draws a world. Called every tick; a crash stops the ticks. */
+	public static void updateRunningMarker() {
+		PackRuntime active = runtime;
+		markRunning(active != null && Minecraft.getInstance().level != null ? active.pack().id() : null);
+	}
+
+	private static void markRunning(@Nullable String id) {
+		if (!Objects.equals(id, markedRunning)) {
+			RefractConfig.writeRunning(id);
+			markedRunning = id;
+		}
 	}
 
 	/** True when the game runs on Vulkan, so packs can be used at all. */
@@ -268,13 +308,15 @@ public final class RefractRenderer {
 		if (device == null) {
 			return;
 		}
+		markRunning(id);
+		PackRuntime loaded = null;
 		try {
 			Path location = PackCatalog.find(id);
 			PackSource source = PackSource.open(location);
 			PackDefinition pack = PackParser.parse(source);
 			ShaderCompiler compiler = new ShaderCompiler(source, pack, PackRuntime.terrainHeader());
 			long start = System.nanoTime();
-			runtime = new PackRuntime(device, pack, compiler, config.optionValues(pack), Minecraft.getInstance().gameRenderer.mainRenderTarget());
+			loaded = new PackRuntime(device, pack, compiler, config.optionValues(pack), Minecraft.getInstance().gameRenderer.mainRenderTarget());
 			startNanos = System.nanoTime();
 			lastNanos = startNanos;
 			frameIndex = 0;
@@ -292,6 +334,7 @@ public final class RefractRenderer {
 				}
 			}
 			GameCapture.install(gameCategories);
+			runtime = loaded;
 			if (!pack.unusedPasses().isEmpty()) {
 				RefractClient.LOGGER.info("Pack '{}': skipping passes that do not reach the screen: {}", id,
 					pack.unusedPasses().stream().map(PackDefinition.Pass::name).toList());
@@ -300,11 +343,24 @@ public final class RefractRenderer {
 				Notify.info("Refract", "Loaded pack '" + pack.name() + "'");
 			}
 		} catch (PackError e) {
+			discard(loaded);
 			fail(id, e);
 		} catch (RuntimeException | Error e) {
 			// errors too: no pack may take the game down, whatever it makes the parser or the compiler run out of
+			discard(loaded);
 			fail(id, new PackError("unexpected error while loading: " + e, e));
+		} finally {
+			updateRunningMarker();
 		}
+	}
+
+	/** Undoes a load that failed after the runtime was created: nothing has drawn with it yet. */
+	private static void discard(@Nullable PackRuntime loaded) {
+		runtime = null;
+		if (loaded != null) {
+			loaded.destroy();
+		}
+		uninstall();
 	}
 
 	/** The game is closing: frees the pack's Vulkan objects while the device still exists. */
@@ -315,6 +371,7 @@ public final class RefractRenderer {
 			old.destroy();
 		}
 		GpuProfiler.close();
+		markRunning(null);
 	}
 
 	private static void unload() {
@@ -588,6 +645,11 @@ public final class RefractRenderer {
 	/** Fills {@link #frame} once per frame, at the first of Refract's entry points that needs it. */
 	private static void prepareFrameData(Minecraft mc) {
 		if (!frameDataReady) {
+			PackRuntime active = runtime;
+			if (active != null) {
+				// before anything of this frame reaches the GPU, which may hang on it
+				markRunning(active.pack().id());
+			}
 			updateFrameData(mc);
 			frameDataReady = true;
 		}
