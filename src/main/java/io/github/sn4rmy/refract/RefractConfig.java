@@ -139,11 +139,15 @@ public final class RefractConfig {
 
 	/** Option values for a pack: config overrides (clamped, type-checked) or defaults. Same order as the pack's options. */
 	public List<Object> optionValues(PackDefinition pack) {
-		JsonObject overrides = this.options.has(pack.id()) && this.options.get(pack.id()).isJsonObject()
-			? this.options.getAsJsonObject(pack.id())
+		return optionValues(pack.id(), pack.options());
+	}
+
+	public List<Object> optionValues(String packId, List<Option> options) {
+		JsonObject overrides = this.options.has(packId) && this.options.get(packId).isJsonObject()
+			? this.options.getAsJsonObject(packId)
 			: new JsonObject();
 		List<Object> values = new ArrayList<>();
-		for (Option option : pack.options()) {
+		for (Option option : options) {
 			Object value = option.defaultValue();
 			JsonElement override = overrides.get(option.id());
 			if (override != null && override.isJsonPrimitive()) {
@@ -151,7 +155,7 @@ public final class RefractConfig {
 				if (parsed != null) {
 					value = parsed;
 				} else {
-					RefractClient.LOGGER.warn("Ignoring invalid value {} for option '{}' of pack '{}'", override, option.id(), pack.id());
+					RefractClient.LOGGER.warn("Ignoring invalid value {} for option '{}' of pack '{}'", override, option.id(), packId);
 				}
 			}
 			values.add(value);

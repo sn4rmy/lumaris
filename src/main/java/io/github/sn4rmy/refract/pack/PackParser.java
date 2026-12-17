@@ -7,6 +7,8 @@ import io.github.sn4rmy.refract.pack.PackDefinition.Pass;
 import io.github.sn4rmy.refract.pack.PackDefinition.PassType;
 import io.github.sn4rmy.refract.pack.PackDefinition.Resource;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -14,6 +16,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.regex.Pattern;
 import io.github.sn4rmy.refract.vk.GpuFeatures;
 import org.jspecify.annotations.Nullable;
@@ -50,23 +53,41 @@ public final class PackParser {
 		+ "mat2x2 mat2x3 mat2x4 mat3x2 mat3x3 mat3x4 mat4x2 mat4x3 mat4x4 dmat2x2 dmat2x3 dmat2x4 dmat3x2 dmat3x3 dmat3x4 dmat4x2 dmat4x3 dmat4x4 "
 		+ "common partition active asm class union enum typedef template this resource goto inline noinline public static extern external interface "
 		+ "long short half fixed unsigned superp input output hvec2 hvec3 hvec4 fvec2 fvec3 fvec4 filter sizeof cast namespace using "
-		+ "main frame terrain uv texture all clamp cross dot floor fwidth length max min mix normalize transpose"
+		+ "main frame terrain uv feature texture all clamp cross dot floor fwidth length max min mix normalize transpose"
 	).split(" "));
 
 	/** Far more than a pack needs; some checks compare every entry with every other. */
 	private static final int MAX_ENTRIES = 1000;
 
+	/**
+	 * What {@code "enabled"} conditions depend on.
+	 *
+	 * @param optionValues the configured values of the pack's options
+	 * @param dimension id of the dimension the player is in, null for no world
+	 * @param features ids of the optional GPU features that are on
+	 */
+	public record Environment(Function<List<Option>, List<Object>> optionValues, @Nullable String dimension, Collection<String> features) {
+		/** Default option values, no world, every GPU feature: for reading a pack without running it. */
+		public static final Environment DEFAULT = new Environment(options -> options.stream().map(Option::defaultValue).toList(), null,
+			Arrays.stream(GpuFeatures.Feature.values()).map(GpuFeatures.Feature::id).toList());
+	}
+
 	private PackParser() {
 	}
 
 	public static PackDefinition parse(PackSource source) throws PackError {
+		return parse(source, Environment.DEFAULT);
+	}
+
+	/** The pack as it runs in {@code environment}: passes and programs that are not enabled there are left out. */
+	public static PackDefinition parse(PackSource source, Environment environment) throws PackError {
 		if (!source.exists(PACK_JSON)) {
 			throw new PackError(PACK_JSON, "missing pack.json at the root of pack '" + source.id() + "'");
 		}
 		Json.Value root = Json.parse(PACK_JSON, source.read(PACK_JSON));
 		Json.Obj obj = object(root, "pack.json root");
 		allowFields(obj, "format_version", "name", "description", "options", "profiles", "resources", "passes", "final", "jitter", "block_groups", "entity_groups", "hide",
-			"requires");
+			"requires", "dimensions");
 
 		Json.Value versionValue = required(obj, "format_version");
 		int version = integer(versionValue, "format_version");
@@ -79,6 +100,11 @@ public final class PackParser {
 
 		Map<String, String> constants = new HashMap<>();
 		List<Option> options = parseOptions(obj.fields().get("options"), constants);
+		List<PackDefinition.DimensionGroup> dimensions = parseDimensions(obj.fields().get("dimensions"), constants);
+		String dimension = PackDefinition.dimensionGroup(dimensions, environment.dimension());
+		List<String> dimensionNames = new ArrayList<>(List.of(PackDefinition.DEFAULT_DIMENSION));
+		dimensions.forEach(group -> dimensionNames.add(group.name()));
+		Conditions conditions = new Conditions(options, environment.optionValues().apply(options), dimensionNames, dimension, environment.features());
 		List<PackDefinition.Profile> profiles = parseProfiles(obj.fields().get("profiles"), options);
 		List<PackDefinition.Buffer> buffers = new ArrayList<>();
 		List<Resource> resources = parseResources(obj.fields().get("resources"), options, source, buffers);
@@ -88,9 +114,11 @@ public final class PackParser {
 		}
 
 		Json.Value passesValue = required(obj, "passes");
-		List<Pass> passes = parsePasses(passesValue, resources, resourceNames, buffers, options, source);
+		List<Pass> disabled = new ArrayList<>();
+		Map<String, Map<String, Json.Value>> bypasses = new HashMap<>();
+		List<Pass> passes = parsePasses(passesValue, resources, resourceNames, buffers, options, source, conditions, disabled, bypasses);
 		if (passes.isEmpty()) {
-			throw err(passesValue, "'passes' must contain at least one pass");
+			throw err(passesValue, disabled.isEmpty() ? "'passes' must contain at least one pass" : "every pass is turned off by its 'enabled'");
 		}
 
 		String finalResource = null;
@@ -119,10 +147,116 @@ public final class PackParser {
 				fileResources.add(r.name());
 			}
 		}
-		RenderGraph.Result graph = RenderGraph.build(passes, finalResource, fileResources);
+		finalResource = bypass(passes, disabled, bypasses, resources, finalResource);
+		// nothing writes them now, so they keep the value they are cleared to
+		Set<String> unwritten = new HashSet<>();
+		for (Pass pass : disabled) {
+			unwritten.addAll(pass.writes());
+		}
+		for (Pass pass : passes) {
+			unwritten.removeAll(pass.writes());
+		}
+		unwritten.removeAll(List.of(PackDefinition.TRANSLUCENT_DEPTH, PackDefinition.SCENE_COLOR));
+		Set<String> ready = new HashSet<>(fileResources);
+		ready.addAll(unwritten);
+		RenderGraph.Result graph = RenderGraph.build(passes, finalResource, ready);
 		return new PackDefinition(source.id(), name, description, List.copyOf(options), List.copyOf(profiles), List.copyOf(resources), List.copyOf(passes),
 			graph.schedule(), graph.unused(), finalResource, jitter, List.copyOf(blockGroups), List.copyOf(entityGroups), Set.copyOf(hide), graph.worldSlot(),
-			requires, List.copyOf(buffers));
+			requires, List.copyOf(buffers), List.copyOf(dimensions), dimension, List.copyOf(disabled), Set.copyOf(unwritten));
+	}
+
+	/**
+	 * Carries out the {@code bypass} of disabled passes: whoever would read such an output reads the named input instead. Returns the
+	 * resource that {@code final} means then.
+	 */
+	private static @Nullable String bypass(List<Pass> passes, List<Pass> disabled, Map<String, Map<String, Json.Value>> bypasses, List<Resource> resources,
+		@Nullable String finalResource) throws PackError {
+		Map<String, Json.Value> replaced = new HashMap<>();
+		for (Pass pass : disabled) {
+			for (Map.Entry<String, Json.Value> entry : bypasses.getOrDefault(pass.name(), Map.of()).entrySet()) {
+				if (passes.stream().anyMatch(p -> p.writes().contains(entry.getKey()))) {
+					// another pass writes it as well: readers get what that one leaves
+					continue;
+				}
+				replaced.put(entry.getKey(), entry.getValue());
+			}
+		}
+		if (replaced.isEmpty()) {
+			return finalResource;
+		}
+		for (int i = 0; i < passes.size(); i++) {
+			Pass pass = passes.get(i);
+			List<Input> inputs = new ArrayList<>();
+			for (Input input : pass.inputs()) {
+				String base = input.baseName();
+				Json.Value at = replaced.get(base);
+				String target = follow(replaced, base);
+				if (at == null) {
+					inputs.add(input);
+					continue;
+				}
+				if (pass.writes().contains(target)) {
+					throw err(at, "pass '" + pass.name() + "' reads '" + base + "', which 'bypass' replaces with '" + target + "', but the pass writes '" + target + "'");
+				}
+				if (pass.type().world() && PackDefinition.isFrameResource(target)) {
+					throw err(at, "pass '" + pass.name() + "' reads '" + base + "', which 'bypass' replaces with '" + target
+						+ "', but it runs before the game draws the frame and cannot read that");
+				}
+				if (input.isPrevious()) {
+					Resource r = resources.stream().filter(x -> x.name().equals(target)).findFirst().orElse(null);
+					if (r == null || !r.history()) {
+						throw err(at, "pass '" + pass.name() + "' reads 'prev:" + base + "', so 'bypass' needs \"history\": true on '" + target + "' too");
+					}
+				}
+				boolean nearest = PackDefinition.isGameResource(target) && !target.equals(PackDefinition.SCENE_COLOR) && !target.equals(PackDefinition.SKY_COLOR);
+				Input other = input.of(input.isPrevious() ? PackDefinition.PREV_PREFIX + target : target);
+				inputs.add(nearest ? other.asNearest() : other);
+			}
+			passes.set(i, pass.withInputs(inputs));
+		}
+		return finalResource != null ? follow(replaced, finalResource) : null;
+	}
+
+	/** Where a chain of bypassed passes ends. A pass reads its input from another pass, so a loop would be one in the graph, but is cut here. */
+	private static String follow(Map<String, Json.Value> replaced, String name) {
+		Set<String> seen = new HashSet<>();
+		while (replaced.get(name) instanceof Json.Str s && seen.add(name)) {
+			name = s.value();
+		}
+		return name;
+	}
+
+	private static List<PackDefinition.DimensionGroup> parseDimensions(Json.@Nullable Value value, Map<String, String> constants) throws PackError {
+		List<PackDefinition.DimensionGroup> groups = new ArrayList<>();
+		if (value == null) {
+			return groups;
+		}
+		declare(constants, value, "dimension", "the dimension");
+		declare(constants, value, "dimension_" + PackDefinition.DEFAULT_DIMENSION, "the default dimension group");
+		Map<String, String> seen = new HashMap<>();
+		Json.Obj o = object(value, "dimensions");
+		for (Map.Entry<String, Json.Value> entry : o.fields().entrySet()) {
+			String name = entry.getKey();
+			checkName(entry.getValue(), name, "dimension group name");
+			if (name.equals(PackDefinition.DEFAULT_DIMENSION)) {
+				throw err(entry.getValue(), "'default' is every dimension that is in no group, it cannot be listed");
+			}
+			declare(constants, entry.getValue(), "dimension_" + name, "dimension group '" + name + "'");
+			List<String> ids = new ArrayList<>();
+			for (Json.Value item : array(entry.getValue(), name).items()) {
+				String id = string(item, "dimension");
+				if (!BLOCK_ID.matcher(id).matches()) {
+					throw err(item, "'" + id + "' is not a dimension id (namespace:path)");
+				}
+				String other = seen.putIfAbsent(id, name);
+				if (other != null) {
+					throw err(item, "'" + id + "' is already in dimension group '" + other + "'");
+				}
+				ids.add(id);
+			}
+			groups.add(new PackDefinition.DimensionGroup(name, List.copyOf(ids)));
+		}
+		return groups;
 	}
 
 	/** Block ids are 16 bits in some vertex formats (Sodium's). */
@@ -583,7 +717,7 @@ public final class PackParser {
 	}
 
 	private static List<Pass> parsePasses(Json.Value value, List<Resource> resources, Set<String> resourceNames, List<PackDefinition.Buffer> buffers,
-		List<Option> options, PackSource source) throws PackError {
+		List<Option> options, PackSource source, Conditions conditions, List<Pass> disabled, Map<String, Map<String, Json.Value>> bypasses) throws PackError {
 		List<Pass> passes = new ArrayList<>();
 		Set<String> passNames = new HashSet<>();
 		boolean terrainSeen = false;
@@ -612,6 +746,8 @@ public final class PackParser {
 				default -> throw err(typeValue, "pass '" + name + "': unknown type '" + typeName
 					+ "' (expected fullscreen, compute, terrain, shadow, translucent or sky)");
 			};
+			// a disabled pass is checked like the others, only the limits of one pass per type do not count it
+			boolean enabled = conditions.test(o.fields().get("enabled"));
 			PackDefinition.Program program = null;
 			String compute = null;
 			List<String> colors = colorNames(o.fields().get("outputs"));
@@ -621,51 +757,55 @@ public final class PackParser {
 			PackDefinition.Program hand = null;
 			Map<PackDefinition.GameCategory, PackDefinition.Program> gamePrograms = new EnumMap<>(PackDefinition.GameCategory.class);
 			if (type == PassType.FULLSCREEN) {
-				allowFields(o, "name", "type", "vertex", "fragment", "blend", "inputs", "outputs", "storage");
+				allowFields(o, "name", "type", "enabled", "bypass", "vertex", "fragment", "blend", "inputs", "outputs", "storage");
 				program = readProgram(o, name, colors, false, source);
 			} else if (type == PassType.TERRAIN) {
-				allowFields(o, "name", "type", "vertex", "fragment", "writes", "blend", "entities", "hand", "inputs", "outputs", "storage");
-				if (terrainSeen) {
+				allowFields(o, "name", "type", "enabled", "bypass", "vertex", "fragment", "writes", "blend", "entities", "hand", "inputs", "outputs", "storage");
+				if (enabled && terrainSeen) {
 					throw err(typeValue, "pass '" + name + "': only one terrain pass is allowed");
 				}
-				terrainSeen = true;
+				terrainSeen |= enabled;
 				program = readProgram(o, name, colors, true, source);
-				entities = program(o.fields().get("entities"), "entities", name, colors, source);
-				hand = program(o.fields().get("hand"), "hand", name, colors, source);
+				entities = program(o.fields().get("entities"), "entities", name, colors, source, conditions);
+				hand = program(o.fields().get("hand"), "hand", name, colors, source, conditions);
 			} else if (type == PassType.TRANSLUCENT) {
-				allowFields(o, "name", "type", "vertex", "fragment", "writes", "blend", "entities", "hand", "particles", "weather", "clouds", "inputs", "outputs", "storage");
-				if (translucentType != null) {
-					throw err(typeValue, "pass '" + name + "': only one translucent pass is allowed");
+				allowFields(o, "name", "type", "enabled", "bypass", "vertex", "fragment", "writes", "blend", "entities", "hand", "particles", "weather", "clouds", "inputs", "outputs", "storage");
+				if (enabled) {
+					if (translucentType != null) {
+						throw err(typeValue, "pass '" + name + "': only one translucent pass is allowed");
+					}
+					translucentType = typeValue;
 				}
-				translucentType = typeValue;
 				program = readProgram(o, name, colors, true, source);
-				entities = program(o.fields().get("entities"), "entities", name, colors, source);
-				hand = program(o.fields().get("hand"), "hand", name, colors, source);
+				entities = program(o.fields().get("entities"), "entities", name, colors, source, conditions);
+				hand = program(o.fields().get("hand"), "hand", name, colors, source, conditions);
 				for (PackDefinition.GameCategory category : PackDefinition.GameCategory.values()) {
-					PackDefinition.Program game = program(o.fields().get(category.key), category.key, name, colors, source);
+					PackDefinition.Program game = program(o.fields().get(category.key), category.key, name, colors, source, conditions);
 					if (game != null) {
 						gamePrograms.put(category, game);
 					}
 				}
 			} else if (type == PassType.SKY) {
-				allowFields(o, "name", "type", "vertex", "fragment", "writes", "blend", "inputs", "outputs");
-				if (skyType != null) {
-					throw err(typeValue, "pass '" + name + "': only one sky pass is allowed");
+				allowFields(o, "name", "type", "enabled", "bypass", "vertex", "fragment", "writes", "blend", "inputs", "outputs");
+				if (enabled) {
+					if (skyType != null) {
+						throw err(typeValue, "pass '" + name + "': only one sky pass is allowed");
+					}
+					skyType = typeValue;
 				}
-				skyType = typeValue;
 				program = readProgram(o, name, colors, true, source);
 			} else if (type == PassType.SHADOW) {
-				allowFields(o, "name", "type", "vertex", "fragment", "writes", "blend", "entities", "inputs", "outputs", "storage", "resolution", "distance", "light_step",
+				allowFields(o, "name", "type", "enabled", "bypass", "vertex", "fragment", "writes", "blend", "entities", "inputs", "outputs", "storage", "resolution", "distance", "light_step",
 					"cascades", "cascade_fit", "cascade_distances", "cascade_split", "entity_distance", "translucent");
-				if (shadowSeen) {
+				if (enabled && shadowSeen) {
 					throw err(typeValue, "pass '" + name + "': only one shadow pass is allowed");
 				}
-				shadowSeen = true;
+				shadowSeen |= enabled;
 				program = readProgram(o, name, colors, true, source);
-				entities = program(o.fields().get("entities"), "entities", name, colors, source);
-				PackDefinition.Program translucent = program(o.fields().get("translucent"), "translucent", name, colors, source);
+				entities = program(o.fields().get("entities"), "entities", name, colors, source, conditions);
+				PackDefinition.Program translucent = program(o.fields().get("translucent"), "translucent", name, colors, source, conditions);
 				Json.Value entityDistance = o.fields().get("entity_distance");
-				if (entityDistance != null && entities == null) {
+				if (entityDistance != null && !o.fields().containsKey("entities")) {
 					throw err(entityDistance, "pass '" + name + "': 'entity_distance' needs an 'entities' program");
 				}
 				Json.Value cascadesValue = o.fields().get("cascades");
@@ -700,7 +840,7 @@ public final class PackParser {
 					translucent
 				);
 			} else {
-				allowFields(o, "name", "type", "compute", "inputs", "outputs", "storage", "invocations");
+				allowFields(o, "name", "type", "enabled", "bypass", "compute", "inputs", "outputs", "storage", "invocations");
 				compute = shaderPath(required(o, "compute"), source);
 				if (o.fields().containsKey("invocations")) {
 					Json.Arr arr = array(o.fields().get("invocations"), "invocations");
@@ -856,10 +996,14 @@ public final class PackParser {
 					}
 				}
 			}
-			passes.add(pass);
+			if (o.fields().containsKey("bypass")) {
+				bypasses.put(name, parseBypass(o, pass, resources));
+			}
+			(enabled ? passes : disabled).add(pass);
 		}
 		// a fullscreen pass draws one layer: with cascades, shadow-sized resources have one per cascade
-		PackDefinition.Pass shadowPass = passes.stream().filter(p -> p.type() == PassType.SHADOW).findFirst().orElse(null);
+		PackDefinition.Pass shadowPass = passes.stream().filter(p -> p.type() == PassType.SHADOW).findFirst()
+			.orElse(disabled.stream().filter(p -> p.type() == PassType.SHADOW).findFirst().orElse(null));
 		for (PackDefinition.Pass pass : passes) {
 			if (pass.type() != PassType.FULLSCREEN) {
 				continue;
@@ -879,6 +1023,34 @@ public final class PackParser {
 			throw err(skyType, "a sky pass needs a terrain pass: without one the game draws its own sky into scene_color");
 		}
 		return passes;
+	}
+
+	/** {@code "bypass"}: by output of the pass, the input its readers get while the pass is disabled. */
+	private static Map<String, Json.Value> parseBypass(Json.Obj o, Pass pass, List<Resource> resources) throws PackError {
+		Json.Value value = o.fields().get("bypass");
+		if (!o.fields().containsKey("enabled")) {
+			throw err(value, "pass '" + pass.name() + "': 'bypass' says what readers get while 'enabled' turns the pass off, and it has no 'enabled'");
+		}
+		Map<String, Json.Value> out = new HashMap<>();
+		for (Map.Entry<String, Json.Value> entry : object(value, "bypass").fields().entrySet()) {
+			String output = entry.getKey();
+			String input = string(entry.getValue(), "bypass");
+			if (!pass.outputs().contains(output) || resources.stream().noneMatch(r -> r.name().equals(output))) {
+				throw err(entry.getValue(), "pass '" + pass.name() + "': 'bypass' names '" + output + "', which is not a pack resource among its outputs");
+			}
+			if (pass.inputs().stream().noneMatch(i -> i.resource().equals(input)) || input.startsWith(PackDefinition.PREV_PREFIX)) {
+				throw err(entry.getValue(), "pass '" + pass.name() + "': 'bypass' must name one of its inputs (not prev:), '" + input + "' is not");
+			}
+			Resource from = find(resources, output);
+			Resource to = resources.stream().filter(r -> r.name().equals(input)).findFirst().orElse(null);
+			if (from.volume() || from.format().integer() || to != null && (to.volume() || to.shadowSize() != from.shadowSize())
+				|| to != null && to.format().integer() || to == null && from.shadowSize()) {
+				throw err(entry.getValue(), "pass '" + pass.name() + "': '" + input + "' cannot stand in for '" + output
+					+ "': both must be ordinary 2D images with colours");
+			}
+			out.put(output, entry.getValue());
+		}
+		return out;
 	}
 
 	/**
@@ -1023,14 +1195,17 @@ public final class PackParser {
 		return new Input(resource, nearest, compare, wrap);
 	}
 
-	private static PackDefinition.@Nullable Program program(Json.@Nullable Value value, String what, String pass, List<String> colors, PackSource source)
-		throws PackError {
+	/** A program for one kind of geometry, or null if the pass has none or its {@code enabled} turns it off. */
+	private static PackDefinition.@Nullable Program program(Json.@Nullable Value value, String what, String pass, List<String> colors, PackSource source,
+		Conditions conditions) throws PackError {
 		if (value == null || value instanceof Json.Null) {
 			return null;
 		}
 		Json.Obj o = object(value, what);
-		allowFields(o, "vertex", "fragment", "writes", "blend");
-		return readProgram(o, pass, colors, true, source);
+		allowFields(o, "vertex", "fragment", "writes", "blend", "enabled");
+		boolean enabled = conditions.test(o.fields().get("enabled"));
+		PackDefinition.Program program = readProgram(o, pass, colors, true, source);
+		return enabled ? program : null;
 	}
 
 	/** The names in a pass's {@code outputs} that are colour attachments, before the outputs themselves are checked. */

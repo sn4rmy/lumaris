@@ -268,6 +268,10 @@ public final class PackRuntime {
 			Pass shadowPass = pack.scheduled(PassType.SHADOW);
 			if (shadowPass != null) {
 				resolveShadowSettings(shadowPass, optionValues);
+			} else if (pack.disabledShadow() != null) {
+				// what reads the shadow map gets a texel per cascade that shadows nothing
+				resolveShadowSettings(pack.disabledShadow(), optionValues);
+				this.shadowResolution = 1;
 			}
 
 			this.samplerLinear = VkBridge.createSampler(this.vk, false);
@@ -1210,7 +1214,7 @@ public final class PackRuntime {
 			this.images.put(r.name(), pair);
 			this.hasHistory |= r.history();
 		}
-		if (this.shadow != null) {
+		if (this.shadow != null || this.usedResources.contains(PackDefinition.SHADOW_DEPTH)) {
 			GpuImage depth = GpuImage.create(this.device, this.shadowResolution, this.shadowResolution, VK_FORMAT_D32_SFLOAT,
 				VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT
 					| VK_IMAGE_USAGE_TRANSFER_DST_BIT,
@@ -1482,7 +1486,7 @@ public final class PackRuntime {
 				game.updateUniforms(cmd, frame.drawProjection, frame.view);
 			}
 			for (Resource r : this.pack.resources()) {
-				if (r.clear() != null && this.usedResources.contains(r.name())) {
+				if (r.clear() != null && this.usedResources.contains(r.name()) && !this.pack.unwritten().contains(r.name())) {
 					clearImage(cmd, stack, image(r.name(), parity).image, r.clear(), format(r.name()).numbers());
 				}
 			}
@@ -1995,6 +1999,16 @@ public final class PackRuntime {
 				vkCmdClearDepthStencilImage(cmd, image.image, VK_IMAGE_LAYOUT_GENERAL, depth, range);
 			} else {
 				clearImage(cmd, stack, image.image, null, TextureFormat.Numbers.FLOAT);
+			}
+		}
+		// nothing writes these: their clear value is what readers see (a shadow map's colours: white, nothing in the way)
+		for (Resource r : this.pack.resources()) {
+			List<Double> value = r.clear() != null ? r.clear() : r.shadowSize() ? List.of(1.0, 1.0, 1.0, 1.0) : null;
+			if (value != null && this.pack.unwritten().contains(r.name()) && this.images.containsKey(r.name())) {
+				VkBridge.fullBarrier(cmd);
+				for (GpuImage image : this.images.get(r.name())) {
+					clearImage(cmd, stack, image.image, value, format(r.name()).numbers());
+				}
 			}
 		}
 		VkBridge.fullBarrier(cmd);

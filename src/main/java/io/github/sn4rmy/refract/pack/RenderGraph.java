@@ -30,7 +30,7 @@ public final class RenderGraph {
 	private RenderGraph() {
 	}
 
-	/** {@code fileResources}: resources loaded from files, which no pass writes. */
+	/** {@code fileResources}: resources no pass has to write: loaded from files, or left at their clear value by disabled passes. */
 	public static Result build(List<Pass> passes, @Nullable String finalResource, Set<String> fileResources) throws PackError {
 		// by resource, in the order listed in pack.json
 		Map<String, List<Integer>> writers = new HashMap<>();
@@ -58,12 +58,13 @@ public final class RenderGraph {
 		for (Pass pass : passes) {
 			for (Input input : pass.reads()) {
 				String base = input.baseName();
-				if ((base.equals(PackDefinition.SHADOW_DEPTH) || base.equals(PackDefinition.SHADOW_DEPTH_OPAQUE)) && !writers.containsKey(base)) {
+				if ((base.equals(PackDefinition.SHADOW_DEPTH) || base.equals(PackDefinition.SHADOW_DEPTH_OPAQUE)) && !writers.containsKey(base)
+					&& !fileResources.contains(base)) {
 					throw new PackError(PackParser.PACK_JSON, pass.line(), "pass '" + pass.name() + "' reads " + base + ", but no shadow pass lists it in its outputs");
 				}
 				if (base.equals(PackDefinition.TRANSLUCENT_DEPTH) && !writers.containsKey(base)) {
 					throw new PackError(PackParser.PACK_JSON, pass.line(), "pass '" + pass.name()
-						+ "' reads translucent_depth, but no translucent pass lists it in its outputs");
+						+ "' reads translucent_depth, but no translucent pass that runs lists it in its outputs");
 				}
 				if (!isBuiltIn(base) && !writers.containsKey(base) && !fileResources.contains(base)) {
 					throw new PackError(PackParser.PACK_JSON, pass.line(), "pass '" + pass.name() + "' reads '" + input.resource() + "', but no pass writes '" + base + "'");

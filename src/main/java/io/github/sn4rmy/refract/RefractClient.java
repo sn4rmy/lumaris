@@ -30,6 +30,7 @@ public class RefractClient implements ClientModInitializer {
 		ClientLifecycleEvents.CLIENT_STARTED.register(client -> RefractRenderer.onClientStarted());
 		ClientLifecycleEvents.CLIENT_STOPPING.register(client -> RefractRenderer.shutdown());
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
+			RefractRenderer.updateDimension();
 			RefractRenderer.updateRunningMarker();
 			while (reloadKey.consumeClick()) {
 				RefractRenderer.reload();

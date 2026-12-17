@@ -15,6 +15,10 @@ import org.jspecify.annotations.Nullable;
  * @param jitter jitter mode: {@code null} for off, {@code ""} for always, otherwise the id of the bool option that enables it
  * @param requires optional GPU features the pack cannot run without (docs/FORMAT.md §6.5)
  * @param buffers storage buffers, declared among the resources
+ * @param dimensions named groups of dimensions (docs/FORMAT.md §2); every other dimension is {@code default}
+ * @param dimension name of the group the pack was parsed for
+ * @param disabled passes that {@code "enabled"} turned off: not among {@code passes}
+ * @param unwritten resources that only disabled passes write: readers see their clear value
  */
 public record PackDefinition(
 	String id,
@@ -33,8 +37,15 @@ public record PackDefinition(
 	Set<String> hide,
 	Set<String> worldSlot,
 	List<String> requires,
-	List<Buffer> buffers
+	List<Buffer> buffers,
+	List<DimensionGroup> dimensions,
+	String dimension,
+	List<Pass> disabled,
+	Set<String> unwritten
 ) {
+	/** The group of every dimension that the pack does not name. */
+	public static final String DEFAULT_DIMENSION = "default";
+
 	/** Game elements a pack can turn off with {@code hide}. */
 	public static final Set<String> HIDEABLE = Set.of("entity_shadows", "clouds", "weather");
 
@@ -155,6 +166,19 @@ public record PackDefinition(
 		}
 	}
 
+	/** Dimensions ({@code minecraft:the_nether}) that share shaders and {@code enabled} conditions. */
+	public record DimensionGroup(String name, List<String> ids) {}
+
+	/** The group of a dimension, by its id; null for no world. */
+	public static String dimensionGroup(List<DimensionGroup> groups, @Nullable String id) {
+		for (DimensionGroup group : groups) {
+			if (group.ids().contains(id)) {
+				return group.name();
+			}
+		}
+		return DEFAULT_DIMENSION;
+	}
+
 	/**
 	 * A named set of blocks; terrain shaders see {@code index + 1} as the block id of these blocks (0 for all others).
 	 * Entries are block ids ({@code minecraft:stone}) or block tags ({@code #minecraft:leaves}).
@@ -235,6 +259,11 @@ public record PackDefinition(
 	 * @param compare sample through a depth comparison sampler ({@code sampler2DShadow}), only for {@code shadow_depth}
 	 */
 	public record Input(String resource, boolean nearest, boolean compare, Wrap wrap) {
+		/** The same sampling of another resource. */
+		public Input of(String other) {
+			return new Input(other, this.nearest, this.compare, this.wrap);
+		}
+
 		/** The same input with nearest filtering and no comparison. */
 		public Input asNearest() {
 			return new Input(this.resource, true, false, this.wrap);
@@ -299,6 +328,11 @@ public record PackDefinition(
 		Map<GameCategory, Program> gamePrograms,
 		int line
 	) {
+		public Pass withInputs(List<Input> inputs) {
+			return new Pass(this.name, this.type, this.program, this.compute, List.copyOf(inputs), this.outputs, this.storage, this.invocations, this.shadow,
+				this.entities, this.hand, this.gamePrograms, this.line);
+		}
+
 		public @Nullable String vertex() {
 			return this.program != null ? this.program.vertex() : null;
 		}
@@ -388,6 +422,16 @@ public record PackDefinition(
 	/** True if the pack draws entities itself: world mode and an entity program in the terrain pass. */
 	public boolean drawsEntities() {
 		return worldMode() && entityProgram(PassType.TERRAIN) != null;
+	}
+
+	/** The shadow pass that {@code "enabled"} turned off, if that is why there is none: its readers get a map without shadows. */
+	public @Nullable Pass disabledShadow() {
+		for (Pass pass : this.disabled) {
+			if (pass.type() == PassType.SHADOW) {
+				return pass;
+			}
+		}
+		return null;
 	}
 
 	public boolean hasTerrain() {

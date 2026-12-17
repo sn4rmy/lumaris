@@ -484,8 +484,10 @@ public final class ShaderCompiler {
 
 	/**
 	 * SPIR-V of earlier loads, so that a reload (F6, an option, a profile) compiles only shaders whose text or included files changed.
-	 * Entries the last two loads did not use are dropped.
+	 * Entries that none of the last {@link #CACHED_LOADS} loads used are dropped: a pack with shaders of its own for some dimensions is
+	 * loaded again at every portal.
 	 */
+	private static final int CACHED_LOADS = 6;
 	private static final Map<CacheKey, CacheEntry> CACHE = new HashMap<>();
 	private static int loads;
 
@@ -506,11 +508,11 @@ public final class ShaderCompiler {
 	public ShaderCompiler(PackSource source, PackDefinition pack, String terrainHeader, Collection<String> features, List<Object> optionValues) {
 		this.source = source;
 		this.optionPreamble = buildFeaturePreamble(features) + buildOptionPreamble(pack.options(), optionValues) + buildBlockGroupPreamble(pack.blockGroups())
-			+ buildEntityGroupPreamble(pack.entityGroups());
+			+ buildEntityGroupPreamble(pack.entityGroups()) + buildDimensionPreamble(pack);
 		this.terrainHeader = terrainHeader;
 		synchronized (CACHE) {
 			int load = ++loads;
-			CACHE.values().removeIf(entry -> entry.load < load - 1);
+			CACHE.values().removeIf(entry -> entry.load <= load - CACHED_LOADS);
 		}
 	}
 
@@ -812,6 +814,22 @@ public final class ShaderCompiler {
 		for (String feature : features) {
 			sb.append("#define REFRACT_FEATURE_").append(feature.toUpperCase(Locale.ROOT)).append('\n');
 		}
+		return sb.toString();
+	}
+
+	/** The current dimension group as a constant (with one per group to compare with) and as a macro, if the pack names groups. */
+	static String buildDimensionPreamble(PackDefinition pack) {
+		if (pack.dimensions().isEmpty()) {
+			return "";
+		}
+		List<String> names = new ArrayList<>(List.of(PackDefinition.DEFAULT_DIMENSION));
+		pack.dimensions().forEach(group -> names.add(group.name()));
+		StringBuilder sb = new StringBuilder();
+		for (int i = 0; i < names.size(); i++) {
+			sb.append("const int dimension_").append(names.get(i)).append(" = ").append(i).append(";\n");
+		}
+		sb.append("const int dimension = ").append(names.indexOf(pack.dimension())).append(";\n");
+		sb.append("#define REFRACT_DIMENSION_").append(pack.dimension().toUpperCase(Locale.ROOT)).append(" 1\n");
 		return sb.toString();
 	}
 

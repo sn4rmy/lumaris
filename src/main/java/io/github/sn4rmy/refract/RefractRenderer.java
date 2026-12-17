@@ -44,6 +44,7 @@ import java.util.Optional;
 import java.util.Set;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.Projection;
 import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
@@ -146,6 +147,24 @@ public final class RefractRenderer {
 	public static void updateRunningMarker() {
 		PackRuntime active = runtime;
 		markRunning(active != null && Minecraft.getInstance().level != null ? active.pack().id() : null);
+	}
+
+	private static @Nullable String dimensionId() {
+		ClientLevel level = Minecraft.getInstance().level;
+		return level != null ? level.dimension().identifier().toString() : null;
+	}
+
+	/** Called every tick: the pack has other passes or shaders for the dimension the player has just entered, so it is loaded for it. */
+	public static void updateDimension() {
+		PackRuntime active = runtime;
+		if (active == null || Minecraft.getInstance().level == null || active.pack().dimensions().isEmpty()) {
+			return;
+		}
+		String group = PackDefinition.dimensionGroup(active.pack().dimensions(), dimensionId());
+		if (!group.equals(active.pack().dimension())) {
+			RefractClient.LOGGER.info("Pack '{}': dimension group '{}', was '{}'", active.pack().id(), group, active.pack().dimension());
+			load(false);
+		}
 	}
 
 	private static void markRunning(@Nullable String id) {
@@ -318,10 +337,10 @@ public final class RefractRenderer {
 		try {
 			Path location = PackCatalog.find(id);
 			PackSource source = PackSource.open(location);
-			PackDefinition pack = PackParser.parse(source);
+			List<String> features = GpuFeatures.enabled(device).stream().map(GpuFeatures.Feature::id).toList();
+			PackDefinition pack = PackParser.parse(source, new PackParser.Environment(options -> config.optionValues(id, options), dimensionId(), features));
 			List<Object> optionValues = config.optionValues(pack);
-			ShaderCompiler compiler = new ShaderCompiler(source, pack, PackRuntime.terrainHeader(),
-				GpuFeatures.enabled(device).stream().map(GpuFeatures.Feature::id).toList(), optionValues);
+			ShaderCompiler compiler = new ShaderCompiler(source, pack, PackRuntime.terrainHeader(), features, optionValues);
 			long start = System.nanoTime();
 			loaded = new PackRuntime(device, pack, compiler, optionValues, Minecraft.getInstance().gameRenderer.mainRenderTarget());
 			startNanos = System.nanoTime();
@@ -345,6 +364,9 @@ public final class RefractRenderer {
 			if (!pack.unusedPasses().isEmpty()) {
 				RefractClient.LOGGER.info("Pack '{}': skipping passes that do not reach the screen: {}", id,
 					pack.unusedPasses().stream().map(PackDefinition.Pass::name).toList());
+			}
+			if (!pack.disabled().isEmpty()) {
+				RefractClient.LOGGER.info("Pack '{}': passes that are not enabled: {}", id, pack.disabled().stream().map(PackDefinition.Pass::name).toList());
 			}
 			if (userTriggered) {
 				Notify.info("Refract", "Loaded pack '" + pack.name() + "'");

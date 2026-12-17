@@ -61,6 +61,8 @@ Press **F7** (rebindable) to show the timings overlay: FPS, frame time on the CP
 | `hide` | array of strings | no | Game elements the pack replaces and the game should not draw: `"entity_shadows"` (the round shadow under mobs), `"clouds"`, `"weather"` (rain and snow). |
 | `requires` | array of strings | no | Optional GPU features (§6.5) the pack cannot do without. On a GPU that lacks one, the pack is refused with a message naming it. |
 
+| `dimensions` | object | no | Named groups of dimensions that need their own passes or shaders, §4.11. |
+
 Unknown fields are an error, so typos are caught.
 
 ## 3. Resources
@@ -220,6 +222,8 @@ Common fields:
 | `inputs` | array | Resources to sample. Each entry is a name (`"bloom_0"`, `"prev:taa"`, `"scene_depth"`) or an object `{ "resource": "bloom_0", "filter": "nearest" }`. `filter` is `"linear"` (default) or `"nearest"`. `wrap` is what coordinates outside [0, 1] read: `"clamp"` (default, the edge), `"repeat"` (tiling noise) or `"mirror"`. Samplers reach every mip level of a resource with `mipmaps`. `"compare": true` (only for `shadow_depth`) binds a depth comparison sampler (see `shadow` below). |
 | `outputs` | array of names | Resources written by the pass. At least one. Built-in `scene_depth` and `prev:` names are not allowed; `shadow_depth` only for the shadow pass, `translucent_depth` only for the translucent pass. |
 | `storage` | array | Images and buffers the pass binds as storage in set 3 (§6), in this order: random reads, writes and atomics from any of its shaders (in vertex and fragment shaders writes need a GPU feature, §6.5). Each entry is a name (read and write) or `{ "resource": "voxels", "access": "read" }`. Not for sky passes. |
+| `enabled` | bool or string | When the pass runs: `true` (default), `false` or a condition on options, the dimension and GPU features, §4.11. |
+| `bypass` | object | What readers of its outputs get while `enabled` turns the pass off, §4.11. |
 
 A pass may not list the same resource twice among its inputs, outputs and storage.
 
@@ -604,6 +608,49 @@ Factors: `zero`, `one`, `src_color`, `one_minus_src_color`, `dst_color`, `one_mi
 Where a pack says nothing, `translucent` passes use `"over"`, `sky` passes the game's blending of each element (§4.9), all others `"off"`. `fullscreen` passes take `blend` too: the way to add light to a target that an earlier pass wrote (§4.1). Integer outputs cannot be blended; a translucent pass can still write one with `"off"`, for example a material id of the nearest water.
 
 Treating the outputs of one program differently needs the GPU feature `independent_blend` (§6.5), which practically every desktop GPU has; without it the pack is refused with a message.
+
+### 4.11 Passes that depend on options and dimensions
+
+`"enabled"` on a pass, or on a program inside one (`entities`, `hand`, `particles`, `weather`, `clouds`, a shadow pass's `translucent`), says when it runs:
+
+```json
+{ "name": "bloom_down", "type": "compute", "enabled": "bloom && bloom_strength > 0", ... },
+{ "name": "gtao",       "type": "compute", "enabled": "ao == gtao || ao == gtao_half", ... },
+{ "name": "voxelize",   "type": "compute", "enabled": "colored_light && feature.fragment_stores", ... },
+{ "name": "clouds",     "type": "fullscreen", "enabled": "dimension == default && !(clouds == off)", ... }
+```
+
+| In a condition | Meaning |
+|---|---|
+| `bloom` | a `bool` option that is on |
+| `ao == gtao`, `ao != off` | the value of an `enum` option |
+| `steps >= 4` | an `int` or `float` option against a number: `==`, `!=`, `<`, `<=`, `>`, `>=` |
+| `dimension == nether`, `dimension != default` | the dimension group (below) |
+| `feature.geometry_shaders` | an optional GPU feature (§6.5) that is on |
+| `!a`, `a && b`, `a \|\| b`, `( )` | not, and, or; `&&` binds tighter than `\|\|` |
+
+Conditions are evaluated when the pack loads; changing an option loads it again. A pass that is not enabled is taken out before the execution order is computed and its shaders are not compiled, but `pack.json` is checked as a whole, so a mistake in it shows up with every setting. A pack may have several `terrain`, `shadow`, `translucent` or `sky` passes as long as one of each is enabled at a time.
+
+A pass that reads the output of a disabled pass still runs. If another enabled pass writes the same resource, it reads that. Otherwise it gets the first of these that applies:
+
+- With `"bypass": { "<output>": "<input>" }` on the disabled pass, one of that pass's own inputs. This suits filters that take an image and return a changed one: with depth of field off, whoever reads `dof` reads `lit`, and nothing is copied. `final` follows it as well.
+
+  ```json
+  { "name": "dof", "type": "fullscreen", "enabled": "dof", "bypass": { "dof": "lit" }, "inputs": ["lit", "scene_depth"], "outputs": ["dof"], "fragment": "dof.frag" }
+  ```
+
+- Without it, the resource's `clear` value, or zeros if it has none: no bloom is black, no ambient occlusion is `"clear": [1]`. Resources with `"size": "shadow"` are white.
+- `shadow_depth` of a disabled shadow pass shadows nothing (1.0 everywhere); `frame.shadowCascadeCount` is 0.
+
+`translucent_depth` has no such value: reading it needs a translucent pass.
+
+**Dimensions.** `"dimensions"` in `pack.json` names groups of dimensions by their ids; every dimension that is not listed, also those of mods, belongs to the group `default`:
+
+```json
+"dimensions": { "nether": ["minecraft:the_nether"], "end": ["minecraft:the_end"] }
+```
+
+Conditions compare `dimension` with a group. Shaders get the constants `dimension`, `dimension_default`, `dimension_<name>` (`if (dimension == dimension_nether)`) and the macro `REFRACT_DIMENSION_<NAME>` of the current group (`#ifdef REFRACT_DIMENSION_NETHER`). When the player enters a dimension of another group the pack is loaded again for it; shaders already compiled for that group come from the cache. Without `dimensions` a pack is the same everywhere and is not reloaded.
 
 ## 5. Options
 
