@@ -6,7 +6,10 @@ import io.github.sn4rmy.refract.pack.PackError;
 import io.github.sn4rmy.refract.pack.PackSource;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Locale;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.system.MemoryUtil;
@@ -461,15 +464,44 @@ public final class ShaderCompiler {
 	private static final int MAX_INCLUDES = 4096;
 	private static final long MAX_INCLUDED_CHARACTERS = 16L << 20;
 
+	/** What the SPIR-V of a shader depends on, apart from the files it includes. Options are specialization constants: not in the text. */
+	private record CacheKey(String name, Stage stage, String text, String terrainHeader) {}
+
+	private static final class CacheEntry {
+		final byte[] spirv;
+		/** The pack files the shader included, with the text they had. */
+		final Map<String, String> includes;
+		/** The load that last used it. */
+		int load;
+
+		CacheEntry(byte[] spirv, Map<String, String> includes, int load) {
+			this.spirv = spirv;
+			this.includes = includes;
+			this.load = load;
+		}
+	}
+
+	/**
+	 * SPIR-V of earlier loads, so that a reload (F6, an option, a profile) compiles only shaders whose text or included files changed.
+	 * Entries the last two loads did not use are dropped.
+	 */
+	private static final Map<CacheKey, CacheEntry> CACHE = new HashMap<>();
+	private static int loads;
+
 	private final @Nullable PackSource source;
 	private final String optionPreamble;
 	private final String terrainHeader;
 
+	/** One compiler per pack load. */
 	public ShaderCompiler(PackSource source, PackDefinition pack, String terrainHeader) {
 		this.source = source;
 		this.optionPreamble = buildOptionPreamble(pack.options()) + buildBlockGroupPreamble(pack.blockGroups())
 			+ buildEntityGroupPreamble(pack.entityGroups());
 		this.terrainHeader = terrainHeader;
+		synchronized (CACHE) {
+			int load = ++loads;
+			CACHE.values().removeIf(entry -> entry.load < load - 1);
+		}
 	}
 
 	/** Compiles a shader of the pack. The returned buffer is allocated with MemoryUtil and must be freed by the caller. */
@@ -529,11 +561,49 @@ public final class ShaderCompiler {
 	}
 
 	private ByteBuffer compileSource(String name, String text, Stage stage) throws PackError {
-		return run(name, text, stage, false);
+		CacheKey key = new CacheKey(name, stage, text, this.terrainHeader);
+		CacheEntry entry;
+		synchronized (CACHE) {
+			entry = CACHE.get(key);
+		}
+		if (entry != null && unchanged(entry.includes)) {
+			synchronized (CACHE) {
+				entry.load = loads;
+			}
+			ByteBuffer copy = MemoryUtil.memAlloc(entry.spirv.length);
+			copy.put(0, entry.spirv);
+			return copy;
+		}
+		Includes includes = new Includes();
+		ByteBuffer spirv = run(name, text, stage, false, includes);
+		byte[] bytes = new byte[spirv.remaining()];
+		spirv.get(0, bytes);
+		synchronized (CACHE) {
+			CACHE.put(key, new CacheEntry(bytes, Map.copyOf(includes.read), loads));
+		}
+		return spirv;
+	}
+
+	/** The included files still have the text they had when the shader was compiled. */
+	private boolean unchanged(Map<String, String> includes) {
+		for (Map.Entry<String, String> include : includes.entrySet()) {
+			try {
+				if (this.source == null || !this.source.read(include.getKey()).equals(include.getValue())) {
+					return false;
+				}
+			} catch (PackError e) {
+				return false;
+			}
+		}
+		return true;
 	}
 
 	/** Compiles to SPIR-V, or only expands macros and includes ({@code preprocess}: the result is text). */
 	private ByteBuffer run(String name, String text, Stage stage, boolean preprocess) throws PackError {
+		return run(name, text, stage, preprocess, new Includes());
+	}
+
+	private ByteBuffer run(String name, String text, Stage stage, boolean preprocess, Includes includes) throws PackError {
 		long compiler = shaderc_compiler_initialize();
 		long options = shaderc_compile_options_initialize();
 		if (compiler == 0L || options == 0L) {
@@ -545,7 +615,6 @@ public final class ShaderCompiler {
 			MemoryUtil.nmemFree(MemoryUtil.memGetAddress(resultPtr + ShadercIncludeResult.CONTENT));
 			MemoryUtil.nmemFree(resultPtr);
 		});
-		Includes includes = new Includes();
 		ShadercIncludeResolve resolve = ShadercIncludeResolve.create((userData, requestedSource, type, requestingSource, includeDepth) -> {
 			String resolvedName;
 			String content;
@@ -609,6 +678,8 @@ public final class ShaderCompiler {
 		/** After the first error nothing more is included: the compile fails anyway, and a cycle would go on at every level. */
 		private @Nullable PackError error;
 		private String failedRequest = "";
+		/** The pack files read, with their text. */
+		final Map<String, String> read = new LinkedHashMap<>();
 
 		/** Returns the name shaderc reports errors with and the text. {@code depth} is 1 for an include in the shader itself. */
 		String[] resolve(String requested, int depth) throws PackError {
@@ -653,6 +724,7 @@ public final class ShaderCompiler {
 					try {
 						name = PackSource.normalize(requested);
 						text = ShaderCompiler.this.source.read(name);
+						this.read.put(name, text);
 					} catch (PackError e) {
 						throw new PackError(null, "cannot include '" + requested + "': " + e.detail());
 					}

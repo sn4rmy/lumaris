@@ -114,18 +114,18 @@ final class EntityDraw {
 			shaders.texture(2, 0, "the entity texture", false, false).texture(2, 1, "the overlay texture", false, false).texture(2, 2, "the lightmap", false, false)
 				.uniforms(2, 3, "the entity pass uniforms", TerrainDraw.UNIFORM_SIZE).uniforms(2, 4, "the entity draw uniforms", 64);
 			attributes(shaders).checkGraphics(compiler, program.vertex(), vertexSpirv, program.fragment(), fragmentSpirv);
-			vertexModule = shaderModule(vertexSpirv);
-			fragmentModule = shaderModule(fragmentSpirv);
+			vertexModule = Pipelines.module(this.vk, vertexSpirv);
+			fragmentModule = Pipelines.module(this.vk, fragmentSpirv);
 			for (Kind kind : Kind.values()) {
 				this.pipelines[kind.ordinal()] = createPipeline(pass, program, kind, vertexModule, fragmentModule, renderPass, optionSpecData, optionCount);
 				register.accept(this.pipelines[kind.ordinal()]);
 			}
 		} finally {
 			if (vertexModule != 0L) {
-				vkDestroyShaderModule(this.vk, vertexModule, null);
+				Pipelines.destroyModule(this.vk, vertexModule);
 			}
 			if (fragmentModule != 0L) {
-				vkDestroyShaderModule(this.vk, fragmentModule, null);
+				Pipelines.destroyModule(this.vk, fragmentModule);
 			}
 			MemoryUtil.memFree(vertexSpirv);
 			if (fragmentSpirv != null) {
@@ -140,13 +140,6 @@ final class EntityDraw {
 			.attribute(3, VK_FORMAT_R16G16_SINT).attribute(4, VK_FORMAT_R16G16_SINT).attribute(5, VK_FORMAT_R8G8B8A8_SNORM);
 	}
 
-	private long shaderModule(ByteBuffer spirv) {
-		try (MemoryStack stack = MemoryStack.stackPush()) {
-			LongBuffer out = stack.mallocLong(1);
-			VkBridge.check(vkCreateShaderModule(this.vk, VkShaderModuleCreateInfo.calloc(stack).sType$Default().pCode(spirv), null, out), "vkCreateShaderModule");
-			return out.get(0);
-		}
-	}
 
 	private static int offset(VertexFormat format, String name) {
 		return format.getElement(name).offset();
@@ -228,7 +221,7 @@ final class EntityDraw {
 				.renderPass(renderPass)
 				.subpass(0);
 			LongBuffer out = stack.mallocLong(1);
-			int result = vkCreateGraphicsPipelines(this.vk, VK_NULL_HANDLE, info, null, out);
+			int result = Pipelines.graphics(this.vk, info, out);
 			if (result != VK_SUCCESS) {
 				throw new PackError(program.fragment(), "pass '" + pass.name() + "', entities: vkCreateGraphicsPipelines failed (VkResult " + result + ")");
 			}

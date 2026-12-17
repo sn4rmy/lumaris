@@ -55,6 +55,7 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - Benchmark for development: `./gradlew bench` and `benchFull`, with a baseline and reference pictures to compare with (`bench/README.md`). Not part of the jar.
 
 ### Changed
+- F6, option changes and profiles reload a pack much faster: shaders whose text and includes did not change are not compiled again, pipelines come from a cache kept for the session, and chunks are rebuilt only if the pack's block groups or vertex format changed.
 - Refract refuses to start next to Iris: both change Sodium's chunk vertex format, so together a pack's terrain would read the wrong vertex layout.
 - Cascades with `cascade_fit: "view"` draw only casters that can shadow something in view: with Sodium up to 65% fewer chunk sections and about 20% more FPS in the example pack.
 - `block_groups` is limited to 65535 groups.

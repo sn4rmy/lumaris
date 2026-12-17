@@ -143,11 +143,11 @@ final class GameDraw {
 				.texelBuffer(2, 5, "the cloud faces", "isamplerBuffer", false).pushConstants(16)
 				.attribute(0, VK_FORMAT_R32G32B32_SFLOAT).attribute(1, VK_FORMAT_R8G8B8A8_UNORM).attribute(2, VK_FORMAT_R32G32_SFLOAT).attribute(3, VK_FORMAT_R16G16_SINT)
 				.checkGraphics(compiler, program.vertex(), vertexSpirv, program.fragment(), fragmentSpirv);
-			long vm = shaderModule(vertexSpirv);
-			this.destroyers.add(() -> vkDestroyShaderModule(this.vk, vm, null));
+			long vm = Pipelines.module(this.vk, vertexSpirv);
+			this.destroyers.add(() -> Pipelines.destroyModule(this.vk, vm));
 			this.vertexModule = vm;
-			long fm = shaderModule(fragmentSpirv);
-			this.destroyers.add(() -> vkDestroyShaderModule(this.vk, fm, null));
+			long fm = Pipelines.module(this.vk, fragmentSpirv);
+			this.destroyers.add(() -> Pipelines.destroyModule(this.vk, fm));
 			this.fragmentModule = fm;
 		} finally {
 			MemoryUtil.memFree(vertexSpirv);
@@ -181,13 +181,6 @@ final class GameDraw {
 		});
 	}
 
-	private long shaderModule(ByteBuffer spirv) {
-		try (MemoryStack stack = MemoryStack.stackPush()) {
-			LongBuffer out = stack.mallocLong(1);
-			VkBridge.check(vkCreateShaderModule(this.vk, VkShaderModuleCreateInfo.calloc(stack).sType$Default().pCode(spirv), null, out), "vkCreateShaderModule");
-			return out.get(0);
-		}
-	}
 
 	/** The pipeline for draws of a game pipeline, made on first use; 0 if it cannot be made (the draws are then skipped, logged once). */
 	private long pipeline(RenderPipeline source) {
@@ -303,7 +296,7 @@ final class GameDraw {
 				.renderPass(this.renderPass)
 				.subpass(0);
 			LongBuffer out = stack.mallocLong(1);
-			VkBridge.check(vkCreateGraphicsPipelines(this.vk, VK_NULL_HANDLE, info, null, out), "vkCreateGraphicsPipelines");
+			VkBridge.check(Pipelines.graphics(this.vk, info, out), "vkCreateGraphicsPipelines");
 			return out.get(0);
 		}
 	}

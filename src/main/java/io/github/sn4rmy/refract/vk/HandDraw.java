@@ -115,8 +115,8 @@ final class HandDraw {
 		long fragmentModule = 0L;
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			fragmentSpirv = ShaderCompiler.compileInternal("<refract:hand_clear.frag>", CLEAR_FRAGMENT, ShaderCompiler.Stage.FRAGMENT);
-			vertexModule = shaderModule(stack, vertexSpirv);
-			fragmentModule = shaderModule(stack, fragmentSpirv);
+			vertexModule = Pipelines.module(this.vk, vertexSpirv);
+			fragmentModule = Pipelines.module(this.vk, fragmentSpirv);
 			VkPipelineShaderStageCreateInfo.Buffer stages = VkPipelineShaderStageCreateInfo.calloc(2, stack);
 			stages.get(0).sType$Default().stage(VK_SHADER_STAGE_VERTEX_BIT).module(vertexModule).pName(stack.UTF8("main"));
 			stages.get(1).sType$Default().stage(VK_SHADER_STAGE_FRAGMENT_BIT).module(fragmentModule).pName(stack.UTF8("main"));
@@ -141,14 +141,14 @@ final class HandDraw {
 				.renderPass(this.clearRenderPass)
 				.subpass(0);
 			LongBuffer out = stack.mallocLong(1);
-			VkBridge.check(vkCreateGraphicsPipelines(this.vk, VK_NULL_HANDLE, info, null, out), "vkCreateGraphicsPipelines");
+			VkBridge.check(Pipelines.graphics(this.vk, info, out), "vkCreateGraphicsPipelines");
 			return out.get(0);
 		} finally {
 			if (vertexModule != 0L) {
-				vkDestroyShaderModule(this.vk, vertexModule, null);
+				Pipelines.destroyModule(this.vk, vertexModule);
 			}
 			if (fragmentModule != 0L) {
-				vkDestroyShaderModule(this.vk, fragmentModule, null);
+				Pipelines.destroyModule(this.vk, fragmentModule);
 			}
 			MemoryUtil.memFree(vertexSpirv);
 			if (fragmentSpirv != null) {
@@ -157,11 +157,6 @@ final class HandDraw {
 		}
 	}
 
-	private long shaderModule(MemoryStack stack, ByteBuffer spirv) {
-		LongBuffer out = stack.mallocLong(1);
-		VkBridge.check(vkCreateShaderModule(this.vk, VkShaderModuleCreateInfo.calloc(stack).sType$Default().pCode(spirv), null, out), "vkCreateShaderModule");
-		return out.get(0);
-	}
 
 	/** Screen-sized state: framebuffers over the terrain pass's outputs (per frame parity), the game's colour and the hand depth. */
 	void createFramebuffers(long[][] outputViews, long sceneColorView, long handDepthView, int width, int height, List<Runnable> sizedDestroyers) {

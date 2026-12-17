@@ -194,6 +194,23 @@ public final class SpirvInfo {
 		}
 	}
 
+	/** The constant_id of every specialization constant the module declares. */
+	public static int[] specIds(ByteBuffer spirv) {
+		ByteBuffer words = spirv.duplicate().order(ByteOrder.LITTLE_ENDIAN);
+		List<Integer> ids = new ArrayList<>();
+		for (int offset = 5 * 4; offset + 4 <= words.limit(); ) {
+			int count = words.getInt(offset) >>> 16;
+			if (count == 0) {
+				break;
+			}
+			if ((words.getInt(offset) & 0xFFFF) == OP_DECORATE && count >= 4 && words.getInt(offset + 8) == SPEC_ID) {
+				ids.add(words.getInt(offset + 12));
+			}
+			offset += count * 4;
+		}
+		return ids.stream().mapToInt(Integer::intValue).toArray();
+	}
+
 	private static long member(int id, int index) {
 		return (long) (index + 1) << 32 | id;
 	}

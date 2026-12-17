@@ -30,6 +30,7 @@ import io.github.sn4rmy.refract.terrain.ExternalTerrain;
 import io.github.sn4rmy.refract.terrain.TerrainCapture;
 import io.github.sn4rmy.refract.vk.FrameData;
 import io.github.sn4rmy.refract.vk.PackRuntime;
+import io.github.sn4rmy.refract.vk.Pipelines;
 import io.github.sn4rmy.refract.vk.VkBridge;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -294,11 +295,13 @@ public final class RefractRenderer {
 	}
 
 	private static void load(boolean userTriggered) {
-		unload();
+		// block ids and the mesh format stay until the new pack is known: if they are the same, chunks are not rebuilt
+		destroyRuntime();
 		lastError = null;
 		RefractConfig config = RefractConfig.load();
 		String id = config.pack();
 		if (id == null) {
+			uninstall();
 			if (userTriggered) {
 				Notify.info("Refract", "No pack selected (set \"pack\" in config/refract.json).");
 			}
@@ -306,6 +309,7 @@ public final class RefractRenderer {
 		}
 		VulkanDevice device = VkBridge.device();
 		if (device == null) {
+			uninstall();
 			return;
 		}
 		markRunning(id);
@@ -371,16 +375,16 @@ public final class RefractRenderer {
 			old.destroy();
 		}
 		GpuProfiler.close();
+		Pipelines.destroyCache();
 		markRunning(null);
 	}
 
-	private static void unload() {
+	private static void destroyRuntime() {
 		if (runtime != null) {
 			PackRuntime old = runtime;
 			runtime = null;
 			old.destroy();
 		}
-		uninstall();
 	}
 
 	/**
@@ -413,6 +417,7 @@ public final class RefractRenderer {
 			rebuild = true;
 		}
 		if (rebuild) {
+			RefractClient.LOGGER.info("Block ids or the chunk vertex format changed: rebuilding chunk meshes");
 			Minecraft.getInstance().levelExtractor.allChanged();
 		}
 	}

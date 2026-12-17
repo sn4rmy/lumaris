@@ -613,14 +613,6 @@ public final class PackRuntime {
 		}
 	}
 
-	private long createShaderModule(ByteBuffer spirv) {
-		try (MemoryStack stack = MemoryStack.stackPush()) {
-			VkShaderModuleCreateInfo info = VkShaderModuleCreateInfo.calloc(stack).sType$Default().pCode(spirv);
-			LongBuffer out = stack.mallocLong(1);
-			VkBridge.check(vkCreateShaderModule(this.vk, info, null, out), "vkCreateShaderModule");
-			return out.get(0);
-		}
-	}
 
 	private VkSpecializationInfo specialization(MemoryStack stack) {
 		int count = this.pack.options().size();
@@ -671,7 +663,7 @@ public final class PackRuntime {
 			}
 			shaders.checkCompute(compiler, path, contents);
 			shaders.checkWorkgroup(compiler, path, contents, this.limits.workgroupSize(), this.limits.workgroupInvocations(), this.limits.sharedBytes());
-			module = createShaderModule(spirv);
+			module = Pipelines.module(this.vk, spirv);
 			VkComputePipelineCreateInfo.Buffer info = VkComputePipelineCreateInfo.calloc(1, stack);
 			info.get(0).sType$Default().layout(objects.pipelineLayout).stage(
 				VkPipelineShaderStageCreateInfo.calloc(stack).sType$Default()
@@ -681,7 +673,7 @@ public final class PackRuntime {
 					.pSpecializationInfo(specialization(stack))
 			);
 			LongBuffer out = stack.mallocLong(1);
-			int result = vkCreateComputePipelines(this.vk, VK_NULL_HANDLE, info, null, out);
+			int result = Pipelines.compute(this.vk, info, out);
 			if (result != VK_SUCCESS) {
 				throw new PackError(path, "pass '" + objects.def.name() + "': vkCreateComputePipelines failed (VkResult " + result + ")");
 			}
@@ -690,7 +682,7 @@ public final class PackRuntime {
 			this.staticDestroyers.add(() -> vkDestroyPipeline(this.vk, pipeline, null));
 		} finally {
 			if (module != 0L) {
-				vkDestroyShaderModule(this.vk, module, null);
+				Pipelines.destroyModule(this.vk, module);
 			}
 			MemoryUtil.memFree(spirv);
 		}
@@ -736,8 +728,8 @@ public final class PackRuntime {
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			fragmentSpirv = compiler.compile(pass.fragment(), ShaderCompiler.Stage.FRAGMENT);
 			shaderInterface(pass).checkGraphics(compiler, vertexPath, vertexSpirv, pass.fragment(), fragmentSpirv);
-			vertexModule = createShaderModule(vertexSpirv);
-			fragmentModule = createShaderModule(fragmentSpirv);
+			vertexModule = Pipelines.module(this.vk, vertexSpirv);
+			fragmentModule = Pipelines.module(this.vk, fragmentSpirv);
 			VkSpecializationInfo spec = specialization(stack);
 			VkPipelineShaderStageCreateInfo.Buffer stages = VkPipelineShaderStageCreateInfo.calloc(2, stack);
 			stages.get(0).sType$Default().stage(VK_SHADER_STAGE_VERTEX_BIT).module(vertexModule).pName(stack.UTF8("main")).pSpecializationInfo(spec);
@@ -779,7 +771,7 @@ public final class PackRuntime {
 				.renderPass(objects.renderPass)
 				.subpass(0);
 			LongBuffer out = stack.mallocLong(1);
-			int result = vkCreateGraphicsPipelines(this.vk, VK_NULL_HANDLE, info, null, out);
+			int result = Pipelines.graphics(this.vk, info, out);
 			if (result != VK_SUCCESS) {
 				throw new PackError(pass.fragment(), "pass '" + pass.name() + "': vkCreateGraphicsPipelines failed (VkResult " + result + ")");
 			}
@@ -788,10 +780,10 @@ public final class PackRuntime {
 			this.staticDestroyers.add(() -> vkDestroyPipeline(this.vk, pipeline, null));
 		} finally {
 			if (vertexModule != 0L) {
-				vkDestroyShaderModule(this.vk, vertexModule, null);
+				Pipelines.destroyModule(this.vk, vertexModule);
 			}
 			if (fragmentModule != 0L) {
-				vkDestroyShaderModule(this.vk, fragmentModule, null);
+				Pipelines.destroyModule(this.vk, fragmentModule);
 			}
 			MemoryUtil.memFree(vertexSpirv);
 			if (fragmentSpirv != null) {

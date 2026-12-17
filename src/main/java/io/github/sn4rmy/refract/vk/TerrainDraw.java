@@ -295,7 +295,7 @@ final class TerrainDraw {
 			}
 		} finally {
 			for (long module : modules) {
-				vkDestroyShaderModule(this.vk, module, null);
+				Pipelines.destroyModule(this.vk, module);
 			}
 		}
 	}
@@ -306,9 +306,9 @@ final class TerrainDraw {
 		try {
 			fragmentSpirv = compiler.compile(program.fragment(), ShaderCompiler.Stage.FRAGMENT);
 			shaders.checkGraphics(compiler, program.vertex(), vertexSpirv, program.fragment(), fragmentSpirv);
-			long vertexModule = shaderModule(vertexSpirv);
+			long vertexModule = Pipelines.module(this.vk, vertexSpirv);
 			created.add(vertexModule);
-			long fragmentModule = shaderModule(fragmentSpirv);
+			long fragmentModule = Pipelines.module(this.vk, fragmentSpirv);
 			created.add(fragmentModule);
 			return new long[] {vertexModule, fragmentModule};
 		} finally {
@@ -334,14 +334,6 @@ final class TerrainDraw {
 			.pVertexAttributeDescriptions(attributes);
 	}
 
-	private long shaderModule(ByteBuffer spirv) {
-		try (MemoryStack stack = MemoryStack.stackPush()) {
-			VkShaderModuleCreateInfo info = VkShaderModuleCreateInfo.calloc(stack).sType$Default().pCode(spirv);
-			LongBuffer out = stack.mallocLong(1);
-			VkBridge.check(vkCreateShaderModule(this.vk, info, null, out), "vkCreateShaderModule");
-			return out.get(0);
-		}
-	}
 
 	private long createPipeline(Pass pass, long vertexModule, long fragmentModule, long pipelineLayout, long renderPass, ByteBuffer optionSpecData,
 		int optionCount, float cutout, Blend blendMode) throws PackError {
@@ -414,7 +406,7 @@ final class TerrainDraw {
 				.renderPass(renderPass)
 				.subpass(0);
 			LongBuffer out = stack.mallocLong(1);
-			int result = vkCreateGraphicsPipelines(this.vk, VK_NULL_HANDLE, info, null, out);
+			int result = Pipelines.graphics(this.vk, info, out);
 			if (result != VK_SUCCESS) {
 				throw new PackError(pass.fragment(), "pass '" + pass.name() + "': vkCreateGraphicsPipelines failed (VkResult " + result + ")");
 			}
