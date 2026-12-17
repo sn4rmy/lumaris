@@ -6,6 +6,7 @@ import io.github.sn4rmy.refract.pack.PackError;
 import io.github.sn4rmy.refract.pack.PackSource;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -492,10 +493,10 @@ public final class ShaderCompiler {
 	private final String optionPreamble;
 	private final String terrainHeader;
 
-	/** One compiler per pack load. */
-	public ShaderCompiler(PackSource source, PackDefinition pack, String terrainHeader) {
+	/** One compiler per pack load. {@code features}: ids of the optional GPU features the device has turned on. */
+	public ShaderCompiler(PackSource source, PackDefinition pack, String terrainHeader, Collection<String> features) {
 		this.source = source;
-		this.optionPreamble = buildOptionPreamble(pack.options()) + buildBlockGroupPreamble(pack.blockGroups())
+		this.optionPreamble = buildFeaturePreamble(features) + buildOptionPreamble(pack.options()) + buildBlockGroupPreamble(pack.blockGroups())
 			+ buildEntityGroupPreamble(pack.entityGroups());
 		this.terrainHeader = terrainHeader;
 		synchronized (CACHE) {
@@ -783,6 +784,14 @@ public final class ShaderCompiler {
 			return -1;
 		}
 		return colon;
+	}
+
+	static String buildFeaturePreamble(Collection<String> features) {
+		StringBuilder sb = new StringBuilder();
+		for (String feature : features) {
+			sb.append("#define REFRACT_FEATURE_").append(feature.toUpperCase(Locale.ROOT)).append('\n');
+		}
+		return sb.toString();
 	}
 
 	static String buildBlockGroupPreamble(List<PackDefinition.BlockGroup> groups) {

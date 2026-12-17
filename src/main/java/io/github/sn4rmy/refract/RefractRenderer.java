@@ -29,6 +29,7 @@ import io.github.sn4rmy.refract.terrain.BlockIds;
 import io.github.sn4rmy.refract.terrain.ExternalTerrain;
 import io.github.sn4rmy.refract.terrain.TerrainCapture;
 import io.github.sn4rmy.refract.vk.FrameData;
+import io.github.sn4rmy.refract.vk.GpuFeatures;
 import io.github.sn4rmy.refract.vk.PackRuntime;
 import io.github.sn4rmy.refract.vk.Pipelines;
 import io.github.sn4rmy.refract.vk.VkBridge;
@@ -318,7 +319,8 @@ public final class RefractRenderer {
 			Path location = PackCatalog.find(id);
 			PackSource source = PackSource.open(location);
 			PackDefinition pack = PackParser.parse(source);
-			ShaderCompiler compiler = new ShaderCompiler(source, pack, PackRuntime.terrainHeader());
+			ShaderCompiler compiler = new ShaderCompiler(source, pack, PackRuntime.terrainHeader(),
+				GpuFeatures.enabled(device).stream().map(GpuFeatures.Feature::id).toList());
 			long start = System.nanoTime();
 			loaded = new PackRuntime(device, pack, compiler, config.optionValues(pack), Minecraft.getInstance().gameRenderer.mainRenderTarget());
 			startNanos = System.nanoTime();

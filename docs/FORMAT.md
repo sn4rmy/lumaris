@@ -59,6 +59,7 @@ Press **F7** (rebindable) to show the timings overlay: FPS, frame time on the CP
 | `block_groups` | array | no | Named groups of blocks whose id terrain shaders can read, §4.4. |
 | `entity_groups` | array | no | Named groups of entity and block entity types whose id entity shaders can read, §4.6. |
 | `hide` | array of strings | no | Game elements the pack replaces and the game should not draw: `"entity_shadows"` (the round shadow under mobs), `"clouds"`, `"weather"` (rain and snow). |
+| `requires` | array of strings | no | Optional GPU features (§6.5) the pack cannot do without. On a GPU that lacks one, the pack is refused with a message naming it. |
 
 Unknown fields are an error, so typos are caught.
 
@@ -578,7 +579,7 @@ Fullscreen outputs are `layout(location = i) out vec4` in the fragment shader.
 - a fragment shader writes every colour output of its pass and no other location, as `float` or `vec` types;
 - vertex attributes come from the built-in headers; fullscreen passes have none (`gl_VertexIndex` only);
 - no storage buffers, push constants or arrays of samplers;
-- nothing that needs a Vulkan feature the game does not turn on: `double`, 64-, 16- and 8-bit types, `gl_ClipDistance`, per-sample shading, `interpolateAt*`, `textureGatherOffsets` (or `textureGatherOffset` with an offset that is not constant), images without a format qualifier. Subgroup operations work where the GPU has them.
+- nothing that needs a GPU feature the device does not have (§6.5): `double`, 64- and 16-bit integers, `gl_ClipDistance`, `gl_CullDistance`, `textureGatherOffsets` (or `textureGatherOffset` with an offset that is not constant), images without a format qualifier work only where their feature is on; 16-bit floats, 8-bit types, per-sample shading and `interpolateAt*` never. Subgroup operations work where the GPU has them.
 
 Example fragment shader:
 
@@ -811,6 +812,28 @@ void main() {
     outSky = c;
 }
 ```
+
+### 6.5 GPU features
+
+Some things a pack may want are optional in Vulkan. Refract asks the game to turn on each of these that the GPU has, when the game starts, and tells the pack which ones it got:
+
+| Feature | What it allows |
+|---|---|
+| `independent_blend` | Different blending for different outputs of one program (§4). |
+| `fragment_stores` | Writes and atomics on storage images and buffers in fragment shaders. |
+| `vertex_stores` | The same in vertex (and geometry, tessellation) shaders. |
+| `geometry_shaders` | Geometry shaders. |
+| `tessellation` | Tessellation shaders. |
+| `image_gather_extended` | `textureGatherOffset` with a non-constant offset, `textureGatherOffsets`. |
+| `storage_read_without_format`, `storage_write_without_format` | Storage images declared without a format qualifier. |
+| `clip_distance`, `cull_distance` | `gl_ClipDistance`, `gl_CullDistance`. |
+| `float64`, `int64`, `int16` | `double`, 64-bit and 16-bit integer types. |
+
+- Every shader has `#define REFRACT_FEATURE_<NAME>` (upper case: `REFRACT_FEATURE_FRAGMENT_STORES`) for each feature that is on, so a pack can keep a path for GPUs without it.
+- `"requires"` in pack.json (§2) lists features the pack cannot do without; the pack is refused on a GPU that lacks one.
+- A shader that uses a feature the GPU does not have is refused with file and line, naming the feature.
+
+Most desktop GPUs have the first five; which of the others are there varies (Apple GPUs through MoltenVK have no geometry shaders, some GPUs have no 64-bit floats). Test the macros rather than assuming a feature.
 
 ## 7. Frame uniforms
 

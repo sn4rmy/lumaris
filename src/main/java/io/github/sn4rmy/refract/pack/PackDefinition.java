@@ -13,6 +13,7 @@ import org.jspecify.annotations.Nullable;
  * @param schedule the passes that run, in execution order (see {@link RenderGraph})
  * @param unusedPasses passes that contribute nothing to the image and are skipped
  * @param jitter jitter mode: {@code null} for off, {@code ""} for always, otherwise the id of the bool option that enables it
+ * @param requires optional GPU features the pack cannot run without (docs/FORMAT.md §6.5)
  */
 public record PackDefinition(
 	String id,
@@ -29,7 +30,8 @@ public record PackDefinition(
 	List<BlockGroup> blockGroups,
 	List<EntityGroup> entityGroups,
 	Set<String> hide,
-	Set<String> worldSlot
+	Set<String> worldSlot,
+	List<String> requires
 ) {
 	/** Game elements a pack can turn off with {@code hide}. */
 	public static final Set<String> HIDEABLE = Set.of("entity_shadows", "clouds", "weather");

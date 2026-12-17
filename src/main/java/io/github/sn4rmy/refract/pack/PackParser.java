@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
+import io.github.sn4rmy.refract.vk.GpuFeatures;
 import org.jspecify.annotations.Nullable;
 
 /** Parses and validates pack.json against format version 0. */
@@ -58,7 +59,8 @@ public final class PackParser {
 		}
 		Json.Value root = Json.parse(PACK_JSON, source.read(PACK_JSON));
 		Json.Obj obj = object(root, "pack.json root");
-		allowFields(obj, "format_version", "name", "description", "options", "profiles", "resources", "passes", "final", "jitter", "block_groups", "entity_groups", "hide");
+		allowFields(obj, "format_version", "name", "description", "options", "profiles", "resources", "passes", "final", "jitter", "block_groups", "entity_groups", "hide",
+			"requires");
 
 		Json.Value versionValue = required(obj, "format_version");
 		int version = integer(versionValue, "format_version");
@@ -97,9 +99,11 @@ public final class PackParser {
 		List<PackDefinition.BlockGroup> blockGroups = parseBlockGroups(obj.fields().get("block_groups"), constants);
 		List<PackDefinition.EntityGroup> entityGroups = parseEntityGroups(obj.fields().get("entity_groups"), constants);
 		Set<String> hide = parseHide(obj.fields().get("hide"));
+		List<String> requires = parseRequires(obj.fields().get("requires"));
 		RenderGraph.Result graph = RenderGraph.build(passes, finalResource);
 		return new PackDefinition(source.id(), name, description, List.copyOf(options), List.copyOf(profiles), List.copyOf(resources), List.copyOf(passes),
-			graph.schedule(), graph.unused(), finalResource, jitter, List.copyOf(blockGroups), List.copyOf(entityGroups), Set.copyOf(hide), graph.worldSlot());
+			graph.schedule(), graph.unused(), finalResource, jitter, List.copyOf(blockGroups), List.copyOf(entityGroups), Set.copyOf(hide), graph.worldSlot(),
+			requires);
 	}
 
 	/** Block ids are 16 bits in some vertex formats (Sodium's). */
@@ -189,6 +193,24 @@ public final class PackParser {
 			hide.add(element);
 		}
 		return hide;
+	}
+
+	private static List<String> parseRequires(Json.@Nullable Value value) throws PackError {
+		List<String> requires = new ArrayList<>();
+		if (value == null) {
+			return requires;
+		}
+		for (Json.Value entry : array(value, "requires").items()) {
+			String id = string(entry, "requires entry");
+			if (GpuFeatures.Feature.byId(id) == null) {
+				throw err(entry, "unknown GPU feature '" + id + "' (known: " + String.join(", ", java.util.Arrays.stream(GpuFeatures.Feature.values())
+					.map(GpuFeatures.Feature::id).toList()) + ")");
+			}
+			if (!requires.contains(id)) {
+				requires.add(id);
+			}
+		}
+		return List.copyOf(requires);
 	}
 
 	private static @Nullable String parseJitter(Json.@Nullable Value value, List<Option> options) throws PackError {

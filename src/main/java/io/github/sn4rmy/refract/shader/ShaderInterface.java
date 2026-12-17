@@ -25,7 +25,11 @@ public final class ShaderInterface {
 	private record Slot(String name, String type, @Nullable TextureFormat format, int size, boolean vertexOnly) {}
 
 	/** Something a shader can ask for that the game's Vulkan device does not enable, and what it looks like in GLSL. */
-	private record Feature(String name, String pattern) {}
+	private record Feature(String name, String pattern, String gpuFeature) {
+		Feature(String name, String pattern) {
+			this(name, pattern, "");
+		}
+	}
 
 	/** SPIR-V capabilities every Vulkan device has, or that the game enables (DrawParameters). */
 	private static final Set<Integer> CAPABILITIES = Set.of(
@@ -36,19 +40,21 @@ public final class ShaderInterface {
 	private static final int CAPABILITY_GROUP_NON_UNIFORM = 61;
 	private static final int CAPABILITY_GROUP_NON_UNIFORM_QUAD = 68;
 	private static final Map<Integer, Feature> FEATURES = Map.ofEntries(
+		Map.entry(2, new Feature("geometry shaders", "(?!)", "geometry_shaders")),
+		Map.entry(3, new Feature("tessellation shaders", "(?!)", "tessellation")),
 		Map.entry(9, new Feature("16-bit floats", "\\b(float16_t|f16\\w+)\\b")),
-		Map.entry(10, new Feature("double precision", "\\b(double|dvec[234]|dmat\\w+)\\b")),
-		Map.entry(11, new Feature("64-bit integers", "\\b(u?int64_t|[iu]64vec[234])\\b")),
-		Map.entry(22, new Feature("16-bit integers", "\\b(u?int16_t|[iu]16vec[234])\\b")),
-		Map.entry(25, new Feature("textureGather with several or non-constant offsets", "\\btextureGatherOffsets?\\b")),
-		Map.entry(32, new Feature("gl_ClipDistance", "\\bgl_ClipDistance\\b")),
-		Map.entry(33, new Feature("gl_CullDistance", "\\bgl_CullDistance\\b")),
+		Map.entry(10, new Feature("double precision", "\\b(double|dvec[234]|dmat\\w+)\\b", "float64")),
+		Map.entry(11, new Feature("64-bit integers", "\\b(u?int64_t|[iu]64vec[234])\\b", "int64")),
+		Map.entry(22, new Feature("16-bit integers", "\\b(u?int16_t|[iu]16vec[234])\\b", "int16")),
+		Map.entry(25, new Feature("textureGather with several or non-constant offsets", "\\btextureGatherOffsets?\\b", "image_gather_extended")),
+		Map.entry(32, new Feature("gl_ClipDistance", "\\bgl_ClipDistance\\b", "clip_distance")),
+		Map.entry(33, new Feature("gl_CullDistance", "\\bgl_CullDistance\\b", "cull_distance")),
 		Map.entry(35, new Feature("per-sample shading", "\\b(sample|gl_SampleID|gl_SamplePosition)\\b")),
 		Map.entry(39, new Feature("8-bit integers", "\\b(u?int8_t|[iu]8vec[234])\\b")),
 		Map.entry(40, new Feature("subpass inputs", "\\b[iu]?subpassInput\\w*\\b")),
 		Map.entry(52, new Feature("interpolateAt functions", "\\binterpolateAt\\w+\\b")),
-		Map.entry(55, new Feature("reading images without a format qualifier", "\\b[iu]?image[123]D\\w*\\b")),
-		Map.entry(56, new Feature("writing images without a format qualifier", "\\b[iu]?image[123]D\\w*\\b")),
+		Map.entry(55, new Feature("reading images without a format qualifier", "\\b[iu]?image[123]D\\w*\\b", "storage_read_without_format")),
+		Map.entry(56, new Feature("writing images without a format qualifier", "\\b[iu]?image[123]D\\w*\\b", "storage_write_without_format")),
 		Map.entry(4439, new Feature("gl_ViewIndex", "\\bgl_ViewIndex\\b")),
 		Map.entry(4472, new Feature("ray queries", "\\brayQueryEXT\\b")),
 		Map.entry(5301, new Feature("descriptor indexing", "\\bnonuniformEXT\\b")),
@@ -65,11 +71,14 @@ public final class ShaderInterface {
 	private final int subgroupOperations;
 	/** Locations that can be passed from the vertex to the fragment shader. */
 	private final int varyingLocations;
+	/** SPIR-V capabilities of the optional GPU features the device has turned on (docs/FORMAT.md §6.5), with the feature names. */
+	private final Map<Integer, String> featureCapabilities;
 
-	public ShaderInterface(String pass, int subgroupOperations, int varyingLocations) {
+	public ShaderInterface(String pass, int subgroupOperations, int varyingLocations, Map<Integer, String> featureCapabilities) {
 		this.pass = pass;
 		this.subgroupOperations = subgroupOperations;
 		this.varyingLocations = varyingLocations;
+		this.featureCapabilities = featureCapabilities;
 	}
 
 	private ShaderInterface slot(int set, int binding, Slot slot) {
@@ -201,13 +210,15 @@ public final class ShaderInterface {
 	private void checkCommon(ShaderCompiler compiler, String path, ShaderCompiler.Stage stage, SpirvInfo info) throws PackError {
 		for (int capability : info.capabilities) {
 			boolean subgroup = capability >= CAPABILITY_GROUP_NON_UNIFORM && capability <= CAPABILITY_GROUP_NON_UNIFORM_QUAD;
-			if (CAPABILITIES.contains(capability) || subgroup && (this.subgroupOperations & 1 << capability - CAPABILITY_GROUP_NON_UNIFORM) != 0) {
+			if (CAPABILITIES.contains(capability) || this.featureCapabilities.containsKey(capability)
+				|| subgroup && (this.subgroupOperations & 1 << capability - CAPABILITY_GROUP_NON_UNIFORM) != 0) {
 				continue;
 			}
 			Feature feature = subgroup ? new Feature("these subgroup operations", "\\bsubgroup\\w+\\b")
 				: FEATURES.getOrDefault(capability, new Feature("SPIR-V capability " + capability, "(?!)"));
 			throw compiler.declarations(path, stage).at(feature.pattern, where() + "the shader needs " + feature.name
-				+ (subgroup ? ", which this GPU does not support" : ", which the game's Vulkan device does not enable"));
+				+ (subgroup ? ", which this GPU does not support" : ", which this GPU or its driver does not offer"
+					+ (feature.gpuFeature.isEmpty() ? "" : " (feature '" + feature.gpuFeature + "': test REFRACT_FEATURE_" + feature.gpuFeature.toUpperCase(java.util.Locale.ROOT) + ")")));
 		}
 		if (info.pushConstantSize > this.pushConstantSize) {
 			throw compiler.declarations(path, stage).at("\\bpush_constant\\b", where() + "push constants are not available to packs (use an option or a uniform)");

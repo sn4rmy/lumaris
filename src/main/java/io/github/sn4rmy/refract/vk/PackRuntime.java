@@ -104,6 +104,8 @@ public final class PackRuntime {
 	private final List<Runnable> sizedDestroyers = new ArrayList<>();
 
 	private final GpuLimits limits;
+	/** Optional GPU features the game's device has turned on (docs/FORMAT.md §6.5). */
+	private final Set<GpuFeatures.Feature> features;
 	private final long samplerLinear;
 	private final long samplerNearest;
 	/** Depth comparison sampler for {@code compare} inputs of shadow_depth. */
@@ -212,6 +214,8 @@ public final class PackRuntime {
 				this.jitter = Boolean.TRUE.equals(optionValues.get(pack.options().indexOf(pack.option(jitterOption))));
 			}
 			this.limits = GpuLimits.of(this.vk);
+			this.features = GpuFeatures.enabled(device);
+			checkRequired();
 			this.limits.checkPasses(pack);
 			checkSizes(sceneTarget.width, sceneTarget.height);
 			checkFormats();
@@ -524,6 +528,20 @@ public final class PackRuntime {
 		return ((Number) value).doubleValue();
 	}
 
+	private void checkRequired() throws PackError {
+		List<String> missing = new ArrayList<>();
+		for (String id : this.pack.requires()) {
+			GpuFeatures.Feature feature = GpuFeatures.Feature.byId(id);
+			if (feature == null || !this.features.contains(feature)) {
+				missing.add(id);
+			}
+		}
+		if (!missing.isEmpty()) {
+			throw new PackError(PackParser.PACK_JSON, "the pack requires " + String.join(", ", missing) + ", which this GPU or its driver does not offer"
+				+ (this.features.isEmpty() ? "" : " (it offers " + GpuFeatures.names(this.features) + ")"));
+		}
+	}
+
 	private void checkFormats() throws PackError {
 		int base = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT | VK_FORMAT_FEATURE_TRANSFER_SRC_BIT
 			| VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
@@ -629,7 +647,8 @@ public final class PackRuntime {
 
 	/** What the shaders of a pass can use whatever draws with them: the frame uniforms, its inputs and its colour outputs. */
 	private ShaderInterface shaderInterface(Pass pass) {
-		ShaderInterface out = new ShaderInterface(pass.name(), VkBridge.subgroupOperations(this.vk), this.limits.varyingLocations())
+		ShaderInterface out = new ShaderInterface(pass.name(), VkBridge.subgroupOperations(this.vk), this.limits.varyingLocations(),
+			GpuFeatures.capabilities(this.features))
 			.uniforms(0, 0, "the frame uniforms", FrameData.SIZE)
 			.outputs(TerrainDraw.colorOutputs(pass));
 		for (int i = 0; i < pass.inputs().size(); i++) {

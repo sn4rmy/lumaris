@@ -23,6 +23,8 @@
 		"SectionBufferBuilderMixin",
 		"SectionCompilerMixin",
 		"SubmitNodeCollectionMixin",
+		"VulkanDeviceAccessor",
+		"VulkanFeatureSetsMixin",
 		"VulkanGpuSamplerAccessor",
 		"VulkanQueryPoolAccessor",
 		"WeatherEffectRendererMixin"
