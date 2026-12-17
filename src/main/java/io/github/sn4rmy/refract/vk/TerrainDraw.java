@@ -175,21 +175,20 @@ final class TerrainDraw {
 	}
 
 	/**
-	 * Terrain pass: the color targets and the game's depth are cleared (depth to 0, reverse-Z), then written. Shadow pass: no color
-	 * targets, the depth target is cleared to 1 and written. Translucent pass: the colour targets are cleared, the depth (a copy of the
-	 * scene's) is loaded.
+	 * Colour targets and the depth target of the pass. {@code clear}: which colour targets start cleared; one that an earlier pass wrote is
+	 * loaded. The terrain pass clears the game's depth (to 0, reverse-Z), the shadow pass its own (to 1); the translucent pass loads a copy
+	 * of the scene's.
 	 */
-	long renderPass(List<Integer> colorFormats, int depthFormat, Consumer<Long> register) {
-		return renderPass(this.vk, colorFormats, depthFormat, true, this.mode != Mode.TRANSLUCENT, register);
+	long renderPass(List<Integer> colorFormats, boolean[] clear, int depthFormat, Consumer<Long> register) {
+		return renderPass(this.vk, colorFormats, clear, depthFormat, this.mode != Mode.TRANSLUCENT, register);
 	}
 
-	/** Colour targets and a depth target, all cleared ({@code clear}: colour to 0, depth to the clear value) or all loaded. */
-	static long renderPass(VkDevice vk, List<Integer> colorFormats, int depthFormat, boolean clear, Consumer<Long> register) {
-		return renderPass(vk, colorFormats, depthFormat, clear, clear, register);
+	/** Colour targets and a depth target, all loaded. */
+	static long loadRenderPass(VkDevice vk, List<Integer> colorFormats, int depthFormat, Consumer<Long> register) {
+		return renderPass(vk, colorFormats, new boolean[colorFormats.size()], depthFormat, false, register);
 	}
 
-	static long renderPass(VkDevice vk, List<Integer> colorFormats, int depthFormat, boolean clearColor, boolean clearDepth, Consumer<Long> register) {
-		int loadOp = clearColor ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD;
+	private static long renderPass(VkDevice vk, List<Integer> colorFormats, boolean[] clear, int depthFormat, boolean clearDepth, Consumer<Long> register) {
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			int count = colorFormats.size();
 			VkAttachmentDescription.Buffer attachments = VkAttachmentDescription.calloc(count + 1, stack);
@@ -198,7 +197,7 @@ final class TerrainDraw {
 				attachments.get(i)
 					.format(colorFormats.get(i))
 					.samples(VK_SAMPLE_COUNT_1_BIT)
-					.loadOp(loadOp)
+					.loadOp(clear[i] ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD)
 					.storeOp(VK_ATTACHMENT_STORE_OP_STORE)
 					.stencilLoadOp(VK_ATTACHMENT_LOAD_OP_DONT_CARE)
 					.stencilStoreOp(VK_ATTACHMENT_STORE_OP_DONT_CARE)

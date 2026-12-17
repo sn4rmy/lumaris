@@ -398,17 +398,19 @@ The example pack's debug view `cascades` colours the scene by cascade.
 
 Refract builds a graph from the inputs and outputs:
 
-- Every resource, including `scene_color`, is written by **at most one** pass per frame. Storage a pass may write counts as writing it.
-- A pass that reads a resource (an input, or storage with `"access": "read"`) runs after the pass that writes it.
+- A pass that reads a resource (an input, or storage with `"access": "read"`) runs after the pass that writes it. Storage a pass may write counts as writing it.
+- **Several passes may write the same resource**, to build a result up in steps. They run in the order they are listed in `pack.json`, and each sees what the earlier ones left: a `fullscreen` pass keeps the pixels it discards and can blend over them, a `compute` pass can `imageLoad` its outputs. A pass listed between two writers reads what the earlier one wrote, and the later writer waits for it; a pass listed after the last writer, or before the first, reads the finished resource. So with one writer per resource the order of the list does not matter, with several it does.
+- `terrain`, `translucent`, `sky` and `shadow` passes clear their outputs before they draw. An output that an earlier pass has already written this frame is not cleared: the geometry goes over it (a `translucent` pass that blends water straight into the lit scene, for example).
+- `scene_color` is the exception: at most one pass writes it.
 - Reading `scene_color` means reading the game's image. The pass that writes `scene_color` therefore runs after every pass that reads it.
 - `prev:<name>` reads last frame's image and does not order anything, which is how a pass can use its own previous output.
 - Passes that do not contribute to what reaches the screen (`scene_color` or `final`) are skipped and listed in the log.
 - When several passes could run next, the one listed first in `pack.json` runs first. A pack listed in a valid order keeps it.
-- `terrain`, `shadow` and `sky` passes run in the **world slot**, inside the game's frame before it draws entities, water, particles and the hand. So do the `fullscreen` and `compute` passes whose results a world pass reads this frame, directly or through other passes (a compute pass that filters the shadow colour before the terrain pass reads it, a sky lookup table, ...). Every other pass, `translucent` included, runs after the frame: the world and the hand are drawn, the outlines of glowing entities, the game's post effects (the view through a creeper's eyes, `/posteffect`...) and the GUI are not. The game draws those on top of the pack's finished image, so they always look like in vanilla and a pack does not have to care about them. A terrain pass's hand program (§4.7) runs later, just before the game draws the hand, with the same inputs. A pass in the world slot cannot read `scene_color`, `scene_depth` or `hand_depth` (the game has not drawn them yet); `prev:` resources are fine. That is an error with the line of the pass.
+- `terrain`, `shadow` and `sky` passes run in the **world slot**, inside the game's frame before it draws entities, water, particles and the hand. So do the `fullscreen` and `compute` passes that must run before a world pass because it reads or writes over their results this frame, directly or through other passes (a compute pass that filters the shadow colour before the terrain pass reads it, a sky lookup table, ...). Every other pass, `translucent` included, runs after the frame: the world and the hand are drawn, the outlines of glowing entities, the game's post effects (the view through a creeper's eyes, `/posteffect`...) and the GUI are not. The game draws those on top of the pack's finished image, so they always look like in vanilla and a pack does not have to care about them. A terrain pass's hand program (§4.7) runs later, just before the game draws the hand, with the same inputs. A pass in the world slot cannot read `scene_color`, `scene_depth` or `hand_depth` (the game has not drawn them yet); `prev:` resources are fine. That is an error with the line of the pass.
 
 These are errors, reported with the line of the pass:
 
-- two passes write the same resource;
+- two passes write `scene_color`;
 - a pass reads a resource that no pass writes;
 - passes depend on each other in a cycle (the message lists the cycle; break it with a history resource and `prev:`);
 - nothing reaches the screen: no pass writes `scene_color` and `final` is not set;

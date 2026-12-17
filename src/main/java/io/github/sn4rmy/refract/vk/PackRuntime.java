@@ -335,7 +335,7 @@ public final class PackRuntime {
 					for (String out : pass.outputs()) {
 						formats.add(format(out).vkFormat());
 					}
-					objects.renderPass = draw.renderPass(formats, depthFormat, rp -> this.staticDestroyers.add(() -> vkDestroyRenderPass(this.vk, rp, null)));
+					objects.renderPass = draw.renderPass(formats, cleared(pass), depthFormat, rp -> this.staticDestroyers.add(() -> vkDestroyRenderPass(this.vk, rp, null)));
 					draw.createPipelines(pass, compiler, passInterface(pass), objects.pipelineLayout, objects.renderPass, this.specData, pack.options().size(),
 						pipeline -> this.staticDestroyers.add(() -> vkDestroyPipeline(this.vk, pipeline, null)));
 					this.terrainObjects = objects;
@@ -358,9 +358,9 @@ public final class PackRuntime {
 					for (String out : TerrainDraw.colorOutputs(pass)) {
 						formats.add(format(out).vkFormat());
 					}
-					objects.renderPass = draw.renderPass(formats, VK_FORMAT_D32_SFLOAT,
+					objects.renderPass = draw.renderPass(formats, cleared(pass), VK_FORMAT_D32_SFLOAT,
 						rp -> this.staticDestroyers.add(() -> vkDestroyRenderPass(this.vk, rp, null)));
-					objects.loadRenderPass = TerrainDraw.renderPass(this.vk, formats, VK_FORMAT_D32_SFLOAT, false, false,
+					objects.loadRenderPass = TerrainDraw.loadRenderPass(this.vk, formats, VK_FORMAT_D32_SFLOAT,
 						rp -> this.staticDestroyers.add(() -> vkDestroyRenderPass(this.vk, rp, null)));
 					draw.createPipelines(pass, compiler, passInterface(pass), objects.pipelineLayout, objects.renderPass, this.specData, pack.options().size(),
 						pipeline -> this.staticDestroyers.add(() -> vkDestroyPipeline(this.vk, pipeline, null)));
@@ -382,7 +382,7 @@ public final class PackRuntime {
 					for (String out : TerrainDraw.colorOutputs(pass)) {
 						formats.add(format(out).vkFormat());
 					}
-					objects.renderPass = draw.renderPass(formats, depthFormat, rp -> this.staticDestroyers.add(() -> vkDestroyRenderPass(this.vk, rp, null)));
+					objects.renderPass = draw.renderPass(formats, cleared(pass), depthFormat, rp -> this.staticDestroyers.add(() -> vkDestroyRenderPass(this.vk, rp, null)));
 					draw.createPipelines(pass, compiler, passInterface(pass), objects.pipelineLayout, objects.renderPass, this.specData, pack.options().size(),
 						pipeline -> this.staticDestroyers.add(() -> vkDestroyPipeline(this.vk, pipeline, null)));
 					if (pass.entities() != null) {
@@ -1034,6 +1034,16 @@ public final class PackRuntime {
 		}
 	}
 
+	/** The colour outputs a pass that draws geometry starts with a clear: those no earlier pass wrote this frame. */
+	private boolean[] cleared(Pass pass) {
+		List<String> outputs = TerrainDraw.colorOutputs(pass);
+		boolean[] clear = new boolean[outputs.size()];
+		for (int i = 0; i < clear.length; i++) {
+			clear[i] = this.pack.firstWriter(pass, outputs.get(i));
+		}
+		return clear;
+	}
+
 	private long createRenderPass(Pass pass, int sceneFormat, boolean clear) {
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			int count = pass.outputs().size();
@@ -1045,7 +1055,7 @@ public final class PackRuntime {
 				attachments.get(i)
 					.format(format)
 					.samples(VK_SAMPLE_COUNT_1_BIT)
-					.loadOp(clear ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD)
+					.loadOp(clear && this.pack.firstWriter(pass, out) ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD)
 					.storeOp(VK_ATTACHMENT_STORE_OP_STORE)
 					.stencilLoadOp(VK_ATTACHMENT_LOAD_OP_DONT_CARE)
 					.stencilStoreOp(VK_ATTACHMENT_STORE_OP_DONT_CARE)
@@ -1528,6 +1538,18 @@ public final class PackRuntime {
 			GpuProfiler.mark(cmd, GpuProfiler.HAND_END);
 			this.handDraws = List.of();
 			VkBridge.fullBarrier(cmd);
+			// the hand drew over the terrain pass's outputs
+			boolean mipmaps = false;
+			for (String out : terrain.def.outputs()) {
+				if (this.pack.resource(out).mipmaps()) {
+					resetSyncs();
+					generateMipmaps(cmd, stack, image(out, this.parity));
+					mipmaps = true;
+				}
+			}
+			if (mipmaps) {
+				VkBridge.fullBarrier(cmd);
+			}
 		}
 	}
 
@@ -1655,7 +1677,7 @@ public final class PackRuntime {
 		}
 		for (String out : p.def.writes()) {
 			Resource r = this.pack.resource(out);
-			if (r != null && r.mipmaps()) {
+			if (r != null && r.mipmaps() && this.pack.readAfter(p.def, out)) {
 				generateMipmaps(cmd, stack, image(out, parity));
 			}
 		}

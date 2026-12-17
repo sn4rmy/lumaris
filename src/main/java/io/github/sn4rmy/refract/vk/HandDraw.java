@@ -68,7 +68,7 @@ final class HandDraw {
 		this.uniformBytes = MemoryUtil.memCalloc(TerrainDraw.UNIFORM_SIZE);
 		destroyers.add(() -> MemoryUtil.memFree(this.uniformBytes));
 		this.uniformBuffer = createUniformBuffer(device, destroyers);
-		this.renderPass = TerrainDraw.renderPass(this.vk, colorFormats, VK_FORMAT_D32_SFLOAT, false,
+		this.renderPass = TerrainDraw.loadRenderPass(this.vk, colorFormats, VK_FORMAT_D32_SFLOAT,
 			rp -> destroyers.add(() -> vkDestroyRenderPass(this.vk, rp, null)));
 		this.entities = new EntityDraw(device, destroyers, translucent ? EntityDraw.Mode.TRANSLUCENT_HAND : EntityDraw.Mode.GBUFFER, frameSetLayout,
 			inputSetLayout, storageSetLayout);
@@ -78,7 +78,7 @@ final class HandDraw {
 			return;
 		}
 
-		this.clearRenderPass = TerrainDraw.renderPass(this.vk, List.of(sceneFormat), VK_FORMAT_D32_SFLOAT, false,
+		this.clearRenderPass = TerrainDraw.loadRenderPass(this.vk, List.of(sceneFormat), VK_FORMAT_D32_SFLOAT,
 			rp -> destroyers.add(() -> vkDestroyRenderPass(this.vk, rp, null)));
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			LongBuffer out = stack.mallocLong(1);

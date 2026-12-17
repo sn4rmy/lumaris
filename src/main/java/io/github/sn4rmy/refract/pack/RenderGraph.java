@@ -8,6 +8,7 @@ import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -16,9 +17,10 @@ import org.jspecify.annotations.Nullable;
 /**
  * Orders passes by their inputs and outputs (docs/FORMAT.md §4.1).
  *
- * <p>Every resource has at most one writer per frame (outputs and storage it may write). A pass that reads a resource (inputs and
- * storage it only reads) runs after its writer; the pass that writes
- * {@code scene_color} runs after every pass that reads it. {@code prev:} inputs read last frame's image and add no ordering.
+ * <p>A pass that reads a resource (inputs and storage it only reads) runs after its writer. Several passes may write one resource (outputs
+ * and storage they may write): they run in the order they are listed in pack.json. A reader listed between two of them reads what the
+ * earlier one left and runs before the later one; any other reader reads the finished resource. {@code scene_color} has one writer, which
+ * runs after every pass that reads it. {@code prev:} inputs read last frame's image and add no ordering.
  * Passes that contribute nothing to {@code scene_color} or {@code final} are dropped. Among passes that are ready at the same
  * time the one listed first in pack.json runs first, so a pack listed in a valid order keeps that order.
  */
@@ -30,19 +32,21 @@ public final class RenderGraph {
 
 	/** {@code fileResources}: resources loaded from files, which no pass writes. */
 	public static Result build(List<Pass> passes, @Nullable String finalResource, Set<String> fileResources) throws PackError {
-		Map<String, Integer> writer = new HashMap<>();
+		// by resource, in the order listed in pack.json
+		Map<String, List<Integer>> writers = new HashMap<>();
 		for (int i = 0; i < passes.size(); i++) {
-			Pass pass = passes.get(i);
-			for (String out : pass.writes()) {
-				Integer other = writer.putIfAbsent(out, i);
-				if (other != null) {
-					throw new PackError(PackParser.PACK_JSON, pass.line(), "'" + out + "' is written by passes '" + passes.get(other).name() + "' and '"
-						+ pass.name() + "'; a resource can have only one writer per frame");
-				}
+			for (String out : passes.get(i).writes()) {
+				writers.computeIfAbsent(out, k -> new ArrayList<>()).add(i);
 			}
 		}
+		List<Integer> sceneWriters = writers.getOrDefault(PackDefinition.SCENE_COLOR, List.of());
+		if (sceneWriters.size() > 1) {
+			throw new PackError(PackParser.PACK_JSON, passes.get(sceneWriters.get(1)).line(), "scene_color is written by passes '"
+				+ passes.get(sceneWriters.get(0)).name() + "' and '" + passes.get(sceneWriters.get(1)).name()
+				+ "'; only one pass writes it (let several passes write a resource of the pack and name that in 'final')");
+		}
 
-		Integer sceneWriter = writer.get(PackDefinition.SCENE_COLOR);
+		Integer sceneWriter = sceneWriters.isEmpty() ? null : sceneWriters.getFirst();
 		if (sceneWriter != null && finalResource != null) {
 			throw new PackError(PackParser.PACK_JSON, passes.get(sceneWriter).line(), "pass '" + passes.get(sceneWriter).name()
 				+ "' writes scene_color, but 'final' would overwrite it; use one or the other");
@@ -54,60 +58,26 @@ public final class RenderGraph {
 		for (Pass pass : passes) {
 			for (Input input : pass.reads()) {
 				String base = input.baseName();
-				if ((base.equals(PackDefinition.SHADOW_DEPTH) || base.equals(PackDefinition.SHADOW_DEPTH_OPAQUE)) && !writer.containsKey(base)) {
+				if ((base.equals(PackDefinition.SHADOW_DEPTH) || base.equals(PackDefinition.SHADOW_DEPTH_OPAQUE)) && !writers.containsKey(base)) {
 					throw new PackError(PackParser.PACK_JSON, pass.line(), "pass '" + pass.name() + "' reads " + base + ", but no shadow pass lists it in its outputs");
 				}
-				if (base.equals(PackDefinition.TRANSLUCENT_DEPTH) && !writer.containsKey(base)) {
+				if (base.equals(PackDefinition.TRANSLUCENT_DEPTH) && !writers.containsKey(base)) {
 					throw new PackError(PackParser.PACK_JSON, pass.line(), "pass '" + pass.name()
 						+ "' reads translucent_depth, but no translucent pass lists it in its outputs");
 				}
-				if (!isBuiltIn(base) && !writer.containsKey(base) && !fileResources.contains(base)) {
+				if (!isBuiltIn(base) && !writers.containsKey(base) && !fileResources.contains(base)) {
 					throw new PackError(PackParser.PACK_JSON, pass.line(), "pass '" + pass.name() + "' reads '" + input.resource() + "', but no pass writes '" + base + "'");
 				}
 			}
 		}
-		// the world slot, inside the game's frame before its main pass: terrain, shadow and sky passes, and every pass whose results they
-		// read this frame (a compute pass over the shadow targets, for example)
-		Set<Integer> world = new HashSet<>();
-		Deque<Integer> pending = new ArrayDeque<>();
-		for (int i = 0; i < passes.size(); i++) {
-			if (passes.get(i).type().world()) {
-				world.add(i);
-				pending.add(i);
-			}
-		}
-		while (!pending.isEmpty()) {
-			Pass reader = passes.get(pending.pop());
-			for (Input input : reader.reads()) {
-				Integer w = input.isPrevious() ? null : writer.get(input.baseName());
-				if (w == null || world.contains(w)) {
-					continue;
-				}
-				Pass early = passes.get(w);
-				for (Input own : early.inputs()) {
-					if (!own.isPrevious() && PackDefinition.isFrameResource(own.baseName())) {
-						throw new PackError(PackParser.PACK_JSON, early.line(), "pass '" + early.name() + "' reads " + own.baseName() + ", but pass '"
-							+ reader.name() + "' reads its result before the game draws the frame (read 'prev:" + input.baseName()
-							+ "' there for last frame's result)");
-					}
-				}
-				if (early.outputs().contains(PackDefinition.SCENE_COLOR)) {
-					throw new PackError(PackParser.PACK_JSON, reader.line(), "pass '" + reader.name() + "' reads '" + input.resource()
-						+ "', which pass '" + early.name() + "' writes together with scene_color after the game's frame");
-				}
-				world.add(w);
-				pending.add(w);
-			}
-		}
-
-		if (finalResource != null && !writer.containsKey(finalResource)) {
+		if (finalResource != null && !writers.containsKey(finalResource)) {
 			throw new PackError(PackParser.PACK_JSON, passes.getFirst().line(), "'final' names '" + finalResource + "', but no pass writes it");
 		}
 
-		// liveness: start from what reaches the screen, follow inputs (prev: too: last frame's writer must still run)
+		// liveness: start from what reaches the screen, follow inputs (prev: too: last frame's writers must still run) and earlier writers
 		boolean[] live = new boolean[passes.size()];
 		Deque<Integer> work = new ArrayDeque<>();
-		work.add(sceneWriter != null ? sceneWriter : writer.get(finalResource));
+		work.add(sceneWriter != null ? sceneWriter : writers.get(finalResource).getLast());
 		while (!work.isEmpty()) {
 			int i = work.pop();
 			if (live[i]) {
@@ -115,9 +85,16 @@ public final class RenderGraph {
 			}
 			live[i] = true;
 			for (Input input : passes.get(i).reads()) {
-				Integer w = writer.get(input.baseName());
-				if (w != null && !live[w]) {
-					work.push(w);
+				List<Integer> w = writers.get(input.baseName());
+				if (w != null && !input.resource().equals(PackDefinition.SCENE_COLOR)) {
+					work.push(input.isPrevious() ? w.getLast() : w.get(version(w, i)));
+				}
+			}
+			for (String out : passes.get(i).writes()) {
+				for (int w : writers.get(out)) {
+					if (w < i) {
+						work.push(w);
+					}
 				}
 			}
 		}
@@ -125,9 +102,12 @@ public final class RenderGraph {
 		// edges between live passes
 		int n = passes.size();
 		List<List<Integer>> next = new ArrayList<>();
+		// by pass, the passes that must run before it and the resource that makes them
+		List<Map<Integer, String>> before = new ArrayList<>();
 		int[] incoming = new int[n];
 		for (int i = 0; i < n; i++) {
 			next.add(new ArrayList<>());
+			before.add(new LinkedHashMap<>());
 		}
 		for (int i = 0; i < n; i++) {
 			if (!live[i]) {
@@ -144,10 +124,61 @@ public final class RenderGraph {
 					}
 					continue;
 				}
-				Integer w = writer.get(input.resource());
-				if (w != null) {
-					addEdge(next, incoming, w, i);
+				List<Integer> w = writers.get(input.resource());
+				if (w == null) {
+					continue;
 				}
+				int read = version(w, i);
+				addEdge(next, incoming, w.get(read), i);
+				before.get(i).putIfAbsent(w.get(read), input.resource());
+				if (w.getFirst() < i && read + 1 < w.size() && live[w.get(read + 1)]) {
+					addEdge(next, incoming, i, w.get(read + 1));
+					before.get(w.get(read + 1)).putIfAbsent(i, input.resource());
+				}
+			}
+		}
+		for (Map.Entry<String, List<Integer>> entry : writers.entrySet()) {
+			List<Integer> w = entry.getValue();
+			for (int k = 1; k < w.size() && live[w.get(k)]; k++) {
+				addEdge(next, incoming, w.get(k - 1), w.get(k));
+				before.get(w.get(k)).putIfAbsent(w.get(k - 1), entry.getKey());
+			}
+		}
+
+		// the world slot, inside the game's frame before its main pass: terrain, shadow and sky passes, and every pass that must run before
+		// one of them (a compute pass over the shadow targets, for example)
+		Set<Integer> world = new HashSet<>();
+		Deque<Integer> pending = new ArrayDeque<>();
+		for (int i = 0; i < n; i++) {
+			if (live[i] && passes.get(i).type().world()) {
+				world.add(i);
+				pending.add(i);
+			}
+		}
+		while (!pending.isEmpty()) {
+			int at = pending.pop();
+			Pass later = passes.get(at);
+			for (Map.Entry<Integer, String> entry : before.get(at).entrySet()) {
+				int w = entry.getKey();
+				if (world.contains(w)) {
+					continue;
+				}
+				Pass early = passes.get(w);
+				String resource = entry.getValue();
+				boolean reads = later.reads().stream().anyMatch(input -> input.resource().equals(resource));
+				for (Input own : early.inputs()) {
+					if (!own.isPrevious() && PackDefinition.isFrameResource(own.baseName())) {
+						throw new PackError(PackParser.PACK_JSON, early.line(), "pass '" + early.name() + "' reads " + own.baseName() + ", but pass '"
+							+ later.name() + "' " + (reads ? "reads its result" : "writes '" + resource + "' after it,") + " before the game draws the frame"
+							+ (reads ? " (read 'prev:" + resource + "' there for last frame's result)" : ""));
+					}
+				}
+				if (early.type() == PackDefinition.PassType.TRANSLUCENT || early.outputs().contains(PackDefinition.SCENE_COLOR)) {
+					throw new PackError(PackParser.PACK_JSON, later.line(), "pass '" + later.name() + "' runs before the game draws the frame, but it "
+						+ (reads ? "reads" : "writes") + " '" + resource + "' after pass '" + early.name() + "', which runs after the frame");
+				}
+				world.add(w);
+				pending.add(w);
 			}
 		}
 
@@ -196,6 +227,20 @@ public final class RenderGraph {
 			worldSlot.add(passes.get(i).name());
 		}
 		return new Result(List.copyOf(schedule), List.copyOf(unused), Set.copyOf(worldSlot));
+	}
+
+	/**
+	 * Which of a resource's writers (listed order) a reader listed at {@code reader} reads from: the last one listed before it, or the last
+	 * of all if it is listed before the first.
+	 */
+	private static int version(List<Integer> writers, int reader) {
+		int earlier = 0;
+		for (int w : writers) {
+			if (w < reader) {
+				earlier++;
+			}
+		}
+		return earlier == 0 ? writers.size() - 1 : earlier - 1;
 	}
 
 	private static boolean isBuiltIn(String name) {

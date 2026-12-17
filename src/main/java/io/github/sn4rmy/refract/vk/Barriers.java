@@ -11,7 +11,7 @@ import static org.lwjgl.vulkan.VK10.*;
  *
  * <p>All images stay in {@code VK_IMAGE_LAYOUT_GENERAL}, the layout Mojang's backend keeps every image in, so no layout transitions
  * are needed and a global memory barrier is enough. What this class decides is <em>whether</em> a barrier is needed and with which
- * stages: read after write and write after write make the earlier write available; write after read only waits for the readers.
+ * stages: read after write and write after write make the earlier write available; write after read also waits for the readers.
  * Independent passes get no barrier between them.
  */
 final class Barriers {
@@ -51,15 +51,14 @@ final class Barriers {
 	}
 
 	void write(State state, int stages, int access) {
-		if (state.readStages != 0) {
-			// the readers already waited for the previous write, so an execution dependency on them is enough
-			this.srcStages |= state.readStages;
+		if (state.readStages != 0 || state.writeStages != 0) {
+			this.srcStages |= state.readStages | state.writeStages;
 			this.dstStages |= stages;
-		} else if (state.writeStages != 0) {
-			this.srcStages |= state.writeStages;
-			this.srcAccess |= state.writeAccess;
-			this.dstStages |= stages;
-			this.dstAccess |= access;
+			if (state.writeStages != 0) {
+				// also after reads: they made the previous write visible to themselves, not to a pass that loads or blends over it
+				this.srcAccess |= state.writeAccess;
+				this.dstAccess |= access;
+			}
 		}
 		state.writeStages = stages;
 		state.writeAccess = access;

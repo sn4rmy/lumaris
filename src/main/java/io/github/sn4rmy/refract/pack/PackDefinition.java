@@ -310,6 +310,33 @@ public record PackDefinition(
 		return hasTerrain();
 	}
 
+	/** True if {@code pass} is the first scheduled pass that writes {@code name}: a pass that draws geometry clears it then. */
+	public boolean firstWriter(Pass pass, String name) {
+		for (Pass other : this.schedule) {
+			if (other.writes().contains(name)) {
+				return other == pass;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * True if something reads {@code name} as {@code pass} leaves it: a later pass before the next writer, or the next frame
+	 * ({@code prev:}) if no pass writes it after this one.
+	 */
+	public boolean readAfter(Pass pass, String name) {
+		for (int i = this.schedule.indexOf(pass) + 1; i < this.schedule.size(); i++) {
+			Pass later = this.schedule.get(i);
+			if (later.reads().stream().anyMatch(input -> input.resource().equals(name))) {
+				return true;
+			}
+			if (later.writes().contains(name)) {
+				return false;
+			}
+		}
+		return this.schedule.stream().anyMatch(later -> later.reads().stream().anyMatch(input -> input.resource().equals(PREV_PREFIX + name)));
+	}
+
 	/** True if some scheduled pass reads {@code name} (also as {@code prev:name}). */
 	public boolean reads(String name) {
 		for (Pass pass : this.schedule) {
