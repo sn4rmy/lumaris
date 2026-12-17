@@ -16,6 +16,8 @@ Packs are written for Refract: GLSL 460 (Vulkan dialect) compiled to SPIR-V, des
 
 Sodium 0.9.4: supported. Terrain and shadow passes draw from Sodium's chunk meshes; packs look the same with and without it.
 
+Iris: cannot be installed together with Refract; the loader says so at start.
+
 ## Using a pack
 
 1. Put the pack folder or zip into `.minecraft/refractpacks/`.

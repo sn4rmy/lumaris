@@ -55,6 +55,7 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - Benchmark for development: `./gradlew bench` and `benchFull`, with a baseline and reference pictures to compare with (`bench/README.md`). Not part of the jar.
 
 ### Changed
+- Refract refuses to start next to Iris: both change Sodium's chunk vertex format, so together a pack's terrain would read the wrong vertex layout.
 - Cascades with `cascade_fit: "view"` draw only casters that can shadow something in view: with Sodium up to 65% fewer chunk sections and about 20% more FPS in the example pack.
 - `block_groups` is limited to 65535 groups.
 - Format version 0: passes no longer run in listed order; a resource can have only one writer per frame. The `_pad0` uniform became `historyValid`.

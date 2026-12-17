@@ -26,5 +26,8 @@
 		"minecraft": "~26.4",
 		"java": ">=25",
 		"fabric-api": "*"
+	},
+	"breaks": {
+		"iris": "*"
 	}
 }
