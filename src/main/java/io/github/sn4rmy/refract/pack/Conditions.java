@@ -133,7 +133,7 @@ final class Conditions {
 			}
 			if (name.startsWith("feature.")) {
 				String id = name.substring("feature.".length());
-				if (GpuFeatures.Feature.byId(id) == null) {
+				if (!GpuFeatures.known(id)) {
 					throw error("unknown GPU feature '" + id + "'");
 				}
 				return Conditions.this.features.contains(id);

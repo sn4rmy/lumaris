@@ -1096,6 +1096,21 @@ Some things a pack may want are optional in Vulkan. Refract asks the game to tur
 
 Most desktop GPUs have the first five; which of the others are there varies (Apple GPUs through MoltenVK have no geometry shaders, some GPUs have no 64-bit floats). Test the macros rather than assuming a feature.
 
+### 6.6 Reserved interfaces (v1 draft)
+
+Set 0 binding 0 is the frame. Set 0 binding 1 is reserved for a scene TLAS. It has no descriptor today.
+Set 1 holds sampled inputs and set 2 is pass-specific. Set 3 holds storage buffers and images in declaration order.
+World voxels occupy binding 0 of set 3 only when explicitly listed. Other passes keep their own binding 0.
+
+`feature.fsr`, `feature.dlss`, `feature.ray_query`, `feature.bindless`, `feature.async_compute` and `feature.mesh_shaders`
+are reserved and currently false. Their `REFRACT_FEATURE_*` macros are absent. A requirement fails at load.
+These flags describe usable runtime paths. Drivers exposing an extension alone cannot turn them on.
+Use an enabled fallback pass. The parser still validates disabled pass declarations.
+
+`frame.renderScale` is render extent divided by display extent in XY, currently (1,1).
+`screenSize`, jitter and relative resource sizes follow the render extent. Fixed sizes stay absolute.
+Motion is in normalized UV and independent of pixel scale.
+
 ## 7. Frame uniforms
 
 `#include <refract.glsl>` declares:
@@ -1167,6 +1182,7 @@ layout(set = 0, binding = 0, std140) uniform RefractFrame {
     int   dimensionFlags;          // DIMENSION_SKY_LIGHT, DIMENSION_CEILING, DIMENSION_SUN (the game draws sun, moon and stars),
                                    // DIMENSION_END_SKY, DIMENSION_FIXED_TIME, added up
     int   cameraView;              // 0 = first person, 1 = third person
+    vec2  renderScale;             // render extent / display extent
 } frame;
 ```
 

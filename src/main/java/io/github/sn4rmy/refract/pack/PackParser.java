@@ -443,7 +443,7 @@ public final class PackParser {
 		}
 		for (Json.Value entry : array(value, "requires").items()) {
 			String id = string(entry, "requires entry");
-			if (GpuFeatures.Feature.byId(id) == null) {
+			if (!GpuFeatures.known(id)) {
 				throw err(entry, "unknown GPU feature '" + id + "' (known: " + String.join(", ", java.util.Arrays.stream(GpuFeatures.Feature.values())
 					.map(GpuFeatures.Feature::id).toList()) + ")");
 			}

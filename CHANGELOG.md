@@ -6,6 +6,7 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 ## [Unreleased]
 
 ### Added
+- Render scale in frame uniforms and reserved capability names for upscaling, ray queries and advanced GPU paths.
 - On-demand motion vectors from scene depth and tracked translations of visible opaque entities.
 - F8 resource viewer for images, history, depth, volumes and buffers with channel, gain, zoom and slice controls.
 - Optional world voxels with block groups, light and material flags, updated by chunk section.

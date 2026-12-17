@@ -221,5 +221,7 @@ public final class FrameData {
 		}
 		o += MAX_BIOME_GROUPS * 4;
 		buffer.putInt(o, this.dimensionFlags).putInt(o + 4, this.cameraView);
+		// Render extent / display extent. Both are the main target until upscaling is enabled.
+		buffer.putFloat(o + 8, 1.0F).putFloat(o + 12, 1.0F);
 	}
 }

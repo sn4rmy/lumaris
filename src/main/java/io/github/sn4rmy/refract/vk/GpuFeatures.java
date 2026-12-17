@@ -20,6 +20,13 @@ import org.jspecify.annotations.Nullable;
  * the game's optional feature sets, so the game turns on those the GPU has, and packs are told which ones they got.
  */
 public final class GpuFeatures {
+	/** Names in the v1 draft. A runtime capability stays off until the corresponding path is implemented and enabled. */
+	public static final Set<String> RESERVED = Set.of("fsr", "dlss", "ray_query", "bindless", "async_compute", "mesh_shaders");
+
+	public static boolean known(String id) {
+		return Feature.byId(id) != null || RESERVED.contains(id);
+	}
+
 	public enum Feature {
 		INDEPENDENT_BLEND("independentBlend", -1),
 		FRAGMENT_STORES("fragmentStoresAndAtomics", -1),

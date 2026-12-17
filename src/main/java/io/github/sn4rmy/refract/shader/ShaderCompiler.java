@@ -136,6 +136,7 @@ public final class ShaderCompiler {
 		    vec4  biomeWeights[4];
 		    int   dimensionFlags;
 		    int   cameraView;
+		    vec2  renderScale;
 		#ifdef REFRACT_ENTITY_MOTION
 		    vec4  entityMotion[512];
 		#endif
