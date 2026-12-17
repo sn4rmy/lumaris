@@ -6,6 +6,7 @@
 		"BlockEntityRenderDispatcherMixin",
 		"ChunkSectionsToRenderMixin",
 		"ClientLevelAccessor",
+		"ClientLevelMixin",
 		"CloudRendererMixin",
 		"DrawIndirectAccessor",
 		"FrontendGpuDeviceAccessor",

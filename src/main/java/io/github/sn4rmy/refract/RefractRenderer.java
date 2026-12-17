@@ -279,6 +279,13 @@ public final class RefractRenderer {
 		return active == null ? null : active.pack().id();
 	}
 
+	/** False while a pack asks for chunk meshes whose shade holds only ambient occlusion (directional_shade). Read by mesh workers. */
+	private static volatile boolean directionalShade = true;
+
+	public static boolean shadesFacesByDirection() {
+		return directionalShade;
+	}
+
 	/** Chunks behind the game's fog may be left out: without a pack that draws the terrain, or if it says so (fog_culling). */
 	public static boolean fogHidesTerrain() {
 		PackRuntime active = runtime;
@@ -372,7 +379,8 @@ public final class RefractRenderer {
 			havePrevious = false;
 			frameDataReady = false;
 			RefractClient.LOGGER.info("Loaded pack '{}' ({}) from {} in {} ms", id, pack.name(), location, (System.nanoTime() - start) / 1_000_000);
-			installMeshData(pack.hasTerrain() ? pack.blockGroups() : List.of(), pack.hasTerrain() || pack.scheduled(PackDefinition.PassType.SHADOW) != null);
+			installMeshData(pack.hasTerrain() ? pack.blockGroups() : List.of(), pack.hasTerrain() || pack.scheduled(PackDefinition.PassType.SHADOW) != null,
+				!pack.hasTerrain() || pack.directionalShade());
 			PackDefinition.Pass translucent = pack.translucentPass();
 			EntityTags.install(pack.entityGroups(), new Takes(pack.drawsEntities(), false, translucent != null && translucent.entities() != null),
 				pack.handProgram() != null || (translucent != null && translucent.hand() != null));
@@ -450,23 +458,24 @@ public final class RefractRenderer {
 
 	/** Takes back what a pack changes in the game outside its runtime. */
 	private static void uninstall() {
-		installMeshData(List.of(), false);
+		installMeshData(List.of(), false, true);
 		EntityTags.install(List.of(), Takes.NONE, false);
 		GameCapture.install(Set.of());
 	}
 
 	/**
-	 * Block ids, and with another chunk renderer the extended vertex format, are baked into chunk meshes: a change means rebuilding
-	 * them.
+	 * Block ids, the shade of block faces and, with another chunk renderer, the extended vertex format are baked into chunk meshes: a
+	 * change means rebuilding them.
 	 */
-	private static void installMeshData(List<PackDefinition.BlockGroup> groups, boolean drawsTerrain) {
-		boolean rebuild = BlockIds.install(groups);
+	private static void installMeshData(List<PackDefinition.BlockGroup> groups, boolean drawsTerrain, boolean shadeFaces) {
+		boolean rebuild = BlockIds.install(groups) | directionalShade != shadeFaces;
+		directionalShade = shadeFaces;
 		ExternalTerrain external = ExternalTerrain.active();
 		if (external != null && external.requestExtendedMeshes(drawsTerrain)) {
 			rebuild = true;
 		}
 		if (rebuild) {
-			RefractClient.LOGGER.info("Block ids or the chunk vertex format changed: rebuilding chunk meshes");
+			RefractClient.LOGGER.info("Block ids, face shade or the chunk vertex format changed: rebuilding chunk meshes");
 			Minecraft.getInstance().levelExtractor.allChanged();
 		}
 	}

@@ -60,10 +60,10 @@ Press **F7** (rebindable) to show the timings overlay: FPS, frame time on the CP
 | `entity_groups` | array | no | Named groups of entity and block entity types whose id entity shaders can read, §4.6. |
 | `hide` | array of strings | no | Game elements the pack replaces and the game should not draw: `"entity_shadows"` (the round shadow under mobs), `"clouds"`, `"weather"` (rain and snow). |
 | `requires` | array of strings | no | Optional GPU features (§6.5) the pack cannot do without. On a GPU that lacks one, the pack is refused with a message naming it. |
-
 | `biome_groups` | array | no | Named groups of biomes whose share at the camera shaders can read, §4.12. |
 | `sun_tilt` | number or string | no | Degrees (-90 to 90, or an `int`/`float` option) by which the path of the sun, the moon and the stars is tilted, so that the noon sun is not straight above and shadows get a direction. Moves `sunDirection`, `moonDirection`, the shadow light and the sun and moon the game draws. Like `sunPathRotation` in OptiFine, with the same sign. Default 0. |
 | `fog_culling` | bool | no | Default `false`: with a terrain pass, all chunks in view are there for the pack, also those the game's fog would hide (in the Nether, under water). `true` lets Sodium leave those out, which is faster: for packs whose fog is at least as dense as the game's (`fogRange`, §7). Without Sodium nothing is left out either way. |
+| `directional_shade` | bool | no | Default `true`: `TerrainVertex.shade` (§6.1) is the game's ambient occlusion times its fixed darkening of block sides (0.8 north and south, 0.6 west and east, 0.5 below). `false`: ambient occlusion alone, for packs that light the faces themselves. It is baked into the chunk meshes, so it also changes what the game still draws of the terrain, and switching between packs that differ in it rebuilds the chunks. Only with a terrain pass. Like `separateAo` of OptiFine. |
 | `dimensions` | object | no | Named groups of dimensions that need their own passes or shaders, §4.11. |
 
 Unknown fields are an error, so typos are caught.
@@ -228,7 +228,7 @@ Common fields:
 | `enabled` | bool or string | When the pass runs: `true` (default), `false` or a condition on options, the dimension and GPU features, §4.11. |
 | `bypass` | object | What readers of its outputs get while `enabled` turns the pass off, §4.11. |
 
-A pass may not list the same resource twice among its inputs, outputs and storage.
+A pass may not list the same resource twice among its inputs, outputs and storage, except as two inputs that are sampled differently: `"shadow_depth"` and `{ "resource": "shadow_depth", "compare": true }`, for example, give the depths to look for blockers and the comparison to filter, which soft shadows (PCSS) need both.
 
 **Storage.** Images in `storage` are pack resources (not built-in ones, not `"size": "shadow"`), declared in the shader as `image2D`/`image3D` (`uimage`, `iimage` for integer formats) with the format qualifier of §3; buffers are `buffer` blocks (§3.4). Storage the pass may write (`"access": "read_write"`, the default) makes it a writer of that resource for the execution order (§4.1), storage it only reads (`"access": "read"`) a reader; a storage image that a file fills (§3.3) can only be read. Shaders must declare `readonly` what the pass only reads. Every program of a world pass sees the pass's storage: the terrain, entity, hand, particle, weather and cloud programs. Within a pass, the GPU runs shader invocations in no fixed order: writes to the same place from different invocations race unless they use atomics, and a fragment shader may run for pixels that are hidden later.
 
@@ -462,6 +462,8 @@ The hand moves with the camera and is never jittered, so temporal passes should 
 ```
 
 Every terrain face carries the id of the group its block belongs to: `1 + index` in `block_groups`, or 0 if it is in no group. At most 65535 groups. When a block is in several groups, the first one wins. Entries are block ids (`namespace:path`) or block tags (`#namespace:path`). Unknown block ids are logged and ignored, so a pack can list blocks from mods that may be missing.
+
+Both may be limited to block states, written as in the game's commands: `minecraft:redstone_lamp[lit=true]`, `minecraft:tall_grass[half=upper]`, `#minecraft:candles[lit=true,candles=4]`. A property a tagged block does not have does not match.
 
 Every shader gets one constant per group, `const int block_<name> = <id>;`, so shaders compare with names rather than numbers: `if (v.blockId == block_foliage)`. A group's name must not make `block_<name>` clash with an option id.
 
@@ -840,8 +842,9 @@ struct TerrainVertex {
     vec3  position;    // relative to the camera, world axes, in blocks
     vec3  normal;      // world space, unit length (flat, per face)
     vec3  tint;        // biome / block colour (grass, leaves, water...)
-    float shade;       // the game's directional shading times ambient occlusion, 0..1
+    float shade;       // the game's directional shading times ambient occlusion, 0..1; only the latter with "directional_shade": false (§2)
     vec2  uv;          // block atlas coordinates
+    vec2  midUv;       // the middle of the face in the atlas
     vec2  light;       // x: block light, y: sky light, 0..1
     int   blockId;     // block group id (§4.4)
     float visibility;  // < 1 while a freshly loaded chunk fades in
@@ -851,7 +854,9 @@ TerrainVertex terrainVertex();               // the current vertex
 vec4 terrainClipPosition(vec3 position);     // the game's transform; use it for gl_Position
 ```
 
-and in both stages:
+`midUv` tells corners apart: `v.uv.y < v.midUv.y` at the upper corners of a plant (atlas `v` points down), which is what makes plants sway and their roots stay. `abs(v.uv - v.midUv)` is half the size of the face's part of the atlas, for parallax effects that must stay inside the sprite. It is `mc_midTexCoord` of OptiFine.
+
+And in both stages:
 
 | Name | Meaning |
 |---|---|

@@ -401,6 +401,11 @@ public final class ShaderCompiler {
 			    return uintBitsToFloat(texelFetch(refract_terrainData, bakedIndex + corner * REFRACT_BAKED_CORNER_TEXELS).xyz);
 			}
 
+			vec2 refract_cornerUv(int bakedIndex, int corner) {
+			    int texel = bakedIndex + corner * REFRACT_BAKED_CORNER_TEXELS;
+			    return uintBitsToFloat(uvec2(texelFetch(refract_terrainData, texel).w, texelFetch(refract_terrainData, texel + 1).x));
+			}
+
 			TerrainVertex terrainVertex() {
 			    int face = gl_VertexIndex >> 2;
 			    int corner = gl_VertexIndex & 3;
@@ -424,6 +429,8 @@ public final class ShaderCompiler {
 			    vertex.tint = vec3((word0.y >> 8) & 0xFFu, (word0.y >> 16) & 0xFFu, (word0.y >> 24) & 0xFFu) / 255.0;
 			    vertex.shade = float((word0.z >> (8u * uint(corner))) & 0xFFu) / 255.0;
 			    vertex.uv = vec2(uintBitsToFloat(cornerData.w), uintBitsToFloat(v));
+			    vertex.midUv = (refract_cornerUv(bakedIndex, 0) + refract_cornerUv(bakedIndex, 1) + refract_cornerUv(bakedIndex, 2)
+			        + refract_cornerUv(bakedIndex, 3)) * 0.25;
 			    uint lightPair = corner < 2 ? word0.w : word1.x;
 			    uint light = (lightPair >> (16u * uint(corner & 1))) & 0xFFFFu;
 			    vertex.light = clamp(vec2(light & 0xFFu, light >> 8) / 240.0, 0.0, 1.0);
@@ -462,6 +469,7 @@ public final class ShaderCompiler {
 			    vec3  tint;        // biome / block colour
 			    float shade;       // the game's directional shading times ambient occlusion
 			    vec2  uv;          // block atlas coordinates
+			    vec2  midUv;       // middle of the face in the atlas: uv.y < midUv.y at the upper corners of a plant
 			    vec2  light;       // x: block light, y: sky light, 0..1
 			    int   blockId;     // 1 + index into block_groups, 0 if the block is in no group
 			    float visibility;  // < 1 while a freshly loaded chunk fades in

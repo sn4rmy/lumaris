@@ -5,11 +5,13 @@ import io.github.sn4rmy.refract.compat.sodium.SodiumSupport;
 import io.github.sn4rmy.refract.compat.sodium.SodiumTerrain;
 import io.github.sn4rmy.refract.perf.GpuProfiler;
 import io.github.sn4rmy.refract.perf.ProfilerOverlay;
+import io.github.sn4rmy.refract.terrain.BlockIds;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
+import net.fabricmc.fabric.api.event.lifecycle.v1.CommonLifecycleEvents;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.resources.Identifier;
 import org.slf4j.Logger;
@@ -29,6 +31,7 @@ public class RefractClient implements ClientModInitializer {
 
 		ClientLifecycleEvents.CLIENT_STARTED.register(client -> RefractRenderer.onClientStarted());
 		ClientLifecycleEvents.CLIENT_STOPPING.register(client -> RefractRenderer.shutdown());
+		CommonLifecycleEvents.TAGS_LOADED.register((registries, client) -> BlockIds.tagsChanged());
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
 			RefractRenderer.updateDimension();
 			RefractRenderer.updateRunningMarker();

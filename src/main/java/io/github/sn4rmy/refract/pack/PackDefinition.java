@@ -16,6 +16,7 @@ import org.jspecify.annotations.Nullable;
  * @param jitter jitter mode: {@code null} for off, {@code ""} for always, otherwise the id of the bool option that enables it
  * @param requires optional GPU features the pack cannot run without (docs/FORMAT.md §6.5)
  * @param buffers storage buffers, declared among the resources
+ * @param directionalShade whether the game darkens block faces by the direction they look in when it builds chunk meshes
  * @param fogCulling chunks hidden by the game's fog may be left out (a chunk renderer such as Sodium does that)
  * @param sunTilt degrees by which the path of sun and moon is tilted, null for none
  * @param dimensions named groups of dimensions (docs/FORMAT.md §2); every other dimension is {@code default}
@@ -41,6 +42,7 @@ public record PackDefinition(
 	Set<String> worldSlot,
 	List<String> requires,
 	List<Buffer> buffers,
+	boolean directionalShade,
 	boolean fogCulling,
 	List<BiomeGroup> biomeGroups,
 	@Nullable Setting sunTilt,

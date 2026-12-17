@@ -47,6 +47,8 @@ public final class PackParser {
 
 	private static final Pattern NAME = Pattern.compile("[a-z][a-z0-9_]*");
 	private static final Pattern BLOCK_ID = Pattern.compile("[a-z0-9_.-]+:[a-z0-9_./-]+");
+	/** A block or tag, optionally with the values of some block state properties. */
+	private static final Pattern BLOCK_ENTRY = Pattern.compile("#?[a-z0-9_.-]+:[a-z0-9_./-]+(\\[[a-z0-9_]+=[a-z0-9_]+(,[a-z0-9_]+=[a-z0-9_]+)*])?");
 	/** Lowercase words an option cannot be called in a shader: GLSL 4.60 keywords, words it reserves, and names Refract's own shader code uses. */
 	private static final Set<String> GLSL_RESERVED = Set.of((
 		"const uniform buffer shared attribute varying coherent volatile restrict readonly writeonly atomic_uint layout centroid flat smooth "
@@ -90,7 +92,7 @@ public final class PackParser {
 		Json.Value root = Json.parse(PACK_JSON, source.read(PACK_JSON));
 		Json.Obj obj = object(root, "pack.json root");
 		allowFields(obj, "format_version", "name", "description", "options", "profiles", "resources", "passes", "final", "jitter", "block_groups", "entity_groups", "hide",
-			"requires", "dimensions", "biome_groups", "sun_tilt", "fog_culling");
+			"requires", "dimensions", "biome_groups", "sun_tilt", "fog_culling", "directional_shade");
 
 		Json.Value versionValue = required(obj, "format_version");
 		int version = integer(versionValue, "format_version");
@@ -169,6 +171,7 @@ public final class PackParser {
 		return new PackDefinition(source.id(), name, description, List.copyOf(options), List.copyOf(profiles), List.copyOf(resources), List.copyOf(passes),
 			graph.schedule(), graph.unused(), finalResource, jitter, List.copyOf(blockGroups), List.copyOf(entityGroups), Set.copyOf(hide), graph.worldSlot(),
 			requires, List.copyOf(buffers),
+			!obj.fields().containsKey("directional_shade") || bool(obj.fields().get("directional_shade"), "directional_shade"),
 			obj.fields().containsKey("fog_culling") && bool(obj.fields().get("fog_culling"), "fog_culling"), List.copyOf(biomeGroups), sunTilt,
 			List.copyOf(dimensions), dimension, List.copyOf(disabled), Set.copyOf(unwritten));
 	}
@@ -293,9 +296,8 @@ public final class PackParser {
 			List<String> blocks = new ArrayList<>();
 			for (Json.Value entry : array(required(o, "blocks"), "blocks").items()) {
 				String id = string(entry, "block");
-				String bare = id.startsWith("#") ? id.substring(1) : id;
-				if (!BLOCK_ID.matcher(bare).matches()) {
-					throw err(entry, "'" + id + "' is not a block id (namespace:path) or a tag (#namespace:path)");
+				if (!BLOCK_ENTRY.matcher(id).matches()) {
+					throw err(entry, "'" + id + "' is not a block (namespace:path) or a tag (#namespace:path), optionally with states ([lit=true,half=upper])");
 				}
 				blocks.add(id);
 			}
@@ -924,9 +926,6 @@ public final class PackParser {
 					} else if (!builtIn && !resourceNames.contains(base)) {
 						throw err(in, "pass '" + name + "': unknown input resource '" + base + "'");
 					}
-					if (!inputNames.add(input.resource())) {
-						throw err(in, "pass '" + name + "': input '" + input.resource() + "' listed twice");
-					}
 					if (type.world() && PackDefinition.isFrameResource(base)) {
 						throw err(in, "pass '" + name + "': " + typeName + " passes run before the game draws the rest of the frame and cannot read " + base);
 					}
@@ -947,7 +946,11 @@ public final class PackParser {
 						// GPUs cannot filter integers
 						input = input.asNearest();
 					}
+					if (inputs.contains(input)) {
+						throw err(in, "pass '" + name + "': input '" + input.resource() + "' listed twice with the same filter, wrap and compare");
+					}
 					inputs.add(input);
+					inputNames.add(input.resource());
 				}
 			}
 

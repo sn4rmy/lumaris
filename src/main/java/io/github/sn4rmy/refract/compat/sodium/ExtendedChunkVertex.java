@@ -15,9 +15,10 @@ import org.lwjgl.system.MemoryUtil;
  * Sodium's compact chunk vertex (20 bytes, written by Sodium's own encoder, so its shaders keep working) followed by 12 bytes for
  * Refract:
  * <pre>
- * 20: normal xyz (snorm8 each), shade (unorm8: Sodium's per-corner brightness, i.e. directional shade times AO)
- * 24: tint rgba (unorm8 each, the colour before the brightness is multiplied in)
- * 28: block id (uint16), 2 bytes unused
+ * 20: normal, octahedral (snorm8 x 2), low byte of the quad's middle u, shade (unorm8: Sodium's per-corner brightness, i.e.
+ *     directional shade times AO)
+ * 24: tint rgb (unorm8 each, the colour before the brightness is multiplied in), high byte of the middle u
+ * 28: block id (uint16), middle v (unorm16)
  * </pre>
  */
 public final class ExtendedChunkVertex implements ChunkVertexType {
@@ -56,21 +57,23 @@ public final class ExtendedChunkVertex implements ChunkVertexType {
 			long scratch = MemoryUtil.memAddress(SCRATCH.get());
 			compact.write(scratch, materialBits, vertices, sectionIndex);
 			int normal = packNormal(vertices);
-			int blockId = BlockIds.current() & 0xFFFF;
+			int middleU = unorm16((vertices[0].u + vertices[1].u + vertices[2].u + vertices[3].u) * 0.25F);
+			int middleV = unorm16((vertices[0].v + vertices[1].v + vertices[2].v + vertices[3].v) * 0.25F);
+			int blockAndV = BlockIds.current() & 0xFFFF | middleV << 16;
 			for (int i = 0; i < 4; i++) {
 				ChunkVertexEncoder.Vertex vertex = vertices[i];
 				long dst = ptr + (long) i * STRIDE;
 				MemoryUtil.memCopy(scratch + (long) i * COMPACT_STRIDE, dst, COMPACT_STRIDE);
 				int shade = Math.round(Math.clamp(vertex.ao, 0.0F, 1.0F) * 255.0F);
-				MemoryUtil.memPutInt(dst + 20, normal | shade << 24);
-				MemoryUtil.memPutInt(dst + 24, vertex.color);
-				MemoryUtil.memPutInt(dst + 28, blockId);
+				MemoryUtil.memPutInt(dst + 20, normal | (middleU & 0xFF) << 16 | shade << 24);
+				MemoryUtil.memPutInt(dst + 24, vertex.color & 0xFFFFFF | middleU >> 8 << 24);
+				MemoryUtil.memPutInt(dst + 28, blockAndV);
 			}
 			return ptr + 4L * STRIDE;
 		};
 	}
 
-	/** The quad's normal from its diagonals (works for quads with two equal corners too), as three snorm8 in the low bytes. */
+	/** The quad's normal from its diagonals (works for quads with two equal corners too), octahedral, as two snorm8 in the low bytes. */
 	private static int packNormal(ChunkVertexEncoder.Vertex[] v) {
 		float ax = v[2].x - v[0].x;
 		float ay = v[2].y - v[0].y;
@@ -81,11 +84,22 @@ public final class ExtendedChunkVertex implements ChunkVertexType {
 		float nx = ay * bz - az * by;
 		float ny = az * bx - ax * bz;
 		float nz = ax * by - ay * bx;
-		float length = (float) Math.sqrt(nx * nx + ny * ny + nz * nz);
-		if (length < 1.0E-12F) {
+		float sum = Math.abs(nx) + Math.abs(ny) + Math.abs(nz);
+		if (sum < 1.0E-12F) {
 			return 127 << 8;
 		}
-		return snorm8(nx / length) | snorm8(ny / length) << 8 | snorm8(nz / length) << 16;
+		float x = nx / sum;
+		float y = ny / sum;
+		if (nz < 0.0F) {
+			float folded = (1.0F - Math.abs(y)) * (x < 0.0F ? -1.0F : 1.0F);
+			y = (1.0F - Math.abs(x)) * (y < 0.0F ? -1.0F : 1.0F);
+			x = folded;
+		}
+		return snorm8(x) | snorm8(y) << 8;
+	}
+
+	private static int unorm16(float value) {
+		return Math.round(Math.clamp(value, 0.0F, 1.0F) * 65535.0F);
 	}
 
 	private static int snorm8(float value) {

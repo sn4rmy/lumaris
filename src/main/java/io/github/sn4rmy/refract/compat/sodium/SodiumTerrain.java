@@ -215,8 +215,11 @@ public final class SodiumTerrain implements ExternalTerrain {
 
 			    TerrainVertex vertex;
 			    vertex.position = local + vec3(refract_sectionOrigin.xyz) + terrain.cameraOffset.xyz;
-			    vec3 n = vec3(ivec3(refract_extra.xxx << uvec3(24u, 16u, 8u)) >> 24) / 127.0;
-			    vertex.normal = dot(n, n) > 0.0 ? normalize(n) : vec3(0.0, 1.0, 0.0);
+			    vec2 octahedral = vec2(ivec2(refract_extra.xx << uvec2(24u, 16u)) >> 24) / 127.0;
+			    vec3 n = vec3(octahedral, 1.0 - abs(octahedral.x) - abs(octahedral.y));
+			    float fold = max(-n.z, 0.0);
+			    n.xy -= vec2(n.x < 0.0 ? -fold : fold, n.y < 0.0 ? -fold : fold);
+			    vertex.normal = normalize(n);
 			    vertex.tint = unpackUnorm4x8(refract_extra.y).rgb;
 			    vertex.shade = float(refract_extra.x >> 24) / 255.0;
 			    // Sodium moves each uv one step of its 15-bit grid towards the sprite centre and stores the direction: undo all but a
@@ -224,6 +227,8 @@ public final class SodiumTerrain implements ExternalTerrain {
 			    vec2 shrink = 1.0 / 32768.0 - 1.0 / (vec2(textureSize(terrainAtlas, 0)) * 256.0);
 			    vec2 bias = mix(vec2(-1.0), vec2(1.0), bvec2(refract_texCoord >> 15u));
 			    vertex.uv = vec2(refract_texCoord & 0x7FFFu) / 32768.0 + bias * shrink;
+			    uint middleU = (refract_extra.x >> 16 & 0xFFu) | (refract_extra.y >> 24) << 8;
+			    vertex.midUv = vec2(middleU, refract_extra.z >> 16) / 65535.0;
 			    vertex.light = clamp((vec2(refract_lightAndData.xy) - 8.0) / 240.0, 0.0, 1.0);
 			    vertex.blockId = int(refract_extra.z & 0xFFFFu);
 			    vertex.visibility = 1.0;
