@@ -252,6 +252,11 @@ position. The correction covers opaque and cutout models with overlay coordinate
 moves of 16 blocks or more, excess models and models without overlay use camera motion. Limb animation, rotation, shader displacement,
 translucent surfaces and models drawn by the game have no separate motion. Keep using `entityVertex().entityId` for group ids.
 
+### 3.8 Mod materials (v1 draft)
+
+With `"mod_materials": true`, registered materials extend the block and entity groups. Explicit pack matches win.
+`blockMaterial(id)` and `entityMaterial(id)` return group, emission and reflectivity. See [Mod API](MOD_API.md).
+
 ## 4. Passes
 
 A pass reads its `inputs` and writes its `outputs`. The order is computed from them (§4.1), so passes may be listed in any order.

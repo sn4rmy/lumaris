@@ -1,5 +1,7 @@
 package io.github.sn4rmy.refract.pack;
 
+import io.github.sn4rmy.refract.api.RefractMaterials;
+
 import io.github.sn4rmy.refract.pack.PackDefinition.Input;
 import io.github.sn4rmy.refract.pack.PackDefinition.Option;
 import io.github.sn4rmy.refract.pack.PackDefinition.OptionType;
@@ -92,7 +94,7 @@ public final class PackParser {
 		Json.Value root = Json.parse(PACK_JSON, source.read(PACK_JSON));
 		Json.Obj obj = object(root, "pack.json root");
 		allowFields(obj, "format_version", "name", "description", "options", "profiles", "resources", "passes", "final", "jitter", "block_groups", "entity_groups", "hide",
-			"requires", "dimensions", "biome_groups", "sun_tilt", "fog_culling", "directional_shade", "wetness_time", "world_voxels");
+			"requires", "dimensions", "biome_groups", "sun_tilt", "fog_culling", "directional_shade", "wetness_time", "world_voxels", "mod_materials");
 
 		Json.Value versionValue = required(obj, "format_version");
 		int version = integer(versionValue, "format_version");
@@ -155,6 +157,14 @@ public final class PackParser {
 		String jitter = parseJitter(obj.fields().get("jitter"), options);
 		List<PackDefinition.BlockGroup> blockGroups = parseBlockGroups(obj.fields().get("block_groups"), constants);
 		List<PackDefinition.EntityGroup> entityGroups = parseEntityGroups(obj.fields().get("entity_groups"), constants);
+		boolean modMaterials = obj.fields().containsKey("mod_materials") && bool(obj.fields().get("mod_materials"), "mod_materials");
+		if (modMaterials) {
+			materialGroups(false).forEach((material, ids) -> blockGroups.add(new PackDefinition.BlockGroup("", List.copyOf(ids), material)));
+			materialGroups(true).forEach((material, ids) -> entityGroups.add(new PackDefinition.EntityGroup("", List.copyOf(ids), material)));
+			if (blockGroups.size() > MAX_BLOCK_GROUPS || entityGroups.size() > MAX_ENTITY_GROUPS) {
+				throw err(obj.fields().get("mod_materials"), "too many groups including mod materials (maximum 65535 of each kind)");
+			}
+		}
 		List<PackDefinition.BiomeGroup> biomeGroups = parseBiomeGroups(obj.fields().get("biome_groups"), constants);
 		PackDefinition.Setting sunTilt = obj.fields().containsKey("sun_tilt")
 			? setting(obj.fields().get("sun_tilt"), "sun_tilt", 0.0, -MAX_SUN_TILT, MAX_SUN_TILT, false, options) : null;
@@ -192,7 +202,7 @@ public final class PackParser {
 		RenderGraph.Result graph = RenderGraph.build(passes, finalResource, ready);
 		return new PackDefinition(source.id(), name, description, List.copyOf(options), List.copyOf(profiles), List.copyOf(resources), List.copyOf(passes),
 			graph.schedule(), graph.unused(), finalResource, jitter, List.copyOf(blockGroups), List.copyOf(entityGroups), Set.copyOf(hide), graph.worldSlot(),
-			requires, List.copyOf(buffers), voxels,
+			requires, List.copyOf(buffers), voxels, modMaterials,
 			!obj.fields().containsKey("directional_shade") || bool(obj.fields().get("directional_shade"), "directional_shade"),
 			obj.fields().containsKey("fog_culling") && bool(obj.fields().get("fog_culling"), "fog_culling"),
 			parseWetnessTime(obj.fields().get("wetness_time")), List.copyOf(biomeGroups), sunTilt,
@@ -311,6 +321,12 @@ public final class PackParser {
 		return groups;
 	}
 
+	private static Map<RefractMaterials.Material, List<String>> materialGroups(boolean entity) {
+		Map<RefractMaterials.Material, List<String>> groups = new java.util.LinkedHashMap<>();
+		RefractMaterials.snapshot(entity).forEach((id, m) -> groups.computeIfAbsent(m, key -> new ArrayList<>()).add(id));
+		return groups;
+	}
+
 	/** Block ids are 16 bits in some vertex formats (Sodium's). */
 	private static final int MAX_BLOCK_GROUPS = 65535;
 
@@ -342,7 +358,7 @@ public final class PackParser {
 				}
 				blocks.add(id);
 			}
-			groups.add(new PackDefinition.BlockGroup(name, List.copyOf(blocks)));
+			groups.add(new PackDefinition.BlockGroup(name, List.copyOf(blocks), null));
 		}
 		return groups;
 	}
@@ -379,7 +395,7 @@ public final class PackParser {
 				}
 				types.add(id);
 			}
-			groups.add(new PackDefinition.EntityGroup(name, List.copyOf(types)));
+			groups.add(new PackDefinition.EntityGroup(name, List.copyOf(types), null));
 		}
 		return groups;
 	}

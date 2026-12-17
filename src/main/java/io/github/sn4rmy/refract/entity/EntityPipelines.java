@@ -68,6 +68,13 @@ public final class EntityPipelines {
 	 * How the pack draws {@code pipeline} when the game uses it in its solid ({@code translucentPhase} false) or translucent phase, or
 	 * null if the game keeps it. Opaque kinds come only from the solid phase, translucent kinds and skins only from the translucent one.
 	 */
+	public static void register(RenderPipeline pipeline, Kind kind) {
+		if (kindOf(pipeline) != null) {
+			throw new IllegalArgumentException("Pipeline already belongs to a draw category");
+		}
+		taken.put(pipeline, kind);
+	}
+
 	public static @Nullable Kind kindOf(RenderPipeline pipeline, Takes takes, boolean translucentPhase) {
 		if (!translucentPhase) {
 			Kind kind = takes.opaque ? kindOf(pipeline) : null;

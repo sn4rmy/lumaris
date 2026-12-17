@@ -1,5 +1,6 @@
 package io.github.sn4rmy.refract.pack;
 
+import io.github.sn4rmy.refract.api.RefractMaterials.Material;
 import io.github.sn4rmy.refract.shader.ShaderCompiler;
 import java.util.ArrayList;
 import java.util.List;
@@ -44,6 +45,7 @@ public record PackDefinition(
 	List<String> requires,
 	List<Buffer> buffers,
 	@Nullable VoxelVolume voxels,
+	boolean modMaterials,
 	boolean directionalShade,
 	boolean fogCulling,
 	float[] wetnessTime,
@@ -61,7 +63,7 @@ public record PackDefinition(
 		List<Pass> steps = new ArrayList<>(schedule);
 		steps.add(pass);
 		return new PackDefinition(id, name, description, options, profiles, List.copyOf(images), passes, List.copyOf(steps), unusedPasses,
-			output.name, jitter, blockGroups, entityGroups, hide, worldSlot, requires, buffers, voxels, directionalShade, fogCulling, wetnessTime,
+			output.name, jitter, blockGroups, entityGroups, hide, worldSlot, requires, buffers, voxels, modMaterials, directionalShade, fogCulling, wetnessTime,
 			biomeGroups, sunTilt, dimensions, dimension, disabled, unwritten);
 	}
 
@@ -221,13 +223,13 @@ public record PackDefinition(
 	 * A named set of blocks; terrain shaders see {@code index + 1} as the block id of these blocks (0 for all others).
 	 * Entries are block ids ({@code minecraft:stone}) or block tags ({@code #minecraft:leaves}).
 	 */
-	public record BlockGroup(String name, List<String> blocks) {}
+	public record BlockGroup(String name, List<String> blocks, @Nullable Material material) {}
 
 	/**
 	 * A named set of entity types and block entity types; entity shaders see {@code index + 1} as the entity id (0 for all others).
 	 * Entries are type ids ({@code minecraft:zombie}, {@code minecraft:chest}) or entity type tags ({@code #minecraft:skeletons}).
 	 */
-	public record EntityGroup(String name, List<String> types) {}
+	public record EntityGroup(String name, List<String> types, @Nullable Material material) {}
 
 	/**
 	 * A program of a pass: the pass's own or one for a kind of geometry (entities, hand...).

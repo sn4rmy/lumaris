@@ -597,7 +597,7 @@ public final class ShaderCompiler {
 	public ShaderCompiler(PackSource source, PackDefinition pack, String terrainHeader, Collection<String> features, List<Object> optionValues) {
 		this.source = source;
 		this.optionPreamble = buildFeaturePreamble(features) + buildOptionPreamble(pack.options(), optionValues) + buildBlockGroupPreamble(pack.blockGroups())
-			+ buildEntityGroupPreamble(pack.entityGroups()) + buildBiomeGroupPreamble(pack.biomeGroups()) + buildDimensionPreamble(pack)
+			+ buildEntityGroupPreamble(pack.entityGroups()) + buildBiomeGroupPreamble(pack.biomeGroups()) + buildDimensionPreamble(pack) + materialPreamble(pack)
 			+ (pack.reads(PackDefinition.MOTION) && pack.drawsEntities() ? "#define REFRACT_ENTITY_MOTION 1\n" : "");
 		if (pack.reads(PackDefinition.MOTION)) {
 			MotionShaders.install(this);
@@ -951,9 +951,37 @@ public final class ShaderCompiler {
 		return sb.toString();
 	}
 
+	private static String materialPreamble(PackDefinition pack) {
+		if (!pack.modMaterials()) {
+			return "";
+		}
+		StringBuilder sb = new StringBuilder("struct RefractMaterial { int group; float emission; float reflectivity; };\n");
+		for (var group : io.github.sn4rmy.refract.api.RefractMaterials.Group.values()) {
+			sb.append("const int MATERIAL_").append(group.name()).append(" = ").append(group.ordinal()).append(";\n");
+		}
+		materials(sb, "blockMaterial", pack.blockGroups().stream().map(PackDefinition.BlockGroup::material).toList());
+		materials(sb, "entityMaterial", pack.entityGroups().stream().map(PackDefinition.EntityGroup::material).toList());
+		return sb.toString();
+	}
+
+	private static void materials(StringBuilder sb, String name, List<io.github.sn4rmy.refract.api.RefractMaterials.Material> entries) {
+		sb.append("RefractMaterial ").append(name).append("(int id) {\n");
+		for (int i = 0; i < entries.size(); i++) {
+			var material = entries.get(i);
+			if (material != null) {
+				sb.append("if (id == ").append(i + 1).append(") return RefractMaterial(").append(material.group().ordinal()).append(", ")
+					.append(material.emission()).append(", ").append(material.reflectivity()).append(");\n");
+			}
+		}
+		sb.append("return RefractMaterial(0, 0.0, 0.0); }\n");
+	}
+
 	static String buildBlockGroupPreamble(List<PackDefinition.BlockGroup> groups) {
 		StringBuilder sb = new StringBuilder();
 		for (int i = 0; i < groups.size(); i++) {
+			if (groups.get(i).material() != null) {
+				continue;
+			}
 			sb.append("const int block_").append(groups.get(i).name()).append(" = ").append(i + 1).append(";\n");
 		}
 		return sb.toString();
@@ -962,6 +990,9 @@ public final class ShaderCompiler {
 	static String buildEntityGroupPreamble(List<PackDefinition.EntityGroup> groups) {
 		StringBuilder sb = new StringBuilder();
 		for (int i = 0; i < groups.size(); i++) {
+			if (groups.get(i).material() != null) {
+				continue;
+			}
 			sb.append("const int entity_").append(groups.get(i).name()).append(" = ").append(i + 1).append(";\n");
 		}
 		return sb.toString();
