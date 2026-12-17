@@ -18,6 +18,7 @@ import org.jspecify.annotations.Nullable;
  * @param buffers storage buffers, declared among the resources
  * @param directionalShade whether the game darkens block faces by the direction they look in when it builds chunk meshes
  * @param fogCulling chunks hidden by the game's fog may be left out (a chunk renderer such as Sodium does that)
+ * @param wetnessTime seconds in which {@code frame.wetness} follows rain that starts, and rain that stops
  * @param sunTilt degrees by which the path of sun and moon is tilted, null for none
  * @param dimensions named groups of dimensions (docs/FORMAT.md §2); every other dimension is {@code default}
  * @param dimension name of the group the pack was parsed for
@@ -44,6 +45,7 @@ public record PackDefinition(
 	List<Buffer> buffers,
 	boolean directionalShade,
 	boolean fogCulling,
+	float[] wetnessTime,
 	List<BiomeGroup> biomeGroups,
 	@Nullable Setting sunTilt,
 	List<DimensionGroup> dimensions,
@@ -51,6 +53,8 @@ public record PackDefinition(
 	List<Pass> disabled,
 	Set<String> unwritten
 ) {
+	public static final float[] DEFAULT_WETNESS_TIME = {60.0F, 30.0F};
+
 	/** The group of every dimension that the pack does not name. */
 	public static final String DEFAULT_DIMENSION = "default";
 

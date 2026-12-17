@@ -391,7 +391,7 @@ public final class RefractRenderer {
 				}
 			}
 			GameCapture.install(gameCategories);
-			WorldFrame.install(pack.biomeGroups());
+			WorldFrame.install(pack.biomeGroups(), pack.wetnessTime());
 			runtime = loaded;
 			if (!pack.unusedPasses().isEmpty()) {
 				RefractClient.LOGGER.info("Pack '{}': skipping passes that do not reach the screen: {}", id,

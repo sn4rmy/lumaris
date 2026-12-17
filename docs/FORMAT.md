@@ -64,6 +64,7 @@ Press **F7** (rebindable) to show the timings overlay: FPS, frame time on the CP
 | `sun_tilt` | number or string | no | Degrees (-90 to 90, or an `int`/`float` option) by which the path of the sun, the moon and the stars is tilted, so that the noon sun is not straight above and shadows get a direction. Moves `sunDirection`, `moonDirection`, the shadow light and the sun and moon the game draws. Like `sunPathRotation` in OptiFine, with the same sign. Default 0. |
 | `fog_culling` | bool | no | Default `false`: with a terrain pass, all chunks in view are there for the pack, also those the game's fog would hide (in the Nether, under water). `true` lets Sodium leave those out, which is faster: for packs whose fog is at least as dense as the game's (`fogRange`, §7). Without Sodium nothing is left out either way. |
 | `directional_shade` | bool | no | Default `true`: `TerrainVertex.shade` (§6.1) is the game's ambient occlusion times its fixed darkening of block sides (0.8 north and south, 0.6 west and east, 0.5 below). `false`: ambient occlusion alone, for packs that light the faces themselves. It is baked into the chunk meshes, so it also changes what the game still draws of the terrain, and switching between packs that differ in it rebuilds the chunks. Only with a terrain pass. Like `separateAo` of OptiFine. |
+| `wetness_time` | array of 2 numbers | no | Default `[60, 30]`: seconds `frame.wetness` (§7) needs to get close to `frame.rain` when it starts to rain, and when it stops (two thirds of the way in that time). Like `wetnessHalflife` and `drynessHalflife` in OptiFine and Iris, which count half of the way in tenths of a second: multiply those by 0.144. |
 | `dimensions` | object | no | Named groups of dimensions that need their own passes or shaders, §4.11. |
 
 Unknown fields are an error, so typos are caught.
@@ -1118,7 +1119,7 @@ layout(set = 0, binding = 0, std140) uniform RefractFrame {
     vec4  playerEye;               // xyz: the player's eyes relative to the camera (0 in first person), where a held light is
     ivec4 worldBounds;             // x: lowest block y, y: height in blocks, z: sea level
     ivec4 heldLight;               // x, y: light of the blocks in the main hand and off hand, 0..15; z, w: their block ids (§4.4), 0 for none
-    float wetness;                 // rain that stays a while: follows rain over about a minute, dries in half of that
+    float wetness;                 // rain that stays a while: follows rain within wetness_time (pack.json, §2)
     float lightningFlash;          // 1 while lightning lights the sky, 0 otherwise and with the game's flashes turned off
     float gamma;                   // the player's brightness setting, 0 = moody, 1 = bright
     float cloudHeight;             // y of the game's clouds

@@ -92,7 +92,7 @@ public final class PackParser {
 		Json.Value root = Json.parse(PACK_JSON, source.read(PACK_JSON));
 		Json.Obj obj = object(root, "pack.json root");
 		allowFields(obj, "format_version", "name", "description", "options", "profiles", "resources", "passes", "final", "jitter", "block_groups", "entity_groups", "hide",
-			"requires", "dimensions", "biome_groups", "sun_tilt", "fog_culling", "directional_shade");
+			"requires", "dimensions", "biome_groups", "sun_tilt", "fog_culling", "directional_shade", "wetness_time");
 
 		Json.Value versionValue = required(obj, "format_version");
 		int version = integer(versionValue, "format_version");
@@ -172,8 +172,27 @@ public final class PackParser {
 			graph.schedule(), graph.unused(), finalResource, jitter, List.copyOf(blockGroups), List.copyOf(entityGroups), Set.copyOf(hide), graph.worldSlot(),
 			requires, List.copyOf(buffers),
 			!obj.fields().containsKey("directional_shade") || bool(obj.fields().get("directional_shade"), "directional_shade"),
-			obj.fields().containsKey("fog_culling") && bool(obj.fields().get("fog_culling"), "fog_culling"), List.copyOf(biomeGroups), sunTilt,
+			obj.fields().containsKey("fog_culling") && bool(obj.fields().get("fog_culling"), "fog_culling"),
+			parseWetnessTime(obj.fields().get("wetness_time")), List.copyOf(biomeGroups), sunTilt,
 			List.copyOf(dimensions), dimension, List.copyOf(disabled), Set.copyOf(unwritten));
+	}
+
+	private static float[] parseWetnessTime(Json.@Nullable Value v) throws PackError {
+		if (v == null) {
+			return PackDefinition.DEFAULT_WETNESS_TIME;
+		}
+		if (!(v instanceof Json.Arr array) || array.items().size() != 2) {
+			throw err(v, "'wetness_time' must be two numbers: seconds to get wet and seconds to dry");
+		}
+		float[] out = new float[2];
+		for (int i = 0; i < 2; i++) {
+			double seconds = number(array.items().get(i), "wetness_time");
+			if (!(seconds >= 0.0 && seconds <= 3600.0)) {
+				throw err(array.items().get(i), "'wetness_time' must be between 0 and 3600 seconds");
+			}
+			out[i] = (float) seconds;
+		}
+		return out;
 	}
 
 	/**

@@ -44,8 +44,7 @@ final class WorldFrame {
 	/** Seconds after which about two thirds of a change in the climate have arrived. */
 	private static final float CLIMATE_SECONDS = 5.0F;
 	private static final float LIGHT_SECONDS = 1.0F;
-	private static final float WET_SECONDS = 60.0F;
-	private static final float DRY_SECONDS = 30.0F;
+	private static float[] wetnessTime = PackDefinition.DEFAULT_WETNESS_TIME;
 
 	private static final Map<Biome, Float> DOWNFALL = new WeakHashMap<>();
 	private static List<BiomeMatcher> biomeGroups = List.of();
@@ -59,7 +58,8 @@ final class WorldFrame {
 	private WorldFrame() {
 	}
 
-	static void install(List<PackDefinition.BiomeGroup> groups) {
+	static void install(List<PackDefinition.BiomeGroup> groups, float[] wetness) {
+		wetnessTime = wetness;
 		List<BiomeMatcher> matchers = new ArrayList<>();
 		for (PackDefinition.BiomeGroup group : groups) {
 			List<Identifier> biomes = new ArrayList<>();
@@ -95,7 +95,7 @@ final class WorldFrame {
 		frame.cameraFract.set((float) (camera.pos.x - pos.getX()), (float) (camera.pos.y - pos.getY()), (float) (camera.pos.z - pos.getZ()), 0.0F);
 		frame.cloudHeight = state.cloudHeight;
 		frame.gamma = mc.options.gamma().get().floatValue();
-		frame.wetness = smooth(frame.wetness, frame.rain, frame.rain > frame.wetness ? WET_SECONDS : DRY_SECONDS, frame.deltaTime, snap);
+		frame.wetness = smooth(frame.wetness, frame.rain, wetnessTime[frame.rain > frame.wetness ? 0 : 1], frame.deltaTime, snap);
 
 		float angleY = (float) Math.toRadians(180.0F - sky.endFlashYAngle);
 		float angleX = (float) Math.toRadians(-90.0F - sky.endFlashXAngle);
