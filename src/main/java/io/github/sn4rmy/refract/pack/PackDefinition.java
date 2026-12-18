@@ -349,9 +349,10 @@ public record PackDefinition(
 	 * the light direction moves. {@code cascades} is null when the pass has no {@code cascades} field: then shadow_depth is a plain
 	 * 2D image, otherwise a 2D array with one layer per cascade (docs/FORMAT.md §4.4). {@code entityDistance}: how far entities outside
 	 * the camera's view are added; null is as far as the map reaches.
+	 * {@code cascadeIntervals}: every how many frames each cascade is drawn, 1 for cascades it does not list.
 	 */
 	public record ShadowSettings(Setting resolution, Setting distance, Setting lightStep, @Nullable Setting cascades, Choice cascadeFit,
-		List<Setting> cascadeDistances, Setting cascadeSplit, @Nullable Setting entityDistance, @Nullable Program translucent) {
+		List<Setting> cascadeDistances, Setting cascadeSplit, List<Setting> cascadeIntervals, @Nullable Setting entityDistance, @Nullable Program translucent) {
 		public boolean layered() {
 			return this.cascades != null;
 		}

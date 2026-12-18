@@ -25,9 +25,11 @@ import io.github.sn4rmy.refract.terrain.ExternalTerrain;
 import io.github.sn4rmy.refract.terrain.TerrainCapture;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import java.nio.ByteBuffer;
+import java.nio.IntBuffer;
 import java.nio.LongBuffer;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
@@ -99,7 +101,6 @@ final class TerrainDraw {
 	/** Set 3 of the pass in this frame, its storage; 0 without storage. */
 	long storageSet;
 	final long uniformBuffer;
-	final Barriers.State uniformSync = new Barriers.State();
 	private final ByteBuffer uniformBytes;
 	private final long[] pipelines;
 	/** Shadow pass with a blending translucent program: the translucent layer again, depth only (colour came from the first draw). */
@@ -288,7 +289,7 @@ final class TerrainDraw {
 				register.accept(this.pipelines[i]);
 				if (shadowTranslucent && tints) {
 					PackDefinition.Program depthOnly = new PackDefinition.Program(program.vertex(), program.tessControl(), program.tessEvaluation(), program.geometry(),
-						program.fragment(), List.of(), java.util.Map.of());
+						program.fragment(), List.of(), Map.of());
 					this.translucentDepthPipeline = createPipeline(pass, depthOnly, stages, pipelineLayout, renderPass, optionSpecData, optionCount, cutout, true);
 					register.accept(this.translucentDepthPipeline);
 				}
@@ -448,10 +449,23 @@ final class TerrainDraw {
 	}
 
 	/** Consecutive sections sharing buffers ({@code indexBuffer} 0: the shared quad indices): {@code count} indirect commands from {@code firstCommand}. */
-	private record ExternalGroup(int layer, long vertexBuffer, long indexBuffer, int firstCommand, int count) {}
+	private static final class ExternalGroup {
+		final int layer;
+		final long vertexBuffer;
+		final long indexBuffer;
+		final int firstCommand;
+		int count = 1;
 
-	/** {@code data} is the range from {@code base} in {@code buffer}: instance records first, commands from {@code commandOffset}. */
-	record PreparedExternal(long buffer, long base, ByteBuffer data, long commandOffset, List<ExternalGroup> groups) {}
+		ExternalGroup(int layer, long vertexBuffer, long indexBuffer, int firstCommand) {
+			this.layer = layer;
+			this.vertexBuffer = vertexBuffer;
+			this.indexBuffer = indexBuffer;
+			this.firstCommand = firstCommand;
+		}
+	}
+
+	/** Instance records from {@code base} in {@code buffer}, commands {@code commandOffset} bytes after that. */
+	record PreparedExternal(long buffer, long base, long commandOffset, List<ExternalGroup> groups) {}
 
 	/**
 	 * Pass with an external renderer, before the render pass begins: one instance record and one indirect command per draw. The
@@ -477,6 +491,9 @@ final class TerrainDraw {
 		commands.clear();
 		List<ExternalGroup> groups = new ArrayList<>();
 		int[] maxIndexCount = {0};
+		if (volume != null) {
+			external.selectShadow(volume, frame.cameraX, frame.cameraY, frame.cameraZ);
+		}
 		for (int layer = 0; layer < this.layers.length; layer++) {
 			int l = layer;
 			// in the renderer's order (back to front for translucent sections): consecutive sections with the same buffers share a group
@@ -490,10 +507,10 @@ final class TerrainDraw {
 					maxIndexCount[0] = Math.max(maxIndexCount[0], firstIndex + indexCount);
 				}
 				ExternalGroup last = groups.isEmpty() ? null : groups.getLast();
-				if (last != null && last.layer() == l && last.vertexBuffer() == vertexBuffer && last.indexBuffer() == indexBuffer) {
-					groups.set(groups.size() - 1, new ExternalGroup(l, vertexBuffer, indexBuffer, last.firstCommand(), last.count() + 1));
+				if (last != null && last.layer == l && last.vertexBuffer == vertexBuffer && last.indexBuffer == indexBuffer) {
+					last.count++;
 				} else {
-					groups.add(new ExternalGroup(l, vertexBuffer, indexBuffer, commands.size() / 5, 1));
+					groups.add(new ExternalGroup(l, vertexBuffer, indexBuffer, commands.size() / 5));
 				}
 				commands.add(indexCount);
 				commands.add(1);
@@ -502,7 +519,7 @@ final class TerrainDraw {
 				commands.add(instance);
 			};
 			if (volume != null) {
-				external.collectShadow(this.mode.externalLayer(layer), volume, frame.shadowLightDirection, frame.cameraX, frame.cameraY, frame.cameraZ, sink);
+				external.collectShadow(this.mode.externalLayer(layer), frame.shadowLightDirection, bx, by, bz, sink);
 			} else {
 				external.collect(this.mode.externalLayer(layer), bx, by, bz, sink);
 			}
@@ -512,7 +529,7 @@ final class TerrainDraw {
 			RefractClient.LOGGER.info("Shadow pass: {} draws from {}'s sections in the shadow frustum", instances.size() / 4, external.name());
 		}
 		if (groups.isEmpty()) {
-			return new PreparedExternal(0L, 0L, ByteBuffer.allocate(0), 0L, List.of());
+			return new PreparedExternal(0L, 0L, 0L, List.of());
 		}
 		// the shared quad index buffer grows outside a render pass
 		RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS).getBuffer(maxIndexCount[0]);
@@ -521,15 +538,16 @@ final class TerrainDraw {
 		long commandOffset = (instanceBytes + 15) & ~15L;
 		long total = commandOffset + (long) commands.size() * 4;
 		HostRing.Slot slot = this.shadowBuffers.acquire(total, frame.frameIndex);
-		ByteBuffer data = slot.data();
-		for (int i = 0; i < instances.size(); i++) {
-			data.putInt(i * 4, instances.getInt(i));
-		}
-		for (int i = 0; i < commands.size(); i++) {
-			data.putInt((int) commandOffset + i * 4, commands.getInt(i));
-		}
+		write(slot, instances, commands, commandOffset);
 		this.shadowBuffers.flush(slot, total);
-		return new PreparedExternal(slot.buffer(), slot.offset(), data, commandOffset, groups);
+		return new PreparedExternal(slot.buffer(), slot.offset(), commandOffset, groups);
+	}
+
+	/** Instance data at the start of the range, draw commands from {@code commandOffset}. */
+	private static void write(HostRing.Slot slot, IntArrayList instances, IntArrayList commands, long commandOffset) {
+		IntBuffer data = slot.data().asIntBuffer();
+		data.put(0, instances.elements(), 0, instances.size());
+		data.put((int) (commandOffset / 4), commands.elements(), 0, commands.size());
 	}
 
 	/** Draws what {@link #prepareExternal} collected, inside the already begun render pass. */
@@ -573,11 +591,10 @@ final class TerrainDraw {
 
 		RenderSystem.AutoStorageIndexBuffer quads = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
 		long boundIndex = -1L;
-		boolean indirect = RenderSystem.isMultidrawIndirectAvailable();
 		int maxDrawCount = Math.max(1, RenderSystem.getDevice().getDeviceInfo().limits().maxDrawIndirectDrawCount());
 		long boundPipeline = 0L;
 		for (ExternalGroup group : prepared.groups()) {
-			long pipeline = pipelineFor(group.layer(), phase);
+			long pipeline = pipelineFor(group.layer, phase);
 			if (pipeline == 0L) {
 				continue;
 			}
@@ -585,8 +602,8 @@ final class TerrainDraw {
 				vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
 				boundPipeline = pipeline;
 			}
-			if (group.indexBuffer() != boundIndex) {
-				boundIndex = group.indexBuffer();
+			if (group.indexBuffer != boundIndex) {
+				boundIndex = group.indexBuffer;
 				// the renderer's own index data (sorted translucent sections) is 32-bit
 				if (boundIndex == 0L) {
 					vkCmdBindIndexBuffer(cmd, ((VulkanGpuBuffer) quads.getBuffer()).vkBuffer(), 0L, indexType(quads.type()));
@@ -594,29 +611,28 @@ final class TerrainDraw {
 					vkCmdBindIndexBuffer(cmd, boundIndex, 0L, VK_INDEX_TYPE_UINT32);
 				}
 			}
-			vkCmdBindVertexBuffers(cmd, 0, stack.longs(group.vertexBuffer(), prepared.buffer()), stack.longs(0L, prepared.base()));
-			long offset = prepared.commandOffset() + (long) group.firstCommand() * DRAW_COMMAND_STRIDE;
-			if (indirect) {
-				int remaining = group.count();
-				while (remaining > 0) {
-					int count = Math.min(remaining, maxDrawCount);
-					vkCmdDrawIndexedIndirect(cmd, prepared.buffer(), prepared.base() + offset, count, DRAW_COMMAND_STRIDE);
-					remaining -= count;
-					offset += (long) count * DRAW_COMMAND_STRIDE;
-				}
-			} else {
-				ByteBuffer data = prepared.data();
-				for (int i = 0; i < group.count(); i++) {
-					int at = (int) offset + i * DRAW_COMMAND_STRIDE;
-					vkCmdDrawIndexed(cmd, data.getInt(at), 1, data.getInt(at + 8), data.getInt(at + 12), data.getInt(at + 16));
-				}
-			}
+			vkCmdBindVertexBuffers(cmd, 0, stack.longs(group.vertexBuffer, prepared.buffer()), stack.longs(0L, prepared.base()));
+			drawIndirect(cmd, prepared.buffer(), prepared.base() + prepared.commandOffset() + (long) group.firstCommand * DRAW_COMMAND_STRIDE, group.count,
+				maxDrawCount);
 		}
 	}
 
-	/** Shadow pass, before {@link #prepareShadow} for the first cascade of a frame. */
+	private static void drawIndirect(VkCommandBuffer cmd, long buffer, long offset, int draws, int maxDrawCount) {
+		while (draws > 0) {
+			int count = Math.min(draws, maxDrawCount);
+			vkCmdDrawIndexedIndirect(cmd, buffer, offset, count, DRAW_COMMAND_STRIDE);
+			draws -= count;
+			offset += (long) count * DRAW_COMMAND_STRIDE;
+		}
+	}
+
+	/** Shadow pass, before {@link #prepareShadow} or {@link #prepareExternal} for the first cascade of a frame. */
 	void beginShadowFrame() {
-		this.shadowSections.beginFrame();
+		if (this.external != null) {
+			this.external.beginShadowFrame();
+		} else {
+			this.shadowSections.beginFrame();
+		}
 	}
 
 	/** Shadow pass, before the render pass begins: the sections inside the shadow frustum and their draw commands. */
@@ -655,13 +671,7 @@ final class TerrainDraw {
 		long commandOffset = (infoBytes + 15) & ~15L;
 		long total = commandOffset + (long) sections.commands.size() * 4;
 		HostRing.Slot slot = this.shadowBuffers.acquire(total, frame.frameIndex);
-		ByteBuffer data = slot.data();
-		for (int i = 0; i < sections.infos.size(); i++) {
-			data.putInt(i * 4, sections.infos.getInt(i));
-		}
-		for (int i = 0; i < sections.commands.size(); i++) {
-			data.putInt((int) commandOffset + i * 4, sections.commands.getInt(i));
-		}
+		write(slot, sections.infos, sections.commands, commandOffset);
 		this.shadowBuffers.flush(slot, total);
 
 		List<DrawGroup> groups = new ArrayList<>(sections.groups.size());
@@ -732,14 +742,7 @@ final class TerrainDraw {
 				vkCmdBindIndexBuffer(cmd, ((VulkanGpuBuffer) quads.getBuffer()).vkBuffer(), 0L, indexType(quads.type()));
 			}
 
-			long offset = group.commandOffset();
-			int remaining = group.drawCount();
-			while (remaining > 0) {
-				int count = Math.min(remaining, maxDrawCount);
-				vkCmdDrawIndexedIndirect(cmd, group.commandBuffer(), offset, count, DRAW_COMMAND_STRIDE);
-				remaining -= count;
-				offset += (long) count * DRAW_COMMAND_STRIDE;
-			}
+			drawIndirect(cmd, group.commandBuffer(), group.commandOffset(), group.drawCount(), maxDrawCount);
 		}
 	}
 

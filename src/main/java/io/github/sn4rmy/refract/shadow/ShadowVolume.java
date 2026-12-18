@@ -21,6 +21,37 @@ public final class ShadowVolume {
 		return this.viewProjection;
 	}
 
+	void set(ShadowVolume other) {
+		this.viewProjection.set(other.viewProjection);
+		System.arraycopy(other.planes, 0, this.planes, 0, other.planeCount * 4);
+		this.planeCount = other.planeCount;
+	}
+
+	/**
+	 * Whether everything that can shadow a point of another view pyramid is inside, apart from the box: the volume is convex and open
+	 * towards the light, so it is enough to look at the pyramid's corners.
+	 *
+	 * @param apex the pyramid's camera position, from this volume's camera
+	 * @param corners the corners of its base, from its own camera; they need {@code margin} blocks around them
+	 */
+	boolean covers(Vector3f apex, Vector3f[] corners, float margin) {
+		for (int i = 0; i < this.planeCount; i++) {
+			float nx = this.planes[i * 4];
+			float ny = this.planes[i * 4 + 1];
+			float nz = this.planes[i * 4 + 2];
+			float distance = nx * apex.x + ny * apex.y + nz * apex.z + this.planes[i * 4 + 3];
+			if (distance < 0.0F) {
+				return false;
+			}
+			for (Vector3f corner : corners) {
+				if (distance + nx * corner.x + ny * corner.y + nz * corner.z < margin) {
+					return false;
+				}
+			}
+		}
+		return true;
+	}
+
 	/** The whole box of {@code viewProjection}. */
 	void set(Matrix4f viewProjection) {
 		this.viewProjection.set(viewProjection);
@@ -36,10 +67,7 @@ public final class ShadowVolume {
 	 */
 	void limitToView(Vector3f[] rays, Vector3f forward, Vector3f light, float depth, float margin) {
 		this.planeCount = 0;
-		Vector3f[] corners = new Vector3f[4];
-		for (int i = 0; i < 4; i++) {
-			corners[i] = new Vector3f(rays[i]).mul(depth / Math.max(1.0e-3F, rays[i].dot(forward)));
-		}
+		Vector3f[] corners = corners(rays, forward, depth);
 		Vector3f inside = new Vector3f(forward).mul(depth * 0.5F);
 		Vector3f[] normals = new Vector3f[5];
 		for (int i = 0; i < 4; i++) {
@@ -71,6 +99,15 @@ public final class ShadowVolume {
 				}
 			}
 		}
+	}
+
+	/** Where the corners of the view are at a depth. */
+	static Vector3f[] corners(Vector3f[] rays, Vector3f forward, float depth) {
+		Vector3f[] corners = new Vector3f[rays.length];
+		for (int i = 0; i < rays.length; i++) {
+			corners[i] = new Vector3f(rays[i]).mul(depth / Math.max(1.0e-3F, rays[i].dot(forward)));
+		}
+		return corners;
 	}
 
 	/** Unit length, pointing to the side of {@code towards}. */

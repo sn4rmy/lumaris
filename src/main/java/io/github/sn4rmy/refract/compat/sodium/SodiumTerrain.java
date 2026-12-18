@@ -6,12 +6,16 @@ import io.github.sn4rmy.refract.compat.sodium.mixin.SodiumWorldRendererAccessor;
 import io.github.sn4rmy.refract.shader.ShaderCompiler;
 import io.github.sn4rmy.refract.shadow.ShadowVolume;
 import io.github.sn4rmy.refract.terrain.ExternalTerrain;
+import it.unimi.dsi.fastutil.ints.IntArrayList;
+import java.util.ArrayList;
 import java.util.Iterator;
+import java.util.List;
 import net.caffeinemc.mods.sodium.client.SodiumClientMod;
 import net.caffeinemc.mods.sodium.client.model.quad.properties.ModelQuadFacing;
 import net.caffeinemc.mods.sodium.client.render.SodiumWorldRenderer;
 import net.caffeinemc.mods.sodium.client.render.chunk.DefaultChunkRenderer;
 import net.caffeinemc.mods.sodium.client.render.chunk.LocalSectionIndex;
+import net.caffeinemc.mods.sodium.client.render.chunk.RenderSectionFlags;
 import net.caffeinemc.mods.sodium.client.render.chunk.RenderSectionManager;
 import net.caffeinemc.mods.sodium.client.render.chunk.data.SectionRenderDataStorage;
 import net.caffeinemc.mods.sodium.client.render.chunk.data.SectionRenderDataUnsafe;
@@ -38,6 +42,16 @@ public final class SodiumTerrain implements ExternalTerrain {
 	private static volatile boolean requested;
 	/** What the current RenderSectionManager was built with: set when Sodium (re)creates it, which is when the format may change. */
 	private static volatile boolean latched;
+
+	/**
+	 * The sections of this frame that have geometry: their numbers within a region, region after region ({@link #regionEnds}: where each
+	 * one's end). Going through all that Sodium keeps of every loaded section, for every cascade and layer, took up to a millisecond.
+	 */
+	private final List<RenderRegion> regions = new ArrayList<>();
+	private final IntArrayList regionEnds = new IntArrayList();
+	private final IntArrayList sections = new IntArrayList();
+	/** The sections of the cascade being collected: number of the region in {@link #regions} times the region's size, plus the section. */
+	private final IntArrayList selected = new IntArrayList();
 
 	private SodiumTerrain() {
 	}
@@ -127,41 +141,80 @@ public final class SodiumTerrain implements ExternalTerrain {
 	}
 
 	@Override
-	public void collectShadow(int layer, ShadowVolume volume, Vector3f light, double cameraX, double cameraY, double cameraZ, SectionSink sink) {
+	public void beginShadowFrame() {
+		this.regions.clear();
+		this.regionEnds.clear();
+		this.sections.clear();
 		SodiumWorldRenderer renderer = SodiumWorldRenderer.instanceNullable();
-		if (renderer == null) {
-			return;
-		}
-		RenderSectionManager manager = ((SodiumWorldRendererAccessor) renderer).refract$renderSectionManager();
+		RenderSectionManager manager = renderer != null ? ((SodiumWorldRendererAccessor) renderer).refract$renderSectionManager() : null;
 		if (manager == null) {
 			return;
 		}
-		int bx = (int) Math.floor(cameraX);
-		int by = (int) Math.floor(cameraY);
-		int bz = (int) Math.floor(cameraZ);
+		for (RenderRegion region : manager.regions.getLoadedRegions()) {
+			RenderRegion.DeviceResources resources = region.getResources();
+			if (resources == null || resources.getGeometryBuffer() == null) {
+				continue;
+			}
+			int first = this.sections.size();
+			for (int index = 0; index < RenderRegion.REGION_SIZE; index++) {
+				if ((region.getSectionFlags(index) & RenderSectionFlags.MASK_HAS_BLOCK_GEOMETRY) != 0) {
+					this.sections.add(index);
+				}
+			}
+			if (this.sections.size() > first) {
+				this.regions.add(region);
+				this.regionEnds.add(this.sections.size());
+			}
+		}
+	}
+
+	@Override
+	public void selectShadow(ShadowVolume volume, double cameraX, double cameraY, double cameraZ) {
+		this.selected.clear();
+		int[] sections = this.sections.elements();
+		int at = 0;
+		for (int r = 0; r < this.regions.size(); r++) {
+			RenderRegion region = this.regions.get(r);
+			int end = this.regionEnds.getInt(r);
+			float x = (float) (region.getOriginX() - cameraX);
+			float y = (float) (region.getOriginY() - cameraY);
+			float z = (float) (region.getOriginZ() - cameraZ);
+			if (volume.intersects(x, y, z, 16 * RenderRegion.REGION_WIDTH, 16 * RenderRegion.REGION_HEIGHT, 16 * RenderRegion.REGION_LENGTH)) {
+				for (int i = at; i < end; i++) {
+					int index = sections[i];
+					if (volume.intersects(x + 16 * LocalSectionIndex.unpackX(index), y + 16 * LocalSectionIndex.unpackY(index),
+						z + 16 * LocalSectionIndex.unpackZ(index), 16.0F, 16.0F, 16.0F)) {
+						this.selected.add(r * RenderRegion.REGION_SIZE + index);
+					}
+				}
+			}
+			at = end;
+		}
+	}
+
+	@Override
+	public void collectShadow(int layer, Vector3f light, int cameraBlockX, int cameraBlockY, int cameraBlockZ, SectionSink sink) {
 		TerrainRenderPass pass = LAYERS[layer];
 		// solid blocks are closed, so what faces away from the light is behind what faces it; leaves and plants are not
 		int facings = pass == DefaultTerrainRenderPasses.SOLID && cullsFaces() ? facingsTowards(light) : ModelQuadFacing.ALL;
-		for (RenderRegion region : manager.regions.getLoadedRegions()) {
-			SectionRenderDataStorage storage = region.getStorage(pass);
-			RenderRegion.DeviceResources resources = region.getResources();
-			if (storage == null || resources == null || resources.getGeometryBuffer() == null
-				|| !volume.intersects((float) (region.getOriginX() - cameraX), (float) (region.getOriginY() - cameraY),
-					(float) (region.getOriginZ() - cameraZ), 16 * RenderRegion.REGION_WIDTH, 16 * RenderRegion.REGION_HEIGHT, 16 * RenderRegion.REGION_LENGTH)) {
-				continue;
+		int current = -1;
+		RenderRegion region = null;
+		SectionRenderDataStorage storage = null;
+		long buffer = 0L;
+		long indexBuffer = 0L;
+		for (int i = 0; i < this.selected.size(); i++) {
+			int section = this.selected.getInt(i);
+			if (section / RenderRegion.REGION_SIZE != current) {
+				current = section / RenderRegion.REGION_SIZE;
+				region = this.regions.get(current);
+				storage = region.getStorage(pass);
+				RenderRegion.DeviceResources resources = region.getResources();
+				buffer = ((VulkanGpuBuffer) resources.getGeometryBuffer()).vkBuffer();
+				// sorted translucent sections index through the region's index buffer, in the order sorted for the camera (fine for shadows)
+				indexBuffer = resources.getIndexBuffer() != null ? ((VulkanGpuBuffer) resources.getIndexBuffer()).vkBuffer() : 0L;
 			}
-			long buffer = ((VulkanGpuBuffer) resources.getGeometryBuffer()).vkBuffer();
-			// sorted translucent sections index through the region's index buffer, in the order sorted for the camera (fine for shadows)
-			long indexBuffer = resources.getIndexBuffer() != null ? ((VulkanGpuBuffer) resources.getIndexBuffer()).vkBuffer() : 0L;
-			for (int index = 0; index < RenderRegion.REGION_SIZE; index++) {
-				int originX = (region.getChunkX() + LocalSectionIndex.unpackX(index)) << 4;
-				int originY = (region.getChunkY() + LocalSectionIndex.unpackY(index)) << 4;
-				int originZ = (region.getChunkZ() + LocalSectionIndex.unpackZ(index)) << 4;
-				if (SectionRenderDataUnsafe.getSliceMask(storage.getDataPointer(index)) == 0
-					|| !volume.intersects((float) (originX - cameraX), (float) (originY - cameraY), (float) (originZ - cameraZ), 16.0F, 16.0F, 16.0F)) {
-					continue;
-				}
-				emit(region, storage, buffer, indexBuffer, index, facings, bx, by, bz, sink);
+			if (storage != null) {
+				emit(region, storage, buffer, indexBuffer, section % RenderRegion.REGION_SIZE, facings, cameraBlockX, cameraBlockY, cameraBlockZ, sink);
 			}
 		}
 	}

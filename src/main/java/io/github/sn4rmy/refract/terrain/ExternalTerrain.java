@@ -39,12 +39,18 @@ public interface ExternalTerrain {
 	 */
 	void collect(int layer, int cameraBlockX, int cameraBlockY, int cameraBlockZ, SectionSink sink);
 
+	/** The shadow pass of a frame begins: {@link #selectShadow} follows for each cascade it draws. */
+	void beginShadowFrame();
+
+	/** Picks the loaded sections whose bounds touch {@code volume}, also those the camera does not see, for {@link #collectShadow}. */
+	void selectShadow(ShadowVolume volume, double cameraX, double cameraY, double cameraZ);
+
 	/**
-	 * Every loaded section in the given layer whose bounds touch {@code volume}. Includes sections the camera does not see.
+	 * What the sections picked last have in the given layer.
 	 *
 	 * @param light unit vector towards the light: sides of solid blocks that face away from it may be left out
 	 */
-	void collectShadow(int layer, ShadowVolume volume, Vector3f light, double cameraX, double cameraY, double cameraZ, SectionSink sink);
+	void collectShadow(int layer, Vector3f light, int cameraBlockX, int cameraBlockY, int cameraBlockZ, SectionSink sink);
 
 	/** Per-section instance record: ivec4, xyz = section origin minus the camera's block position. */
 	int INSTANCE_STRIDE = 16;

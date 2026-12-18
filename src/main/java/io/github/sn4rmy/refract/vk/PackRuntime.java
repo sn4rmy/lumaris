@@ -28,11 +28,13 @@ import io.github.sn4rmy.refract.shader.ShaderInterface;
 import io.github.sn4rmy.refract.shader.SpirvInfo;
 import io.github.sn4rmy.refract.entity.EntityCapture;
 import io.github.sn4rmy.refract.entity.EntityPipelines.Takes;
+import io.github.sn4rmy.refract.shadow.ShadowCascades;
 import io.github.sn4rmy.refract.shadow.ShadowFrustum;
 import io.github.sn4rmy.refract.shadow.ShadowVolume;
 import java.nio.ByteBuffer;
 import java.nio.LongBuffer;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -125,6 +127,8 @@ public final class PackRuntime {
 	private float shadowEntityDistance;
 	/** Cascades and where they end, resolved from the pass and the options; null without a shadow pass. */
 	private ShadowFrustum.@Nullable Layout shadowLayout;
+	/** Null when every cascade is drawn in every frame. */
+	private @Nullable ShadowCascades shadowCascades;
 	private final float sunTilt;
 	/** True if shadow_depth is a 2D array (the pass has {@code cascades}). */
 	private boolean shadowLayered;
@@ -167,7 +171,6 @@ public final class PackRuntime {
 	private int parity;
 
 	private final Barriers barriers = new Barriers();
-	private final Barriers.State uniformSync = new Barriers.State();
 	/** The shader stages of graphics passes on this GPU, for barriers. */
 	private final int graphicsStages;
 	private final Barriers.State sceneColorSync = new Barriers.State();
@@ -663,7 +666,39 @@ public final class PackRuntime {
 			double split = Math.clamp(settingValue(settings.cascadeSplit(), optionValues), 0.0, 1.0);
 			this.shadowLayout = new ShadowFrustum.Layout(this.shadowResolution, this.shadowDistance, !fit.equals(PackDefinition.CASCADE_FIT_CAMERA),
 				ShadowFrustum.splits(count, this.shadowDistance, split, given));
+			int[] intervals = new int[count];
+			Arrays.fill(intervals, 1);
+			for (int i = 0; i < Math.min(count, settings.cascadeIntervals().size()); i++) {
+				intervals[i] = (int) Math.clamp(Math.round(settingValue(settings.cascadeIntervals().get(i), optionValues)), 1, PackParser.MAX_CASCADE_INTERVAL);
+			}
+			if (Arrays.stream(intervals).anyMatch(n -> n > 1)) {
+				String reason = needsEveryCascade(pass);
+				if (reason == null) {
+					this.shadowCascades = new ShadowCascades(intervals);
+				} else {
+					RefractClient.LOGGER.info("Pack '{}': every cascade is drawn in every frame, cascade_intervals has no effect: {}", this.pack.id(), reason);
+				}
+			}
 		}
+	}
+
+	/** Why a cascade of the shadow pass cannot keep what was drawn into it in an earlier frame, or null if it can. */
+	private @Nullable String needsEveryCascade(Pass shadowPass) {
+		if (shadowPass.storage().stream().anyMatch(PackDefinition.Storage::write)) {
+			return "the shadow pass writes storage";
+		}
+		for (String out : shadowPass.outputs()) {
+			Resource r = this.pack.resource(out);
+			if (r != null && (r.history() || r.clear() != null)) {
+				return "'" + out + "' has " + (r.history() ? "history" : "a clear value");
+			}
+			for (Pass other : this.pack.schedule()) {
+				if (other != shadowPass && other.writes().contains(out)) {
+					return "pass '" + other.name() + "' writes '" + out + "' too";
+				}
+			}
+		}
+		return null;
 	}
 
 	/** Cascades of the shadow pass: 1 without cascades, 0 without a shadow pass. */
@@ -1104,7 +1139,7 @@ public final class PackRuntime {
 		if (objects.storageSetLayout == 0L) {
 			return createPipelineLayout(setLayouts);
 		}
-		long[] sets = java.util.Arrays.copyOf(setLayouts, 4);
+		long[] sets = Arrays.copyOf(setLayouts, 4);
 		for (int i = setLayouts.length; i < 3; i++) {
 			if (this.emptySetLayout == 0L) {
 				this.emptySetLayout = createSetLayout(VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 0, VK_SHADER_STAGE_ALL);
@@ -1518,6 +1553,9 @@ public final class PackRuntime {
 			frame.historyValid = !this.needsInit;
 			if (this.needsInit) {
 				initImages(cmd, stack);
+				if (this.shadowCascades != null) {
+					this.shadowCascades.invalidate();
+				}
 				this.needsInit = false;
 			}
 			resetSyncs();
@@ -1572,7 +1610,7 @@ public final class PackRuntime {
 	/** Fills the shadow matrices of {@code frame} from its camera and light. */
 	public void updateShadowFrustum(FrameData frame) {
 		if (this.shadow != null && this.shadowLayout != null) {
-			ShadowFrustum.update(frame, this.shadowLayout);
+			ShadowFrustum.update(frame, this.shadowLayout, this.shadowCascades);
 		} else {
 			ShadowFrustum.disable(frame);
 		}
@@ -1683,7 +1721,6 @@ public final class PackRuntime {
 
 	/** Every command buffer of ours starts after a full barrier, so nothing written before it needs tracking. */
 	private void resetSyncs() {
-		this.uniformSync.reset();
 		this.sceneColorSync.reset();
 		this.sceneDepthSync.reset();
 		this.handDepthSync.reset();
@@ -1930,7 +1967,7 @@ public final class PackRuntime {
 
 	/**
 	 * The shadow pass: per cascade, the sections inside its box are collected first (outside any render pass), then each cascade is
-	 * drawn into its own layer of shadow_depth (cleared to 1) with its own matrices.
+	 * drawn into its own layer of shadow_depth (cleared to 1) with its own matrices. Cascades that keep their map are left out.
 	 */
 	private void recordShadow(VkCommandBuffer cmd, MemoryStack stack, PassObjects p, int parity, FrameData frame) {
 		TerrainDraw shadow = this.shadow;
@@ -1940,10 +1977,11 @@ public final class PackRuntime {
 		}
 		TerrainDraw.PreparedShadow[] preparedShadow = new TerrainDraw.PreparedShadow[cascades];
 		TerrainDraw.PreparedExternal[] preparedExternal = new TerrainDraw.PreparedExternal[cascades];
-		if (!shadow.usesExternal()) {
-			shadow.beginShadowFrame();
-		}
+		shadow.beginShadowFrame();
 		for (int c = 0; c < cascades; c++) {
+			if (frame.shadowCascadeKept[c]) {
+				continue;
+			}
 			ShadowVolume volume = frame.shadowVolumes[c];
 			if (shadow.usesExternal()) {
 				preparedExternal[c] = shadow.prepareExternal(frame, volume);
@@ -1969,6 +2007,9 @@ public final class PackRuntime {
 		clearDepth.get(colorCount).depthStencil().depth(1.0F);
 		boolean translucentDepth = this.pack.reads(PackDefinition.SHADOW_DEPTH_TRANSLUCENT);
 		for (int c = 0; c < cascades; c++) {
+			if (frame.shadowCascadeKept[c]) {
+				continue;
+			}
 			beginShadowPass(cmd, stack, p, p.renderPass, p.layerFramebuffers[parity][c], clear, viewport, scissor, parity);
 			drawShadowPhase(cmd, stack, p, shadow, preparedShadow[c], preparedExternal[c], c, translucent ? TerrainDraw.Phase.OPAQUE : TerrainDraw.Phase.ALL);
 			if (this.shadowEntities != null) {
@@ -1994,6 +2035,9 @@ public final class PackRuntime {
 			drawShadowPhase(cmd, stack, p, shadow, preparedShadow[c], preparedExternal[c], c,
 				shadow.translucentTints() ? TerrainDraw.Phase.TRANSLUCENT_DEPTH : TerrainDraw.Phase.TRANSLUCENT);
 			vkCmdEndRenderPass(cmd);
+		}
+		if (this.shadowCascades != null) {
+			this.shadowCascades.recorded(frame);
 		}
 	}
 

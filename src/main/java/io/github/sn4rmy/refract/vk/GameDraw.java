@@ -62,7 +62,6 @@ final class GameDraw {
 	private final long pipelineLayout;
 	private final long constantBuffer;
 	final long uniformBuffer;
-	final Barriers.State uniformSync = new Barriers.State();
 	private final ByteBuffer uniformBytes;
 	private final List<Runnable> destroyers;
 	private final Map<RenderPipeline, Long> pipelines = new IdentityHashMap<>();

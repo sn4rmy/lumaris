@@ -42,6 +42,7 @@ public final class PackParser {
 	public static final double DEFAULT_SHADOW_LIGHT_STEP = 0.5;
 	public static final double MAX_SHADOW_LIGHT_STEP = 10.0;
 	public static final int MAX_SHADOW_CASCADES = 4;
+	public static final int MAX_CASCADE_INTERVAL = 8;
 	public static final double MAX_SUN_TILT = 90.0;
 	public static final double DEFAULT_BIOME_FADE = 5.0;
 	public static final double DEFAULT_CASCADE_SPLIT = 0.75;
@@ -922,7 +923,7 @@ public final class PackParser {
 			} else if (type == PassType.SHADOW) {
 				allowFields(o, "name", "type", "enabled", "bypass", "vertex", "tess_control", "tess_evaluation", "geometry", "fragment", "writes", "blend",
 					"entities", "inputs", "outputs", "storage", "resolution", "distance", "light_step",
-					"cascades", "cascade_fit", "cascade_distances", "cascade_split", "entity_distance", "translucent");
+					"cascades", "cascade_fit", "cascade_distances", "cascade_split", "cascade_intervals", "entity_distance", "translucent");
 				if (enabled && shadowSeen) {
 					throw err(typeValue, "pass '" + name + "': only one shadow pass is allowed");
 				}
@@ -936,7 +937,7 @@ public final class PackParser {
 				}
 				Json.Value cascadesValue = o.fields().get("cascades");
 				if (cascadesValue == null) {
-					for (String field : List.of("cascade_fit", "cascade_distances", "cascade_split")) {
+					for (String field : List.of("cascade_fit", "cascade_distances", "cascade_split", "cascade_intervals")) {
 						if (o.fields().containsKey(field)) {
 							throw err(o.fields().get(field), "pass '" + name + "': '" + field + "' needs 'cascades'");
 						}
@@ -953,6 +954,17 @@ public final class PackParser {
 						cascadeDistances.add(setting(v, "cascade_distances", 0.0, 1.0, MAX_SHADOW_DISTANCE, false, options));
 					}
 				}
+				List<PackDefinition.Setting> cascadeIntervals = new ArrayList<>();
+				if (o.fields().containsKey("cascade_intervals")) {
+					Json.Arr list = array(o.fields().get("cascade_intervals"), "cascade_intervals");
+					if (list.items().isEmpty() || list.items().size() > MAX_SHADOW_CASCADES) {
+						throw err(list, "pass '" + name + "': 'cascade_intervals' needs 1 to " + MAX_SHADOW_CASCADES
+							+ " entries (every how many frames each cascade is drawn)");
+					}
+					for (Json.Value v : list.items()) {
+						cascadeIntervals.add(setting(v, "cascade_intervals", 1, 1, MAX_CASCADE_INTERVAL, true, options));
+					}
+				}
 				shadow = new PackDefinition.ShadowSettings(
 					setting(o.fields().get("resolution"), "resolution", DEFAULT_SHADOW_RESOLUTION, MIN_SHADOW_RESOLUTION, MAX_SHADOW_RESOLUTION, true, options),
 					setting(o.fields().get("distance"), "distance", DEFAULT_SHADOW_DISTANCE, MIN_SHADOW_DISTANCE, MAX_SHADOW_DISTANCE, false, options),
@@ -962,6 +974,7 @@ public final class PackParser {
 						List.of(PackDefinition.CASCADE_FIT_VIEW, PackDefinition.CASCADE_FIT_CAMERA), options),
 					List.copyOf(cascadeDistances),
 					setting(o.fields().get("cascade_split"), "cascade_split", DEFAULT_CASCADE_SPLIT, 0.0, 1.0, false, options),
+					List.copyOf(cascadeIntervals),
 					entityDistance != null ? setting(entityDistance, "entity_distance", 0.0, 0.0, MAX_SHADOW_DISTANCE, false, options) : null,
 					translucent
 				);

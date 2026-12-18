@@ -170,13 +170,13 @@ public final class ShadowEntities {
 		return any;
 	}
 
-	/** Whether a world-space box can cast a shadow into some cascade. */
+	/** Whether a world-space box can cast a shadow into some cascade that is drawn this frame. */
 	private static boolean castsShadow(FrameData frame, AABB box, Vec3 cameraPos) {
 		float x = (float) (box.minX - cameraPos.x);
 		float y = (float) (box.minY - cameraPos.y);
 		float z = (float) (box.minZ - cameraPos.z);
 		for (int c = 0; c < frame.shadowCascadeCount; c++) {
-			if (frame.shadowVolumes[c].intersects(x, y, z, (float) box.getXsize(), (float) box.getYsize(), (float) box.getZsize())) {
+			if (!frame.shadowCascadeKept[c] && frame.shadowVolumes[c].intersects(x, y, z, (float) box.getXsize(), (float) box.getYsize(), (float) box.getZsize())) {
 				return true;
 			}
 		}

@@ -37,17 +37,13 @@ import io.github.sn4rmy.refract.vk.PackRuntime;
 import io.github.sn4rmy.refract.vk.Pipelines;
 import io.github.sn4rmy.refract.vk.WorldVoxels;
 import io.github.sn4rmy.refract.vk.VkBridge;
-import java.io.IOException;
 import java.lang.ref.WeakReference;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.LevelRenderer;
@@ -237,7 +233,7 @@ public final class RefractRenderer {
 		return active != null ? active.voxels() : null;
 	}
 
-	/** A pack in world mode is loaded and a world is rendered: the pack draws the opaque world itself (docs/FORMAT.md §4.5). */
+	/** A pack in world mode is loaded and a world is rendered: the pack draws the opaque world itself (docs/FORMAT.md §4.3). */
 	public static boolean worldMode() {
 		PackRuntime active = runtime;
 		return active != null && active.worldMode() && Minecraft.getInstance().level != null;

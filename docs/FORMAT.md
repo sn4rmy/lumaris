@@ -369,6 +369,7 @@ At most one shadow pass per pack. If nothing reads `shadow_depth`, the pass is s
 | `cascade_fit` | `"view"` (default) or `"camera"`: how cascades are placed. Or the id of an `enum` option whose values are among these two. Only with `cascades`. |
 | `cascade_distances` | Optional array of 1–3 distances in blocks (numbers or ids of `int`/`float` options): where cascade 1, 2, 3 end. The last cascade always ends at `distance`. Missing entries come from `cascade_split`. Only with `cascades`. |
 | `cascade_split` | 0–1, default 0.75: how the distances are spread when not given. 1 is logarithmic (more detail near the camera), 0 even. A number or the id of a `float` option. Only with `cascades`. |
+| `cascade_intervals` | Optional array of 1–4 numbers, 1–8 each (or ids of `int` options): every how many frames cascade 0, 1, 2, 3 is drawn. Missing entries are 1, every frame. See "Cascades" below. Only with `cascades`. |
 | `inputs` | Allowed (set 1), like any pass. |
 
 Option values outside the ranges are clamped when the pack loads; the resolution is also limited by the GPU. Changing any of these options reloads the pack, like any option.
@@ -439,6 +440,15 @@ One map over a long distance is blurry near the camera: 2048 texels over 256 blo
 - **Fit `"camera"`:** nested squares centred on the camera, of half side equal to where each cascade ends. They cover all directions and contain every caster (for reflections, light bounces or anything else that looks up points out of view), with coarser texels for the same resolution. `distance` keeps its single-map meaning.
 - Every cascade reaches as far towards the light as the last one, which goes 256 blocks past its square, like the single map: a mountain far away shades the ground at the camera too. Depth units therefore differ between cascades: take biases from `shadowCascadeDepthPerBlock()`.
 - Distances: `cascade_distances` where given, otherwise a blend of a logarithmic and an even split from 1 block to `distance` (`cascade_split`). With 4 cascades, `distance` 256 and the default split, they end at about 19, 44, 96 and 256 blocks. Distances are kept increasing and below `distance`.
+
+**Drawing far cascades less often.** The last cascade covers the most ground and holds most of the pass's triangles: with the default distances and 24 chunks about 80%. `"cascade_intervals": [1, 1, 2, 4]` draws cascade 2 every second and cascade 3 every fourth frame, in different frames, which halves the cost of the pass or better.
+
+- A cascade that is not drawn keeps its map, and `shadowCascadeViewProjection[i]` is the matrix it was drawn with, moved along with the camera. Lookups need no change, and whatever stands still is exactly where it belongs.
+- What moves is late in these cascades by up to the interval: mobs, waving leaves, a block that was just placed. Keep the cascades around the camera at 1.
+- A cascade is drawn before its turn when its map no longer covers what the camera sees (fast turning, a teleport, a change of the field of view) or when the light has turned by more than 2 degrees. So the pass never costs more than without the field, but it can cost as much while the camera turns quickly.
+- The field has no effect, and the log says why, when a kept map would be wrong: the shadow pass writes `storage`, one of its outputs has `history` or `clear`, or another pass writes one of its outputs.
+
+**Colour outputs cost fill rate.** The colour targets of the shadow pass start white in every frame. A program that would only write white again, as the opaque one does in a pack that tints the light behind stained glass, can leave them alone with `"writes": []` (§4.10): the pass takes about a tenth less time at noon.
 
 Frame uniforms (§7): `shadowCascadeCount`, `shadowCascadeViewProjection[i]` (camera-relative position to that cascade's clip space), `shadowCascadeSize[i]` (half side of its square, blocks) and `shadowCascadeSplit[i]` (where it ends). `shadowViewMatrix` / `shadowProjectionMatrix` describe cascade 0. A texel of cascade *i* is `2 × shadowCascadeSize[i] / resolution` blocks, so normal offsets and depth biases should scale per cascade.
 

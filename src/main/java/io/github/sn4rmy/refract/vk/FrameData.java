@@ -64,7 +64,9 @@ public final class FrameData {
 	public final Matrix4f handProjection = new Matrix4f();
 	/** x: distance at which the game's sky is fully fogged, y: distance at which clouds have faded out (blocks). */
 	public final Vector4f fogEnd = new Vector4f();
-	/** Per cascade: what to draw into it. Not part of the uniforms. */
+	/** Per cascade: the shadow pass leaves it as it was drawn in an earlier frame. Not part of the uniforms. */
+	public final boolean[] shadowCascadeKept = new boolean[MAX_CASCADES];
+	/** Per cascade that is drawn: what to draw into it. Not part of the uniforms. */
 	public final ShadowVolume[] shadowVolumes = {new ShadowVolume(), new ShadowVolume(), new ShadowVolume(), new ShadowVolume()};
 	/** Per cascade: camera-relative position to that cascade's shadow clip space. Cascade 0 is shadowProjection * shadowView. */
 	public final Matrix4f[] shadowCascadeViewProjection = {new Matrix4f(), new Matrix4f(), new Matrix4f(), new Matrix4f()};

@@ -6,6 +6,7 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 ## [Unreleased]
 
 ### Added
+- `cascade_intervals` on a shadow pass: far cascades are drawn every few frames and kept in between. Shadows take about half the time with `[1, 1, 2, 4]`.
 - A first-pack tutorial, a manual OptiFine porting guide and a task index in the format reference.
 - Optional normal and specular textures aligned to the block atlas, loaded from active resource packs.
 - Dynamic shader settings in `frame.options` can change without reloading the pack or losing history.
@@ -77,6 +78,7 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - Benchmark for development: `./gradlew bench` and `benchFull`, with a baseline and reference pictures to compare with (`bench/README.md`). Not part of the jar.
 
 ### Changed
+- The shadow pass takes less CPU time with Sodium: chunk sections are looked through once per frame instead of once per cascade and layer.
 - With Sodium, packs no longer draw the sides of blocks that face away from the camera or, in the shadow map, from the light: 11–18% more FPS in the example pack at 24 chunks. It follows Sodium's **Use Block Face Culling** setting.
 - F6, option changes and profiles reload a pack much faster: shaders whose text and includes did not change are not compiled again, pipelines come from a cache kept for the session, and chunks are rebuilt only if the pack's block groups or vertex format changed.
 - Refract refuses to start next to Iris: both change Sodium's chunk vertex format, so together a pack's terrain would read the wrong vertex layout.

@@ -5,6 +5,7 @@ import org.joml.Matrix4d;
 import org.joml.Matrix4f;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The shadow maps' views: orthographic boxes looking along the light, one per cascade. Positions are camera-relative, like everything
@@ -62,6 +63,11 @@ public final class ShadowFrustum {
 	 * {@code frame.projection} must be set.
 	 */
 	public static void update(FrameData frame, Layout layout) {
+		update(frame, layout, null);
+	}
+
+	/** {@code cascades}: which of them keep the map of an earlier frame ({@link FrameData#shadowCascadeKept}); null when all are drawn. */
+	public static void update(FrameData frame, Layout layout, @Nullable ShadowCascades cascades) {
 		Vector3f light = frame.shadowLightDirection;
 		// the sun and moon move in the X-Y plane, so Z is a stable "up" for the map (no rotation of the texel grid over the day)
 		boolean alongZ = Math.abs(light.z) > 0.99F;
@@ -83,10 +89,14 @@ public final class ShadowFrustum {
 		double lastReach = layout.viewFit() ? lastSlice.radius + TOWARDS_LIGHT + lastSlice.along * forward.dot(light) : layout.ends()[last] + TOWARDS_LIGHT;
 
 		Vector3f[] rays = layout.viewFit() ? viewRays(frame) : null;
+		if (cascades != null && rays != null) {
+			cascades.look(frame, rays);
+		}
 		Matrix4f view = new Matrix4f();
 		Matrix4f projection = new Matrix4f();
 		float start = 0.0F;
 		for (int i = 0; i < FrameData.MAX_CASCADES; i++) {
+			frame.shadowCascadeKept[i] = false;
 			if (i >= layout.cascades()) {
 				frame.shadowCascadeViewProjection[i].identity();
 				frame.shadowCascadeSize[i] = 0.0F;
@@ -103,34 +113,40 @@ public final class ShadowFrustum {
 			} else {
 				radius = end;
 			}
+			start = end;
+			frame.shadowCascadeSplit[i] = layout.ends()[i];
+			double texel = 2.0 * radius / layout.resolution();
+			float reach = Math.max(radius + TOWARDS_LIGHT, (float) (lastReach - center.dot(light)));
+			// the deepest point of the view inside the cascade's box, at most; looking towards the light the box goes on for its reach
+			float deepest = center.length() + radius * 1.75F + Math.max(0.0F, forward.dot(light)) * (reach - radius);
+			float margin = Math.max(CULL_MARGIN_BLOCKS, (float) texel * CULL_MARGIN_TEXELS);
+			if (cascades != null && cascades.keeps(i, frame, center, radius, rays != null ? ShadowVolume.corners(rays, forward, deepest) : null, margin)) {
+				frame.shadowCascadeKept[i] = true;
+				cascades.keep(i, frame);
+				continue;
+			}
 			// snap the box to whole texels in light space, so the map does not shimmer while the camera moves
 			Vector3f centerLight = rotationF.transformDirection(new Vector3f(center));
-			double texel = 2.0 * radius / layout.resolution();
 			double worldX = cameraLight.x + centerLight.x;
 			double worldY = cameraLight.y + centerLight.y;
 			double snappedX = Math.floor(worldX / texel) * texel;
 			double snappedY = Math.floor(worldY / texel) * texel;
 			view.translation((float) (cameraLight.x - snappedX), (float) (cameraLight.y - snappedY), -centerLight.z).mul(rotationF);
-			float reach = Math.max(radius + TOWARDS_LIGHT, (float) (lastReach - center.dot(light)));
 			projection.setOrtho(-radius, radius, -radius, radius, -reach, radius, true);
 			projection.mul(view, frame.shadowCascadeViewProjection[i]);
 			ShadowVolume volume = frame.shadowVolumes[i];
 			volume.set(frame.shadowCascadeViewProjection[i]);
 			if (rays != null) {
-				// the deepest point of the view inside the cascade's box, at most; looking towards the light the box goes on for its reach
-				float deepest = center.length() + radius * 1.75F + Math.max(0.0F, forward.dot(light)) * (reach - radius);
-				volume.limitToView(rays, forward, light, deepest, Math.max(CULL_MARGIN_BLOCKS, (float) texel * CULL_MARGIN_TEXELS));
+				float turn = cascades != null ? cascades.allowance(i) : 0.0F;
+				volume.limitToView(turn > 0.0F ? widened(rays, forward, turn * (1.0 / Math.min(tanX, tanY) + Math.min(tanX, tanY))) : rays, forward, light,
+					deepest * (float) (1.0 + turn * Math.sqrt(spread)), margin);
 			}
 			frame.shadowCascadeView[i].set(view);
 			frame.shadowCascadeProjection[i].set(projection);
 			frame.shadowCascadeSize[i] = radius;
-			frame.shadowCascadeSplit[i] = layout.ends()[i];
-			if (i == 0) {
-				frame.shadowView.set(view);
-				frame.shadowProjection.set(projection);
-			}
-			start = end;
 		}
+		frame.shadowView.set(frame.shadowCascadeView[0]);
+		frame.shadowProjection.set(frame.shadowCascadeProjection[0]);
 		frame.shadowCascadeCount = layout.cascades();
 		frame.shadowResolution = layout.resolution();
 		frame.shadowDistance = layout.distance();
@@ -146,6 +162,15 @@ public final class ShadowFrustum {
 	private static Slice slice(double start, double end, double spread) {
 		double along = Math.min(end, (end + start) * (1.0 + spread) / 2.0);
 		return new Slice(along, Math.ceil(Math.sqrt((end - along) * (end - along) + end * end * spread)));
+	}
+
+	/** The view with its corners moved outwards by a share of their distance from its middle. */
+	private static Vector3f[] widened(Vector3f[] rays, Vector3f forward, double share) {
+		Vector3f[] out = ShadowVolume.corners(rays, forward, 1.0F);
+		for (Vector3f ray : out) {
+			ray.sub(forward).mul((float) (1.0 + share)).add(forward).normalize();
+		}
+		return out;
 	}
 
 	/** Directions of the view's corners in camera-relative space, in order around the view. */
@@ -169,6 +194,7 @@ public final class ShadowFrustum {
 		frame.shadowDistance = 0.0F;
 		frame.shadowCascadeCount = 0;
 		for (int i = 0; i < FrameData.MAX_CASCADES; i++) {
+			frame.shadowCascadeKept[i] = false;
 			frame.shadowCascadeViewProjection[i].identity();
 			frame.shadowCascadeSize[i] = 0.0F;
 			frame.shadowCascadeSplit[i] = 0.0F;
