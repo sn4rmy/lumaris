@@ -19,7 +19,8 @@ In Photon the meaning of a numbered attachment changes during a frame. A sky loo
 | `depthtex0/1/2` | `scene_depth`, `translucent_depth`, `hand_depth` | Match the moment of capture. There is no fixed mapping by number. |
 | `shadowtex*`, `shadowcolor*` | `shadow_depth`, `shadow_depth_translucent`, named colour outputs with `"size": "shadow"` | Check compare mode, cascade count and the depth convention. |
 | Noise, LUTs, 3D textures | `file`, `size`, `file_layout`, input `wrap` | A raw RGB volume can be expanded into RGBA. The X axis varies fastest. |
-| `normals`, `specular` for terrain | `"atlas": "normal"` and `"atlas": "specular"` | Sample with the base atlas UVs. Decode the channels in the shader. Static first frames only. |
+| `texture`, `gtexture` for terrain | `terrainAtlas`, read with `terrainSampleAtlas(uv)` | The sampler filters linearly. A plain `texture()` or `textureGrad()` blurs every block near the camera. |
+| `normals`, `specular` for terrain | `"atlas": "normal"` and `"atlas": "specular"` | Sample with the base atlas UVs. They are filtered linearly too, so snap the coordinates the same way for sharp texels. Decode the channels in the shader. Static first frames only. |
 | Custom images and SSBOs | Compute `outputs` or explicit `storage` with access modes | Declare which passes write. The graph uses that information to place barriers. |
 
 Start by running a fullscreen filter over `scene_color`. The [first-pack guide](GUIDE.md) provides all three files for this step. Keep the GUI outside the grade. Refract draws it after the pack.
