@@ -1,8 +1,19 @@
 # Refract pack format
 
-**Format version: 0** (experimental; may change in incompatible ways until 1).
+**Experimental.** Set `format_version` to `0`, including for features marked as part of the v1 draft.
 
 A Refract pack is a set of GLSL shaders plus a `pack.json` that describes the textures the pack needs and the passes that run every frame. Packs run on the Vulkan backend only.
+
+Start with [your first pack](GUIDE.md) or [port an OptiFine pack](PORTING.md). Use the following sections for field definitions and shader interfaces.
+
+| Task | Reference |
+|---|---|
+| Install and configure a pack | [Layout](#1-location-and-layout), [manifest](#2-packjson), [options](#5-options), [translations](#52-translations) |
+| Allocate and inspect data | [Resources](#3-resources), [images and material maps](#33-texture-files), [buffers](#34-storage-buffers), [world voxels](#35-world-voxels-v1-draft), [F8](#36-inspecting-resources) |
+| Schedule rendering | [Passes](#4-passes), [execution order](#41-execution-order), [blending](#410-what-a-program-writes-and-blending), [conditions and dimensions](#411-passes-that-depend-on-options-and-dimensions) |
+| Write Vulkan GLSL | [Shaders](#6-shaders), [terrain](#61-terrain-shaders), [entities](#63-entity-shaders), [game elements](#64-game-shaders), [device features](#65-gpu-features) |
+| Reuse previous frames | [History](#31-history), [jitter](#42-jitter), [motion vectors](#37-motion-vectors-v1-draft), [frame uniforms](#7-frame-uniforms) |
+| Diagnose a failure | [GPU limits](#32-limits-of-the-gpu), [errors](#8-errors) |
 
 ## 1. Location and layout
 
@@ -35,16 +46,18 @@ Press **F7** (rebindable) to show the timings overlay: FPS, frame time on the CP
 
 ## 2. `pack.json`
 
+This complete manifest expects a fragment shader at `shaders/grade.frag`. The [guide](GUIDE.md) includes a runnable two-pass example.
+
 ```json
 {
   "format_version": 0,
-  "name": "Basic",
-  "description": "Tonemapping, bloom and vignette.",
-  "options": [ ... ],
-  "resources": [ ... ],
-  "passes": [ ... ],
-  "final": "composite",
-  "jitter": "taa"
+  "name": "Colour filter",
+  "resources": [{ "name": "graded", "format": "rgba8" }],
+  "passes": [{
+    "name": "grade", "type": "fullscreen", "fragment": "shaders/grade.frag",
+    "inputs": ["scene_color"], "outputs": ["graded"]
+  }],
+  "final": "graded"
 }
 ```
 
@@ -55,7 +68,7 @@ Press **F7** (rebindable) to show the timings overlay: FPS, frame time on the CP
 | `description` | string | no | Free text. |
 | `options` | array | no | User options, §5. |
 | `profiles` | array | no | Presets of option values, §5.1. |
-| `resources` | array | no | Textures owned by the pack, §3. |
+| `resources` | array | no | Images and storage buffers owned by the pack, §3. |
 | `passes` | array | yes | Passes, §4. The order in which they run is derived from their inputs and outputs (§4.1). |
 | `final` | string | no | A resource whose contents are copied into `scene_color` after all passes. Use it when the last pass cannot write `scene_color` directly (for example because it also reads it). |
 | `jitter` | bool or string | no | Sub-pixel jitter of the world for temporal anti-aliasing, §4.2. `true`, `false` (default) or the id of a `bool` option that turns it on. |
@@ -89,6 +102,7 @@ Unknown fields are an error, so typos are caught.
 | `clear` | bool or array | `false` | Clear at the start of every frame: `true` to zero, or a value per channel, `[r, g, b, a]` (missing channels are 0, alpha 1 for float formats; whole numbers for integer formats). |
 | `history` | bool | `false` | Keep the previous frame's contents, readable as `prev:<name>` (§3.1). |
 | `file` | string | — | Load the resource from a texture file of the pack (§3.3). Such a resource is read-only. |
+| `atlas` | string | — | Read-only block material layer, `"normal"` or `"specular"` (§3.3). Only `name` and `mipmaps` can accompany it. |
 | `file_layout` | string | — | For a raw `file` without alpha: `rgb8`, `rgb16f` or `rgb32f` (§3.3). |
 | `buffer` | number or string | — | Makes the entry a storage buffer of this many bytes instead of an image (§3.4). |
 | `mipmaps` | bool | `false` | A full mip chain down to 1×1. After every pass that writes the resource, Refract rebuilds the smaller levels from level 0, each a linear 2×2 average of the one before. Passes write level 0; reads can use any level (`textureLod`, or `texture` with derivatives). Not for integer formats. |
@@ -699,7 +713,7 @@ Treating the outputs of one program differently needs the GPU feature `independe
 | `feature.geometry_shaders` | an optional GPU feature (§6.5) that is on |
 | `!a`, `a && b`, `a \|\| b`, `( )` | not, and, or; `&&` binds tighter than `\|\|` |
 
-Conditions are evaluated when the pack loads; changing an option loads it again. A pass that is not enabled is taken out before the execution order is computed and its shaders are not compiled, but `pack.json` is checked as a whole, so a mistake in it shows up with every setting. A pack may have several `terrain`, `shadow`, `translucent` or `sky` passes as long as one of each is enabled at a time.
+Conditions are evaluated at load time. Changing an option used in a condition reloads the pack. Dynamic options are invalid in conditions. Disabled passes are removed before scheduling and their shaders are skipped. The parser still checks the complete manifest. A pack may have several `terrain`, `shadow`, `translucent` or `sky` passes as long as at most one of each is enabled at a time.
 
 A pass that reads the output of a disabled pass still runs. If another enabled pass writes the same resource, it reads that. Otherwise it gets the first of these that applies:
 
@@ -763,7 +777,7 @@ Geometry shaders are slow on most GPUs, also when they do nothing. For writing v
 ]
 ```
 
-- `id`: `[a-z][a-z0-9_]*`, unique. It becomes the name of a constant in every shader, so it cannot be a GLSL keyword or a word GLSL reserves (`filter`, `sample`, `input`, `output`, `common`, `half`...), a name Refract's own shader code uses (`frame`, `terrain`, `uv`, `texture`, `mix`, `min`, `max`, `clamp`, `length`, `normalize`...), or start with `gl_` or `refract_`. The same goes for clashes with the constants of enum values (`<id>_<value>`), block groups (`block_<name>`) and entity groups (`entity_<name>`).
+- Each `id` must be unique and match `[a-z][a-z0-9_]*`. It names a GLSL constant or dynamic field. Avoid GLSL keywords, reserved words (`filter`, `sample`, `input`, `output`, `common`, `half`), names used by Refract (`frame`, `terrain`, `uv`, `texture`, `mix`, `min`, `max`, `clamp`, `length`, `normalize`) and the prefixes `gl_` and `refract_`. Also avoid collisions with constants for enum values (`<id>_<value>`), block groups (`block_<name>`) and entity groups (`entity_<name>`).
 - `min`/`max` are optional for `int` and `float`; values outside are clamped.
 - `name` (optional): the label on the options screen; without it the `id` is shown. `description` (optional): its tooltip.
 - Values come from `config/refract.json` (`options.<pack id>.<option id>`), falling back to `default`.
@@ -1238,6 +1252,9 @@ layout(set = 0, binding = 0, std140) uniform RefractFrame {
                                    // DIMENSION_END_SKY, DIMENSION_FIXED_TIME, added up
     int   cameraView;              // 0 = first person, 1 = third person
     vec2  renderScale;             // render extent / display extent
+    // Optional fields supplied by the built-in header.
+    // vec4 entityMotion[512] when entity motion is enabled (reserved for the runtime)
+    // RefractOptions options when dynamic settings are present (§5)
 } frame;
 ```
 

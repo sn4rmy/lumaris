@@ -1,0 +1,110 @@
+# Moving an OptiFine shader pack to Refract
+
+Port one effect at a time. You will need the source of a pack you are allowed to modify, a working reference scene, and an empty Refract pack. Keep the license with your working copy and check the redistribution terms before sharing it.
+
+Refract loads a native [manifest](FORMAT.md#2-packjson) and Vulkan GLSL 460. It does not interpret `shaders.properties`, parse legacy directives or convert an archive on load. This guide draws on a manual port of Photon v1.4. The examples below use small, independent snippets so you can follow the process with your own shaders.
+
+## 1. Label each image by what it contains
+
+Start with the final image. Follow its texture reads back to the last writer of each one. Repeat until you reach a game texture, a file, a constant or a previous frame. For every read, write down the writer, format, resolution, filtering, lifetime and colour space. Give each distinct result a name.
+
+In Photon the meaning of a numbered attachment changes during a frame. A sky lookup table, an ambient-occlusion estimate and a temporal colour history each need their own lifetime. Keeping these names separate makes it possible to inspect each stage with **F8**.
+
+| Legacy role | Refract equivalent | Detail to check |
+|---|---|---|
+| `colortexN`, `gcolor`, `gauxN` | Named `resources` and pass `inputs` | Use a different name after a slot changes meaning. |
+| `DRAWBUFFERS`, `RENDERTARGETS` | Ordered `outputs` | GLSL location 0 writes the first output even when the old target number was 7. |
+| Buffer flip or ping-pong | Separate input and output resources | Use `prev:name` and `"history": true` only when the read crosses a frame boundary. |
+| `colortexNClearColor`, mipmap flags | `clear` and `mipmaps` on the resource | Choose an identity value for a disabled effect, such as white for transmittance. |
+| `depthtex0/1/2` | `scene_depth`, `translucent_depth`, `hand_depth` | Match the moment of capture. There is no fixed mapping by number. |
+| `shadowtex*`, `shadowcolor*` | `shadow_depth`, `shadow_depth_translucent`, named colour outputs with `"size": "shadow"` | Check compare mode, cascade count and the depth convention. |
+| Noise, LUTs, 3D textures | `file`, `size`, `file_layout`, input `wrap` | A raw RGB volume can be expanded into RGBA. The X axis varies fastest. |
+| `normals`, `specular` for terrain | `"atlas": "normal"` and `"atlas": "specular"` | Sample with the base atlas UVs. Decode the channels in the shader. Static first frames only. |
+| Custom images and SSBOs | Compute `outputs` or explicit `storage` with access modes | Declare which passes write. The graph uses that information to place barriers. |
+
+Start by running a fullscreen filter over `scene_color`. The [first-pack guide](GUIDE.md) provides all three files for this step. Keep the GUI outside the grade. Refract draws it after the pack.
+
+## 2. Assign programs to passes
+
+| Source program | Where to move it |
+|---|---|
+| `shadow` and its variants | A `shadow` pass with optional programs for entities and translucent casters. |
+| `gbuffers_terrain`, cutouts | A `terrain` pass using `<refract_terrain.glsl>`. Keep the layer's alpha cutout. |
+| `gbuffers_entities`, block entities, hand | `entities` and `hand` programs of the terrain pass using `<refract_entity.glsl>`. |
+| `gbuffers_water`, glass, transparent entities | A `translucent` pass and its subprograms. Give each its own write mask and blend settings. |
+| Sky and celestial bodies | A `sky` pass with `<refract_game.glsl>`, or read `sky_color`. Hide replaced game elements where appropriate. |
+| Particles, weather and clouds | Programs of the translucent pass. Check which categories the pack takes. |
+| `prepare*`, `deferred*`, `composite*` | Named `fullscreen` or `compute` passes. Express dependencies through resources. |
+| `final` | Write the display image and put its resource name in the top-level `final` field. |
+
+Adding `terrain` changes the meaning of `scene_color`. The pack now shades the world. The game's remaining draws form a premultiplied overlay. Combine it once, after the surfaces it covers. For overlay RGB already in the same colour space as your background, the operation is `overlay.rgb + background * (1.0 - overlay.a)`. Check the [world-mode rules](FORMAT.md#43-world-mode-and-the-games-image) before moving the hand or translucent objects.
+
+In the Photon port, a depth resolve after opaque geometry supplies ambient occlusion and deferred lighting. A second resolve after translucent drawing supplies fog and effects that should follow water. The opaque and translucent colours stay separate until the layer-combination pass. This avoids using the river bed as the surface for refraction.
+
+## 3. Rewrite one shader interface at a time
+
+Replace fixed-function attributes and matrices with the built-in vertex helpers and `frame`. Keep stage interface locations explicit. Remove duplicated sampler declarations from shared headers. A sampler's name is local to a shader and its binding is local to the pass.
+
+| GLSL declaration | Source of the binding |
+|---|---|
+| `#include <refract.glsl>` | Set 0, frame data. Use the matching geometry header for draw-specific data. |
+| `layout(set=1,binding=0) uniform sampler2D lit;` | First item in `inputs`. |
+| `layout(location=0) out vec4 colour;` | First fragment output. |
+| `layout(set=2,binding=0,rgba16f) writeonly uniform image2D result;` | First compute output with matching format. |
+| `layout(std430,set=3,binding=0) readonly buffer Data { uint words[]; };` | First `storage` entry for a buffer. The voxel header owns this binding in a pass reading world voxels. |
+
+A compute shader declares its workgroup size. The manifest's `invocations` describes the number of **individual invocations**. Check the global ID against the extent in the shader because the last workgroup can extend past the image. In the port, atmospheric lookup tables have fixed extents and the bloom pyramid uses scaled images. Keep viewport, texture and dispatch sizes separate.
+
+### Position and history
+
+Refract world depth runs from 1 at the near plane to 0 at the far plane. Shadow depth runs the other way. Do not map a sampled depth to `2*z-1`. For an opaque world pixel with a valid depth, reconstruct its camera-relative position like this.
+
+```glsl
+vec2 stable = uv - frame.jitter.xy * frame.screenSize.zw;
+vec4 view = frame.projectionMatrixInverse * vec4(stable * 2.0 - 1.0, depth, 1.0);
+vec3 relative = (frame.viewMatrixInverse * vec4(view.xyz / view.w, 1.0)).xyz;
+```
+
+Handle the sky and first-person hand separately. The hand has its own projection. Use `cameraBlock` and `cameraFract` for patterns anchored to the world far from spawn. If you keep an old depth formula, convert once at a documented pass boundary and identify which convention each texture contains.
+
+For an unjittered history buffer, sample at `uv + velocity` where `velocity` is read from `motion_vectors`. Reject out-of-bounds samples and skip history when `frame.historyValid == 0`. See [motion vectors](FORMAT.md#37-motion-vectors-v1-draft) for jittered buffers, entity limits and the hand mask. Water and shader-displaced surfaces can require their own reprojection.
+
+## 4. Replace switches and dimension folders
+
+| Source | Native representation |
+|---|---|
+| `block.properties` and `entity.properties` | `block_groups` and `entity_groups`. Compare generated names such as `block_foliage`. Keep a lookup table if several old material numbers map to one group. |
+| A slider used in ordinary arithmetic | `dynamic: true` and `frame.options.<id>`. |
+| A constant loop bound | An integer option, read as a specialization constant. |
+| Conditional declarations and includes | `preprocessor: true` and the uppercase option macro. A false boolean is undefined. |
+| Program conditions | `enabled` and, for optional filters, `bypass`. The bypass target must be an input of that pass. |
+| Profiles and language files | `profiles` and `lang/<locale>.json`. Translate `option.<id>` and `value.<id>.<value>`. |
+| `world-1`, `world1` and dimension properties | Named `dimensions` groups with shader macros and pass conditions. |
+
+For example, add the following member to the manifest.
+
+```json
+"dimensions": {
+  "nether": ["minecraft:the_nether"],
+  "end": ["minecraft:the_end"]
+}
+```
+
+The port uses `dimension == default` for Overworld clouds and `shadow && dimension != nether` for its shadow pass, where `shadow` is a boolean option. Use `REFRACT_DIMENSION_NETHER` and `REFRACT_DIMENSION_END` for dimension-specific shader code. Remember that unlisted dimensions also use `default`. Check `frame.dimensionFlags` before assuming sunlight is available.
+
+For depth of field, give the focus distance a 1 × 1 history texture and bypass the filter when disabled. The Photon port can also test temporal reconstruction from reduced post-process inputs. The game still renders geometry at the display resolution. This configuration cannot measure the gain from rendering fewer world pixels.
+
+## 5. Move coloured light off the shadow pass
+
+When an effect needs block data near the camera, try [world voxels](FORMAT.md#35-world-voxels-v1-draft). In the port a compute pass reads voxel material groups and emission, propagates colour into a 3D history texture and supplies it to lighting and fog. The shadow camera no longer determines which nearby emitters are available.
+
+1. Request the volume at the top level and put `world_voxels` first in the compute pass's `storage` with `access: "read"`.
+2. Include `<refract_voxels.glsl>` and query an absolute integer block coordinate. Treat unloaded cells separately from loaded air.
+3. Align the previous volume to the new camera block before reading it. Reject samples outside its old bounds.
+4. Turn off shadows and check that lanterns still light the scene. Move across a chunk boundary, then teleport and watch the volume refill.
+
+## 6. Check the port
+
+Compare the same world, camera, time, weather, render distance and profile. Start with the first differing resource in F8. Check normals and packed material IDs before lighting, then fog, history and the final colour transform. Test the lowest profile, each dimension, underwater and a moving camera. Recheck with and without Sodium.
+
+Use F7 to find expensive passes. Separate first-load compilation, the first few history frames and steady rendering. A visual match on one frame says little about flicker or time spent on the GPU. Keep reference images and third-party sources in your own working directory.
