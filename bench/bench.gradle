@@ -283,6 +283,8 @@ def benchRun = { String scenario, boolean sodium, boolean prepare ->
 
 	def earlier = benchRuns.collect()
 	def files = tasks.register("prepare${id}", Sync) {
+		// A client can add region and config files that were never part of the task's outputs.
+		outputs.upToDateWhen { false }
 		into gameDir
 		from 'bench/game'
 		into('saves/refract-bench') {

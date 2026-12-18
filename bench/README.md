@@ -52,7 +52,8 @@ random ticks are off.
 Don't put a scene right on the border of a chunk section (a multiple of 16): the game then changes its mind about what is visible, and the
 run stops because the scene never comes to rest.
 
-The settings of the game are in `game/`, they are copied to `run/bench/` for every run. Your own `run/` is not touched.
+The benchmark owns `run/bench/`. Before each client starts, Gradle restores the settings from `bench/game/` and the save from
+`bench/world/`, removing files left by earlier runs. Keep personal saves and settings outside this working directory.
 
 ## Results
 
