@@ -10,7 +10,10 @@ import java.util.Comparator;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
 import net.minecraft.world.level.LightLayer;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.DataLayer;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
@@ -21,10 +24,14 @@ import static org.lwjgl.vulkan.VK10.vkCmdUpdateBuffer;
 /** A toroidal cache of chunk sections. Only the page table moves when the camera crosses a section boundary. */
 public final class WorldVoxels {
 	private static final int UPLOADS_PER_FRAME = 8;
+	/** No section: its y is far outside of any world. */
+	private static final long NONE = SectionPos.asLong(0, -1 << 19, 0);
 	private final long buffer;
 	private final int nx, ny, nz;
 	private final Offset[] order;
-	private final boolean[] dirty, resident;
+	private final boolean[] dirty;
+	/** The section whose blocks a slot holds ({@link SectionPos#asLong}), or {@link #NONE}. */
+	private final long[] held;
 	private final ByteBuffer table;
 	private final ByteBuffer page = ByteBuffer.allocateDirect(4096 * 4).order(ByteOrder.nativeOrder());
 	private WeakReference<ClientLevel> lastLevel = new WeakReference<>(null);
@@ -45,7 +52,8 @@ public final class WorldVoxels {
 		int count = nx * ny * nz;
 		this.order = new Offset[count];
 		this.dirty = new boolean[count];
-		this.resident = new boolean[count];
+		this.held = new long[count];
+		Arrays.fill(this.held, NONE);
 		this.table = ByteBuffer.allocateDirect(32 + 4 * count).order(ByteOrder.nativeOrder());
 		table.putInt(16, nx * 16).putInt(20, ny * 16).putInt(24, nz * 16);
 		for (int i = 0; i < count; i++) {
@@ -84,6 +92,7 @@ public final class WorldVoxels {
 		ClientLevel level = Minecraft.getInstance().level;
 		if (level == null || lastLevel.get() != level) {
 			lastLevel = new WeakReference<>(level);
+			Arrays.fill(held, NONE);
 			invalidate();
 		}
 		int ox = ((frame.cameraBlock.x + 8) >> 4) - nx / 2;
@@ -112,40 +121,60 @@ public final class WorldVoxels {
 			int slot = slot(sx, sy, sz);
 			int entry = 32 + 4 * (sx - x + nx * (sz - z + nz * (sy - y)));
 			int offset = order.length + 4096 * slot;
-			// A pending or absent section must never expose the previous occupant of this slot.
+			long section = SectionPos.asLong(sx, sy, sz);
 			if (dirty[slot]) {
-				resident[slot] = false;
 				if (budget == 0) {
 					pending = true;
 				} else {
 					dirty[slot] = false;
+					held[slot] = NONE;
 					if (level != null && sy >= level.getMinSectionY() && sy <= level.getMaxSectionY()) {
 						LevelChunk chunk = level.getChunkSource().getChunk(sx, sz, ChunkStatus.FULL, false);
 						if (chunk != null) {
 							fill(level, chunk.getSection(sy - level.getMinSectionY()), sx, sy, sz);
 							vkCmdUpdateBuffer(cmd, buffer, 32L + 4L * offset, page);
-							resident[slot] = true;
+							held[slot] = section;
 							budget--;
 						}
 					}
 				}
 			}
-			table.putInt(entry, resident[slot] ? offset : 0);
+			// a section that waits for its turn shows what it was before; another one's blocks in its slot never show
+			table.putInt(entry, held[slot] == section ? offset : 0);
 		}
 		vkCmdUpdateBuffer(cmd, buffer, 0, table);
 	}
 
 	private void fill(ClientLevel level, LevelChunkSection section, int sx, int sy, int sz) {
-		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+		SectionPos sectionPos = SectionPos.of(sx, sy, sz);
+		DataLayer blockLight = level.getLightEngine().getLayerListener(LightLayer.BLOCK).getDataLayerData(sectionPos);
+		DataLayer skyLight = level.getLightEngine().getLayerListener(LightLayer.SKY).getDataLayerData(sectionPos);
+		// without sky data of its own every block has the light of the section above, the same all the way down
+		int[] skyColumns = skyLight == null ? skyColumns(level, sx, sy, sz) : null;
 		page.clear();
+		BlockState last = null;
+		int lastBits = 0;
 		for (int i = 0; i < 4096; i++) {
 			int bx = i & 15, by = i >> 8, bz = (i >> 4) & 15;
-			pos.set(16 * sx + bx, 16 * sy + by, 16 * sz + bz);
-			var state = section.getBlockState(bx, by, bz);
-			int flags = 1 | (state.isAir() ? 0 : 2) | (state.canOcclude() ? 4 : 0) | (state.getFluidState().isEmpty() ? 0 : 8);
-			page.putInt(BlockIds.idOf(state) | (level.getBrightness(LightLayer.BLOCK, pos) << 16)
-				| (level.getBrightness(LightLayer.SKY, pos) << 20) | (state.getLightEmission() << 24) | (flags << 28));
+			BlockState state = section.getBlockState(bx, by, bz);
+			if (state != last) {
+				last = state;
+				int flags = 1 | (state.isAir() ? 0 : 2) | (state.canOcclude() ? 4 : 0) | (state.getFluidState().isEmpty() ? 0 : 8);
+				lastBits = BlockIds.idOf(state) | (state.getLightEmission() << 24) | (flags << 28);
+			}
+			int block = blockLight != null ? blockLight.get(bx, by, bz) : 0;
+			int sky = skyColumns != null ? skyColumns[i & 255] : skyLight.get(bx, by, bz);
+			page.putInt(lastBits | (block << 16) | (sky << 20));
 		}
 		page.flip();
+	}
+
+	private static int[] skyColumns(ClientLevel level, int sx, int sy, int sz) {
+		int[] light = new int[256];
+		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+		for (int i = 0; i < 256; i++) {
+			light[i] = level.getBrightness(LightLayer.SKY, pos.set(16 * sx + (i & 15), 16 * sy, 16 * sz + (i >> 4)));
+		}
+		return light;
 	}
 }

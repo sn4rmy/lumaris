@@ -89,6 +89,7 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - The game's "improved transparency" is off while a pack with a terrain pass is active.
 
 ### Fixed
+- World voxels: a chunk section that changed went missing for a few frames, so light computed from voxels could blink. It now shows its old blocks until the new ones are uploaded, and filling a section is several times faster.
 - Restore the benchmark world and settings before every client run, even when the previous session added files that Gradle did not track.
 - Packs with dimension groups can be listed and selected before joining a world.
 - Casters at a low sun went missing from the shadow map when looking towards the sun through a spyglass.
