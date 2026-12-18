@@ -209,8 +209,11 @@ public record PackDefinition(
 	/** Dimensions ({@code minecraft:the_nether}) that share shaders and {@code enabled} conditions. */
 	public record DimensionGroup(String name, List<String> ids) {}
 
-	/** The group of a dimension, by its id; null for no world. */
+	/** The pack list and title screen have no world yet. */
 	public static String dimensionGroup(List<DimensionGroup> groups, @Nullable String id) {
+		if (id == null) {
+			return DEFAULT_DIMENSION;
+		}
 		for (DimensionGroup group : groups) {
 			if (group.ids().contains(id)) {
 				return group.name();

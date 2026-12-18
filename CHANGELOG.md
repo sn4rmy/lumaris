@@ -85,6 +85,7 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - The game's "improved transparency" is off while a pack with a terrain pass is active.
 
 ### Fixed
+- Packs with dimension groups can be listed and selected before joining a world.
 - Casters at a low sun went missing from the shadow map when looking towards the sun through a spyglass.
 - With Sodium, `sky_color` and the pack's sky were missing under water.
 - Temporal effects carried over the old picture after a teleport or a change of world; `time` lost precision after hours of play.
