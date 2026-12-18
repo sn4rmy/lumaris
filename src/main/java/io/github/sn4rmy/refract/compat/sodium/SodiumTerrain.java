@@ -7,8 +7,10 @@ import io.github.sn4rmy.refract.shader.ShaderCompiler;
 import io.github.sn4rmy.refract.shadow.ShadowVolume;
 import io.github.sn4rmy.refract.terrain.ExternalTerrain;
 import java.util.Iterator;
+import net.caffeinemc.mods.sodium.client.SodiumClientMod;
 import net.caffeinemc.mods.sodium.client.model.quad.properties.ModelQuadFacing;
 import net.caffeinemc.mods.sodium.client.render.SodiumWorldRenderer;
+import net.caffeinemc.mods.sodium.client.render.chunk.DefaultChunkRenderer;
 import net.caffeinemc.mods.sodium.client.render.chunk.LocalSectionIndex;
 import net.caffeinemc.mods.sodium.client.render.chunk.RenderSectionManager;
 import net.caffeinemc.mods.sodium.client.render.chunk.data.SectionRenderDataStorage;
@@ -18,6 +20,7 @@ import net.caffeinemc.mods.sodium.client.render.chunk.region.RenderRegion;
 import net.caffeinemc.mods.sodium.client.render.chunk.terrain.DefaultTerrainRenderPasses;
 import net.caffeinemc.mods.sodium.client.render.chunk.terrain.TerrainRenderPass;
 import net.caffeinemc.mods.sodium.client.util.iterator.ByteIterator;
+import org.joml.Vector3f;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VkPipelineVertexInputStateCreateInfo;
 import org.lwjgl.vulkan.VkVertexInputAttributeDescription;
@@ -87,6 +90,7 @@ public final class SodiumTerrain implements ExternalTerrain {
 		TerrainRenderPass pass = LAYERS[layer];
 		// translucent sections back to front, as Sodium draws them
 		boolean reverse = pass.isTranslucent();
+		boolean cull = !reverse && cullsFaces();
 		Iterator<ChunkRenderList> lists = manager.getRenderLists().iterator(reverse);
 		while (lists.hasNext()) {
 			ChunkRenderList list = lists.next();
@@ -100,13 +104,30 @@ public final class SodiumTerrain implements ExternalTerrain {
 			long buffer = ((VulkanGpuBuffer) resources.getGeometryBuffer()).vkBuffer();
 			long indexBuffer = resources.getIndexBuffer() != null ? ((VulkanGpuBuffer) resources.getIndexBuffer()).vkBuffer() : 0L;
 			while (sections.hasNext()) {
-				emit(region, storage, buffer, indexBuffer, sections.nextByteAsInt(), cameraBlockX, cameraBlockY, cameraBlockZ, sink);
+				int index = sections.nextByteAsInt();
+				int facings = cull ? DefaultChunkRenderer.getVisibleFaces(cameraBlockX, cameraBlockY, cameraBlockZ,
+					region.getChunkX() + LocalSectionIndex.unpackX(index), region.getChunkY() + LocalSectionIndex.unpackY(index),
+					region.getChunkZ() + LocalSectionIndex.unpackZ(index)) : ModelQuadFacing.ALL;
+				emit(region, storage, buffer, indexBuffer, index, facings, cameraBlockX, cameraBlockY, cameraBlockZ, sink);
 			}
 		}
 	}
 
+	/** Sodium's setting "Use Block Face Culling", for Sodium's own draws and for these. */
+	private static boolean cullsFaces() {
+		return SodiumClientMod.options().performance.useBlockFaceCulling;
+	}
+
+	/** The sides of blocks that face the light, and the faces that belong to no side. */
+	private static int facingsTowards(Vector3f light) {
+		return ModelQuadFacing.UNASSIGNED_MASK
+			| 1 << (light.x >= 0.0F ? ModelQuadFacing.POS_X : ModelQuadFacing.NEG_X).ordinal()
+			| 1 << (light.y >= 0.0F ? ModelQuadFacing.POS_Y : ModelQuadFacing.NEG_Y).ordinal()
+			| 1 << (light.z >= 0.0F ? ModelQuadFacing.POS_Z : ModelQuadFacing.NEG_Z).ordinal();
+	}
+
 	@Override
-	public void collectShadow(int layer, ShadowVolume volume, double cameraX, double cameraY, double cameraZ, SectionSink sink) {
+	public void collectShadow(int layer, ShadowVolume volume, Vector3f light, double cameraX, double cameraY, double cameraZ, SectionSink sink) {
 		SodiumWorldRenderer renderer = SodiumWorldRenderer.instanceNullable();
 		if (renderer == null) {
 			return;
@@ -119,6 +140,8 @@ public final class SodiumTerrain implements ExternalTerrain {
 		int by = (int) Math.floor(cameraY);
 		int bz = (int) Math.floor(cameraZ);
 		TerrainRenderPass pass = LAYERS[layer];
+		// solid blocks are closed, so what faces away from the light is behind what faces it; leaves and plants are not
+		int facings = pass == DefaultTerrainRenderPasses.SOLID && cullsFaces() ? facingsTowards(light) : ModelQuadFacing.ALL;
 		for (RenderRegion region : manager.regions.getLoadedRegions()) {
 			SectionRenderDataStorage storage = region.getStorage(pass);
 			RenderRegion.DeviceResources resources = region.getResources();
@@ -138,7 +161,7 @@ public final class SodiumTerrain implements ExternalTerrain {
 					|| !volume.intersects((float) (originX - cameraX), (float) (originY - cameraY), (float) (originZ - cameraZ), 16.0F, 16.0F, 16.0F)) {
 					continue;
 				}
-				emit(region, storage, buffer, indexBuffer, index, bx, by, bz, sink);
+				emit(region, storage, buffer, indexBuffer, index, facings, bx, by, bz, sink);
 			}
 		}
 	}
@@ -146,9 +169,11 @@ public final class SodiumTerrain implements ExternalTerrain {
 	/**
 	 * One section. Opaque sections index through the shared quad buffer; sorted translucent ones have their own indices in the region's
 	 * index buffer ({@code indexBuffer}, 0 when the caller has none), one run per facing, as Sodium draws them.
+	 *
+	 * @param facings the facings to draw of an opaque section, a bit for each {@link ModelQuadFacing}
 	 */
-	private static void emit(RenderRegion region, SectionRenderDataStorage storage, long buffer, long indexBuffer, int index, int cameraBlockX,
-		int cameraBlockY, int cameraBlockZ, SectionSink sink) {
+	private static void emit(RenderRegion region, SectionRenderDataStorage storage, long buffer, long indexBuffer, int index, int facings,
+		int cameraBlockX, int cameraBlockY, int cameraBlockZ, SectionSink sink) {
 		long data = storage.getDataPointer(index);
 		if (SectionRenderDataUnsafe.getSliceMask(data) == 0) {
 			return;
@@ -173,9 +198,20 @@ public final class SodiumTerrain implements ExternalTerrain {
 			}
 			return;
 		}
+		// the facings lie in the buffer in the order of the section's facing list, not by their number; neighbours are one draw
+		long order = SectionRenderDataUnsafe.getFacingList(data);
 		long vertices = 0;
-		for (int facing = 0; facing < ModelQuadFacing.COUNT; facing++) {
-			vertices += SectionRenderDataUnsafe.getVertexCount(data, facing);
+		for (int slice = 0; slice < ModelQuadFacing.COUNT; slice++) {
+			long count = SectionRenderDataUnsafe.getVertexCount(data, slice);
+			if (count == 0 || (facings >>> (int) (order >>> slice * 8 & 0xFF) & 1) != 0) {
+				vertices += count;
+				continue;
+			}
+			if (vertices > 0) {
+				sink.section(buffer, 0L, 0, (int) ((vertices >> 2) * 6), (int) baseVertex, x, y, z);
+			}
+			baseVertex += vertices + count;
+			vertices = 0;
 		}
 		if (vertices > 0) {
 			sink.section(buffer, 0L, 0, (int) ((vertices >> 2) * 6), (int) baseVertex, x, y, z);

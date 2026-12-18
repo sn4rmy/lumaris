@@ -1,6 +1,7 @@
 package io.github.sn4rmy.refract.terrain;
 
 import io.github.sn4rmy.refract.shadow.ShadowVolume;
+import org.joml.Vector3f;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VkPipelineVertexInputStateCreateInfo;
@@ -40,17 +41,19 @@ public interface ExternalTerrain {
 
 	/**
 	 * Every loaded section in the given layer whose bounds touch {@code volume}. Includes sections the camera does not see.
+	 *
+	 * @param light unit vector towards the light: sides of solid blocks that face away from it may be left out
 	 */
-	void collectShadow(int layer, ShadowVolume volume, double cameraX, double cameraY, double cameraZ, SectionSink sink);
+	void collectShadow(int layer, ShadowVolume volume, Vector3f light, double cameraX, double cameraY, double cameraZ, SectionSink sink);
 
 	/** Per-section instance record: ivec4, xyz = section origin minus the camera's block position. */
 	int INSTANCE_STRIDE = 16;
 
 	interface SectionSink {
 		/**
-		 * One indexed draw of a section: {@code indexCount} indices from {@code firstIndex} of {@code vkIndexBuffer} (32-bit), or of
-		 * the shared quad index buffer (0,1,2, 2,3,0, …) when it is 0, relative to {@code baseVertex} of {@code vkVertexBuffer}. The
-		 * origin is relative to the camera's block position.
+		 * One indexed draw, a section can take several: {@code indexCount} indices from {@code firstIndex} of {@code vkIndexBuffer}
+		 * (32-bit), or of the shared quad index buffer (0,1,2, 2,3,0, …) when it is 0, relative to {@code baseVertex} of
+		 * {@code vkVertexBuffer}. The origin is relative to the camera's block position.
 		 */
 		void section(long vkVertexBuffer, long vkIndexBuffer, int firstIndex, int indexCount, int baseVertex, int originX, int originY, int originZ);
 	}

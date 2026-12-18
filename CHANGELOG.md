@@ -77,6 +77,7 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - Benchmark for development: `./gradlew bench` and `benchFull`, with a baseline and reference pictures to compare with (`bench/README.md`). Not part of the jar.
 
 ### Changed
+- With Sodium, packs no longer draw the sides of blocks that face away from the camera or, in the shadow map, from the light: 11–18% more FPS in the example pack at 24 chunks. It follows Sodium's **Use Block Face Culling** setting.
 - F6, option changes and profiles reload a pack much faster: shaders whose text and includes did not change are not compiled again, pipelines come from a cache kept for the session, and chunks are rebuilt only if the pack's block groups or vertex format changed.
 - Refract refuses to start next to Iris: both change Sodium's chunk vertex format, so together a pack's terrain would read the wrong vertex layout.
 - With cascades, shadows near the camera are about as sharp at the sides of the screen as in the middle: cascades end at distances from the camera. Every cascade reaches as far towards the light as the last one, so far mountains shade the ground nearby in the morning and evening.

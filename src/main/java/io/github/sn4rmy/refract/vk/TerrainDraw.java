@@ -454,7 +454,7 @@ final class TerrainDraw {
 	record PreparedExternal(long buffer, long base, ByteBuffer data, long commandOffset, List<ExternalGroup> groups) {}
 
 	/**
-	 * Pass with an external renderer, before the render pass begins: one instance record and one indirect command per section. The
+	 * Pass with an external renderer, before the render pass begins: one instance record and one indirect command per draw. The
 	 * terrain pass takes the sections the renderer drew this frame, the shadow pass every loaded section inside
 	 * {@code volume}. Null while the meshes are not in the extended format yet (right after a pack was loaded).
 	 */
@@ -502,14 +502,14 @@ final class TerrainDraw {
 				commands.add(instance);
 			};
 			if (volume != null) {
-				external.collectShadow(this.mode.externalLayer(layer), volume, frame.cameraX, frame.cameraY, frame.cameraZ, sink);
+				external.collectShadow(this.mode.externalLayer(layer), volume, frame.shadowLightDirection, frame.cameraX, frame.cameraY, frame.cameraZ, sink);
 			} else {
 				external.collect(this.mode.externalLayer(layer), bx, by, bz, sink);
 			}
 		}
 		if (this.shadow && !this.loggedShadowSections && !instances.isEmpty()) {
 			this.loggedShadowSections = true;
-			RefractClient.LOGGER.info("Shadow pass: {} {} sections in the shadow frustum", instances.size() / 4, external.name());
+			RefractClient.LOGGER.info("Shadow pass: {} draws from {}'s sections in the shadow frustum", instances.size() / 4, external.name());
 		}
 		if (groups.isEmpty()) {
 			return new PreparedExternal(0L, 0L, ByteBuffer.allocate(0), 0L, List.of());
