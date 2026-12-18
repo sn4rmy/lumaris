@@ -1,39 +1,79 @@
 package io.github.sn4rmy.refract.ui;
 
 import com.mojang.blaze3d.Blaze3D;
+import com.mojang.blaze3d.platform.NativeImage;
 import io.github.sn4rmy.refract.RefractConfig;
 import io.github.sn4rmy.refract.RefractRenderer;
 import io.github.sn4rmy.refract.pack.PackCatalog;
 import io.github.sn4rmy.refract.pack.PackDefinition;
+import io.github.sn4rmy.refract.pack.PackError;
+import io.github.sn4rmy.refract.pack.PackSource;
+import java.io.IOException;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.StringWidget;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.layouts.LinearLayout;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.options.OptionsSubScreen;
+import net.minecraft.client.renderer.texture.ExternalTextureProvider;
+import net.minecraft.client.renderer.texture.TextureResources;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.PngInfo;
 import org.jspecify.annotations.Nullable;
 
 /** Shader pack selection: one button per pack in refractpacks/, plus "none". Opened from the video settings. */
 public final class PackListScreen extends OptionsSubScreen {
 	private final List<PackCatalog.Entry> packs = PackCatalog.scan();
 	private final @Nullable String selected = RefractConfig.load().pack();
+	private final Map<String, Integer> nameCounts = new HashMap<>();
+	private final Map<String, Optional<Icon>> icons = new HashMap<>();
+	private String query = "";
 
 	public PackListScreen(Screen lastScreen) {
 		super(lastScreen, Minecraft.getInstance().options, Component.translatable("refract.packs.title"));
+		for (PackCatalog.Entry pack : this.packs) {
+			this.nameCounts.merge(pack.displayName(), 1, Integer::sum);
+		}
+	}
+
+	private PackListScreen backToList() {
+		PackListScreen screen = new PackListScreen(this.lastScreen);
+		screen.query = this.query;
+		return screen;
 	}
 
 	@Override
 	protected void addTitle() {
+		this.layout.setHeaderHeight(54);
 		LinearLayout header = LinearLayout.vertical().spacing(2);
 		header.defaultCellSetting().alignHorizontallyCenter().alignVerticallyMiddle();
 		header.addChild(new StringWidget(this.title, this.font));
 		header.addChild(new StringWidget(status(), this.font));
+		Component hint = Component.translatable("refract.packs.search");
+		EditBox search = header.addChild(new EditBox(this.font, 306, 18, hint));
+		search.setHint(hint);
+		search.setMaxLength(128);
+		search.setValue(this.query);
+		search.setResponder(text -> {
+			this.query = text;
+			this.list.setFocused(null);
+			this.list.replaceEntries(List.of());
+			this.list.setScrollAmount(0);
+			addOptions();
+		});
 		this.layout.addToHeader(header);
 	}
 
@@ -75,24 +115,30 @@ public final class PackListScreen extends OptionsSubScreen {
 			.build();
 		none.active = usable;
 		this.list.addBig(none);
+		String filter = this.query.strip().toLowerCase(Locale.ROOT);
+		boolean found = false;
 		for (PackCatalog.Entry entry : this.packs) {
+			if (!entry.displayName().toLowerCase(Locale.ROOT).contains(filter) && !entry.id().toLowerCase(Locale.ROOT).contains(filter)) {
+				continue;
+			}
+			found = true;
 			boolean isSelected = entry.id().equals(this.selected);
 			MutableComponent name = Component.literal(entry.displayName());
-			if (this.packs.stream().filter(other -> other.displayName().equals(entry.displayName())).count() > 1) {
+			if (this.nameCounts.get(entry.displayName()) > 1) {
 				name.append(Component.literal(" (" + entry.id() + ")").withStyle(ChatFormatting.GRAY));
 			}
 			if (entry.error() != null) {
 				name = Component.translatable("refract.packs.broken", entry.displayName()).withStyle(ChatFormatting.RED);
 			}
-			Button button = Button.builder(label(name, isSelected), b -> select(entry.id()))
-				.tooltip(Tooltip.create(tooltip(entry)))
-				.width(310)
-				.build();
+			Button button = new PackButton(entry, label(name, isSelected));
+			button.setTooltip(Tooltip.create(tooltip(entry)));
 			button.active = usable;
 			this.list.addBig(button);
 		}
 		if (this.packs.isEmpty()) {
 			this.list.addHeader(Component.translatable("refract.packs.empty").withStyle(ChatFormatting.GRAY));
+		} else if (!found) {
+			this.list.addHeader(Component.translatable("refract.packs.no_matches").withStyle(ChatFormatting.GRAY));
 		}
 		if (RefractRenderer.lastError() != null) {
 			this.list.addHeader(Component.literal(RefractRenderer.lastError().lines().findFirst().orElse("")).withStyle(ChatFormatting.RED));
@@ -118,7 +164,68 @@ public final class PackListScreen extends OptionsSubScreen {
 
 	private void select(@Nullable String id) {
 		RefractRenderer.selectPack(id);
-		this.minecraft.gui.setScreen(new PackListScreen(this.lastScreen));
+		this.minecraft.gui.setScreen(backToList());
+	}
+
+	private record Icon(Identifier id, TextureResources texture) {}
+
+	private Optional<Icon> loadIcon(PackCatalog.Entry entry) {
+		try {
+			PackSource source = PackSource.open(entry.location());
+			if (!source.exists("icon.png")) {
+				return Optional.empty();
+			}
+			byte[] bytes = source.readBinary("icon.png", 1 << 20);
+			PngInfo info = PngInfo.fromBytes(bytes);
+			if (info.width() != info.height() || info.width() > 256) {
+				return Optional.empty();
+			}
+			Identifier id = Identifier.fromNamespaceAndPath("refract", "pack_icon/" + this.icons.size());
+			try (NativeImage image = NativeImage.read(bytes)) {
+				TextureResources texture = TextureResources.from2dImage(id::toString, image);
+				try {
+					this.minecraft.getTextureManager().registerProvider(id, new ExternalTextureProvider(texture));
+				} catch (RuntimeException e) {
+					texture.close();
+					throw e;
+				}
+				return Optional.of(new Icon(id, texture));
+			}
+		} catch (PackError | IOException | RuntimeException e) {
+			return Optional.empty();
+		}
+	}
+
+	@Override
+	public void removed() {
+		for (Optional<Icon> value : this.icons.values()) {
+			value.ifPresent(icon -> {
+				this.minecraft.getTextureManager().release(icon.id());
+				icon.texture().close();
+			});
+		}
+		this.icons.clear();
+		super.removed();
+	}
+
+	private final class PackButton extends Button {
+		private final PackCatalog.Entry entry;
+
+		PackButton(PackCatalog.Entry entry, Component label) {
+			super(0, 0, 310, 20, label, b -> select(entry.id()), DEFAULT_NARRATION);
+			this.entry = entry;
+		}
+
+		@Override
+		protected void extractContents(GuiGraphicsExtractor graphics) {
+			extractDefaultSprite(graphics);
+			Optional<Icon> icon = icons.computeIfAbsent(this.entry.id(), id -> loadIcon(this.entry));
+			if (icon.isPresent()) {
+				graphics.blit(GuiPipeline.TEXTURED, icon.get().id(), getX() + 3, getY() + 2, 0, 0, 16, 16, 16, 16);
+			}
+			extractScrollingStringOverContents(graphics.textRendererForWidget(this, GuiGraphicsExtractor.HoveredTextEffects.NONE),
+				getMessage(), icon.isPresent() ? 22 : 2);
+		}
 	}
 
 	private PackCatalog.@Nullable Entry selectedEntry() {
@@ -139,7 +246,7 @@ public final class PackListScreen extends OptionsSubScreen {
 		PackCatalog.Entry entry = selectedEntry();
 		PackDefinition pack = entry != null ? entry.definition() : null;
 		Button options = footer.addChild(Button.builder(Component.translatable("refract.packs.options"),
-			b -> this.minecraft.gui.setScreen(new PackOptionsScreen(new PackListScreen(this.lastScreen), pack))).width(100).build());
+			b -> this.minecraft.gui.setScreen(new PackOptionsScreen(backToList(), pack))).width(100).build());
 		options.active = RefractRenderer.isVulkan() && pack != null && !pack.options().isEmpty();
 		if (pack != null && pack.options().isEmpty()) {
 			options.setTooltip(Tooltip.create(Component.translatable("refract.packs.options.none")));

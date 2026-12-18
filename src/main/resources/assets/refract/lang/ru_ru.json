@@ -12,6 +12,8 @@
 	"refract.video.header": "Шейдерпаки",
 	"refract.video.button": "Шейдерпак: %s",
 	"refract.packs.title": "Шейдерпаки",
+	"refract.packs.search": "Поиск по названию или ID пака",
+	"refract.packs.no_matches": "Подходящих паков нет",
 	"refract.packs.status.active": "Активен: %s",
 	"refract.packs.status.error": "Пак '%s' выключен из-за ошибки",
 	"refract.packs.status.none": "Пак не выбран: игра выглядит как ванилла",

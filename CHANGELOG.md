@@ -6,6 +6,7 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 ## [Unreleased]
 
 ### Added
+- Search shader packs by name or ID, show optional pack icons and load pack translations for settings and profiles.
 - Client material registrations and draw categories for compatible mod entity pipelines.
 - Render scale in frame uniforms and reserved capability names for upscaling, ray queries and advanced GPU paths.
 - On-demand motion vectors from scene depth and tracked translations of visible opaque entities.

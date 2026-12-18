@@ -1,13 +1,20 @@
 package io.github.sn4rmy.refract.ui;
 
 import io.github.sn4rmy.refract.RefractConfig;
+import io.github.sn4rmy.refract.RefractClient;
 import io.github.sn4rmy.refract.RefractRenderer;
+import io.github.sn4rmy.refract.pack.Json;
+import io.github.sn4rmy.refract.pack.PackCatalog;
 import io.github.sn4rmy.refract.pack.PackDefinition;
 import io.github.sn4rmy.refract.pack.PackDefinition.Option;
 import io.github.sn4rmy.refract.pack.PackDefinition.Profile;
+import io.github.sn4rmy.refract.pack.PackError;
+import io.github.sn4rmy.refract.pack.PackSource;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.stream.IntStream;
 import net.minecraft.client.Minecraft;
@@ -33,6 +40,7 @@ public final class PackOptionsScreen extends OptionsSubScreen {
 	private static final int WIDGET_WIDTH = 150;
 
 	private final PackDefinition pack;
+	private final Map<String, String> labels = new HashMap<>();
 	private final List<Object> initial;
 	private final List<Object> values;
 	/** One per option: makes its widget show the current value. */
@@ -42,8 +50,45 @@ public final class PackOptionsScreen extends OptionsSubScreen {
 	public PackOptionsScreen(Screen lastScreen, PackDefinition pack) {
 		super(lastScreen, Minecraft.getInstance().options, Component.translatable("refract.options.title", pack.name()));
 		this.pack = pack;
+		try {
+			PackSource source = PackSource.open(PackCatalog.find(pack.id()));
+			readLanguage(source, "en_us");
+			String language = Minecraft.getInstance().getLanguageManager().getSelected();
+			if (!language.equals("en_us")) {
+				readLanguage(source, language);
+			}
+		} catch (PackError e) {
+			RefractClient.LOGGER.warn("Cannot read translations for {}: {}", pack.id(), e.getMessage());
+		}
 		this.initial = RefractConfig.load().optionValues(pack);
 		this.values = new ArrayList<>(this.initial);
+	}
+
+	private void readLanguage(PackSource source, String language) {
+		String file = "lang/" + language + ".json";
+		if (!source.exists(file)) {
+			return;
+		}
+		try {
+			if (Json.parse(file, source.read(file)) instanceof Json.Obj obj) {
+				obj.fields().forEach((key, value) -> {
+					if (value instanceof Json.Str text && !text.value().isBlank()) {
+						this.labels.put(key, text.value());
+					}
+				});
+			}
+		} catch (PackError e) {
+			RefractClient.LOGGER.warn("Cannot read {} in {}: {}", file, source.id(), e.getMessage());
+		}
+	}
+
+	private Component label(Option option) {
+		return Component.literal(this.labels.getOrDefault("option." + option.id(), option.displayName()));
+	}
+
+	private @Nullable Tooltip description(String key, @Nullable String fallback) {
+		String text = this.labels.getOrDefault(key + ".description", fallback);
+		return text == null ? null : Tooltip.create(Component.literal(text));
 	}
 
 	@Override
@@ -51,11 +96,12 @@ public final class PackOptionsScreen extends OptionsSubScreen {
 		this.refreshers.clear();
 		if (!this.pack.profiles().isEmpty()) {
 			this.profileButton = CycleButton.<Optional<Profile>>builder(
-					p -> p.map(profile -> (Component) Component.literal(profile.displayName())).orElse(Component.translatable("refract.options.profile.custom")),
+					p -> p.map(profile -> Component.literal(this.labels.getOrDefault("profile." + profile.id(), profile.displayName())))
+						.orElse(Component.translatable("refract.options.profile.custom")),
 					Optional.ofNullable(this.pack.currentProfile(this.values)))
 				.withValues(this.pack.profiles().stream().map(Optional::of).toList())
 				.withTooltip(p -> p.isEmpty() ? Tooltip.create(Component.translatable("refract.options.profile.custom.tooltip"))
-					: p.get().description() != null ? Tooltip.create(Component.literal(p.get().description())) : null)
+					: description("profile." + p.get().id(), p.get().description()))
 				.create(Component.translatable("refract.options.profile"), (button, p) -> setAll(this.pack.applyProfile(p.orElseThrow(), this.values)));
 			this.list.addBig(this.profileButton);
 		}
@@ -65,7 +111,7 @@ public final class PackOptionsScreen extends OptionsSubScreen {
 			if (needsTextField(option)) {
 				// a text field has no caption of its own: give it a row with a label
 				flush(widgets);
-				StringWidget label = new StringWidget(WIDGET_WIDTH, 20, Component.literal(option.displayName()), this.font);
+				StringWidget label = new StringWidget(WIDGET_WIDTH, 20, label(option), this.font);
 				AbstractWidget field = textField(i, option);
 				describe(label, option);
 				describe(field, option);
@@ -113,14 +159,12 @@ public final class PackOptionsScreen extends OptionsSubScreen {
 			&& (option.min() == null || option.max() == null);
 	}
 
-	private static void describe(AbstractWidget widget, Option option) {
-		if (option.description() != null) {
-			widget.setTooltip(Tooltip.create(Component.literal(option.description())));
-		}
+	private void describe(AbstractWidget widget, Option option) {
+		widget.setTooltip(description("option." + option.id(), option.description()));
 	}
 
 	private AbstractWidget widget(int index, Option option) {
-		Component name = Component.literal(option.displayName());
+		Component name = label(option);
 		return switch (option.type()) {
 			case BOOL -> {
 				CycleButton<Boolean> button = CycleButton.onOffBuilder((Boolean) this.values.get(index)).create(name, (b, value) -> set(index, value));
@@ -128,7 +172,10 @@ public final class PackOptionsScreen extends OptionsSubScreen {
 				yield button;
 			}
 			case ENUM -> {
-				CycleButton<Integer> button = CycleButton.<Integer>builder(v -> Component.literal(option.values().get(v)), (Integer) this.values.get(index))
+				CycleButton<Integer> button = CycleButton.<Integer>builder(v -> {
+					String value = option.values().get(v);
+					return Component.literal(this.labels.getOrDefault("value." + option.id() + "." + value, value));
+				}, (Integer) this.values.get(index))
 					.withValues(IntStream.range(0, option.values().size()).boxed().toList())
 					.create(name, (b, value) -> set(index, value));
 				this.refreshers.add(() -> button.setValue((Integer) this.values.get(index)));
@@ -143,7 +190,7 @@ public final class PackOptionsScreen extends OptionsSubScreen {
 	}
 
 	private EditBox textField(int index, Option option) {
-		EditBox box = new EditBox(this.font, WIDGET_WIDTH, 20, Component.literal(option.displayName()));
+		EditBox box = new EditBox(this.font, WIDGET_WIDTH, 20, label(option));
 		box.setValue(format(option, this.values.get(index)));
 		box.setResponder(text -> {
 			try {
@@ -218,7 +265,7 @@ public final class PackOptionsScreen extends OptionsSubScreen {
 		@Override
 		protected void updateMessage() {
 			Object shown = PackOptionsScreen.this.values.get(this.index);
-			this.setMessage(CommonComponents.optionNameValue(Component.literal(this.option.displayName()), Component.literal(format(this.option, shown))));
+			this.setMessage(CommonComponents.optionNameValue(label(this.option), Component.literal(format(this.option, shown))));
 		}
 
 		@Override

@@ -28,6 +28,9 @@ The active pack is chosen in the game: **Options → Video Settings → Shader P
 
 Press **F6** (rebindable, category *Refract*) to reload the config and the active pack from disk.
 
+The search field matches part of a pack's display name or ID, ignoring case. Put an optional square `icon.png` next to
+`pack.json` (up to 256 × 256 pixels and 1 MiB). The list shows it at 16 × 16 GUI units. An invalid icon is ignored.
+
 Press **F7** (rebindable) to show the timings overlay: FPS, frame time on the CPU, and GPU times from timestamp queries, averaged over half a second: the whole frame, the game's part (world and hand, and its opaque terrain inside that), the pack's world and hand slots, the pack in total and each of its passes, and what the game draws after the pack: its post effects and the GUI. Pass times are measured from the end of the previous pass, so passes the GPU runs side by side share their time.
 
 ## 2. `pack.json`
@@ -810,6 +813,25 @@ Presets of option values ("Low", "High"...) that the player switches with one bu
 - Options that no profile names (exposure, a debug view...) are the player's own: profiles never change them.
 - The order in the file is the order of the button. Two profiles with the same values are an error, as is a list of profiles that names no option.
 - Only option values are saved, not the profile. The button shows the profile whose values match the current ones, and "Custom" when none does. If an update of the pack changes a profile, players who had chosen it see "Custom". Give one profile the default values, or new players start with "Custom".
+
+### 5.2 Translations
+
+Place UTF-8 JSON files under `lang/` at the pack root. For example, `lang/ru_ru.json` can contain
+
+```json
+{
+  "option.bloom": "Свечение",
+  "option.bloom.description": "Ореол вокруг ярких источников света.",
+  "option.tonemap": "Тональная кривая",
+  "value.tonemap.aces": "Кинематографическая",
+  "profile.high": "Высокое качество",
+  "profile.high.description": "Мягкие тени и отражения."
+}
+```
+
+Each key is local to this pack. The options screen checks the selected Minecraft language, then `lang/en_us.json`,
+then the literal name or description in `pack.json`. Missing names and enum values fall back to their IDs. Use the
+original IDs in conditions and shaders. Blank strings, non-string values and files with invalid JSON are ignored.
 
 ## 6. Shaders
 
