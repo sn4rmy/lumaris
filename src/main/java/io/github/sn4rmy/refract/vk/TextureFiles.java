@@ -1,6 +1,7 @@
 package io.github.sn4rmy.refract.vk;
 
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
+import io.github.sn4rmy.refract.pack.PackDefinition.FileKind;
 import io.github.sn4rmy.refract.pack.PackDefinition.FileTexture;
 import io.github.sn4rmy.refract.pack.PackDefinition.Resource;
 import io.github.sn4rmy.refract.pack.PackError;
@@ -38,7 +39,7 @@ final class TextureFiles {
 	static Texels read(PackSource source, Resource r) throws PackError {
 		FileTexture file = r.file();
 		byte[] bytes = source.readBinary(file.path(), MAX_FILE_BYTES);
-		return file.png() ? decodePng(file.path(), bytes, r.format()) : raw(r, bytes);
+		return file.kind() == FileKind.PNG ? decodePng(file.path(), bytes, r.format()) : raw(r, bytes);
 	}
 
 	private static Texels decodePng(String path, byte[] bytes, TextureFormat format) throws PackError {

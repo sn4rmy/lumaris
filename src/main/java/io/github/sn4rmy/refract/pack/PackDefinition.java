@@ -300,11 +300,10 @@ public record PackDefinition(
 		}
 	}
 
-	/**
-	 * A texture file: a PNG (its size and channels as stored), or raw texels ({@code png} false) laid out row by row, slice by slice, in
-	 * {@code layout} (an RGB layout without alpha: {@code rgb8}, {@code rgb16f} or {@code rgb32f}) or, if it is null, in the resource's format.
-	 */
-	public record FileTexture(String path, boolean png, @Nullable String layout) {}
+	public enum FileKind { PNG, RAW, ATLAS }
+
+	/** A read-only pack file or block atlas layer. Only raw files can specify an RGB layout without alpha. */
+	public record FileTexture(String path, FileKind kind, @Nullable String layout) {}
 
 	/** How a sampler treats coordinates outside [0, 1]. */
 	public enum Wrap {

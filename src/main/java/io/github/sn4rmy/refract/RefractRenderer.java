@@ -172,7 +172,14 @@ public final class RefractRenderer {
 	/** Called every tick: the pack has other passes or shaders for the dimension the player has just entered, so it is loaded for it. */
 	public static void updateDimension() {
 		PackRuntime active = runtime;
-		if (active == null || Minecraft.getInstance().level == null || active.pack().dimensions().isEmpty()) {
+		if (active == null || Minecraft.getInstance().level == null) {
+			return;
+		}
+		if (active.atlasChanged()) {
+			load(false);
+			return;
+		}
+		if (active.pack().dimensions().isEmpty()) {
 			return;
 		}
 		String group = PackDefinition.dimensionGroup(active.pack().dimensions(), dimensionId());

@@ -691,9 +691,9 @@ public final class PackParser {
 				buffers.add(new PackDefinition.Buffer(name, size, clear, o.line()));
 				continue;
 			}
-			allowFields(o, "name", "format", "scale", "size", "clear", "history", "mipmaps", "file", "file_layout");
+			allowFields(o, "name", "format", "scale", "size", "clear", "history", "mipmaps", "file", "file_layout", "atlas");
 			PackDefinition.FileTexture file = parseFile(o, name, source);
-			Json.Value formatValue = file != null && file.png() ? o.fields().get("format") : required(o, "format");
+			Json.Value formatValue = file != null && file.kind() != PackDefinition.FileKind.RAW ? o.fields().get("format") : required(o, "format");
 			TextureFormat format = TextureFormat.RGBA8;
 			if (formatValue != null) {
 				String formatName = string(formatValue, "format");
@@ -746,7 +746,7 @@ public final class PackParser {
 					throw err(sizeValue, "resource '" + name + "': 'size' is [width, height], [width, height, depth] or \"shadow\" (the shadow map's resolution and cascades)");
 				}
 			}
-			if (file != null && !file.png() && (size == null || size.stream().anyMatch(v -> v.option() != null))) {
+			if (file != null && file.kind() == PackDefinition.FileKind.RAW && (size == null || size.stream().anyMatch(v -> v.option() != null))) {
 				throw err(o, "resource '" + name + "': a raw texture file needs its size as numbers: \"size\": [width, height] or [width, height, depth]");
 			}
 			resources.add(new Resource(name, format, scale, size, shadowSize, clear, history, mipmaps, file, o.line()));
@@ -756,6 +756,15 @@ public final class PackParser {
 
 	/** {@code "file"}: a PNG or raw texels; such a resource is read-only and has no scale, history or clear. */
 	private static PackDefinition.@Nullable FileTexture parseFile(Json.Obj o, String name, PackSource source) throws PackError {
+		if (o.fields().containsKey("atlas")) {
+			allowFields(o, "name", "atlas", "mipmaps");
+			Json.Value value = o.fields().get("atlas");
+			String layer = string(value, "atlas");
+			if (!layer.equals("normal") && !layer.equals("specular")) {
+				throw err(value, "'atlas' must be 'normal' or 'specular'");
+			}
+			return new PackDefinition.FileTexture(layer, PackDefinition.FileKind.ATLAS, null);
+		}
 		Json.Value fileValue = o.fields().get("file");
 		if (fileValue == null) {
 			if (o.fields().containsKey("file_layout")) {
@@ -792,12 +801,12 @@ public final class PackParser {
 		if (png && o.fields().containsKey("size")) {
 			throw err(o.fields().get("size"), "resource '" + name + "': a PNG has its own size");
 		}
-		return new PackDefinition.FileTexture(path, png, layout);
+		return new PackDefinition.FileTexture(path, png ? PackDefinition.FileKind.PNG : PackDefinition.FileKind.RAW, layout);
 	}
 
 	private static void checkFileFormat(Json.Obj o, String name, PackDefinition.FileTexture file, TextureFormat format) throws PackError {
 		Json.Value at = o.fields().getOrDefault("format", o);
-		if (file.png() && format != TextureFormat.RGBA8 && format != TextureFormat.RG8 && format != TextureFormat.R8) {
+		if (file.kind() == PackDefinition.FileKind.PNG && format != TextureFormat.RGBA8 && format != TextureFormat.RG8 && format != TextureFormat.R8) {
 			throw err(at, "resource '" + name + "': a PNG is loaded as rgba8, rg8 or r8 (its first channels), not " + format.id());
 		}
 		if (file.layout() != null) {

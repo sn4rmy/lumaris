@@ -203,6 +203,19 @@ A resource with `file` holds the contents of a file of the pack: noise, a lookup
 - `"mipmaps": true` builds the mip chain once after loading.
 - Inputs read it like any resource; `"wrap": "repeat"` tiles noise. Files may be up to 256 MB. The GPU must support the format for sampling: no substitute is used (§3), because the file's texels are in that format. The formats every GPU samples are listed in §3.
 
+**Material maps from resource packs.** Use the UV coordinates of the block atlas for these read-only RGBA8 textures.
+
+```json
+[
+  { "name": "surface_n", "atlas": "normal", "mipmaps": true },
+  { "name": "surface_s", "atlas": "specular", "mipmaps": true }
+]
+```
+
+The loader looks for `textures/block/<name>_n.png` and `_s.png` in each namespace and matches the corresponding block sprite. A map must match its base sprite in pixels. A vertical strip contributes its first frame. Each file and decoded sprite sheet is limited to 16 MiB. The atlas limit is 256 MiB per layer before mip generation. Refract copies the channels as stored and extends edge pixels into sprite padding. The shader decodes the material convention.
+
+Missing maps use RGBA bytes (128, 128, 255, 255) for normals and zeros for specular. An entirely missing layer is a single texel, so sample with normalized UVs. Replacing the game's block atlas reloads packs using these layers. Entity and item textures have their own coordinates and are outside these layers.
+
 ### 3.4 Storage buffers
 
 A resource with `buffer` is a block of memory that passes read and write freely through `storage` (§4): counters, lists, histograms, data a compute pass prepares for later passes.

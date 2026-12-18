@@ -6,6 +6,7 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 ## [Unreleased]
 
 ### Added
+- Optional normal and specular textures aligned to the block atlas, loaded from active resource packs.
 - Dynamic shader settings in `frame.options` can change without reloading the pack or losing history.
 - Search shader packs by name or ID, show optional pack icons and load pack translations for settings and profiles.
 - Client material registrations and draw categories for compatible mod entity pipelines.

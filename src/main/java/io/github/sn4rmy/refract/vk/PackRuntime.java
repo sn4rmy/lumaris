@@ -40,6 +40,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
@@ -84,6 +85,8 @@ public final class PackRuntime {
 	private long emptySetLayout;
 	/** Resources loaded from the pack's files, uploaded once when the pack loads. */
 	private final Map<String, GpuImage> fileImages = new HashMap<>();
+	private @Nullable TextureAtlasSprite atlasMarker;
+	private boolean usesAtlas;
 	/** Samplers of pack inputs by filter and wrap ({@link #samplerKey}); they reach every mip level. */
 	private final Map<Integer, Long> inputSamplers = new HashMap<>();
 	private final boolean jitter;
@@ -768,6 +771,10 @@ public final class PackRuntime {
 		return format != null ? format : this.pack.resource(name).format();
 	}
 
+	public boolean atlasChanged() {
+		return this.usesAtlas && this.atlasMarker != MaterialAtlas.marker();
+	}
+
 	private void loadFiles(ShaderCompiler compiler) throws PackError {
 		for (Resource r : this.pack.resources()) {
 			if (r.file() == null || !this.usedResources.contains(r.name())) {
@@ -776,7 +783,14 @@ public final class PackRuntime {
 			if (compiler.source() == null) {
 				throw new PackError(PackParser.PACK_JSON, r.line(), "resource '" + r.name() + "': no pack files to load it from");
 			}
-			TextureFiles.Texels texels = TextureFiles.read(compiler.source(), r);
+			TextureFiles.Texels texels;
+			if (r.file().kind() == PackDefinition.FileKind.ATLAS) {
+				this.usesAtlas = true;
+				this.atlasMarker = MaterialAtlas.marker();
+				texels = MaterialAtlas.read(r.file().path());
+			} else {
+				texels = TextureFiles.read(compiler.source(), r);
+			}
 			try {
 				int w = texels.width();
 				int h = texels.height();
