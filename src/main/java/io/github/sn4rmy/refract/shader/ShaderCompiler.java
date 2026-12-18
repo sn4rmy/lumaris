@@ -142,6 +142,9 @@ public final class ShaderCompiler {
 		#ifdef REFRACT_ENTITY_MOTION
 		    vec4  entityMotion[512];
 		#endif
+		#ifdef REFRACT_DYNAMIC_OPTIONS
+		    RefractOptions options;
+		#endif
 		} frame;
 
 		const int FLUID_NONE = 0;
@@ -1001,13 +1004,23 @@ public final class ShaderCompiler {
 	}
 
 	/**
-	 * Every option as a specialization constant, and options with {@code "preprocessor": true} also as macros with their configured value:
+	 * Dynamic options are scalar members at the end of the frame block. Other options are specialization constants,
+	 * and options with {@code "preprocessor": true} also appear as macros with their configured value:
 	 * a true bool as 1 (a false one is not defined), an enum as its index with a macro per value.
 	 */
 	static String buildOptionPreamble(List<Option> options, List<Object> values) {
 		StringBuilder sb = new StringBuilder();
+		StringBuilder fields = new StringBuilder();
 		for (int i = 0; i < options.size(); i++) {
 			Option option = options.get(i);
+			if (option.dynamic()) {
+				String type = switch (option.type()) {
+					case BOOL -> "bool";
+					case INT, ENUM -> "int";
+					case FLOAT -> "float";
+				};
+				fields.append("    ").append(type).append(' ').append(option.id()).append(";\n");
+			}
 			if (option.preprocessor()) {
 				String macro = option.id().toUpperCase(Locale.ROOT);
 				Object value = values.get(i);
@@ -1027,19 +1040,21 @@ public final class ShaderCompiler {
 					}
 				}
 			}
-			String head = "layout(constant_id = " + i + ") const ";
-			switch (option.type()) {
-				case BOOL -> sb.append(head).append("bool ").append(option.id()).append(" = ").append(option.defaultValue()).append(";\n");
-				case INT -> sb.append(head).append("int ").append(option.id()).append(" = ").append(option.defaultValue()).append(";\n");
-				case FLOAT -> sb.append(head).append("float ").append(option.id()).append(" = ")
-					.append(String.format(Locale.ROOT, "%.9g", (Float) option.defaultValue())).append(";\n");
-				case ENUM -> {
-					sb.append(head).append("int ").append(option.id()).append(" = ").append(option.defaultValue()).append(";\n");
-					for (int v = 0; v < option.values().size(); v++) {
-						sb.append("const int ").append(option.id()).append('_').append(option.values().get(v)).append(" = ").append(v).append(";\n");
-					}
+			if (!option.dynamic()) {
+				String head = "layout(constant_id = " + i + ") const ";
+				switch (option.type()) {
+					case BOOL -> sb.append(head).append("bool ").append(option.id()).append(" = ").append(option.defaultValue()).append(";\n");
+					case INT, ENUM -> sb.append(head).append("int ").append(option.id()).append(" = ").append(option.defaultValue()).append(";\n");
+					case FLOAT -> sb.append(head).append("float ").append(option.id()).append(" = ")
+						.append(String.format(Locale.ROOT, "%.9g", (Float) option.defaultValue())).append(";\n");
 				}
 			}
+			for (int v = 0; v < option.values().size(); v++) {
+				sb.append("const int ").append(option.id()).append('_').append(option.values().get(v)).append(" = ").append(v).append(";\n");
+			}
+		}
+		if (!fields.isEmpty()) {
+			sb.append("#define REFRACT_DYNAMIC_OPTIONS 1\nstruct RefractOptions {\n").append(fields).append("};\n");
 		}
 		return sb.toString();
 	}

@@ -156,6 +156,9 @@ final class Conditions {
 				throw error("there is no option '" + name + "'");
 			}
 			Option option = Conditions.this.options.get(index);
+			if (option.dynamic()) {
+				throw error("'enabled' cannot depend on dynamic option '" + name + "'");
+			}
 			Object value = Conditions.this.values.get(index);
 			if (option.type() == OptionType.BOOL) {
 				return (Boolean) value;

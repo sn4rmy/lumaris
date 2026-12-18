@@ -479,6 +479,7 @@ public final class PackParser {
 		String id = string(value, "jitter");
 		for (Option option : options) {
 			if (option.id().equals(id)) {
+				requireStatic(option, value, "jitter");
 				if (option.type() != OptionType.BOOL) {
 					throw err(value, "'jitter' names option '" + id + "', which is not a bool option");
 				}
@@ -486,6 +487,12 @@ public final class PackParser {
 			}
 		}
 		throw err(value, "'jitter' must be true, false or the id of a bool option; there is no option '" + id + "'");
+	}
+
+	private static void requireStatic(Option option, Json.Value value, String field) throws PackError {
+		if (option.dynamic()) {
+			throw err(value, "'" + field + "' cannot depend on dynamic option '" + option.id() + "'");
+		}
 	}
 
 	private static List<Option> parseOptions(Json.@Nullable Value value, Map<String, String> constants) throws PackError {
@@ -496,8 +503,12 @@ public final class PackParser {
 		Set<String> ids = new HashSet<>();
 		for (Json.Value item : limitedArray(value, "options").items()) {
 			Json.Obj o = object(item, "option");
-			allowFields(o, "id", "type", "default", "min", "max", "values", "name", "description", "preprocessor");
+			allowFields(o, "id", "type", "default", "min", "max", "values", "name", "description", "preprocessor", "dynamic");
 			boolean preprocessor = o.fields().containsKey("preprocessor") && bool(o.fields().get("preprocessor"), "preprocessor");
+			boolean dynamic = o.fields().containsKey("dynamic") && bool(o.fields().get("dynamic"), "dynamic");
+			if (dynamic && preprocessor) {
+				throw err(o, "a dynamic option cannot also be a preprocessor macro");
+			}
 			String displayName = o.fields().containsKey("name") ? string(o.fields().get("name"), "name") : null;
 			String description = o.fields().containsKey("description") ? string(o.fields().get("description"), "description") : null;
 			Json.Value idValue = required(o, "id");
@@ -522,17 +533,17 @@ public final class PackParser {
 					if (!(def instanceof Json.Bool b)) {
 						throw err(def, "option '" + id + "': default must be true or false");
 					}
-					options.add(new Option(id, OptionType.BOOL, b.value(), null, null, List.of(), displayName, description, preprocessor));
+					options.add(new Option(id, OptionType.BOOL, b.value(), null, null, List.of(), displayName, description, preprocessor, dynamic));
 				}
 				case "int" -> {
 					noValues(o, id);
 					int d = integer(def, "default");
-					options.add(new Option(id, OptionType.INT, d, min, max, List.of(), displayName, description, preprocessor));
+					options.add(new Option(id, OptionType.INT, d, min, max, List.of(), displayName, description, preprocessor, dynamic));
 				}
 				case "float" -> {
 					noValues(o, id);
 					double d = number(def, "default");
-					options.add(new Option(id, OptionType.FLOAT, (float) d, min, max, List.of(), displayName, description, preprocessor));
+					options.add(new Option(id, OptionType.FLOAT, (float) d, min, max, List.of(), displayName, description, preprocessor, dynamic));
 				}
 				case "enum" -> {
 					noRange(o, id, min, max);
@@ -558,7 +569,7 @@ public final class PackParser {
 					if (index < 0) {
 						throw err(def, "option '" + id + "': default '" + d + "' is not one of " + values);
 					}
-					options.add(new Option(id, OptionType.ENUM, index, null, null, List.copyOf(values), displayName, description, preprocessor));
+					options.add(new Option(id, OptionType.ENUM, index, null, null, List.copyOf(values), displayName, description, preprocessor, dynamic));
 				}
 				default -> throw err(typeValue, "unknown option type '" + typeName + "' (expected bool, int, float or enum)");
 			}
@@ -1233,6 +1244,7 @@ public final class PackParser {
 		if (value instanceof Json.Str s) {
 			for (Option option : options) {
 				if (option.id().equals(s.value())) {
+					requireStatic(option, value, field);
 					boolean fits = option.type() == OptionType.INT || (!integral && option.type() == OptionType.FLOAT);
 					if (!fits) {
 						throw err(value, "'" + field + "' names option '" + s.value() + "', which is not " + (integral ? "an int" : "an int or float") + " option");
@@ -1261,6 +1273,7 @@ public final class PackParser {
 		}
 		for (Option option : options) {
 			if (option.id().equals(word)) {
+				requireStatic(option, value, field);
 				if (option.type() != OptionType.ENUM || !allowed.containsAll(option.values())) {
 					throw err(value, "'" + field + "' names option '" + word + "', which is not an enum option with values among " + String.join(", ", allowed));
 				}

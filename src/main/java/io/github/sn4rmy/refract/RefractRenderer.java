@@ -202,6 +202,16 @@ public final class RefractRenderer {
 		reload();
 	}
 
+	public static void applyOptions(PackDefinition pack, List<Object> values) {
+		PackRuntime active = runtime;
+		if (active != null && active.pack().id().equals(pack.id()) && active.pack().options().equals(pack.options())
+			&& active.applyDynamicOptions(values)) {
+			RefractClient.LOGGER.info("Updated dynamic options for '{}' in place", pack.id());
+			return;
+		}
+		reload();
+	}
+
 	public static void reload() {
 		if (!Boolean.TRUE.equals(vulkan)) {
 			Notify.warn("Refract is inactive", "Shader packs need the Vulkan renderer.");

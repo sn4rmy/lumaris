@@ -755,9 +755,9 @@ Geometry shaders are slow on most GPUs, also when they do nothing. For writing v
 - `name` (optional): the label on the options screen; without it the `id` is shown. `description` (optional): its tooltip.
 - Values come from `config/refract.json` (`options.<pack id>.<option id>`), falling back to `default`.
 
-The options screen shows options in the listed order: `bool` and `enum` as buttons that cycle through the values, `int` and `float` with both `min` and `max` as sliders, `int` and `float` without a full range as text fields. A `float` slider moves in decimal steps of about 1/100 of the range (0.01 for 0–1, 1 for 0–256). Changes are saved and the pack reloaded when the screen is closed with **Done**.
+The options screen shows options in the listed order. Booleans and enums cycle through values. Numbers get a slider when both `min` and `max` are present, otherwise a text field. A `float` slider moves in decimal steps of about 1/100 of the range (0.01 for 0–1, 1 for 0–256). Closing the screen saves and applies the batch.
 
-Options reach shaders as **specialization constants**. Refract declares them for you right after the `#version` line of every shader:
+By default options reach shaders as **specialization constants**. Refract declares them right after the `#version` line of every shader.
 
 ```glsl
 layout(constant_id = 0) const bool  bloom = true;
@@ -769,7 +769,17 @@ const int tonemap_reinhard = 1;
 const int tonemap_none = 2;
 ```
 
-`constant_id` is the option's index in the `options` array. An enum is an `int` holding the index of the selected value, plus one `const int <id>_<value>` per value. Do not declare these yourself. Changing an option rebuilds the pipelines (reload).
+`constant_id` is the option's index in the `options` array. An enum is an `int` holding the index of the selected value, plus one `const int <id>_<value>` per value. Do not declare these yourself. Changing a specialization constant reloads the pack.
+
+**Dynamic options.** Use `"dynamic": true` for values such as exposure, tint strength and vignette amount.
+
+```json
+{ "id": "exposure_ev", "type": "float", "default": 0.0, "min": -2.0, "max": 2.0, "dynamic": true }
+```
+
+Include `<refract.glsl>` and read `frame.options.exposure_ev` (for instance, `color *= exp2(frame.options.exposure_ev);`). All four types work. Enum labels keep their global integer constants. The value lives only in the frame block, with no specialization constant at that index. Dynamic options cannot control `enabled`, `jitter`, sizes, shadow settings or other manifest expressions, or have `preprocessor` set to true.
+
+If every changed value is dynamic, the active pack sees the new values on the next frame. Pipelines, resources and history survive. Use **F6** to reload edited files.
 
 **Options as macros.** With `"preprocessor": true` an option is also a macro with its configured value, named after the `id` in capitals, for what constants cannot do: choosing between declarations, `#include`s, array sizes, inputs. The constant stays as well.
 

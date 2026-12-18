@@ -34,7 +34,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The options of one pack, built from its pack.json: bool and enum options as cycle buttons, int and float options with a range as
- * sliders, without a range as text fields. A pack with profiles gets a button for them on top. Changes are saved to config/refract.json and the pack is reloaded when the screen closes.
+ * sliders, without a range as text fields. Changes are saved and applied as a batch when the screen closes.
  */
 public final class PackOptionsScreen extends OptionsSubScreen {
 	private static final int WIDGET_WIDTH = 150;
@@ -292,7 +292,7 @@ public final class PackOptionsScreen extends OptionsSubScreen {
 			}
 			config.save();
 			if (this.pack.id().equals(config.pack())) {
-				RefractRenderer.reload();
+				RefractRenderer.applyOptions(this.pack, this.values);
 			}
 		}
 		this.minecraft.gui.setScreen(this.lastScreen);

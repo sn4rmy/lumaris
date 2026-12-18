@@ -143,6 +143,7 @@ public final class PackRuntime {
 	private final long descriptorPool;
 	private final List<PassObjects> passes = new ArrayList<>();
 	private final ByteBuffer frameBytes;
+	private final int dynamicOffset;
 
 	// size-dependent state. A resource with history has two images that swap roles every frame (ping-pong).
 	private final Map<String, GpuImage[]> images = new LinkedHashMap<>();
@@ -218,23 +219,16 @@ public final class PackRuntime {
 		this.vk = device.vkDevice();
 		this.pack = pack;
 		this.specData = MemoryUtil.memCalloc(Math.max(4, optionValues.size() * 4));
-		this.frameBytes = MemoryUtil.memCalloc(FrameData.SIZE + (pack.reads(PackDefinition.MOTION) && pack.drawsEntities() ? EntityMotion.BYTES : 0));
+		this.dynamicOffset = FrameData.SIZE + (pack.reads(PackDefinition.MOTION) && pack.drawsEntities() ? EntityMotion.BYTES : 0);
+		int dynamicCount = (int) pack.options().stream().filter(PackDefinition.Option::dynamic).count();
+		this.frameBytes = MemoryUtil.memCalloc(this.dynamicOffset + (dynamicCount + 3) / 4 * 16);
 		this.staticDestroyers.add(() -> {
 			MemoryUtil.memFree(this.specData);
 			MemoryUtil.memFree(this.frameBytes);
 		});
 		boolean ok = false;
 		try {
-			for (int i = 0; i < optionValues.size(); i++) {
-				Object v = optionValues.get(i);
-				if (v instanceof Boolean b) {
-					this.specData.putInt(i * 4, b ? 1 : 0);
-				} else if (v instanceof Integer n) {
-					this.specData.putInt(i * 4, n);
-				} else if (v instanceof Float f) {
-					this.specData.putFloat(i * 4, f);
-				}
-			}
+			writeOptions(optionValues);
 			for (Pass pass : pack.schedule()) {
 				if (pass.type() == PassType.COMPUTE) {
 					this.storageResources.addAll(pass.outputs());
@@ -605,6 +599,37 @@ public final class PackRuntime {
 	}
 
 	// ---------------------------------------------------------------- creation
+
+	private static int optionBits(Object value) {
+		if (value instanceof Boolean b) {
+			return b ? 1 : 0;
+		}
+		return value instanceof Float f ? Float.floatToRawIntBits(f) : (Integer) value;
+	}
+
+	private void writeOptions(List<Object> values) {
+		int offset = this.dynamicOffset;
+		for (int i = 0; i < values.size(); i++) {
+			int bits = optionBits(values.get(i));
+			if (this.pack.options().get(i).dynamic()) {
+				this.frameBytes.putInt(offset, bits);
+				offset += 4;
+			} else {
+				this.specData.putInt(i * 4, bits);
+			}
+		}
+	}
+
+	/** Check the whole batch against the live pipelines before updating any frame data. */
+	public boolean applyDynamicOptions(List<Object> values) {
+		for (int i = 0; i < values.size(); i++) {
+			if (!this.pack.options().get(i).dynamic() && this.specData.getInt(i * 4) != optionBits(values.get(i))) {
+				return false;
+			}
+		}
+		writeOptions(values);
+		return true;
+	}
 
 	private void resolveShadowSettings(Pass pass, List<Object> optionValues) {
 		PackDefinition.ShadowSettings settings = pass.shadow();
