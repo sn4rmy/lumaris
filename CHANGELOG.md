@@ -6,6 +6,11 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 ## [Unreleased]
 
 ### Added
+- Shaders declare samplers, images, buffers, outputs and what one stage hands to the next by name, as in OptiFine: `uniform sampler2D lit;`, `out vec4 color;`. Sets, bindings, locations and image formats are filled in; numbers still work.
+- Short forms in `pack.json`: named entries instead of lists of objects, options like `"bloom_strength": [0.6, 0.0, 2.0]`, groups like `"foliage": "#leaves vine"`, shaders found by the name of the pass, comments, and options and groups in files of their own.
+- Built-in vertex shaders for terrain, models, sky, particles, weather and clouds, and built-in shaders for shadow passes: most passes need one fragment shader.
+- Pages in the options screen (`pages`), like `screen` in OptiFine.
+- A second guide that builds a pack with sunlight, shadows and water, and the pack itself in `starter/`.
 - `cascade_intervals` on a shadow pass: far cascades are drawn every few frames and kept in between. Shadows take about half the time with `[1, 1, 2, 4]`.
 - A first-pack tutorial, a manual OptiFine porting guide and a task index in the format reference.
 - Optional normal and specular textures aligned to the block atlas, loaded from active resource packs.

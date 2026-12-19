@@ -37,6 +37,7 @@ Requires JDK 25.
 ## Documentation
 
 - [Write your first shader pack](docs/GUIDE.md)
+- [Draw the world: light, shadows and water](docs/GUIDE_WORLD.md), with the result in [`starter/`](starter)
 - [Pack format reference](docs/FORMAT.md)
 - [Port an OptiFine shader pack by hand](docs/PORTING.md)
 - [Register block and entity materials from another mod](docs/MOD_API.md)

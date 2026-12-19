@@ -23,7 +23,7 @@ In Photon the meaning of a numbered attachment changes during a frame. A sky loo
 | `normals`, `specular` for terrain | `"atlas": "normal"` and `"atlas": "specular"` | Sample with the base atlas UVs. They are filtered linearly too, so snap the coordinates the same way for sharp texels. Decode the channels in the shader. Static first frames only. |
 | Custom images and SSBOs | Compute `outputs` or explicit `storage` with access modes | Declare which passes write. The graph uses that information to place barriers. |
 
-Start by running a fullscreen filter over `scene_color`. The [first-pack guide](GUIDE.md) provides all three files for this step. Keep the GUI outside the grade. Lumaris draws it after the pack.
+Start by running a fullscreen filter over `scene_color`. The [first-pack guide](GUIDE.md) provides all three files for this step, and [`starter/`](../starter) a small pack that already draws the world. Keep the GUI outside the grade. Lumaris draws it after the pack.
 
 ## 2. Assign programs to passes
 
@@ -44,15 +44,19 @@ In the Photon port, a depth resolve after opaque geometry supplies ambient occlu
 
 ## 3. Rewrite one shader interface at a time
 
-Replace fixed-function attributes and matrices with the built-in vertex helpers and `frame`. Keep stage interface locations explicit. Remove duplicated sampler declarations from shared headers. A sampler's name is local to a shader and its binding is local to the pass.
+Replace fixed-function attributes and matrices with the built-in vertex helpers and `frame`. Declarations can stay: samplers, images, `in` and `out` go [by name](FORMAT.md#names), without numbers. A header with the samplers of the whole pack can stay too, because a name the pass does not have only matters where the shader uses it. Where the old name of a buffer meant different things in different programs, keep it in the shader and say in each pass what it is:
 
-| GLSL declaration | Source of the binding |
+```json
+"light": { "inputs": { "colortex1": "albedo", "depthtex1": "scene_depth" }, "outputs": ["lit"] }
+```
+
+| GLSL declaration | What it gets |
 |---|---|
-| `#include <lumaris.glsl>` | Set 0, frame data. Use the matching geometry header for draw-specific data. |
-| `layout(set=1,binding=0) uniform sampler2D lit;` | First item in `inputs`. |
-| `layout(location=0) out vec4 colour;` | First fragment output. |
-| `layout(set=2,binding=0,rgba16f) writeonly uniform image2D result;` | First compute output with matching format. |
-| `layout(std430,set=3,binding=0) readonly buffer Data { uint words[]; };` | First `storage` entry for a buffer. The voxel header owns this binding in a pass reading world voxels. |
+| `#include <lumaris.glsl>` | Frame data. Use the matching geometry header for draw-specific data. |
+| `uniform sampler2D colortex1;` | The input called `colortex1` in this pass. |
+| `layout(location = 0) out vec4 colour;` | The first output. Without the number, the output of that name. |
+| `uniform writeonly image2D result;` | The compute output or storage image of that name, with its format. |
+| `layout(std430) readonly buffer Data { uint words[]; } data;` | The storage buffer called `data`. |
 
 A compute shader declares its workgroup size. The manifest's `invocations` describes the number of **individual invocations**. Check the global ID against the extent in the shader because the last workgroup can extend past the image. In the port, atmospheric lookup tables have fixed extents and the bloom pyramid uses scaled images. Keep viewport, texture and dispatch sizes separate.
 
@@ -74,10 +78,12 @@ For an unjittered history buffer, sample at `uv + velocity` where `velocity` is 
 
 | Source | Native representation |
 |---|---|
-| `block.properties` and `entity.properties` | `block_groups` and `entity_groups`. Compare generated names such as `block_foliage`. Keep a lookup table if several old material numbers map to one group. |
+| `block.properties` and `entity.properties` | `block_groups` and `entity_groups`, also as `"water": "water flowing_water"` in a file of their own. Compare generated names such as `block_foliage`. Keep a lookup table if several old material numbers map to one group. |
 | A slider used in ordinary arithmetic | `dynamic: true` and `frame.options.<id>`. |
 | A constant loop bound | An integer option, read as a specialization constant. |
-| Conditional declarations and includes | `preprocessor: true` and the uppercase option macro. A false boolean is undefined. |
+| Conditional declarations and includes | `preprocessor: true` and the uppercase option macro, or `option_macros: true` for all options. A false boolean is undefined. |
+| `#define NAME 1.0 // [0.5 1.0 2.0]` | `"name": [1.0, 0.5, 2.0]` in `options`: default, smallest, largest. |
+| `screen`, `screen.NAME` | `main` and the other [pages](FORMAT.md#53-pages), with `[name]` for a link as before. |
 | Program conditions | `enabled` and, for optional filters, `bypass`. The bypass target must be an input of that pass. |
 | Profiles and language files | `profiles` and `lang/<locale>.json`. Translate `option.<id>` and `value.<id>.<value>`. |
 | `world-1`, `world1` and dimension properties | Named `dimensions` groups with shader macros and pass conditions. |

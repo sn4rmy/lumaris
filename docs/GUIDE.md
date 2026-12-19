@@ -27,34 +27,23 @@ Save as **`pack.json`**.
 {
   "format_version": 0,
   "name": "Daylight",
-  "options": [
-    {
-      "id": "grade_amount", "name": "Warm highlights",
-      "type": "float", "min": 0.0, "max": 1.0,
-      "default": 0.75, "dynamic": true
-    }
-  ],
-  "resources": [
-    { "name": "linear_scene", "format": "rgba16f" },
-    { "name": "display", "format": "rgba8" }
-  ],
-  "passes": [
-    {
-      "name": "decode", "type": "fullscreen",
-      "fragment": "shaders/decode.frag",
-      "inputs": ["scene_color"], "outputs": ["linear_scene"]
-    },
-    {
-      "name": "grade", "type": "fullscreen",
-      "fragment": "shaders/grade.frag",
-      "inputs": ["linear_scene"], "outputs": ["display"]
-    }
-  ],
+  "options": {
+    // a slider from 0 to 1; "dynamic" options change the picture while you drag
+    "grade_amount": { "name": "Warm highlights", "default": 0.75, "min": 0.0, "max": 1.0, "dynamic": true }
+  },
+  "resources": {
+    "linear_scene": "rgba16f",
+    "display": "rgba8"
+  },
+  "passes": {
+    "decode": { "inputs": ["scene_color"], "outputs": ["linear_scene"] },
+    "grade": { "inputs": ["linear_scene"], "outputs": ["display"] }
+  },
   "final": "display"
 }
 ```
 
-Read this as a chain. Minecraft supplies `scene_color`. The `decode` pass writes `linear_scene`, which `grade` reads. Lumaris schedules the writer first and displays the resource named in `final`. Neither pass needs a vertex shader because Lumaris supplies a fullscreen triangle.
+Read this as a chain. Minecraft supplies `scene_color`. The `decode` pass writes `linear_scene`, which `grade` reads. Lumaris schedules the writer first and displays the resource named in `final`. A pass runs the fragment shader that has its name, `shaders/decode.frag` and `shaders/grade.frag`. Neither needs a vertex shader because Lumaris supplies a fullscreen triangle.
 
 The current experimental loader accepts `format_version: 0`. This guide uses features of the v1 draft.
 
@@ -65,19 +54,19 @@ Save as **`shaders/decode.frag`**.
 ```glsl
 #version 460
 
-layout(set = 1, binding = 0) uniform sampler2D sourceImage;
-layout(location = 0) in vec2 uv;
-layout(location = 0) out vec4 result;
+uniform sampler2D scene_color;
+in vec2 uv;
+out vec4 linear_scene;
 
 void main() {
-    vec3 c = texture(sourceImage, uv).rgb;
+    vec3 c = texture(scene_color, uv).rgb;
     vec3 linear = mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)),
                       greaterThan(c, vec3(0.04045)));
-    result = vec4(linear, 1.0);
+    linear_scene = vec4(linear, 1.0);
 }
 ```
 
-Lumaris binds sampled inputs to set 1 in array order. Here `binding = 0` means the first input of `decode`, the game's sRGB-encoded image. Fragment output location 0 goes to the first output, `linear_scene`. The floating-point texture keeps dark shades precise through the conversion. It cannot recover highlights already clipped by the game.
+Inputs and outputs go by the names in `pack.json`: `scene_color` is the game's sRGB-encoded image, `linear_scene` the resource this pass writes. `uv` comes from the built-in vertex shader. The floating-point texture keeps dark shades precise through the conversion. It cannot recover highlights already clipped by the game.
 
 ## 4. Grade and encode the result
 
@@ -87,23 +76,23 @@ Save as **`shaders/grade.frag`**.
 #version 460
 #include <lumaris.glsl>
 
-layout(set = 1, binding = 0) uniform sampler2D sourceImage;
-layout(location = 0) in vec2 uv;
-layout(location = 0) out vec4 result;
+uniform sampler2D linear_scene;
+in vec2 uv;
+out vec4 display;
 
 void main() {
-    vec3 c = texture(sourceImage, uv).rgb;
+    vec3 c = texture(linear_scene, uv).rgb;
     float light = dot(c, vec3(0.2126, 0.7152, 0.0722));
     vec3 tint = mix(vec3(0.78, 0.93, 1.18), vec3(1.18, 1.02, 0.73),
                     smoothstep(0.04, 0.65, light));
     c = clamp(mix(c, c * tint, frame.options.grade_amount), 0.0, 1.0);
     vec3 srgb = mix(12.92 * c, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055,
                     greaterThan(c, vec3(0.0031308)));
-    result = vec4(srgb, 1.0);
+    display = vec4(srgb, 1.0);
 }
 ```
 
-Binding 0 here reads `linear_scene` because this pass has its own input list. The built-in header declares `frame.options.grade_amount` from the manifest. The last conversion returns the colour to sRGB for display.
+This pass reads what the first one wrote. The built-in header declares `frame.options.grade_amount` from the manifest. The last conversion returns the colour to sRGB for display.
 
 ## 5. Check it in a world
 
@@ -117,8 +106,10 @@ Binding 0 here reads `linear_scene` because this pass has its own input list. Th
 | Symptom | Check |
 |---|---|
 | No entry in the list | Clear the search field. Put `pack.json` directly in `daylight/` or at the root of `daylight.zip`. Check for a hidden `.txt` suffix. |
-| The pack turns off | Read the first file and line in chat or `logs/latest.log`. Fix it, save the file and press F6. JSON uses double quotes and disallows trailing commas. |
+| The pack turns off | Read the first file and line in chat or `logs/latest.log`. Fix it, save the file and press F6. JSON uses double quotes, and a comma between entries. |
 | The slider has no effect | Close the screen with Done. Check that the field after `frame.options.` matches the dynamic option ID. |
 | The image is too dark | Exit the resource viewer and check that `final` names `display`. Decode once and encode once. |
+
+Next, [draw the world yourself](GUIDE_WORLD.md): blocks, sunlight, shadows and water.
 
 To share your own pack, zip the manifest and the `shaders` folder together. For translated sliders and an icon, see [pack layout](FORMAT.md#1-location-and-layout) and [options](FORMAT.md#5-options). To move an existing effect, follow the [manual porting guide](PORTING.md).

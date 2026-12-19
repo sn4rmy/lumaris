@@ -1,0 +1,64 @@
+{
+	"format_version": 0,
+	"name": "Starter",
+	"description": "A small pack to start from: terrain, mobs and the hand with sunlight and shadows, water with reflections.",
+	"hide": ["entity_shadows"],
+	"directional_shade": false,
+
+	"options": {
+		// [default, smallest, largest]: a slider
+		"shadow_resolution": [2048, 512, 8192],
+		"shadow_distance": [96.0, 32.0, 256.0],
+		"sun_strength": { "default": 2.2, "min": 0.0, "max": 5.0, "dynamic": true },
+		"water_waves": true
+	},
+	"pages": {
+		"shadows": "shadow_resolution shadow_distance"
+	},
+	// names for blocks: shaders compare blockId with block_water
+	"block_groups": {
+		"water": "water"
+	},
+
+	"resources": {
+		"albedo": "rgba8",
+		"surface_normal": "rgba16f",
+		"surface_light": "rgba8",
+		"lit": "rgba16f",
+		"layer": "rgba16f",
+		"picture": "rgba8"
+	},
+
+	"passes": {
+		"world": {
+			"type": "terrain",
+			"entities": "shaders/entity.frag",
+			"hand": "shaders/entity.frag",
+			"outputs": ["albedo", "surface_normal", "surface_light"]
+		},
+		"shadow": {
+			"type": "shadow",
+			"entities": true,
+			"resolution": "shadow_resolution",
+			"distance": "shadow_distance",
+			"outputs": ["shadow_depth"]
+		},
+		"light": {
+			"inputs": [
+				"albedo", "surface_normal", "surface_light", "scene_depth", "hand_depth", "sky_color",
+				{ "resource": "shadow_depth", "compare": true }
+			],
+			"outputs": ["lit"]
+		},
+		"water": {
+			"type": "translucent",
+			"inputs": ["lit", "scene_depth", "sky_color", { "resource": "shadow_depth", "compare": true }],
+			"outputs": ["layer", "translucent_depth"]
+		},
+		"finish": {
+			"inputs": ["lit", "layer", "scene_color"],
+			"outputs": ["picture"]
+		}
+	},
+	"final": "picture"
+}
