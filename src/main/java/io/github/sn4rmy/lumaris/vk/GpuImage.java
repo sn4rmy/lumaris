@@ -34,8 +34,11 @@ public final class GpuImage {
 	public final int layers;
 	public final long[] layerViews;
 	public final int mipLevels;
+	private final long[] mipViews;
 	private final long allocation;
 	final Barriers.State sync = new Barriers.State();
+	/** Only manual chains have independent writers. Level zero always uses sync, including the final blit. */
+	private Barriers.State[] levelSync = {this.sync};
 
 	private GpuImage(int width, int height, int depth, boolean volume, int format, long image, long view, long targetView, int aspect, int layers,
 		long[] layerViews, int mipLevels, long allocation) {
@@ -51,7 +54,49 @@ public final class GpuImage {
 		this.layers = layers;
 		this.layerViews = layerViews;
 		this.mipLevels = mipLevels;
+		this.mipViews = new long[mipLevels];
+		this.mipViews[0] = targetView;
 		this.allocation = allocation;
+	}
+
+	void trackLevels() {
+		this.levelSync = new Barriers.State[this.mipLevels];
+		this.levelSync[0] = this.sync;
+		for (int i = 1; i < this.mipLevels; i++) {
+			this.levelSync[i] = new Barriers.State();
+		}
+	}
+
+	void resetSync() {
+		for (Barriers.State state : this.levelSync) {
+			state.reset();
+		}
+	}
+
+	Barriers.State sync(int level) {
+		return this.levelSync.length == 1 ? this.sync : this.levelSync[level];
+	}
+
+	void read(Barriers barriers, int level, int stages) {
+		if (level < 0) {
+			for (Barriers.State state : this.levelSync) {
+				barriers.read(state, stages, VK_ACCESS_SHADER_READ_BIT);
+			}
+		} else {
+			barriers.read(sync(level), stages, VK_ACCESS_SHADER_READ_BIT);
+		}
+	}
+
+	/** Created once at binding time. A negative level is the ordinary sampler view of the whole chain. */
+	long view(VulkanDevice device, MemoryStack stack, int level) {
+		if (level < 0) {
+			return this.view;
+		}
+		if (this.mipViews[level] == 0L) {
+			this.mipViews[level] = createView(device, stack, this.image, this.volume ? VK_IMAGE_VIEW_TYPE_3D : VK_IMAGE_VIEW_TYPE_2D,
+				this.format, this.aspect, level, 1, 0, 1);
+		}
+		return this.mipViews[level];
 	}
 
 	public static GpuImage create(VulkanDevice device, int width, int height, int format, int usage) {
@@ -130,6 +175,11 @@ public final class GpuImage {
 	}
 
 	public void destroy(VulkanDevice device) {
+		for (int i = 1; i < this.mipViews.length; i++) {
+			if (this.mipViews[i] != 0L) {
+				vkDestroyImageView(device.vkDevice(), this.mipViews[i], null);
+			}
+		}
 		for (long layerView : this.layerViews) {
 			vkDestroyImageView(device.vkDevice(), layerView, null);
 		}

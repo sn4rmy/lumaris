@@ -53,6 +53,7 @@ public final class ShaderNames {
 	private record Slots(int location, int count) {}
 
 	private final String pass;
+	final boolean repeated;
 	private final List<Bound> samplers = new ArrayList<>();
 	private final List<Bound> images = new ArrayList<>();
 	private final List<Bound> buffers = new ArrayList<>();
@@ -68,6 +69,7 @@ public final class ShaderNames {
 
 	public ShaderNames(PackDefinition pack, Pass pass) {
 		this.pass = pass.name();
+		this.repeated = pass.repeat() != null;
 		PackDefinition.Names names = pass.names();
 		for (int i = 0; i < pass.inputs().size(); i++) {
 			this.samplers.add(new Bound(names.inputs().get(i), 1, i, pass.inputs().get(i).compare(), null, true));

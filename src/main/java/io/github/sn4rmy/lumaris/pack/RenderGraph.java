@@ -87,7 +87,7 @@ public final class RenderGraph {
 			live[i] = true;
 			for (Input input : passes.get(i).reads()) {
 				List<Integer> w = writers.get(input.baseName());
-				if (w != null && !input.resource().equals(PackDefinition.SCENE_COLOR)) {
+				if (w != null && !input.resource().equals(PackDefinition.SCENE_COLOR) && (input.isPrevious() || !w.contains(i))) {
 					work.push(input.isPrevious() ? w.getLast() : w.get(version(w, i)));
 				}
 			}
@@ -126,7 +126,8 @@ public final class RenderGraph {
 					continue;
 				}
 				List<Integer> w = writers.get(input.resource());
-				if (w == null) {
+				// Reading one level while writing another sees the earlier writers. Their edges already order this pass.
+				if (w == null || w.contains(i)) {
 					continue;
 				}
 				int read = version(w, i);

@@ -15,6 +15,7 @@ In Photon the meaning of a numbered attachment changes during a frame. A sky loo
 | `colortexN`, `gcolor`, `gauxN` | Named `resources` and pass `inputs` | Use a different name after a slot changes meaning. |
 | `DRAWBUFFERS`, `RENDERTARGETS` | Ordered `outputs` | GLSL location 0 writes the first output even when the old target number was 7. |
 | Buffer flip or ping-pong | Separate input and output resources | Use `prev:name` and `"history": true` only when the read crosses a frame boundary. |
+| Numbered reductions or scaled bloom rectangles | [Repeat a pass over manual mip levels](FORMAT.md#414-repeating-a-pass-and-selecting-mip-levels-v1-draft) | Bind `"src": "bloom[i]"` and `"dst": "bloom[i+1]"`. The sampler sees the selected level as LOD 0. Remove offsets into the old rectangle. |
 | `colortexNClearColor`, mipmap flags | `clear` and `mipmaps` on the resource | Choose an identity value for a disabled effect, such as white for transmittance. |
 | `depthtex0/1/2` | `scene_depth`, `translucent_depth`, `hand_depth` | Match the moment of capture. There is no fixed mapping by number. |
 | `shadowtex*`, `shadowcolor*` | `shadow_depth`, `shadow_depth_translucent`, named colour outputs with `"size": "shadow"` | Check compare mode, cascade count and the depth convention. |

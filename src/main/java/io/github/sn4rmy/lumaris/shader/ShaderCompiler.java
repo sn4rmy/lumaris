@@ -750,12 +750,12 @@ public final class ShaderCompiler {
 	 * and must be freed by the caller.
 	 */
 	public ByteBuffer compile(String path, Stage stage, @Nullable ShaderNames names) throws PackError {
-		String text = injectPreamble(path, shaderText(path), stage);
+		String text = injectPreamble(path, shaderText(path), stage, names != null && names.repeated);
 		this.resolved.remove(stage + path);
 		if (names != null) {
 			String preprocessed = new String(cached(path, text, stage, true), StandardCharsets.UTF_8);
 			String numbered = names.resolve(stage, path, preprocessed);
-			if (!numbered.equals(preprocessed)) {
+			if (names.repeated || !numbered.equals(preprocessed)) {
 				this.resolved.put(stage + path, numbered);
 				text = numbered;
 			}
@@ -778,7 +778,7 @@ public final class ShaderCompiler {
 		this.terrainHeader = terrainHeader;
 	}
 
-	private String injectPreamble(String path, String text, Stage stage) throws PackError {
+	private String injectPreamble(String path, String text, Stage stage, boolean repeated) throws PackError {
 		String[] lines = text.split("\n", -1);
 		for (int i = 0; i < lines.length; i++) {
 			String trimmed = lines[i].trim();
@@ -794,6 +794,9 @@ public final class ShaderCompiler {
 			}
 			out.append("#define LUMARIS_").append(stage.name()).append("_SHADER\n");
 			out.append(this.optionPreamble);
+			if (repeated) {
+				out.append("layout(push_constant) uniform LumarisRepeat { int lumaris_iteration; int lumaris_repeat; };\n");
+			}
 			out.append("#line ").append(i + 2).append('\n');
 			for (int j = i + 1; j < lines.length; j++) {
 				out.append(lines[j]);
@@ -812,7 +815,7 @@ public final class ShaderCompiler {
 			return new Declarations(path, this.resolved.get(stage + path));
 		}
 		String text = shaderText(path);
-		ByteBuffer preprocessed = run(path, injectPreamble(path, text, stage), stage, true);
+		ByteBuffer preprocessed = run(path, injectPreamble(path, text, stage, false), stage, true);
 		try {
 			return new Declarations(path, MemoryUtil.memUTF8(preprocessed));
 		} finally {

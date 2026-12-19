@@ -210,14 +210,46 @@ public record PackDefinition(
 	 * @param size a fixed size instead of a scale of the screen: width and height, and depth for a 3D resource; null for none
 	 * @param shadowSize {@code "size": "shadow"}, the shadow map's resolution and layers instead of a scale of the screen
 	 * @param clear the value it is cleared to at the start of every frame (4 channels), null if it is not cleared
-	 * @param mipmaps a full mip chain, rebuilt from level 0 after every pass that writes it
+	 * @param mipmaps who fills the levels below the base image
 	 * @param file a texture file of the pack the resource is loaded from (read-only), null for none
 	 */
 	public record Resource(String name, TextureFormat format, float scale, @Nullable List<Setting> size, boolean shadowSize, @Nullable List<Double> clear,
-		boolean history, boolean mipmaps, @Nullable FileTexture file, int line) {
+		boolean history, Mipmaps mipmaps, @Nullable FileTexture file, int line) {
 		/** A 3D resource. */
 		public boolean volume() {
 			return this.size != null && this.size.size() == 3;
+		}
+	}
+
+	public enum Mipmaps { NONE, AUTO, MANUAL }
+
+	/** A single mip level, optionally moving one level per iteration. A sampler without a selector sees the whole chain. */
+	public record Mip(int first, int step) {
+		public static final Mip ALL = new Mip(-1, 0);
+		public static final Mip BASE = new Mip(0, 0);
+
+		public int at(int iteration) {
+			return this.first + iteration * this.step;
+		}
+
+		public int highest(int count) {
+			return Math.max(this.first, at(count - 1));
+		}
+
+		public boolean includesBase(int count) {
+			return this.first == 0 || at(count - 1) == 0;
+		}
+
+		public boolean overlaps(Mip other, int count) {
+			if (this.equals(ALL) || other.equals(ALL)) {
+				return true;
+			}
+			for (int i = 0; i < count; i++) {
+				if (at(i) == other.at(i)) {
+					return true;
+				}
+			}
+			return false;
 		}
 	}
 
@@ -234,7 +266,7 @@ public record PackDefinition(
 	}
 
 	/** An image or buffer a pass binds as storage (set 3); {@code write}: it may write it, which makes the pass a writer in the graph. */
-	public record Storage(String resource, boolean write) {}
+	public record Storage(String resource, boolean write, Mip mip) {}
 
 	public enum PassType {
 		FULLSCREEN, COMPUTE, TERRAIN, SHADOW, TRANSLUCENT, SKY;
@@ -370,15 +402,19 @@ public record PackDefinition(
 	/**
 	 * @param compare sample through a depth comparison sampler ({@code sampler2DShadow}), only for {@code shadow_depth}
 	 */
-	public record Input(String resource, boolean nearest, boolean compare, Wrap wrap) {
+	public record Input(String resource, boolean nearest, boolean compare, Wrap wrap, Mip mip) {
+		public Input(String resource, boolean nearest, boolean compare, Wrap wrap) {
+			this(resource, nearest, compare, wrap, Mip.ALL);
+		}
+
 		/** The same sampling of another resource. */
 		public Input of(String other) {
-			return new Input(other, this.nearest, this.compare, this.wrap);
+			return new Input(other, this.nearest, this.compare, this.wrap, this.mip);
 		}
 
 		/** The same input with nearest filtering and no comparison. */
 		public Input asNearest() {
-			return new Input(this.resource, true, false, this.wrap);
+			return new Input(this.resource, true, false, this.wrap, this.mip);
 		}
 
 		public boolean isPrevious() {
@@ -445,11 +481,26 @@ public record PackDefinition(
 		@Nullable Program hand,
 		Map<GameCategory, Program> gamePrograms,
 		Names names,
+		@Nullable Integer repeat,
+		Map<String, Mip> outputMips,
 		int line
 	) {
+		public int iterations() {
+			return this.repeat == null ? 1 : this.repeat;
+		}
+
+		public Mip outputMip(String name) {
+			return this.outputMips.getOrDefault(name, Mip.BASE);
+		}
+
+		public boolean varyingMips() {
+			return this.inputs.stream().anyMatch(i -> i.mip.step != 0) || this.storage.stream().anyMatch(s -> s.mip.step != 0)
+				|| this.outputMips.values().stream().anyMatch(m -> m.step != 0);
+		}
+
 		public Pass withInputs(List<Input> inputs) {
 			return new Pass(this.name, this.type, this.program, this.compute, List.copyOf(inputs), this.outputs, this.storage, this.invocations, this.shadow,
-				this.entities, this.hand, this.gamePrograms, this.names, this.line);
+				this.entities, this.hand, this.gamePrograms, this.names, this.repeat, this.outputMips, this.line);
 		}
 
 		public @Nullable String vertex() {
@@ -485,6 +536,13 @@ public record PackDefinition(
 			return out;
 		}
 
+		private boolean writesBase(String name) {
+			if (this.outputs.contains(name) && outputMip(name).includesBase(iterations())) {
+				return true;
+			}
+			return this.storage.stream().anyMatch(s -> s.write && s.resource.equals(name) && s.mip.includesBase(iterations()));
+		}
+
 		/** What the pass writes: its outputs and the storage it may write. */
 		public List<String> writes() {
 			List<String> out = new ArrayList<>(this.outputs);
@@ -501,7 +559,7 @@ public record PackDefinition(
 			List<Input> out = new ArrayList<>(this.inputs);
 			for (Storage s : this.storage) {
 				if (!s.write()) {
-					out.add(new Input(s.resource(), true, false, Wrap.CLAMP));
+					out.add(new Input(s.resource(), true, false, Wrap.CLAMP, s.mip));
 				}
 			}
 			return out;
@@ -565,10 +623,10 @@ public record PackDefinition(
 		return hasTerrain();
 	}
 
-	/** True if {@code pass} is the first scheduled pass that writes {@code name}: a pass that draws geometry clears it then. */
+	/** True if {@code pass} is the first scheduled pass that writes level zero of {@code name}: a geometry pass clears it then. */
 	public boolean firstWriter(Pass pass, String name) {
 		for (Pass other : this.schedule) {
-			if (other.writes().contains(name)) {
+			if (other.writesBase(name)) {
 				return other == pass;
 			}
 		}

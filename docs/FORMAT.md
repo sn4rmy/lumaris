@@ -11,6 +11,7 @@ Start with [your first pack](GUIDE.md), then [a pack that draws the world](GUIDE
 | Install and configure a pack | [Layout](#1-location-and-layout), [manifest](#2-packjson), [short forms](#21-short-forms), [options](#5-options), [translations](#52-translations), [pages](#53-pages) |
 | Allocate and inspect data | [Resources](#3-resources), [images and material maps](#33-texture-files), [buffers](#34-storage-buffers), [world voxels](#35-world-voxels-v1-draft), [F8](#36-inspecting-resources) |
 | Schedule rendering | [Passes](#4-passes), [execution order](#41-execution-order), [blending](#410-what-a-program-writes-and-blending), [conditions and dimensions](#411-passes-that-depend-on-options-and-dimensions) |
+| Build a bloom pyramid or run an iterative filter | [Repeating a pass and selecting mip levels](#414-repeating-a-pass-and-selecting-mip-levels-v1-draft) |
 | Write Vulkan GLSL | [Shaders](#6-shaders), [declarations by name](#names), [terrain](#61-terrain-shaders), [entities](#63-entity-shaders), [game elements](#64-game-shaders), [device features](#65-gpu-features) |
 | Reuse previous frames | [History](#31-history), [jitter](#42-jitter), [motion vectors](#37-motion-vectors-v1-draft), [frame uniforms](#7-frame-uniforms) |
 | Diagnose a failure | [GPU limits](#32-limits-of-the-gpu), [errors](#8-errors) |
@@ -101,6 +102,7 @@ Sections of named things are objects: the key is the name (or the `id` of an opt
 | Option, a choice | `"tonemap": ["aces", "reinhard"]` | `"tonemap": { "values": ["aces", "reinhard"], "default": "aces" }` |
 | Resource | `"lit": "rgba16f"` | `"lit": { "format": "rgba16f" }` |
 | Resource with a scale | `"half": ["rgba16f", 0.5]` | `"half": { "format": "rgba16f", "scale": 0.5 }` |
+| One mip level (§4.14) | `"src": "bloom[2]"` | `"src": { "resource": "bloom", "mip": 2 }` |
 | Group of blocks, entities or biomes | `"foliage": "#leaves short_grass vine"` | `"foliage": { "blocks": ["#minecraft:leaves", "minecraft:short_grass", "minecraft:vine"] }` |
 | Profile | `"low": { "bloom": false }` | `"low": { "options": { "bloom": false } }` |
 | Program inside a pass | `"hand": "shaders/hand.frag"` | `"hand": { "fragment": "shaders/hand.frag" }` |
@@ -129,7 +131,7 @@ Sections of named things are objects: the key is the name (or the `id` of an opt
 | `atlas` | string | — | Read-only block material layer, `"normal"` or `"specular"` (§3.3). Only `name` and `mipmaps` can accompany it. |
 | `file_layout` | string | — | For a raw `file` without alpha: `rgb8`, `rgb16f` or `rgb32f` (§3.3). |
 | `buffer` | number or string | — | Makes the entry a storage buffer of this many bytes instead of an image (§3.4). |
-| `mipmaps` | bool | `false` | A full mip chain down to 1×1. After every pass that writes the resource, Lumaris rebuilds the smaller levels from level 0, each a linear 2×2 average of the one before. Passes write level 0; reads can use any level (`textureLod`, or `texture` with derivatives). Not for integer formats. |
+| `mipmaps` | bool or string | `false` | `true` allocates the full chain and generates the smaller levels by linear filtering from level 0 when needed. Automatic filtering requires a non-integer format. With `"manual"`, the pack fills the levels itself (§4.14). Both modes allow sampling the chain with `textureLod` or `texture` with derivatives. |
 
 Formats:
 
@@ -326,13 +328,14 @@ Common fields:
 |---|---|---|
 | `name` | string | Unique, used in error messages. |
 | `type` | string | `"fullscreen"`, `"compute"`, `"terrain"`, `"shadow"`, `"translucent"` (§4.8) or `"sky"` (§4.9). |
+| `repeat` | integer or option id | Run a `fullscreen` or `compute` pass this many times in a row (§4.14). |
 | `inputs` | array or object | Resources to sample. As an object, `{ "source": "bloom_0" }`, the keys are what the shaders call them (§6). Each entry is a name (`"bloom_0"`, `"prev:taa"`, `"scene_depth"`) or an object `{ "resource": "bloom_0", "filter": "nearest" }`. `filter` is `"linear"` (default) or `"nearest"`. `wrap` is what coordinates outside [0, 1] read: `"clamp"` (default, the edge), `"repeat"` (tiling noise) or `"mirror"`. Samplers reach every mip level of a resource with `mipmaps`. `"compare": true` (only for `shadow_depth` and `shadow_depth_translucent`) binds a depth comparison sampler (see `shadow` below). |
 | `outputs` | array or object | Names of the resources written by the pass, or an object like `inputs`: `{ "dst": "bloom_1" }`. At least one. Built-in `scene_depth` and `prev:` names are not allowed; `shadow_depth` only for the shadow pass, `translucent_depth` only for the translucent pass. |
 | `storage` | array or object | Images and buffers the pass binds as storage in set 3 (§6), in this order: random reads, writes and atomics from any of its shaders (in vertex and fragment shaders writes need a GPU feature, §6.5). Each entry is a name (read and write) or `{ "resource": "voxels", "access": "read" }`. Not for sky passes. |
 | `enabled` | bool or string | When the pass runs: `true` (default), `false` or a condition on options, the dimension and GPU features, §4.11. |
 | `bypass` | object | What readers of its outputs get while `enabled` turns the pass off, §4.11. |
 
-A pass may not list the same resource twice among its inputs, outputs and storage, except as two inputs that are sampled differently: `"shadow_depth"` and `{ "resource": "shadow_depth", "compare": true }`, for example, give the depths to look for blockers and the comparison to filter, which soft shadows (PCSS) need both.
+A resource normally appears once per pass. Several inputs may sample it differently. For example, `"shadow_depth"` and `{ "resource": "shadow_depth", "compare": true }` give the depths for blocker searches and the comparison for filtering. A sampler can also read one mip while the pass writes a different mip of the same manual chain (§4.14).
 
 **Storage.** Images in `storage` are pack resources (not built-in ones, not `"size": "shadow"`), declared in the shader as `image2D`/`image3D` (`uimage`, `iimage` for integer formats) with the format qualifier of §3; buffers are `buffer` blocks (§3.4). Storage the pass may write (`"access": "read_write"`, the default) makes it a writer of that resource for the execution order (§4.1), storage it only reads (`"access": "read"`) a reader; a storage image that a file fills (§3.3) can only be read. Shaders must declare `readonly` what the pass only reads. Every program of a world pass sees the pass's storage: the terrain, entity, hand, particle, weather and cloud programs. Within a pass, the GPU runs shader invocations in no fixed order: writes to the same place from different invocations race unless they use atomics, and a fragment shader may run for pixels that are hidden later.
 
@@ -799,6 +802,57 @@ Programs that draw geometry (terrain, entities, the hand, shadow programs, sky, 
 
 Geometry shaders are slow on most GPUs, also when they do nothing. For writing voxels, a vertex or fragment shader with `storage` does the same job faster.
 
+### 4.14 Repeating a pass and selecting mip levels (v1 draft)
+
+Add `"repeat": 3` to a fullscreen or compute pass to run it three times in a row. You can also give the id of a non-dynamic `int` option. A literal must be between 1 and 64. Option values are clamped to this range. Use `enabled` to skip the whole pass.
+
+Every shader of a pass with `repeat` gets two integers automatically, even for a count of one. `lumaris_iteration` starts at zero and `lumaris_repeat` is the total count. A repeated pass can accumulate with blending or update storage in place. Lumaris inserts barriers for dependencies between iterations. Clears and history swaps still happen once per frame. Inputs stay bound to the resources you chose. There is no implicit ping-pong. F7 reports the total time of the pass.
+
+**Example.** Build three smaller levels with a compute filter, then blend back into the larger ones with a fullscreen shader. The `seed` shader writes level zero. Each of the other two shaders keeps the names `src` and `dst` throughout.
+
+```json
+"resources": {
+  "bloom": { "format": "rgba16f", "mipmaps": "manual" }
+},
+"passes": {
+  "seed": { "inputs": ["scene_color"], "outputs": ["bloom"] },
+  "down": { "repeat": 3, "inputs": { "src": "bloom[i]" }, "outputs": { "dst": "bloom[i+1]" } },
+  "up": { "repeat": 3, "inputs": { "src": "bloom[r+1]" }, "outputs": { "dst": "bloom[r]" }, "blend": "add" }
+},
+"final": "bloom"
+```
+
+| Iteration | `down` reads → writes | `up` reads → writes |
+|---|---|---|
+| 0 | 0 → 1 | 3 → 2 |
+| 1 | 1 → 2 | 2 → 1 |
+| 2 | 2 → 3 | 1 → 0 |
+
+For example, `shaders/down.comp` can sample the centre of each destination texel with linear filtering. Replace the sample with your own reduction.
+
+```glsl
+#version 460
+layout(local_size_x = 8, local_size_y = 8) in;
+uniform sampler2D src;
+uniform writeonly image2D dst;
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p, imageSize(dst)))) return;
+    vec2 uv = (vec2(p) + 0.5) / vec2(imageSize(dst));
+    imageStore(dst, p, textureLod(src, uv, 0.0));
+}
+```
+
+**Choosing a level.**
+
+- In `inputs`, `outputs` and image `storage`, `"bloom[2]"` selects a fixed level, with or without `repeat`. Level 0 is the original size. Each step halves each dimension, rounding down to at least 1, including depth for 3D images. A 13×9 image has levels 13×9, 6×4, 3×2 and 1×1. Every selected level must exist, including after a window resize.
+- With `repeat`, `i` counts up from 0 and `r` counts down from `lumaris_repeat - 1`. Either accepts a non-negative integer offset such as `i+2`. The long form lets you set other fields too, for example `{ "resource": "bloom", "mip": "r+1", "filter": "nearest" }`. Use the base name in `blend` and `bypass`.
+- A sampler sees its selected level as LOD 0. Use `textureSize(src, 0)` or `texelFetch(src, p, 0)`. A plain input sees the whole chain. You can also select a level from automatic mipmaps or history, for example `"prev:bloom[1]"`.
+- Use `"mipmaps": "manual"` on a writable pack image to choose a destination level. This works with integer formats too. File textures, atlases, shadow-sized targets, buffers and built-in resources cannot be manual chains. Outputs and storage images default to level 0. A write leaves the other manual levels alone. Fill the levels you intend to sample. A resource clear covers every level, and `final` displays level 0.
+- All fullscreen outputs must have the same base size and select the same level. The viewport follows that level. A compute dispatch follows the first output's selected level unless you specify `invocations`. Geometry passes keep their colour attachments at level 0.
+- Writers of a chain run in manifest order (§4.1). A pass sampling its own target must select a single input level that stays separate from the destination on **every** iteration. Use different shader names for the two bindings. An entire chain as input overlaps every destination. Each resource can have at most one output or storage binding per pass.
+
 ## 5. Options
 
 ```json
@@ -1013,7 +1067,7 @@ Fullscreen outputs are `layout(location = i) out vec4` in the fragment shader (`
 - a fragment shader reads only locations its vertex shader writes, with the same type;
 - a fragment shader writes every colour output of its pass (those in its program's `writes`, §4.10, if it has one) and no location past them, as `float`/`vec` types, or `uint`/`uvec` and `int`/`ivec` for integer formats;
 - vertex attributes come from the built-in headers; fullscreen passes have none (`gl_VertexIndex` only);
-- no push constants or arrays of samplers;
+- no user-defined push constants or arrays of samplers. Lumaris supplies the iteration values for `repeat` (§4.14) itself.
 - nothing that needs a GPU feature the device does not have (§6.5): `double`, 64- and 16-bit integers, `gl_ClipDistance`, `gl_CullDistance`, `textureGatherOffsets` (or `textureGatherOffset` with an offset that is not constant), images without a format qualifier work only where their feature is on; 16-bit floats, 8-bit types, per-sample shading and `interpolateAt*` never. Subgroup operations work where the GPU has them.
 
 Example fragment shader:

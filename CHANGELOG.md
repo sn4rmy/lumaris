@@ -6,6 +6,7 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 ## [Unreleased]
 
 ### Added
+- Fullscreen and compute passes can repeat. Pick a mip level by name, or walk a chain in either direction with `bloom[i]` and `bloom[r]`. Manual mipmaps let the pack choose its own filter.
 - Shaders declare samplers, images, buffers, outputs and what one stage hands to the next by name, as in OptiFine: `uniform sampler2D lit;`, `out vec4 color;`. Sets, bindings, locations and image formats are filled in; numbers still work.
 - Short forms in `pack.json`: named entries instead of lists of objects, options like `"bloom_strength": [0.6, 0.0, 2.0]`, groups like `"foliage": "#leaves vine"`, shaders found by the name of the pass, comments, and options and groups in files of their own.
 - Built-in vertex shaders for terrain, models, sky, particles, weather and clouds, and built-in shaders for shadow passes: most passes need one fragment shader.

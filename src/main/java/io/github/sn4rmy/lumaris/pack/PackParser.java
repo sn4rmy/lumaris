@@ -2,6 +2,8 @@ package io.github.sn4rmy.lumaris.pack;
 
 import io.github.sn4rmy.lumaris.api.LumarisMaterials;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.Input;
+import io.github.sn4rmy.lumaris.pack.PackDefinition.Mip;
+import io.github.sn4rmy.lumaris.pack.PackDefinition.Mipmaps;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.Option;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.OptionType;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.Pass;
@@ -49,6 +51,8 @@ public final class PackParser {
 	public static final double DEFAULT_CASCADE_SPLIT = 0.75;
 
 	private static final Pattern NAME = Pattern.compile("[a-z][a-z0-9_]*");
+	private static final Pattern MIP = Pattern.compile("([ir])(?:\\+([0-9]+))?|([0-9]+)");
+	private static final int MAX_REPEAT = 64;
 	private static final Pattern SHADER_NAME = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
 	private static final Pattern BLOCK_ID = Pattern.compile("[a-z0-9_.-]+:[a-z0-9_./-]+");
 	/** A block or tag, optionally with the values of some block state properties. */
@@ -115,7 +119,8 @@ public final class PackParser {
 		String dimension = PackDefinition.dimensionGroup(dimensions, environment.dimension());
 		List<String> dimensionNames = new ArrayList<>(List.of(PackDefinition.DEFAULT_DIMENSION));
 		dimensions.forEach(group -> dimensionNames.add(group.name()));
-		Conditions conditions = new Conditions(options, environment.optionValues().apply(options), dimensionNames, dimension, environment.features());
+		List<Object> values = environment.optionValues().apply(options);
+		Conditions conditions = new Conditions(options, values, dimensionNames, dimension, environment.features());
 		List<PackDefinition.Profile> profiles = shorthand.in("profiles", () -> parseProfiles(obj.fields().get("profiles"), options));
 		List<PackDefinition.Buffer> buffers = new ArrayList<>();
 		List<Resource> resources = parseResources(obj.fields().get("resources"), options, source, buffers);
@@ -138,7 +143,7 @@ public final class PackParser {
 		Json.Value passesValue = required(obj, "passes");
 		List<Pass> disabled = new ArrayList<>();
 		Map<String, Map<String, Json.Value>> bypasses = new HashMap<>();
-		List<Pass> passes = parsePasses(passesValue, resources, resourceNames, buffers, options, source, conditions, disabled, bypasses);
+		List<Pass> passes = parsePasses(passesValue, resources, resourceNames, buffers, options, values, source, conditions, disabled, bypasses);
 		if (passes.isEmpty()) {
 			throw err(passesValue, disabled.isEmpty() ? "'passes' must contain at least one pass" : "every pass is turned off by its 'enabled'");
 		}
@@ -196,13 +201,13 @@ public final class PackParser {
 		}
 		ready.addAll(unwritten);
 		if (passes.stream().anyMatch(p -> p.inputs().stream().anyMatch(i -> i.resource().equals(PackDefinition.MOTION)))) {
-			resources.add(new Resource(PackDefinition.MOTION, TextureFormat.RG16F, 1, null, false, null, false, false, null, 1));
+			resources.add(new Resource(PackDefinition.MOTION, TextureFormat.RG16F, 1, null, false, null, false, Mipmaps.NONE, null, 1));
 			PackDefinition.Program motion = new PackDefinition.Program(null, null, null, null, PackDefinition.MOTION_PASS, null, Map.of());
 			passes.add(0, new Pass(PackDefinition.MOTION_PASS, PassType.FULLSCREEN, motion, null,
 				List.of(new Input(PackDefinition.SCENE_DEPTH, true, false, PackDefinition.Wrap.CLAMP),
 					new Input(PackDefinition.HAND_DEPTH, true, false, PackDefinition.Wrap.CLAMP)),
 				List.of(PackDefinition.MOTION), List.of(), null, null, null, null, Map.of(), new PackDefinition.Names(
-					List.of(PackDefinition.SCENE_DEPTH, PackDefinition.HAND_DEPTH), List.of(PackDefinition.MOTION), List.of()), 1));
+					List.of(PackDefinition.SCENE_DEPTH, PackDefinition.HAND_DEPTH), List.of(PackDefinition.MOTION), List.of()), null, Map.of(), 1));
 		}
 		RenderGraph.Result graph = RenderGraph.build(passes, finalResource, ready);
 		return new PackDefinition(source.id(), name, description, List.copyOf(options), List.copyOf(profiles), List.copyOf(resources), List.copyOf(passes),
@@ -264,6 +269,9 @@ public final class PackParser {
 				}
 				if (pass.writes().contains(target)) {
 					throw err(at, "pass '" + pass.name() + "' reads '" + base + "', which 'bypass' replaces with '" + target + "', but the pass writes '" + target + "'");
+				}
+				if (!input.mip().equals(Mip.ALL)) {
+					checkMip(at, resources, target, input.mip(), pass.iterations(), false);
 				}
 				if (pass.type().world() && PackDefinition.isFrameResource(target)) {
 					throw err(at, "pass '" + pass.name() + "' reads '" + base + "', which 'bypass' replaces with '" + target
@@ -790,9 +798,20 @@ public final class PackParser {
 			}
 			List<Double> clear = parseClear(o.fields().get("clear"), format);
 			boolean history = o.fields().containsKey("history") && bool(o.fields().get("history"), "history");
-			boolean mipmaps = o.fields().containsKey("mipmaps") && bool(o.fields().get("mipmaps"), "mipmaps");
-			if (mipmaps && format.integer()) {
-				throw err(o.fields().get("mipmaps"), "resource '" + name + "': integer formats cannot have mipmaps (they are made by filtering)");
+			Json.Value mipValue = o.fields().get("mipmaps");
+			Mipmaps mipmaps = Mipmaps.NONE;
+			if (mipValue instanceof Json.Bool b) {
+				mipmaps = b.value() ? Mipmaps.AUTO : Mipmaps.NONE;
+			} else if (mipValue instanceof Json.Str s && s.value().equals("manual")) {
+				if (file != null) {
+					throw err(mipValue, "resource '" + name + "': a read-only texture cannot have manual mipmaps");
+				}
+				mipmaps = Mipmaps.MANUAL;
+			} else if (mipValue != null) {
+				throw err(mipValue, "'mipmaps' must be true, false or 'manual'");
+			}
+			if (mipmaps == Mipmaps.AUTO && format.integer()) {
+				throw err(mipValue, "resource '" + name + "': integer formats need \"mipmaps\": \"manual\" to build a mip chain");
 			}
 			boolean shadowSize = false;
 			List<PackDefinition.Setting> size = null;
@@ -915,7 +934,7 @@ public final class PackParser {
 	}
 
 	private static List<Pass> parsePasses(Json.Value value, List<Resource> resources, Set<String> resourceNames, List<PackDefinition.Buffer> buffers,
-		List<Option> options, PackSource source, Conditions conditions, List<Pass> disabled, Map<String, Map<String, Json.Value>> bypasses) throws PackError {
+		List<Option> options, List<Object> values, PackSource source, Conditions conditions, List<Pass> disabled, Map<String, Map<String, Json.Value>> bypasses) throws PackError {
 		List<Pass> passes = new ArrayList<>();
 		Set<String> passNames = new HashSet<>();
 		boolean terrainSeen = false;
@@ -946,6 +965,8 @@ public final class PackParser {
 			};
 			// a disabled pass is checked like the others, only the limits of one pass per type do not count it
 			boolean enabled = conditions.test(o.fields().get("enabled"));
+			Integer repeat = repeat(o.fields().get("repeat"), options, values);
+			int count = repeat == null ? 1 : repeat;
 			PackDefinition.Program program = null;
 			String compute = null;
 			List<String> colors = colorNames(o.fields().get("outputs"));
@@ -955,7 +976,7 @@ public final class PackParser {
 			PackDefinition.Program hand = null;
 			Map<PackDefinition.GameCategory, PackDefinition.Program> gamePrograms = new EnumMap<>(PackDefinition.GameCategory.class);
 			if (type == PassType.FULLSCREEN) {
-				allowFields(o, "name", "type", "enabled", "bypass", "vertex", "fragment", "blend", "inputs", "outputs", "storage");
+				allowFields(o, "name", "type", "enabled", "bypass", "vertex", "fragment", "blend", "inputs", "outputs", "storage", "repeat");
 				program = readProgram(o, name, colors, null, null, source);
 			} else if (type == PassType.TERRAIN) {
 				allowFields(o, "name", "type", "enabled", "bypass", "vertex", "tess_control", "tess_evaluation", "geometry", "fragment", "writes", "blend",
@@ -1053,7 +1074,7 @@ public final class PackParser {
 					translucent
 				);
 			} else {
-				allowFields(o, "name", "type", "enabled", "bypass", "compute", "inputs", "outputs", "storage", "invocations");
+				allowFields(o, "name", "type", "enabled", "bypass", "compute", "inputs", "outputs", "storage", "invocations", "repeat");
 				compute = shaderPath(required(o, "compute"), source);
 				if (o.fields().containsKey("invocations")) {
 					Json.Arr arr = array(o.fields().get("invocations"), "invocations");
@@ -1072,11 +1093,10 @@ public final class PackParser {
 
 			List<Input> inputs = new ArrayList<>();
 			List<String> inputShaderNames = new ArrayList<>();
-			Set<String> inputNames = new HashSet<>();
 			if (o.fields().containsKey("inputs")) {
 				for (Named entry : named(o.fields().get("inputs"), "inputs")) {
 					Json.Value in = entry.value();
-					Input input = parseInput(in);
+					Input input = parseInput(in, repeat, resources);
 					inputShaderNames.add(entry.name() != null ? entry.name() : input.resource().replace(':', '_'));
 					String base = input.baseName();
 					boolean shadowDepth = base.equals(PackDefinition.SHADOW_DEPTH) || base.equals(PackDefinition.SHADOW_DEPTH_TRANSLUCENT);
@@ -1113,20 +1133,36 @@ public final class PackParser {
 						input = input.asNearest();
 					}
 					if (inputs.contains(input)) {
-						throw err(in, "pass '" + name + "': input '" + input.resource() + "' listed twice with the same filter, wrap and compare");
+						throw err(in, "pass '" + name + "': input '" + input.resource() + "' listed twice with the same filter, wrap, compare and mip");
 					}
 					inputs.add(input);
-					inputNames.add(input.resource());
 				}
 			}
 
 			// a compute pass with its own dispatch size may write only storage
 			Json.Value outputsValue = invocations != null && !o.fields().containsKey("outputs") ? new Json.Arr(List.of(), o.line()) : required(o, "outputs");
 			List<String> outputs = new ArrayList<>();
+			Map<String, Mip> outputMips = new HashMap<>();
 			List<String> outputShaderNames = new ArrayList<>();
 			for (Named entry : named(outputsValue, "outputs")) {
 				Json.Value out = entry.value();
-				String outName = string(out, "output");
+				String outName;
+				Mip level = Mip.BASE;
+				if (out instanceof Json.Obj target) {
+					allowFields(target, "resource", "mip");
+					outName = string(required(target, "resource"), "resource");
+					if (target.fields().containsKey("mip")) {
+						Json.Value at = target.fields().get("mip");
+						if (type != PassType.FULLSCREEN && type != PassType.COMPUTE) {
+							throw err(at, "pass '" + name + "': only fullscreen and compute outputs can choose a mip level");
+						}
+						level = mip(at, repeat);
+						checkMip(at, resources, outName, level, count, true);
+						outputMips.put(outName, level);
+					}
+				} else {
+					outName = string(out, "output");
+				}
 				outputShaderNames.add(entry.name() != null ? entry.name() : outName);
 				if (outName.startsWith(PackDefinition.PREV_PREFIX)) {
 					throw err(out, "pass '" + name + "': cannot write history '" + outName + "'");
@@ -1175,8 +1211,8 @@ public final class PackParser {
 				if (outputs.contains(outName)) {
 					throw err(out, "pass '" + name + "': output '" + outName + "' listed twice");
 				}
-				if (inputNames.contains(outName)) {
-					throw err(out, "pass '" + name + "': '" + outName + "' is both an input and an output");
+				if (conflicts(inputs, resources, outName, level, count)) {
+					throw err(out, "pass '" + name + "': '" + outName + "' is both an input and an output (use separate levels of a manual mip chain)");
 				}
 				outputs.add(outName);
 			}
@@ -1196,6 +1232,9 @@ public final class PackParser {
 				List<String> colorOutputs = outputs.stream().filter(out -> !out.equals(PackDefinition.TRANSLUCENT_DEPTH)).toList();
 				String first = colorOutputs.getFirst();
 				for (String out : colorOutputs) {
+					if (!outputMips.getOrDefault(first, Mip.BASE).equals(outputMips.getOrDefault(out, Mip.BASE))) {
+						throw err(outputsValue, "pass '" + name + "': all fullscreen outputs must select the same mip level");
+					}
 					if (!outputSize(resources, out).equals(outputSize(resources, first))) {
 						throw err(outputsValue, "pass '" + name + "': all outputs of a " + typeName + " pass must have the same size, but '" + first + "' has "
 							+ outputSize(resources, first) + " and '" + out + "' has " + outputSize(resources, out));
@@ -1203,13 +1242,13 @@ public final class PackParser {
 				}
 			}
 			List<String> storageShaderNames = new ArrayList<>();
-			List<PackDefinition.Storage> storage = parseStorage(o.fields().get("storage"), name, type, resources, buffers, inputNames, outputs, storageShaderNames);
+			List<PackDefinition.Storage> storage = parseStorage(o.fields().get("storage"), name, type, resources, buffers, inputs, outputs, storageShaderNames, repeat);
 			if (outputs.isEmpty() && storage.stream().noneMatch(PackDefinition.Storage::write)) {
 				throw err(o, "pass '" + name + "': writes nothing: it has no outputs and no storage it may write");
 			}
 			Pass pass = new Pass(name, type, program, compute, List.copyOf(inputs), List.copyOf(outputs), storage,
 				invocations != null ? List.copyOf(invocations) : null, shadow, entities, hand, Map.copyOf(gamePrograms),
-				new PackDefinition.Names(List.copyOf(inputShaderNames), List.copyOf(outputShaderNames), List.copyOf(storageShaderNames)), o.line());
+				new PackDefinition.Names(List.copyOf(inputShaderNames), List.copyOf(outputShaderNames), List.copyOf(storageShaderNames)), repeat, Map.copyOf(outputMips), o.line());
 			for (PackDefinition.PassProgram p : pass.programs()) {
 				for (String out : pass.colorOutputs()) {
 					if (!out.equals(PackDefinition.SCENE_COLOR) && find(resources, out).format().integer() && p.blendsInto(out)) {
@@ -1280,7 +1319,7 @@ public final class PackParser {
 	 * Storage that the pass only reads makes it a reader in the graph, storage it may write a writer.
 	 */
 	private static List<PackDefinition.Storage> parseStorage(Json.@Nullable Value value, String pass, PassType type, List<Resource> resources,
-		List<PackDefinition.Buffer> buffers, Set<String> inputs, List<String> outputs, List<String> shaderNames) throws PackError {
+		List<PackDefinition.Buffer> buffers, List<Input> inputs, List<String> outputs, List<String> shaderNames, @Nullable Integer repeat) throws PackError {
 		if (value == null) {
 			return List.of();
 		}
@@ -1293,11 +1332,12 @@ public final class PackParser {
 			Json.Value item = entry.value();
 			String resource;
 			boolean write = true;
+			Mip level = Mip.BASE;
 			if (item instanceof Json.Str s) {
 				resource = s.value();
 			} else {
 				Json.Obj o = object(item, "storage");
-				allowFields(o, "resource", "access");
+				allowFields(o, "resource", "access", "mip");
 				resource = string(required(o, "resource"), "resource");
 				if (o.fields().containsKey("access")) {
 					Json.Value accessValue = o.fields().get("access");
@@ -1306,6 +1346,11 @@ public final class PackParser {
 						case "read_write" -> true;
 						default -> throw err(accessValue, "pass '" + pass + "': unknown access '" + string(accessValue, "access") + "' (expected read or read_write)");
 					};
+				}
+				if (o.fields().containsKey("mip")) {
+					Json.Value at = o.fields().get("mip");
+					level = mip(at, repeat);
+					checkMip(at, resources, resource, level, repeat == null ? 1 : repeat, write);
 				}
 			}
 			Resource image = resources.stream().filter(r -> r.name().equals(resource)).findFirst().orElse(null);
@@ -1320,10 +1365,10 @@ public final class PackParser {
 				throw err(item, "pass '" + pass + "': '" + resource + "' cannot be storage" + (image.shadowSize() ? " (it has the shadow map's size)"
 					: " that is written: it is loaded from a file (use \"access\": \"read\")"));
 			}
-			if (!seen.add(resource) || inputs.contains(resource) || outputs.contains(resource)) {
+			if (!seen.add(resource) || conflicts(inputs, resources, resource, level, repeat == null ? 1 : repeat) || outputs.contains(resource)) {
 				throw err(item, "pass '" + pass + "': '" + resource + "' is listed twice among its inputs, outputs and storage");
 			}
-			out.add(new PackDefinition.Storage(resource, write));
+			out.add(new PackDefinition.Storage(resource, write, level));
 			shaderNames.add(entry.name() != null ? entry.name() : resource);
 		}
 		return List.copyOf(out);
@@ -1393,12 +1438,80 @@ public final class PackParser {
 		return v == Math.rint(v) ? Long.toString((long) v) : Double.toString(v);
 	}
 
-	private static Input parseInput(Json.Value value) throws PackError {
+	private static @Nullable Integer repeat(Json.@Nullable Value value, List<Option> options, List<Object> values) throws PackError {
+		if (value == null) {
+			return null;
+		}
+		PackDefinition.Setting count = setting(value, "repeat", 1, 1, MAX_REPEAT, true, options);
+		if (count.option() == null) {
+			return (int) count.value();
+		}
+		for (int i = 0; i < options.size(); i++) {
+			if (options.get(i).id().equals(count.option())) {
+				return Math.clamp((Integer) values.get(i), 1, MAX_REPEAT);
+			}
+		}
+		throw err(value, "unknown repeat count '" + count.option() + "'");
+	}
+
+	private static Mip mip(Json.Value at, @Nullable Integer repeat) throws PackError {
+		if (at instanceof Json.Num) {
+			return new Mip(integer(at, "mip"), 0);
+		}
+		var match = MIP.matcher(string(at, "mip"));
+		if (!match.matches()) {
+			throw err(at, "'mip' expects a level like 0, i, i+1, r or r+1");
+		}
+		try {
+			if (match.group(3) != null) {
+				return new Mip(Integer.parseInt(match.group(3)), 0);
+			}
+			if (repeat == null) {
+				throw err(at, "mip '" + match.group() + "' needs 'repeat' on this pass");
+			}
+			int offset = match.group(2) == null ? 0 : Integer.parseInt(match.group(2));
+			if (offset > 30) {
+				throw err(at, "mip offset is too large");
+			}
+			if (repeat == 1) {
+				return new Mip(offset, 0);
+			}
+			return match.group(1).equals("i") ? new Mip(offset, 1) : new Mip(offset + repeat - 1, -1);
+		} catch (NumberFormatException e) {
+			throw err(at, "mip level is too large");
+		}
+	}
+
+	private static void checkMip(Json.Value at, List<Resource> resources, String name, Mip mip, int count, boolean write) throws PackError {
+		Resource r = resources.stream().filter(resource -> resource.name().equals(name)).findFirst().orElse(null);
+		if (r == null || r.mipmaps() == Mipmaps.NONE || write && r.mipmaps() != Mipmaps.MANUAL) {
+			throw err(at, "'" + name + "': " + (write ? "writing a mip needs \"mipmaps\": \"manual\"" : "selecting a mip needs a resource with mipmaps"));
+		}
+		int max = 30;
+		if (r.size() != null && r.size().stream().noneMatch(v -> v.option() != null)) {
+			int largest = r.size().stream().mapToInt(v -> (int) v.value()).max().orElseThrow();
+			max = 31 - Integer.numberOfLeadingZeros(largest);
+		}
+		if (mip.first() < 0 || mip.highest(count) > max) {
+			throw err(at, "'" + name + "': mip levels must be between 0 and " + max + " on every iteration");
+		}
+	}
+
+	private static boolean conflicts(List<Input> inputs, List<Resource> resources, String name, Mip target, int count) {
+		for (Input input : inputs) {
+			if (input.resource().equals(name) && (input.mip().overlaps(target, count) || find(resources, name).mipmaps() != Mipmaps.MANUAL)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	private static Input parseInput(Json.Value value, @Nullable Integer repeat, List<Resource> resources) throws PackError {
 		if (value instanceof Json.Str s) {
 			return new Input(s.value(), false, false, PackDefinition.Wrap.CLAMP);
 		}
 		Json.Obj o = object(value, "input");
-		allowFields(o, "resource", "filter", "compare", "wrap");
+		allowFields(o, "resource", "filter", "compare", "wrap", "mip");
 		String resource = string(required(o, "resource"), "resource");
 		boolean nearest = false;
 		if (o.fields().containsKey("filter")) {
@@ -1421,7 +1534,12 @@ public final class PackParser {
 				default -> throw err(wrapValue, "unknown wrap '" + string(wrapValue, "wrap") + "' (expected clamp, repeat or mirror)");
 			};
 		}
-		return new Input(resource, nearest, compare, wrap);
+		Json.Value at = o.fields().get("mip");
+		Input input = new Input(resource, nearest, compare, wrap, at == null ? Mip.ALL : mip(at, repeat));
+		if (at != null) {
+			checkMip(at, resources, input.baseName(), input.mip(), repeat == null ? 1 : repeat, false);
+		}
+		return input;
 	}
 
 	/** A program for one kind of geometry, or null if the pass has none or its {@code enabled} turns it off. */
@@ -1479,6 +1597,9 @@ public final class PackParser {
 		List<String> names = new ArrayList<>();
 		if (outputs instanceof Json.Arr || outputs instanceof Json.Obj) {
 			for (Json.Value out : outputs instanceof Json.Arr list ? list.items() : ((Json.Obj) outputs).fields().values()) {
+				if (out instanceof Json.Obj target) {
+					out = target.fields().get("resource");
+				}
 				if (out instanceof Json.Str s && !s.value().equals(PackDefinition.TRANSLUCENT_DEPTH) && !s.value().equals(PackDefinition.SHADOW_DEPTH)
 					&& !s.value().equals(PackDefinition.SHADOW_DEPTH_TRANSLUCENT)) {
 					names.add(s.value());

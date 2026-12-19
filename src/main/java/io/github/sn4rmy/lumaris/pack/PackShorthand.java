@@ -174,6 +174,16 @@ final class PackShorthand {
 
 	/** A pass with its type and its shaders: without paths they are {@code shaders/<name>.frag} (with .vert, if there is one) or .comp. */
 	private Json.Obj pass(Json.Obj o) {
+		for (String key : List.of("inputs", "outputs", "storage")) {
+			Json.Value entries = o.fields().get(key);
+			if (entries instanceof Json.Arr list) {
+				o = with(o, key, new Json.Arr(list.items().stream().map(PackShorthand::level).toList(), list.line()));
+			} else if (entries instanceof Json.Obj map) {
+				Map<String, Json.Value> fields = new LinkedHashMap<>();
+				map.fields().forEach((alias, entry) -> fields.put(alias, level(entry)));
+				o = with(o, key, new Json.Obj(fields, map.keyLines(), map.line()));
+			}
+		}
 		if (!(o.fields().get("name") instanceof Json.Str name)) {
 			return o;
 		}
@@ -194,6 +204,18 @@ final class PackShorthand {
 			o = with(o, "fragment", new Json.Str(path + ".frag", o.line()));
 		}
 		return exists(path + ".vert") ? with(o, "vertex", new Json.Str(path + ".vert", o.line())) : o;
+	}
+
+	/** "bloom[i+1]" is { "resource": "bloom", "mip": "i+1" }. */
+	private static Json.Value level(Json.Value entry) {
+		if (entry instanceof Json.Str s && s.value().endsWith("]")) {
+			int start = s.value().indexOf('[');
+			if (start > 0) {
+				Json.Str resource = new Json.Str(s.value().substring(0, start), s.line());
+				return with(object("resource", resource), "mip", new Json.Str(s.value().substring(start + 1, s.value().length() - 1), s.line()));
+			}
+		}
+		return entry;
 	}
 
 	private boolean exists(String path) {
