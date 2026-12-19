@@ -1,0 +1,236 @@
+package io.github.sn4rmy.lumaris.pack;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * The short forms of pack.json (docs/FORMAT.md §2.1), turned into the long ones {@link PackParser} reads: lists of named things written
+ * as objects, options and resources as single values, shaders and pass types left out, sections in files of their own. Every value keeps
+ * its line, so errors point at what the author wrote.
+ */
+final class PackShorthand {
+	/** Sections that may be the path of a JSON file. */
+	private static final List<String> FILE_SECTIONS = List.of("options", "profiles", "pages", "block_groups", "entity_groups", "biome_groups");
+
+	private final PackSource source;
+	/** The file of each section that has one. */
+	private final Map<String, String> files = new HashMap<>();
+	private String file = PackParser.PACK_JSON;
+	/** {@code "option_macros": true}: every option that is not dynamic is a macro too. */
+	private boolean macros;
+
+	PackShorthand(PackSource source) {
+		this.source = source;
+	}
+
+	private interface Entry {
+		Json.Value expand(Json.Str name, Json.Value value) throws PackError;
+	}
+
+	Json.Obj expand(Json.Obj root) throws PackError {
+		Map<String, Json.Value> fields = new LinkedHashMap<>(root.fields());
+		for (String section : FILE_SECTIONS) {
+			if (fields.get(section) instanceof Json.Str path) {
+				String name;
+				try {
+					name = PackSource.normalize(path.value());
+				} catch (PackError e) {
+					throw error(path, "'" + section + "': " + e.detail());
+				}
+				if (!name.endsWith(".json") || !this.source.exists(name)) {
+					throw error(path, "'" + section + "' is an object or the path of a JSON file in the pack, and there is no file '" + name + "'");
+				}
+				fields.put(section, Json.parse(name, this.source.read(name)));
+				this.files.put(section, name);
+			}
+		}
+		this.macros = fields.get("option_macros") instanceof Json.Bool macros && macros.value();
+		expand(fields, "options", "id", this::option);
+		expand(fields, "profiles", "id", (name, value) -> profile(value));
+		expand(fields, "resources", "name", this::resource);
+		expand(fields, "block_groups", "name", (name, value) -> group("blocks", value));
+		expand(fields, "entity_groups", "name", (name, value) -> group("types", value));
+		expand(fields, "biome_groups", "name", (name, value) -> group("biomes", value));
+		expand(fields, "passes", "name", (name, value) -> value);
+		return new Json.Obj(fields, root.keyLines(), root.line());
+	}
+
+	/** Turns the section into an array of objects, each with its name in {@code key}. */
+	private void expand(Map<String, Json.Value> fields, String section, String key, Entry entry) throws PackError {
+		Json.Value value = fields.get(section);
+		this.file = this.files.getOrDefault(section, PackParser.PACK_JSON);
+		List<Json.Value> items = new ArrayList<>();
+		if (value instanceof Json.Obj map) {
+			for (Map.Entry<String, Json.Value> field : map.fields().entrySet()) {
+				Json.Str name = new Json.Str(field.getKey(), map.keyLines().get(field.getKey()));
+				if (!(entry.expand(name, field.getValue()) instanceof Json.Obj o)) {
+					throw error(field.getValue(), "'" + name.value() + "' in '" + section + "' must be an object");
+				}
+				if (o.fields().containsKey(key)) {
+					throw error(o.fields().get(key), "leave out '" + key + "': the entry is already called '" + name.value() + "'");
+				}
+				items.add(with(o, key, name));
+			}
+		} else if (value instanceof Json.Arr list) {
+			items.addAll(list.items());
+		} else {
+			return;
+		}
+		for (int i = 0; i < items.size(); i++) {
+			if (items.get(i) instanceof Json.Obj o) {
+				items.set(i, switch (section) {
+					case "options" -> typed(o);
+					case "passes" -> pass(o);
+					default -> o;
+				});
+			}
+		}
+		fields.put(section, new Json.Arr(items, value.line()));
+	}
+
+	/** {@code true}, {@code 1.0}, {@code [default, min, max]}, a list of names (the first is the default), or the fields of an option. */
+	private Json.Value option(Json.Str id, Json.Value value) throws PackError {
+		if (value instanceof Json.Bool || value instanceof Json.Num) {
+			return object("default", value);
+		}
+		if (value instanceof Json.Arr list) {
+			if (!list.items().isEmpty() && list.items().stream().allMatch(v -> v instanceof Json.Str)) {
+				return object("values", value);
+			}
+			if (list.items().size() == 3 && list.items().stream().allMatch(v -> v instanceof Json.Num)) {
+				return with(with(object("default", list.items().get(0)), "min", list.items().get(1)), "max", list.items().get(2));
+			}
+			throw error(value, "option '" + id.value() + "': a list is [default, min, max] for a number, or the names to choose from (the first is the default)");
+		}
+		return value;
+	}
+
+	/** An option with its type, worked out from the values if it has none: a number is an int when none of them has a decimal point. */
+	private Json.Obj typed(Json.Obj o) throws PackError {
+		if (this.macros && !o.fields().containsKey("preprocessor") && !(o.fields().get("dynamic") instanceof Json.Bool dynamic && dynamic.value())) {
+			o = with(o, "preprocessor", new Json.Bool(true, o.line()));
+		}
+		Json.Value values = o.fields().get("values");
+		Json.Value start = o.fields().get("default");
+		if (values instanceof Json.Arr list && !list.items().isEmpty() && start == null) {
+			start = list.items().getFirst();
+			o = with(o, "default", start);
+		}
+		if (o.fields().containsKey("type") || start == null) {
+			return o;
+		}
+		String type;
+		if (values != null) {
+			type = "enum";
+		} else if (start instanceof Json.Bool) {
+			type = "bool";
+		} else if (start instanceof Json.Num) {
+			boolean integral = true;
+			for (String field : List.of("default", "min", "max")) {
+				integral &= !(o.fields().get(field) instanceof Json.Num n) || n.integral();
+			}
+			type = integral ? "int" : "float";
+		} else {
+			throw error(start, "cannot tell the type of the option from its default: use true or false, a number, or a list of 'values'");
+		}
+		return with(o, "type", new Json.Str(type, start.line()));
+	}
+
+	/** Option values straight in the profile, next to {@code name}, {@code description} and {@code inherits}. */
+	private static Json.Value profile(Json.Value value) {
+		if (!(value instanceof Json.Obj o) || o.fields().get("options") instanceof Json.Obj) {
+			return value;
+		}
+		Json.Obj out = new Json.Obj(new LinkedHashMap<>(), new LinkedHashMap<>(), o.line());
+		Json.Obj options = new Json.Obj(new LinkedHashMap<>(), new LinkedHashMap<>(), o.line());
+		for (Map.Entry<String, Json.Value> field : o.fields().entrySet()) {
+			Json.Obj to = List.of("name", "description", "inherits").contains(field.getKey()) ? out : options;
+			to.fields().put(field.getKey(), field.getValue());
+			to.keyLines().put(field.getKey(), o.keyLines().get(field.getKey()));
+		}
+		return options.fields().isEmpty() ? out : with(out, "options", options);
+	}
+
+	/** {@code "rgba16f"}, {@code ["rgba16f", 0.5]} with a scale, or the fields of a resource. */
+	private Json.Value resource(Json.Str name, Json.Value value) throws PackError {
+		if (value instanceof Json.Str) {
+			return object("format", value);
+		}
+		if (value instanceof Json.Arr list) {
+			if (list.items().size() != 2) {
+				throw error(value, "resource '" + name.value() + "': a list is [format, scale]");
+			}
+			return with(object("format", list.items().get(0)), "scale", list.items().get(1));
+		}
+		return value;
+	}
+
+	private static Json.Value group(String field, Json.Value value) {
+		return value instanceof Json.Obj ? value : object(field, value);
+	}
+
+	/** A pass with its type and its shaders: without paths they are {@code shaders/<name>.frag} (with .vert, if there is one) or .comp. */
+	private Json.Obj pass(Json.Obj o) {
+		if (!(o.fields().get("name") instanceof Json.Str name)) {
+			return o;
+		}
+		String path = "shaders/" + name.value();
+		boolean shaders = o.fields().containsKey("fragment") || o.fields().containsKey("vertex") || o.fields().containsKey("compute");
+		if (!o.fields().containsKey("type")) {
+			boolean compute = o.fields().containsKey("compute") || !shaders && exists(path + ".comp");
+			o = with(o, "type", new Json.Str(compute ? "compute" : "fullscreen", o.line()));
+		}
+		if (shaders || !(o.fields().get("type") instanceof Json.Str type)) {
+			return o;
+		}
+		if (type.value().equals("compute")) {
+			return with(o, "compute", new Json.Str(path + ".comp", o.line()));
+		}
+		// a shadow pass can do with Lumaris's own fragment shader
+		if (!type.value().equals("shadow") || exists(path + ".frag")) {
+			o = with(o, "fragment", new Json.Str(path + ".frag", o.line()));
+		}
+		return exists(path + ".vert") ? with(o, "vertex", new Json.Str(path + ".vert", o.line())) : o;
+	}
+
+	private boolean exists(String path) {
+		try {
+			return this.source.exists(PackSource.normalize(path));
+		} catch (PackError e) {
+			return false;
+		}
+	}
+
+	private static Json.Obj object(String key, Json.Value value) {
+		return with(new Json.Obj(Map.of(), Map.of(), value.line()), key, value);
+	}
+
+	private static Json.Obj with(Json.Obj o, String key, Json.Value value) {
+		Map<String, Json.Value> fields = new LinkedHashMap<>(o.fields());
+		Map<String, Integer> lines = new LinkedHashMap<>(o.keyLines());
+		fields.put(key, value);
+		lines.put(key, value.line());
+		return new Json.Obj(fields, lines, o.line());
+	}
+
+	private PackError error(Json.Value at, String message) {
+		return new PackError(this.file, at.line(), message);
+	}
+
+	interface Section<T> {
+		T parse() throws PackError;
+	}
+
+	/** Parses a section; its errors name the file it is in. */
+	<T> T in(String section, Section<T> parse) throws PackError {
+		String at = this.files.get(section);
+		try {
+			return parse.parse();
+		} catch (PackError e) {
+			throw at != null && PackParser.PACK_JSON.equals(e.file()) ? new PackError(at, e.line(), e.detail()) : e;
+		}
+	}
+}

@@ -19,6 +19,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.regex.Pattern;
+import io.github.sn4rmy.lumaris.shader.ShaderCompiler;
 import io.github.sn4rmy.lumaris.vk.FrameData;
 import io.github.sn4rmy.lumaris.vk.GpuFeatures;
 import org.jspecify.annotations.Nullable;
@@ -93,9 +94,10 @@ public final class PackParser {
 			throw new PackError(PACK_JSON, "missing pack.json at the root of pack '" + source.id() + "'");
 		}
 		Json.Value root = Json.parse(PACK_JSON, source.read(PACK_JSON));
-		Json.Obj obj = object(root, "pack.json root");
+		PackShorthand shorthand = new PackShorthand(source);
+		Json.Obj obj = shorthand.expand(object(root, "pack.json root"));
 		allowFields(obj, "format_version", "name", "description", "options", "profiles", "resources", "passes", "final", "jitter", "block_groups", "entity_groups", "hide",
-			"requires", "dimensions", "biome_groups", "sun_tilt", "fog_culling", "directional_shade", "wetness_time", "world_voxels", "mod_materials");
+			"requires", "dimensions", "biome_groups", "pages", "option_macros", "sun_tilt", "fog_culling", "directional_shade", "wetness_time", "world_voxels", "mod_materials");
 
 		Json.Value versionValue = required(obj, "format_version");
 		int version = integer(versionValue, "format_version");
@@ -107,13 +109,14 @@ public final class PackParser {
 		String description = obj.fields().containsKey("description") ? string(obj.fields().get("description"), "description") : "";
 
 		Map<String, String> constants = new HashMap<>();
-		List<Option> options = parseOptions(obj.fields().get("options"), constants);
+		List<Option> options = shorthand.in("options", () -> parseOptions(obj.fields().get("options"), constants));
+		List<PackDefinition.Page> pages = shorthand.in("pages", () -> parsePages(obj.fields().get("pages"), options));
 		List<PackDefinition.DimensionGroup> dimensions = parseDimensions(obj.fields().get("dimensions"), constants);
 		String dimension = PackDefinition.dimensionGroup(dimensions, environment.dimension());
 		List<String> dimensionNames = new ArrayList<>(List.of(PackDefinition.DEFAULT_DIMENSION));
 		dimensions.forEach(group -> dimensionNames.add(group.name()));
 		Conditions conditions = new Conditions(options, environment.optionValues().apply(options), dimensionNames, dimension, environment.features());
-		List<PackDefinition.Profile> profiles = parseProfiles(obj.fields().get("profiles"), options);
+		List<PackDefinition.Profile> profiles = shorthand.in("profiles", () -> parseProfiles(obj.fields().get("profiles"), options));
 		List<PackDefinition.Buffer> buffers = new ArrayList<>();
 		List<Resource> resources = parseResources(obj.fields().get("resources"), options, source, buffers);
 		PackDefinition.VoxelVolume voxels = null;
@@ -156,8 +159,8 @@ public final class PackParser {
 		}
 
 		String jitter = parseJitter(obj.fields().get("jitter"), options);
-		List<PackDefinition.BlockGroup> blockGroups = parseBlockGroups(obj.fields().get("block_groups"), constants);
-		List<PackDefinition.EntityGroup> entityGroups = parseEntityGroups(obj.fields().get("entity_groups"), constants);
+		List<PackDefinition.BlockGroup> blockGroups = shorthand.in("block_groups", () -> parseBlockGroups(obj.fields().get("block_groups"), constants));
+		List<PackDefinition.EntityGroup> entityGroups = shorthand.in("entity_groups", () -> parseEntityGroups(obj.fields().get("entity_groups"), constants));
 		boolean modMaterials = obj.fields().containsKey("mod_materials") && bool(obj.fields().get("mod_materials"), "mod_materials");
 		if (modMaterials) {
 			materialGroups(false).forEach((material, ids) -> blockGroups.add(new PackDefinition.BlockGroup("", List.copyOf(ids), material)));
@@ -166,7 +169,7 @@ public final class PackParser {
 				throw err(obj.fields().get("mod_materials"), "too many groups including mod materials (maximum 65535 of each kind)");
 			}
 		}
-		List<PackDefinition.BiomeGroup> biomeGroups = parseBiomeGroups(obj.fields().get("biome_groups"), constants);
+		List<PackDefinition.BiomeGroup> biomeGroups = shorthand.in("biome_groups", () -> parseBiomeGroups(obj.fields().get("biome_groups"), constants));
 		PackDefinition.Setting sunTilt = obj.fields().containsKey("sun_tilt")
 			? setting(obj.fields().get("sun_tilt"), "sun_tilt", 0.0, -MAX_SUN_TILT, MAX_SUN_TILT, false, options) : null;
 		Set<String> hide = parseHide(obj.fields().get("hide"));
@@ -208,7 +211,7 @@ public final class PackParser {
 			!obj.fields().containsKey("directional_shade") || bool(obj.fields().get("directional_shade"), "directional_shade"),
 			obj.fields().containsKey("fog_culling") && bool(obj.fields().get("fog_culling"), "fog_culling"),
 			parseWetnessTime(obj.fields().get("wetness_time")), List.copyOf(biomeGroups), sunTilt,
-			List.copyOf(dimensions), dimension, List.copyOf(disabled), Set.copyOf(unwritten));
+			List.copyOf(dimensions), dimension, List.copyOf(disabled), Set.copyOf(unwritten), pages);
 	}
 
 	private static float[] parseWetnessTime(Json.@Nullable Value v) throws PackError {
@@ -307,8 +310,8 @@ public final class PackParser {
 			}
 			declare(constants, entry.getValue(), "dimension_" + name, "dimension group '" + name + "'");
 			List<String> ids = new ArrayList<>();
-			for (Json.Value item : array(entry.getValue(), name).items()) {
-				String id = string(item, "dimension");
+			for (Json.Str item : ids(entry.getValue(), name)) {
+				String id = item.value();
 				if (!BLOCK_ID.matcher(id).matches()) {
 					throw err(item, "'" + id + "' is not a dimension id (namespace:path)");
 				}
@@ -353,8 +356,8 @@ public final class PackParser {
 			}
 			declare(constants, nameValue, "block_" + name, "block group '" + name + "'");
 			List<String> blocks = new ArrayList<>();
-			for (Json.Value entry : array(required(o, "blocks"), "blocks").items()) {
-				String id = string(entry, "block");
+			for (Json.Str entry : ids(required(o, "blocks"), "blocks")) {
+				String id = entry.value();
 				if (!BLOCK_ENTRY.matcher(id).matches()) {
 					throw err(entry, "'" + id + "' is not a block (namespace:path) or a tag (#namespace:path), optionally with states ([lit=true,half=upper])");
 				}
@@ -389,8 +392,8 @@ public final class PackParser {
 			}
 			declare(constants, nameValue, "entity_" + name, "entity group '" + name + "'");
 			List<String> types = new ArrayList<>();
-			for (Json.Value entry : array(required(o, "types"), "types").items()) {
-				String id = string(entry, "type");
+			for (Json.Str entry : ids(required(o, "types"), "types")) {
+				String id = entry.value();
 				String bare = id.startsWith("#") ? id.substring(1) : id;
 				if (!BLOCK_ID.matcher(bare).matches()) {
 					throw err(entry, "'" + id + "' is not an entity or block entity type id (namespace:path) or an entity type tag (#namespace:path)");
@@ -423,8 +426,8 @@ public final class PackParser {
 			}
 			declare(constants, nameValue, "biome_" + name, "biome group '" + name + "'");
 			List<String> biomes = new ArrayList<>();
-			for (Json.Value entry : array(required(o, "biomes"), "biomes").items()) {
-				String id = string(entry, "biome");
+			for (Json.Str entry : ids(required(o, "biomes"), "biomes")) {
+				String id = entry.value();
 				if (!BLOCK_ID.matcher(id.startsWith("#") ? id.substring(1) : id).matches()) {
 					throw err(entry, "'" + id + "' is not a biome id (namespace:path) or a tag (#namespace:path)");
 				}
@@ -437,6 +440,75 @@ public final class PackParser {
 			groups.add(new PackDefinition.BiomeGroup(name, List.copyOf(biomes), (float) fade));
 		}
 		return groups;
+	}
+
+	/** Ids in one string with spaces between them, or in a list of such strings; without a namespace they are the game's. */
+	private static List<Json.Str> ids(Json.Value value, String what) throws PackError {
+		List<Json.Str> out = new ArrayList<>();
+		for (Json.Value item : value instanceof Json.Str ? List.of(value) : array(value, what).items()) {
+			for (String id : string(item, what).strip().split("\\s+")) {
+				int states = id.indexOf('[');
+				boolean plain = !(states < 0 ? id : id.substring(0, states)).contains(":");
+				String tag = id.startsWith("#") ? "#" : "";
+				out.add(new Json.Str(plain ? tag + "minecraft:" + id.substring(tag.length()) : id, item.line()));
+			}
+		}
+		return out;
+	}
+
+	private static List<PackDefinition.Page> parsePages(Json.@Nullable Value value, List<Option> options) throws PackError {
+		List<PackDefinition.Page> pages = new ArrayList<>();
+		if (value == null) {
+			return pages;
+		}
+		Map<String, Json.Value> fields = object(value, "pages").fields();
+		for (Map.Entry<String, Json.Value> field : fields.entrySet()) {
+			String id = field.getKey();
+			checkName(field.getValue(), id, "page id");
+			String name = null;
+			String description = null;
+			Json.Value list = field.getValue();
+			if (list instanceof Json.Obj o) {
+				allowFields(o, "name", "description", "options");
+				name = o.fields().containsKey("name") ? string(o.fields().get("name"), "name") : null;
+				description = o.fields().containsKey("description") ? string(o.fields().get("description"), "description") : null;
+				list = required(o, "options");
+			}
+			List<String> entries = new ArrayList<>();
+			for (Json.Value item : list instanceof Json.Str ? List.of(list) : array(list, id).items()) {
+				for (String entry : string(item, id).strip().split("\\s+")) {
+					String linked = PackDefinition.linkedPage(entry);
+					if (linked != null ? !fields.containsKey(linked) || linked.equals(PackDefinition.MAIN_PAGE)
+						: options.stream().noneMatch(option -> option.id().equals(entry))) {
+						throw err(item, "page '" + id + "': there is no " + (linked != null ? "page '" + linked + "' to link to"
+							: "option '" + entry + "'" + (fields.containsKey(entry) ? " (a link to the page is '[" + entry + "]')" : "")));
+					}
+					if (entries.contains(entry)) {
+						throw err(item, "page '" + id + "': '" + entry + "' is listed twice");
+					}
+					entries.add(entry);
+				}
+			}
+			pages.add(new PackDefinition.Page(id, name, description, List.copyOf(entries)));
+		}
+		// the first page links to every page that no other page links to: what cannot be reached from there links in a circle
+		Set<String> linked = new HashSet<>();
+		pages.forEach(page -> linked.addAll(page.entries()));
+		Set<String> reached = new HashSet<>();
+		List<PackDefinition.Page> open = new ArrayList<>(pages.stream().filter(page -> page.id().equals(PackDefinition.MAIN_PAGE)
+			|| !linked.contains("[" + page.id() + "]")).toList());
+		while (!open.isEmpty()) {
+			PackDefinition.Page page = open.removeLast();
+			if (reached.add(page.id())) {
+				pages.stream().filter(other -> page.entries().contains("[" + other.id() + "]")).forEach(open::add);
+			}
+		}
+		for (PackDefinition.Page page : pages) {
+			if (!reached.contains(page.id())) {
+				throw err(fields.get(page.id()), "page '" + page.id() + "' is only reached through itself");
+			}
+		}
+		return List.copyOf(pages);
 	}
 
 	private static Set<String> parseHide(Json.@Nullable Value value) throws PackError {
@@ -884,7 +956,7 @@ public final class PackParser {
 			Map<PackDefinition.GameCategory, PackDefinition.Program> gamePrograms = new EnumMap<>(PackDefinition.GameCategory.class);
 			if (type == PassType.FULLSCREEN) {
 				allowFields(o, "name", "type", "enabled", "bypass", "vertex", "fragment", "blend", "inputs", "outputs", "storage");
-				program = readProgram(o, name, colors, false, source);
+				program = readProgram(o, name, colors, null, null, source);
 			} else if (type == PassType.TERRAIN) {
 				allowFields(o, "name", "type", "enabled", "bypass", "vertex", "tess_control", "tess_evaluation", "geometry", "fragment", "writes", "blend",
 					"entities", "hand", "inputs", "outputs", "storage");
@@ -892,7 +964,7 @@ public final class PackParser {
 					throw err(typeValue, "pass '" + name + "': only one terrain pass is allowed");
 				}
 				terrainSeen |= enabled;
-				program = readProgram(o, name, colors, true, source);
+				program = readProgram(o, name, colors, ShaderCompiler.BUILTIN_TERRAIN_VERTEX, null, source);
 				entities = program(o.fields().get("entities"), "entities", name, colors, source, conditions);
 				hand = program(o.fields().get("hand"), "hand", name, colors, source, conditions);
 			} else if (type == PassType.TRANSLUCENT) {
@@ -904,7 +976,7 @@ public final class PackParser {
 					}
 					translucentType = typeValue;
 				}
-				program = readProgram(o, name, colors, true, source);
+				program = readProgram(o, name, colors, ShaderCompiler.BUILTIN_TERRAIN_VERTEX, null, source);
 				entities = program(o.fields().get("entities"), "entities", name, colors, source, conditions);
 				hand = program(o.fields().get("hand"), "hand", name, colors, source, conditions);
 				for (PackDefinition.GameCategory category : PackDefinition.GameCategory.values()) {
@@ -921,7 +993,7 @@ public final class PackParser {
 					}
 					skyType = typeValue;
 				}
-				program = readProgram(o, name, colors, true, source);
+				program = readProgram(o, name, colors, ShaderCompiler.BUILTIN_GAME_VERTEX, null, source);
 			} else if (type == PassType.SHADOW) {
 				allowFields(o, "name", "type", "enabled", "bypass", "vertex", "tess_control", "tess_evaluation", "geometry", "fragment", "writes", "blend",
 					"entities", "inputs", "outputs", "storage", "resolution", "distance", "light_step",
@@ -930,8 +1002,8 @@ public final class PackParser {
 					throw err(typeValue, "pass '" + name + "': only one shadow pass is allowed");
 				}
 				shadowSeen |= enabled;
-				program = readProgram(o, name, colors, true, source);
-				entities = program(o.fields().get("entities"), "entities", name, colors, source, conditions);
+				program = readProgram(o, name, colors, ShaderCompiler.BUILTIN_TERRAIN_VERTEX, ShaderCompiler.BUILTIN_TERRAIN_SHADOW, source);
+				entities = program(o.fields().get("entities"), "shadow entities", name, colors, source, conditions);
 				PackDefinition.Program translucent = program(o.fields().get("translucent"), "translucent", name, colors, source, conditions);
 				Json.Value entityDistance = o.fields().get("entity_distance");
 				if (entityDistance != null && !o.fields().containsKey("entities")) {
@@ -1358,15 +1430,25 @@ public final class PackParser {
 		if (value == null || value instanceof Json.Null) {
 			return null;
 		}
-		Json.Obj o = object(value, what);
+		if (value instanceof Json.Bool b && !b.value()) {
+			return null;
+		}
+		// the path of a fragment shader, or true for a program that is all Lumaris's own
+		Json.Obj o = value instanceof Json.Str path ? new Json.Obj(Map.of("fragment", path), Map.of("fragment", path.line()), path.line())
+			: value instanceof Json.Bool ? new Json.Obj(Map.of(), Map.of(), value.line()) : object(value, what);
 		allowFields(o, "vertex", "tess_control", "tess_evaluation", "geometry", "fragment", "writes", "blend", "enabled");
+		String vertex = switch (what) {
+			case "entities", "shadow entities", "hand" -> ShaderCompiler.BUILTIN_ENTITY_VERTEX;
+			case "translucent" -> ShaderCompiler.BUILTIN_TERRAIN_VERTEX;
+			default -> ShaderCompiler.BUILTIN_GAME_VERTEX;
+		};
 		for (PackDefinition.GameCategory category : PackDefinition.GameCategory.values()) {
 			if (what.equals(category.key) && (o.fields().containsKey("tess_control") || o.fields().containsKey("tess_evaluation"))) {
 				throw err(value, "pass '" + pass + "': " + what + " cannot be tessellated");
 			}
 		}
 		boolean enabled = conditions.test(o.fields().get("enabled"));
-		PackDefinition.Program program = readProgram(o, pass, colors, true, source);
+		PackDefinition.Program program = readProgram(o, pass, colors, vertex, what.equals("shadow entities") ? ShaderCompiler.BUILTIN_ENTITY_SHADOW : null, source);
 		return enabled ? program : null;
 	}
 
@@ -1406,10 +1488,15 @@ public final class PackParser {
 		return names;
 	}
 
-	/** The shaders, {@code writes} and {@code blend} of a pass or of a program inside one. */
-	private static PackDefinition.Program readProgram(Json.Obj o, String pass, List<String> colors, boolean needsVertex, PackSource source) throws PackError {
-		String vertex = needsVertex || o.fields().containsKey("vertex") ? shaderPath(required(o, "vertex"), source) : null;
-		String fragment = shaderPath(required(o, "fragment"), source);
+	/**
+	 * The shaders, {@code writes} and {@code blend} of a pass or of a program inside one. {@code ownVertex}, {@code ownFragment}: Lumaris's
+	 * shaders for what the pack leaves out; its fragment shaders write only depth.
+	 */
+	private static PackDefinition.Program readProgram(Json.Obj o, String pass, List<String> colors, @Nullable String ownVertex, @Nullable String ownFragment,
+		PackSource source) throws PackError {
+		String vertex = o.fields().containsKey("vertex") ? shaderPath(o.fields().get("vertex"), source) : ownVertex;
+		boolean depthOnly = ownFragment != null && !o.fields().containsKey("fragment");
+		String fragment = depthOnly ? ownFragment : shaderPath(required(o, "fragment"), source);
 		String geometry = o.fields().containsKey("geometry") ? shaderPath(o.fields().get("geometry"), source) : null;
 		String tessControl = o.fields().containsKey("tess_control") ? shaderPath(o.fields().get("tess_control"), source) : null;
 		String tessEvaluation = o.fields().containsKey("tess_evaluation") ? shaderPath(o.fields().get("tess_evaluation"), source) : null;
@@ -1437,7 +1524,7 @@ public final class PackParser {
 				blend.put(out, all);
 			}
 		}
-		return new PackDefinition.Program(vertex, tessControl, tessEvaluation, geometry, fragment, writes, Map.copyOf(blend));
+		return new PackDefinition.Program(vertex, tessControl, tessEvaluation, geometry, fragment, depthOnly ? List.of() : writes, Map.copyOf(blend));
 	}
 
 	private static String colorOutput(Json.Value at, String name, String field, String pass, List<String> colors) throws PackError {

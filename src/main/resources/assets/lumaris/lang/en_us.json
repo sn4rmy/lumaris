@@ -26,6 +26,7 @@
 	"lumaris.packs.options": "Pack Options...",
 	"lumaris.packs.options.none": "This pack has no options",
 	"lumaris.options.title": "%s Options",
+	"lumaris.options.page": "%s...",
 	"lumaris.options.profile": "Profile",
 	"lumaris.options.profile.custom": "Custom",
 	"lumaris.options.profile.custom.tooltip": "The settings match none of the pack's profiles. Choosing a profile changes every setting that belongs to profiles.",

@@ -6,7 +6,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Minimal JSON parser that remembers the line of every value, so pack errors can point at a line.
+ * Minimal JSON parser that remembers the line of every value, so pack errors can point at a line. Comments and a comma after the last
+ * entry are allowed: people write these files by hand.
  */
 public final class Json {
 	public sealed interface Value permits Obj, Arr, Str, Num, Bool, Null {
@@ -54,7 +55,7 @@ public final class Json {
 		return new PackError(this.file, this.line, message);
 	}
 
-	private void skipWhitespace() {
+	private void skipWhitespace() throws PackError {
 		while (this.pos < this.text.length()) {
 			char c = this.text.charAt(this.pos);
 			if (c == '\n') {
@@ -62,6 +63,16 @@ public final class Json {
 				this.pos++;
 			} else if (c == ' ' || c == '\t' || c == '\r') {
 				this.pos++;
+			} else if (this.text.startsWith("//", this.pos)) {
+				int end = this.text.indexOf('\n', this.pos);
+				this.pos = end < 0 ? this.text.length() : end;
+			} else if (this.text.startsWith("/*", this.pos)) {
+				int end = this.text.indexOf("*/", this.pos + 2);
+				if (end < 0) {
+					throw error("the comment that starts here has no end");
+				}
+				this.line += (int) this.text.substring(this.pos, end).chars().filter(x -> x == '\n').count();
+				this.pos = end + 2;
 			} else {
 				break;
 			}
@@ -116,6 +127,10 @@ public final class Json {
 		}
 		while (true) {
 			skipWhitespace();
+			if (peek() == '}') {
+				this.pos++;
+				return new Obj(fields, keyLines, startLine);
+			}
 			if (peek() != '"') {
 				throw error("expected a field name in quotes");
 			}
@@ -152,6 +167,10 @@ public final class Json {
 		}
 		while (true) {
 			skipWhitespace();
+			if (peek() == ']') {
+				this.pos++;
+				return new Arr(items, startLine);
+			}
 			items.add(readValue());
 			skipWhitespace();
 			char c = peek();

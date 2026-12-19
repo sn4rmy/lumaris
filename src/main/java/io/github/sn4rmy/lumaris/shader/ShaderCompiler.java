@@ -78,6 +78,13 @@ public final class ShaderCompiler {
 
 	public static final String BUILTIN_HEADER = "lumaris.glsl";
 	public static final String BUILTIN_FULLSCREEN_VERTEX = "<lumaris:fullscreen.vert>";
+	/** Vertex shaders for programs that have none of their own: every field of the header's vertex struct under its name. */
+	public static final String BUILTIN_TERRAIN_VERTEX = "<lumaris:terrain.vert>";
+	public static final String BUILTIN_ENTITY_VERTEX = "<lumaris:entity.vert>";
+	public static final String BUILTIN_GAME_VERTEX = "<lumaris:game.vert>";
+	/** Fragment shaders of a shadow pass without its own: the depth of what is not see-through, no colours. */
+	public static final String BUILTIN_TERRAIN_SHADOW = "<lumaris:terrain_shadow.frag>";
+	public static final String BUILTIN_ENTITY_SHADOW = "<lumaris:entity_shadow.frag>";
 
 	static final String FRAME_HEADER = """
 		#ifndef LUMARIS_GLSL
@@ -559,6 +566,101 @@ public final class ShaderCompiler {
 		}
 		""";
 
+	private static final Map<String, String> BUILTIN = Map.of(
+		BUILTIN_FULLSCREEN_VERTEX, FULLSCREEN_VERTEX,
+		BUILTIN_TERRAIN_VERTEX, """
+			#version 460
+			#include <lumaris.glsl>
+			#include <lumaris_terrain.glsl>
+			out vec3 position;
+			out vec3 normal;
+			out vec3 tint;
+			out float shade;
+			out vec2 uv;
+			out vec2 midUv;
+			out vec2 light;
+			flat out int blockId;
+			out float visibility;
+			void main() {
+			    TerrainVertex v = terrainVertex();
+			    gl_Position = terrainClipPosition(v.position);
+			    position = v.position;
+			    normal = v.normal;
+			    tint = v.tint;
+			    shade = v.shade;
+			    uv = v.uv;
+			    midUv = v.midUv;
+			    light = v.light;
+			    blockId = v.blockId;
+			    visibility = v.visibility;
+			}
+			""",
+		BUILTIN_ENTITY_VERTEX, """
+			#version 460
+			#include <lumaris.glsl>
+			#include <lumaris_entity.glsl>
+			out vec3 position;
+			out vec3 normal;
+			out vec4 color;
+			out vec2 uv;
+			out vec2 light;
+			flat out ivec2 overlay;
+			flat out int entityId;
+			void main() {
+			    EntityVertex v = entityVertex();
+			    gl_Position = entityClipPosition(v.position);
+			    position = v.position;
+			    normal = v.normal;
+			    color = v.color;
+			    uv = v.uv;
+			    light = v.light;
+			    overlay = v.overlay;
+			    entityId = v.entityId;
+			}
+			""",
+		BUILTIN_GAME_VERTEX, """
+			#version 460
+			#include <lumaris.glsl>
+			#include <lumaris_game.glsl>
+			out vec3 position;
+			out vec4 color;
+			out vec2 uv;
+			out vec2 light;
+			out vec3 normal;
+			void main() {
+			    GameVertex v = gameVertex();
+			    gl_Position = gameClipPosition(v.position);
+			    position = v.position;
+			    color = v.color * gameDraw.colorModulator;
+			    uv = v.uv;
+			    light = v.light;
+			    normal = v.normal;
+			}
+			""",
+		BUILTIN_TERRAIN_SHADOW, """
+			#version 460
+			#include <lumaris.glsl>
+			#include <lumaris_terrain.glsl>
+			in vec2 uv;
+			void main() {
+			    if (terrainAlphaCutout > 0.0 && textureLod(terrainAtlas, uv, 0.0).a < terrainAlphaCutout) {
+			        discard;
+			    }
+			}
+			""",
+		BUILTIN_ENTITY_SHADOW, """
+			#version 460
+			#include <lumaris.glsl>
+			#include <lumaris_entity.glsl>
+			in vec4 color;
+			in vec2 uv;
+			void main() {
+			    if (entityAlphaCutout > 0.0 && textureLod(entityTexture, uv, 0.0).a * color.a < entityAlphaCutout) {
+			        discard;
+			    }
+			}
+			""");
+
 	private static final int MAX_INCLUDE_DEPTH = 32;
 	private static final int MAX_INCLUDES = 4096;
 	private static final long MAX_INCLUDED_CHARACTERS = 16L << 20;
@@ -634,8 +736,8 @@ public final class ShaderCompiler {
 	}
 
 	private String shaderText(String path) throws PackError {
-		if (path.equals(BUILTIN_FULLSCREEN_VERTEX)) {
-			return FULLSCREEN_VERTEX;
+		if (BUILTIN.containsKey(path)) {
+			return BUILTIN.get(path);
 		}
 		return this.internal.containsKey(path) ? this.internal.get(path) : this.source.read(path);
 	}

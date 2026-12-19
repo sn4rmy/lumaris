@@ -3,6 +3,7 @@ package io.github.sn4rmy.lumaris.pack;
 import io.github.sn4rmy.lumaris.api.LumarisMaterials.Material;
 import io.github.sn4rmy.lumaris.shader.ShaderCompiler;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -25,6 +26,7 @@ import org.jspecify.annotations.Nullable;
  * @param dimension name of the group the pack was parsed for
  * @param disabled passes that {@code "enabled"} turned off: not among {@code passes}
  * @param unwritten resources that only disabled passes write: readers see their clear value
+ * @param pages pages of the options screen (docs/FORMAT.md §5.3)
  */
 public record PackDefinition(
 	String id,
@@ -54,7 +56,8 @@ public record PackDefinition(
 	List<DimensionGroup> dimensions,
 	String dimension,
 	List<Pass> disabled,
-	Set<String> unwritten
+	Set<String> unwritten,
+	List<Page> pages
 ) {
 	/** Attach a diagnostic pass after the normal schedule, keeping every existing writer and history update. */
 	public PackDefinition preview(Pass pass, Resource output) {
@@ -64,7 +67,7 @@ public record PackDefinition(
 		steps.add(pass);
 		return new PackDefinition(id, name, description, options, profiles, List.copyOf(images), passes, List.copyOf(steps), unusedPasses,
 			output.name, jitter, blockGroups, entityGroups, hide, worldSlot, requires, buffers, voxels, modMaterials, directionalShade, fogCulling, wetnessTime,
-			biomeGroups, sunTilt, dimensions, dimension, disabled, unwritten);
+			biomeGroups, sunTilt, dimensions, dimension, disabled, unwritten, pages);
 	}
 
 	public static final float[] DEFAULT_WETNESS_TIME = {60.0F, 30.0F};
@@ -108,13 +111,67 @@ public record PackDefinition(
 
 	/**
 	 * A user option. {@code defaultValue} is Boolean, Integer (also the value index for enums) or Float.
-	 * {@code name} and {@code description} are for the options screen; {@code name} falls back to the id.
+	 * {@code name} and {@code description} are for the options screen; {@code name} falls back to {@link #title}.
 	 */
 	public record Option(String id, OptionType type, Object defaultValue, @Nullable Double min, @Nullable Double max, List<String> values,
 		@Nullable String name, @Nullable String description, boolean preprocessor, boolean dynamic) {
 		public String displayName() {
-			return this.name != null ? this.name : this.id;
+			return this.name != null ? this.name : title(this.id);
 		}
+	}
+
+	/** An id as a label: {@code bloom_strength} is "Bloom Strength". */
+	public static String title(String id) {
+		StringBuilder out = new StringBuilder();
+		for (String word : id.split("_")) {
+			if (!word.isEmpty()) {
+				out.append(out.isEmpty() ? "" : " ").append(Character.toUpperCase(word.charAt(0))).append(word, 1, word.length());
+			}
+		}
+		return out.toString();
+	}
+
+	public static final String MAIN_PAGE = "main";
+
+	/**
+	 * A page of the options screen: {@code entries} are option ids, and ids of other pages in brackets ({@code [clouds]}). The page
+	 * {@link #MAIN_PAGE} is the first one.
+	 */
+	public record Page(String id, @Nullable String name, @Nullable String description, List<String> entries) {
+		public String displayName() {
+			return this.name != null ? this.name : title(this.id);
+		}
+	}
+
+	/** The page an entry links to, or null if it is an option. */
+	public static @Nullable String linkedPage(String entry) {
+		return entry.startsWith("[") && entry.endsWith("]") ? entry.substring(1, entry.length() - 1) : null;
+	}
+
+	public @Nullable Page page(String id) {
+		return this.pages.stream().filter(page -> page.id.equals(id)).findFirst().orElse(null);
+	}
+
+	/**
+	 * What the first page of the options screen shows: the page "main" if the pack has one, then links to the pages no other page links
+	 * to and the options that are on no page.
+	 */
+	public List<String> mainEntries() {
+		Page main = page(MAIN_PAGE);
+		List<String> out = new ArrayList<>(main != null ? main.entries : List.of());
+		Set<String> placed = new HashSet<>();
+		this.pages.forEach(page -> placed.addAll(page.entries));
+		for (Page page : this.pages) {
+			if (page != main && !placed.contains("[" + page.id + "]")) {
+				out.add("[" + page.id + "]");
+			}
+		}
+		for (Option option : this.options) {
+			if (!placed.contains(option.id)) {
+				out.add(option.id);
+			}
+		}
+		return out;
 	}
 
 	/**
@@ -123,7 +180,7 @@ public record PackDefinition(
 	 */
 	public record Profile(String id, @Nullable String name, @Nullable String description, Map<String, Object> values) {
 		public String displayName() {
-			return this.name != null ? this.name : this.id;
+			return this.name != null ? this.name : title(this.id);
 		}
 	}
 
@@ -236,7 +293,7 @@ public record PackDefinition(
 	/**
 	 * A program of a pass: the pass's own or one for a kind of geometry (entities, hand...).
 	 *
-	 * @param vertex null for the built-in full-screen triangle
+	 * @param vertex null for the built-in full-screen triangle; programs that draw the world may name a built-in one (ShaderCompiler)
 	 * @param geometry optional; {@code tessControl} and {@code tessEvaluation} too, both or none (docs/FORMAT.md §4.13)
 	 * @param writes the colour outputs of the pass it writes, null for all of them
 	 * @param blend how it blends into them by output, where the pack says so; the others follow the pass

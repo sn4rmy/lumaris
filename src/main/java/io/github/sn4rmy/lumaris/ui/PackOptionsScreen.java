@@ -34,22 +34,30 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The options of one pack, built from its pack.json: bool and enum options as cycle buttons, int and float options with a range as
- * sliders, without a range as text fields. Changes are saved and applied as a batch when the screen closes.
+ * sliders, without a range as text fields. Every page of the pack is a screen of its own over the same values; changes are saved and
+ * applied as a batch when the first one closes.
  */
 public final class PackOptionsScreen extends OptionsSubScreen {
 	private static final int WIDGET_WIDTH = 150;
 
 	private final PackDefinition pack;
-	private final Map<String, String> labels = new HashMap<>();
+	private final Map<String, String> labels;
 	private final List<Object> initial;
 	private final List<Object> values;
-	/** One per option: makes its widget show the current value. */
-	private final List<Runnable> refreshers = new ArrayList<>();
+	/** Option ids and links to other pages ("[clouds]") in the order shown. */
+	private final List<String> entries;
+	/** The screen this page was opened from, null for the first page. */
+	private final @Nullable PackOptionsScreen parent;
+	/** By option on this page: makes its widget show the current value. */
+	private final Map<Integer, Runnable> refreshers = new HashMap<>();
 	private @Nullable CycleButton<Optional<Profile>> profileButton;
 
 	public PackOptionsScreen(Screen lastScreen, PackDefinition pack) {
 		super(lastScreen, Minecraft.getInstance().options, Component.translatable("lumaris.options.title", pack.name()));
 		this.pack = pack;
+		this.parent = null;
+		this.entries = pack.mainEntries();
+		this.labels = new HashMap<>();
 		try {
 			PackSource source = PackSource.open(PackCatalog.find(pack.id()));
 			readLanguage(source, "en_us");
@@ -62,6 +70,16 @@ public final class PackOptionsScreen extends OptionsSubScreen {
 		}
 		this.initial = LumarisConfig.load().optionValues(pack);
 		this.values = new ArrayList<>(this.initial);
+	}
+
+	private PackOptionsScreen(PackOptionsScreen parent, PackDefinition.Page page) {
+		super(parent, Minecraft.getInstance().options, parent.label(page));
+		this.pack = parent.pack;
+		this.parent = parent;
+		this.entries = page.entries();
+		this.labels = parent.labels;
+		this.initial = parent.initial;
+		this.values = parent.values;
 	}
 
 	private void readLanguage(PackSource source, String language) {
@@ -86,6 +104,10 @@ public final class PackOptionsScreen extends OptionsSubScreen {
 		return Component.literal(this.labels.getOrDefault("option." + option.id(), option.displayName()));
 	}
 
+	private Component label(PackDefinition.Page page) {
+		return Component.literal(this.labels.getOrDefault("page." + page.id(), page.displayName()));
+	}
+
 	private @Nullable Tooltip description(String key, @Nullable String fallback) {
 		String text = this.labels.getOrDefault(key + ".description", fallback);
 		return text == null ? null : Tooltip.create(Component.literal(text));
@@ -94,7 +116,7 @@ public final class PackOptionsScreen extends OptionsSubScreen {
 	@Override
 	protected void addOptions() {
 		this.refreshers.clear();
-		if (!this.pack.profiles().isEmpty()) {
+		if (this.parent == null && !this.pack.profiles().isEmpty()) {
 			this.profileButton = CycleButton.<Optional<Profile>>builder(
 					p -> p.map(profile -> Component.literal(this.labels.getOrDefault("profile." + profile.id(), profile.displayName())))
 						.orElse(Component.translatable("lumaris.options.profile.custom")),
@@ -106,8 +128,18 @@ public final class PackOptionsScreen extends OptionsSubScreen {
 			this.list.addBig(this.profileButton);
 		}
 		List<AbstractWidget> widgets = new ArrayList<>();
-		for (int i = 0; i < this.pack.options().size(); i++) {
-			Option option = this.pack.options().get(i);
+		for (String entry : this.entries) {
+			String linked = PackDefinition.linkedPage(entry);
+			if (linked != null) {
+				PackDefinition.Page page = this.pack.page(linked);
+				Button link = Button.builder(Component.translatable("lumaris.options.page", label(page)),
+					b -> this.minecraft.gui.setScreen(new PackOptionsScreen(this, page))).width(WIDGET_WIDTH).build();
+				link.setTooltip(description("page." + linked, page.description()));
+				widgets.add(link);
+				continue;
+			}
+			Option option = this.pack.option(entry);
+			int i = this.pack.options().indexOf(option);
 			if (needsTextField(option)) {
 				// a text field has no caption of its own: give it a row with a label
 				flush(widgets);
@@ -134,11 +166,38 @@ public final class PackOptionsScreen extends OptionsSubScreen {
 	private void setAll(List<Object> newValues) {
 		for (int i = 0; i < newValues.size(); i++) {
 			this.values.set(i, newValues.get(i));
-			this.refreshers.get(i).run();
+		}
+		refresh();
+	}
+
+	/** Shows values that changed elsewhere: through a profile, the reset button or another page. */
+	private void refresh() {
+		for (Map.Entry<Integer, Runnable> refresher : this.refreshers.entrySet()) {
+			Object value = this.values.get(refresher.getKey());
+			refresher.getValue().run();
 			// a text field answers with its own, rounded value
-			this.values.set(i, newValues.get(i));
+			this.values.set(refresher.getKey(), value);
 		}
 		refreshProfile();
+	}
+
+	/** The defaults of what this page and the pages it leads to show; the first page resets everything. */
+	private List<Object> defaults() {
+		List<Object> out = new ArrayList<>(this.values);
+		List<String> open = new ArrayList<>(this.entries);
+		List<String> seen = new ArrayList<>();
+		while (!open.isEmpty()) {
+			String entry = open.removeLast();
+			String linked = PackDefinition.linkedPage(entry);
+			if (linked == null) {
+				Option option = this.pack.option(entry);
+				out.set(this.pack.options().indexOf(option), option.defaultValue());
+			} else if (!seen.contains(linked)) {
+				seen.add(linked);
+				open.addAll(this.pack.page(linked).entries());
+			}
+		}
+		return out;
 	}
 
 	private void refreshProfile() {
@@ -168,7 +227,7 @@ public final class PackOptionsScreen extends OptionsSubScreen {
 		return switch (option.type()) {
 			case BOOL -> {
 				CycleButton<Boolean> button = CycleButton.onOffBuilder((Boolean) this.values.get(index)).create(name, (b, value) -> set(index, value));
-				this.refreshers.add(() -> button.setValue((Boolean) this.values.get(index)));
+				this.refreshers.put(index, () -> button.setValue((Boolean) this.values.get(index)));
 				yield button;
 			}
 			case ENUM -> {
@@ -178,12 +237,12 @@ public final class PackOptionsScreen extends OptionsSubScreen {
 				}, (Integer) this.values.get(index))
 					.withValues(IntStream.range(0, option.values().size()).boxed().toList())
 					.create(name, (b, value) -> set(index, value));
-				this.refreshers.add(() -> button.setValue((Integer) this.values.get(index)));
+				this.refreshers.put(index, () -> button.setValue((Integer) this.values.get(index)));
 				yield button;
 			}
 			case INT, FLOAT -> {
 				Slider slider = new Slider(index, option);
-				this.refreshers.add(slider::refresh);
+				this.refreshers.put(index, slider::refresh);
 				yield slider;
 			}
 		};
@@ -202,7 +261,7 @@ public final class PackOptionsScreen extends OptionsSubScreen {
 				box.setTextColor(0xFFFF5555);
 			}
 		});
-		this.refreshers.add(() -> box.setValue(format(option, this.values.get(index))));
+		this.refreshers.put(index, () -> box.setValue(format(option, this.values.get(index))));
 		return box;
 	}
 
@@ -278,13 +337,18 @@ public final class PackOptionsScreen extends OptionsSubScreen {
 	protected void addFooter() {
 		LinearLayout footer = LinearLayout.horizontal().spacing(8);
 		footer.addChild(Button.builder(Component.translatable("lumaris.options.reset"),
-			b -> setAll(this.pack.options().stream().map(Option::defaultValue).toList())).width(150).build());
+			b -> setAll(defaults())).width(150).build());
 		footer.addChild(Button.builder(CommonComponents.GUI_DONE, b -> this.onClose()).width(150).build());
 		this.layout.addToFooter(footer);
 	}
 
 	@Override
 	public void onClose() {
+		if (this.parent != null) {
+			this.parent.refresh();
+			this.minecraft.gui.setScreen(this.parent);
+			return;
+		}
 		if (!this.values.equals(this.initial)) {
 			LumarisConfig config = LumarisConfig.load();
 			for (int i = 0; i < this.pack.options().size(); i++) {

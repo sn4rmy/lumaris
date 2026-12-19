@@ -26,6 +26,7 @@
 	"lumaris.packs.options": "Настройки пака...",
 	"lumaris.packs.options.none": "У этого пака нет настроек",
 	"lumaris.options.title": "Настройки: %s",
+	"lumaris.options.page": "%s...",
 	"lumaris.options.profile": "Профиль",
 	"lumaris.options.profile.custom": "Свой",
 	"lumaris.options.profile.custom.tooltip": "Настройки не совпадают ни с одним профилем пака. Выбор профиля изменит все настройки, которые относятся к профилям.",
