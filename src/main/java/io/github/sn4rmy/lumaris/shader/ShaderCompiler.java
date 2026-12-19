@@ -7,9 +7,13 @@ import io.github.sn4rmy.lumaris.pack.PackDefinition.Option;
 import io.github.sn4rmy.lumaris.pack.PackError;
 import io.github.sn4rmy.lumaris.pack.PackSource;
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -560,17 +564,18 @@ public final class ShaderCompiler {
 	private static final long MAX_INCLUDED_CHARACTERS = 16L << 20;
 
 	/** What the SPIR-V of a shader depends on, apart from the files it includes. Options are specialization constants: not in the text. */
-	private record CacheKey(String name, Stage stage, String text, String terrainHeader) {}
+	private record CacheKey(String name, Stage stage, String text, String terrainHeader, boolean preprocess) {}
 
 	private static final class CacheEntry {
-		final byte[] spirv;
+		/** SPIR-V, or the preprocessed text. */
+		final byte[] result;
 		/** The pack files the shader included, with the text they had. */
 		final Map<String, String> includes;
 		/** The load that last used it. */
 		int load;
 
-		CacheEntry(byte[] spirv, Map<String, String> includes, int load) {
-			this.spirv = spirv;
+		CacheEntry(byte[] result, Map<String, String> includes, int load) {
+			this.result = result;
 			this.includes = includes;
 			this.load = load;
 		}
@@ -635,10 +640,25 @@ public final class ShaderCompiler {
 		return this.internal.containsKey(path) ? this.internal.get(path) : this.source.read(path);
 	}
 
-	/** Compiles a shader of the pack. The returned buffer is allocated with MemoryUtil and must be freed by the caller. */
-	public ByteBuffer compile(String path, Stage stage) throws PackError {
-		String text = shaderText(path);
-		ByteBuffer spirv = compileSource(path, injectPreamble(path, text, stage), stage);
+	/** The text of shaders whose declarations got their numbers from names, for {@link #declarations}. */
+	private final Map<String, String> resolved = new HashMap<>();
+
+	/**
+	 * Compiles a shader of the pack. {@code names}: what it may declare without numbers. The returned buffer is allocated with MemoryUtil
+	 * and must be freed by the caller.
+	 */
+	public ByteBuffer compile(String path, Stage stage, @Nullable ShaderNames names) throws PackError {
+		String text = injectPreamble(path, shaderText(path), stage);
+		this.resolved.remove(stage + path);
+		if (names != null) {
+			String preprocessed = new String(cached(path, text, stage, true), StandardCharsets.UTF_8);
+			String numbered = names.resolve(stage, path, preprocessed);
+			if (!numbered.equals(preprocessed)) {
+				this.resolved.put(stage + path, numbered);
+				text = numbered;
+			}
+		}
+		ByteBuffer spirv = compileSource(path, text, stage);
 		if (!this.storageFormats.isEmpty()) {
 			SpirvInfo.patchStorageFormats(spirv, this.storageFormats);
 		}
@@ -686,6 +706,9 @@ public final class ShaderCompiler {
 
 	/** The declarations of a shader that compiled, to say where a problem found later is. */
 	Declarations declarations(String path, Stage stage) throws PackError {
+		if (this.resolved.containsKey(stage + path)) {
+			return new Declarations(path, this.resolved.get(stage + path));
+		}
 		String text = shaderText(path);
 		ByteBuffer preprocessed = run(path, injectPreamble(path, text, stage), stage, true);
 		try {
@@ -696,7 +719,12 @@ public final class ShaderCompiler {
 	}
 
 	private ByteBuffer compileSource(String name, String text, Stage stage) throws PackError {
-		CacheKey key = new CacheKey(name, stage, text, this.terrainHeader);
+		byte[] spirv = cached(name, text, stage, false);
+		return MemoryUtil.memAlloc(spirv.length).put(0, spirv);
+	}
+
+	private byte[] cached(String name, String text, Stage stage, boolean preprocess) throws PackError {
+		CacheKey key = new CacheKey(name, stage, digest(text), this.terrainHeader, preprocess);
 		CacheEntry entry;
 		synchronized (CACHE) {
 			entry = CACHE.get(key);
@@ -705,18 +733,26 @@ public final class ShaderCompiler {
 			synchronized (CACHE) {
 				entry.load = loads;
 			}
-			ByteBuffer copy = MemoryUtil.memAlloc(entry.spirv.length);
-			copy.put(0, entry.spirv);
-			return copy;
+			return entry.result;
 		}
 		Includes includes = new Includes();
-		ByteBuffer spirv = run(name, text, stage, false, includes);
-		byte[] bytes = new byte[spirv.remaining()];
-		spirv.get(0, bytes);
+		ByteBuffer result = run(name, text, stage, preprocess, includes);
+		byte[] bytes = new byte[result.remaining()];
+		result.get(0, bytes);
+		MemoryUtil.memFree(result);
 		synchronized (CACHE) {
 			CACHE.put(key, new CacheEntry(bytes, Map.copyOf(includes.read), loads));
 		}
-		return spirv;
+		return bytes;
+	}
+
+	/** Preprocessed shaders are long: the cache keeps only this of them. */
+	private static String digest(String text) {
+		try {
+			return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8)));
+		} catch (NoSuchAlgorithmException e) {
+			throw new IllegalStateException(e);
+		}
 	}
 
 	/** The included files still have the text they had when the shader was compiled. */

@@ -25,6 +25,7 @@ import io.github.sn4rmy.lumaris.shader.MotionShaders;
 import io.github.sn4rmy.lumaris.entity.EntityMotion;
 import io.github.sn4rmy.lumaris.shader.ShaderCompiler;
 import io.github.sn4rmy.lumaris.shader.ShaderInterface;
+import io.github.sn4rmy.lumaris.shader.ShaderNames;
 import io.github.sn4rmy.lumaris.shader.SpirvInfo;
 import io.github.sn4rmy.lumaris.entity.EntityCapture;
 import io.github.sn4rmy.lumaris.entity.EntityPipelines.Takes;
@@ -951,6 +952,7 @@ public final class PackRuntime {
 		ShaderInterface out = new ShaderInterface(pass.name(), VkBridge.subgroupOperations(this.vk, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT
 			| VK_SHADER_STAGE_COMPUTE_BIT), this.limits.varyingLocations(), this.limits.stages(),
 			GpuFeatures.capabilities(this.features), this.features.stream().map(GpuFeatures.Feature::id).collect(java.util.stream.Collectors.toSet()))
+			.names(new ShaderNames(this.pack, pass))
 			.uniforms(0, 0, "the frame uniforms", this.frameBytes.capacity())
 			.outputs(pass.colorOutputs(), pass.colorOutputs().stream().map(this::numbers).toList());
 		for (int i = 0; i < pass.inputs().size(); i++) {
@@ -1001,7 +1003,8 @@ public final class PackRuntime {
 
 	private void createComputePipeline(PassObjects objects, ShaderCompiler compiler) throws PackError {
 		String path = objects.def.compute();
-		ByteBuffer spirv = compiler.compile(path, ShaderCompiler.Stage.COMPUTE);
+		ShaderInterface shaders = passInterface(objects.def);
+		ByteBuffer spirv = compiler.compile(path, ShaderCompiler.Stage.COMPUTE, shaders.names().program(null));
 		long module = 0L;
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			SpirvInfo contents = new SpirvInfo(spirv, this.specData);
@@ -1019,7 +1022,6 @@ public final class PackRuntime {
 					}
 				}
 			}
-			ShaderInterface shaders = passInterface(objects.def);
 			List<String> outputs = objects.def.outputs();
 			for (int i = 0; i < outputs.size(); i++) {
 				shaders.storageImage(2, i, "'" + outputs.get(i) + "'", dims(outputs.get(i)), this.pack.resource(outputs.get(i)).format(), format(outputs.get(i)));

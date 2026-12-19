@@ -4,6 +4,7 @@ import io.github.sn4rmy.lumaris.pack.PackDefinition.Program;
 import io.github.sn4rmy.lumaris.pack.PackError;
 import io.github.sn4rmy.lumaris.shader.ShaderCompiler;
 import io.github.sn4rmy.lumaris.shader.ShaderInterface;
+import io.github.sn4rmy.lumaris.shader.ShaderNames;
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.List;
@@ -38,12 +39,13 @@ final class ProgramStages implements AutoCloseable {
 	static ProgramStages compile(VkDevice vk, Program program, ShaderCompiler compiler, ShaderInterface shaders) throws PackError {
 		List<ShaderInterface.Shader> compiled = new ArrayList<>();
 		ProgramStages out = new ProgramStages(vk, program.tessControl() != null);
+		ShaderNames names = shaders.names() != null ? shaders.names().program(program) : null;
 		try {
 			for (ShaderCompiler.Stage stage : ShaderCompiler.Stage.values()) {
 				String path = program.shader(stage);
 				if (path != null) {
 					shaders.checkStage(stage, path);
-					compiled.add(new ShaderInterface.Shader(stage, path, compiler.compile(path, stage)));
+					compiled.add(new ShaderInterface.Shader(stage, path, compiler.compile(path, stage, names)));
 				}
 			}
 			shaders.program(program).checkGraphics(compiler, compiled);

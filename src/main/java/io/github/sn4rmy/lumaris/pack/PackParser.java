@@ -48,6 +48,7 @@ public final class PackParser {
 	public static final double DEFAULT_CASCADE_SPLIT = 0.75;
 
 	private static final Pattern NAME = Pattern.compile("[a-z][a-z0-9_]*");
+	private static final Pattern SHADER_NAME = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
 	private static final Pattern BLOCK_ID = Pattern.compile("[a-z0-9_.-]+:[a-z0-9_./-]+");
 	/** A block or tag, optionally with the values of some block state properties. */
 	private static final Pattern BLOCK_ENTRY = Pattern.compile("#?[a-z0-9_.-]+:[a-z0-9_./-]+(\\[[a-z0-9_]+=[a-z0-9_]+(,[a-z0-9_]+=[a-z0-9_]+)*])?");
@@ -197,7 +198,8 @@ public final class PackParser {
 			passes.add(0, new Pass(PackDefinition.MOTION_PASS, PassType.FULLSCREEN, motion, null,
 				List.of(new Input(PackDefinition.SCENE_DEPTH, true, false, PackDefinition.Wrap.CLAMP),
 					new Input(PackDefinition.HAND_DEPTH, true, false, PackDefinition.Wrap.CLAMP)),
-				List.of(PackDefinition.MOTION), List.of(), null, null, null, null, Map.of(), 1));
+				List.of(PackDefinition.MOTION), List.of(), null, null, null, null, Map.of(), new PackDefinition.Names(
+					List.of(PackDefinition.SCENE_DEPTH, PackDefinition.HAND_DEPTH), List.of(PackDefinition.MOTION), List.of()), 1));
 		}
 		RenderGraph.Result graph = RenderGraph.build(passes, finalResource, ready);
 		return new PackDefinition(source.id(), name, description, List.copyOf(options), List.copyOf(profiles), List.copyOf(resources), List.copyOf(passes),
@@ -997,10 +999,13 @@ public final class PackParser {
 			}
 
 			List<Input> inputs = new ArrayList<>();
+			List<String> inputShaderNames = new ArrayList<>();
 			Set<String> inputNames = new HashSet<>();
 			if (o.fields().containsKey("inputs")) {
-				for (Json.Value in : array(o.fields().get("inputs"), "inputs").items()) {
+				for (Named entry : named(o.fields().get("inputs"), "inputs")) {
+					Json.Value in = entry.value();
 					Input input = parseInput(in);
+					inputShaderNames.add(entry.name() != null ? entry.name() : input.resource().replace(':', '_'));
 					String base = input.baseName();
 					boolean shadowDepth = base.equals(PackDefinition.SHADOW_DEPTH) || base.equals(PackDefinition.SHADOW_DEPTH_TRANSLUCENT);
 					boolean builtIn = PackDefinition.isGameResource(base) || base.equals(PackDefinition.MOTION) || shadowDepth || base.equals(PackDefinition.TRANSLUCENT_DEPTH);
@@ -1046,8 +1051,11 @@ public final class PackParser {
 			// a compute pass with its own dispatch size may write only storage
 			Json.Value outputsValue = invocations != null && !o.fields().containsKey("outputs") ? new Json.Arr(List.of(), o.line()) : required(o, "outputs");
 			List<String> outputs = new ArrayList<>();
-			for (Json.Value out : array(outputsValue, "outputs").items()) {
+			List<String> outputShaderNames = new ArrayList<>();
+			for (Named entry : named(outputsValue, "outputs")) {
+				Json.Value out = entry.value();
 				String outName = string(out, "output");
+				outputShaderNames.add(entry.name() != null ? entry.name() : outName);
 				if (outName.startsWith(PackDefinition.PREV_PREFIX)) {
 					throw err(out, "pass '" + name + "': cannot write history '" + outName + "'");
 				}
@@ -1122,12 +1130,14 @@ public final class PackParser {
 					}
 				}
 			}
-			List<PackDefinition.Storage> storage = parseStorage(o.fields().get("storage"), name, type, resources, buffers, inputNames, outputs);
+			List<String> storageShaderNames = new ArrayList<>();
+			List<PackDefinition.Storage> storage = parseStorage(o.fields().get("storage"), name, type, resources, buffers, inputNames, outputs, storageShaderNames);
 			if (outputs.isEmpty() && storage.stream().noneMatch(PackDefinition.Storage::write)) {
 				throw err(o, "pass '" + name + "': writes nothing: it has no outputs and no storage it may write");
 			}
 			Pass pass = new Pass(name, type, program, compute, List.copyOf(inputs), List.copyOf(outputs), storage,
-				invocations != null ? List.copyOf(invocations) : null, shadow, entities, hand, Map.copyOf(gamePrograms), o.line());
+				invocations != null ? List.copyOf(invocations) : null, shadow, entities, hand, Map.copyOf(gamePrograms),
+				new PackDefinition.Names(List.copyOf(inputShaderNames), List.copyOf(outputShaderNames), List.copyOf(storageShaderNames)), o.line());
 			for (PackDefinition.PassProgram p : pass.programs()) {
 				for (String out : pass.colorOutputs()) {
 					if (!out.equals(PackDefinition.SCENE_COLOR) && find(resources, out).format().integer() && p.blendsInto(out)) {
@@ -1198,7 +1208,7 @@ public final class PackParser {
 	 * Storage that the pass only reads makes it a reader in the graph, storage it may write a writer.
 	 */
 	private static List<PackDefinition.Storage> parseStorage(Json.@Nullable Value value, String pass, PassType type, List<Resource> resources,
-		List<PackDefinition.Buffer> buffers, Set<String> inputs, List<String> outputs) throws PackError {
+		List<PackDefinition.Buffer> buffers, Set<String> inputs, List<String> outputs, List<String> shaderNames) throws PackError {
 		if (value == null) {
 			return List.of();
 		}
@@ -1207,7 +1217,8 @@ public final class PackParser {
 		}
 		List<PackDefinition.Storage> out = new ArrayList<>();
 		Set<String> seen = new HashSet<>();
-		for (Json.Value item : array(value, "storage").items()) {
+		for (Named entry : named(value, "storage")) {
+			Json.Value item = entry.value();
 			String resource;
 			boolean write = true;
 			if (item instanceof Json.Str s) {
@@ -1241,6 +1252,7 @@ public final class PackParser {
 				throw err(item, "pass '" + pass + "': '" + resource + "' is listed twice among its inputs, outputs and storage");
 			}
 			out.add(new PackDefinition.Storage(resource, write));
+			shaderNames.add(entry.name() != null ? entry.name() : resource);
 		}
 		return List.copyOf(out);
 	}
@@ -1359,10 +1371,32 @@ public final class PackParser {
 	}
 
 	/** The names in a pass's {@code outputs} that are colour attachments, before the outputs themselves are checked. */
+	private record Named(@Nullable String name, Json.Value value) {}
+
+	/** {@code ["lit", ...]}, or {@code {"scene": "lit", ...}} to say what the shaders call them. */
+	private static List<Named> named(Json.Value value, String what) throws PackError {
+		List<Named> out = new ArrayList<>();
+		if (value instanceof Json.Obj o) {
+			for (Map.Entry<String, Json.Value> entry : o.fields().entrySet()) {
+				String name = entry.getKey();
+				if (!SHADER_NAME.matcher(name).matches() || name.startsWith("gl_") || name.startsWith("lumaris_")) {
+					throw err(entry.getValue(), "'" + what + "' names '" + name + "', which cannot be the name of a variable in a shader");
+				}
+				out.add(new Named(name, entry.getValue()));
+			}
+			return out;
+		}
+		if (!(value instanceof Json.Arr list)) {
+			throw err(value, "'" + what + "' must be an array of resources, or an object with the shader's name for each");
+		}
+		list.items().forEach(item -> out.add(new Named(null, item)));
+		return out;
+	}
+
 	private static List<String> colorNames(Json.@Nullable Value outputs) {
 		List<String> names = new ArrayList<>();
-		if (outputs instanceof Json.Arr list) {
-			for (Json.Value out : list.items()) {
+		if (outputs instanceof Json.Arr || outputs instanceof Json.Obj) {
+			for (Json.Value out : outputs instanceof Json.Arr list ? list.items() : ((Json.Obj) outputs).fields().values()) {
 				if (out instanceof Json.Str s && !s.value().equals(PackDefinition.TRANSLUCENT_DEPTH) && !s.value().equals(PackDefinition.SHADOW_DEPTH)
 					&& !s.value().equals(PackDefinition.SHADOW_DEPTH_TRANSLUCENT)) {
 					names.add(s.value());

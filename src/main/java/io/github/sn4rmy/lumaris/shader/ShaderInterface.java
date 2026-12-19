@@ -93,6 +93,7 @@ public final class ShaderInterface {
 	/** Ids of the optional GPU features the device has turned on. */
 	private final Set<String> features;
 	private final StageLimits stageLimits;
+	private @Nullable ShaderNames names;
 
 	public ShaderInterface(String pass, int subgroupOperations, int varyingLocations, StageLimits stageLimits, Map<Integer, String> featureCapabilities, Set<String> features) {
 		this.pass = pass;
@@ -101,6 +102,16 @@ public final class ShaderInterface {
 		this.featureCapabilities = featureCapabilities;
 		this.features = features;
 		this.stageLimits = stageLimits;
+	}
+
+	/** What the pass's shaders may declare by name. */
+	public ShaderInterface names(ShaderNames names) {
+		this.names = names;
+		return this;
+	}
+
+	public @Nullable ShaderNames names() {
+		return this.names;
 	}
 
 	private ShaderInterface slot(int set, int binding, Slot slot) {
@@ -235,6 +246,11 @@ public final class ShaderInterface {
 	private void checkVaryings(ShaderCompiler compiler, Shader from, SpirvInfo fromInfo, Shader to, SpirvInfo toInfo) throws PackError {
 		for (Varying in : toInfo.inputs) {
 			Varying out = fromInfo.outputs.stream().filter(v -> v.location() == in.location() && v.component() == in.component()).findFirst().orElse(null);
+			String unknown = this.names != null ? this.names.unknownVarying(in.location()) : null;
+			if (unknown != null) {
+				throw compiler.declarations(to.path(), to.stage()).atLocation("in", in.location(), where() + "the " + to.stage().text() + " shader reads '" + unknown
+					+ "', but the " + from.stage().text() + " shader " + from.path() + " has no output of that name");
+			}
 			if (out == null || out.type() != in.type() || out.components() != in.components() || out.patch() != in.patch()) {
 				throw compiler.declarations(to.path(), to.stage()).atLocation("in", in.location(), where() + "the " + to.stage().text() + " shader reads "
 					+ in.glsl() + " from location " + in.location() + ", but the " + from.stage().text() + " shader " + from.path() + " writes "
@@ -363,6 +379,10 @@ public final class ShaderInterface {
 		String at = "set = " + r.set() + ", binding = " + r.binding();
 		Map<Integer, Slot> set = this.sets.getOrDefault(r.set(), Map.of());
 		Slot slot = set.get(r.binding());
+		String unknown = this.names != null ? this.names.unknown(r.set(), r.binding()) : null;
+		if (unknown != null) {
+			return this.names.explain(r.set(), unknown);
+		}
 		if (slot == null) {
 			return "the shader uses " + at + " (" + r.glsl() + "), but " + (set.isEmpty() ? "this pass has nothing in set " + r.set()
 				: "set " + r.set() + " has only " + String.join(", ", set.entrySet().stream().map(e -> e.getKey() + ": " + e.getValue().name).toList()));

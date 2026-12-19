@@ -97,7 +97,8 @@ public record ResourceView(String resource, Channel channel, float gain, int zoo
 			""".formatted(declaration, zoom, slice, sample, channel.swizzle, Float.toString(gain), offset));
 		Program program = new Program(null, null, null, null, FRAGMENT, null, Map.of());
 		Pass pass = new Pass(OUTPUT, PassType.FULLSCREEN, program, null, buffer ? List.of() : List.of(input), List.of(OUTPUT),
-			buffer ? List.of(new Storage(resource, false)) : List.of(), null, null, null, null, Map.of(), 1);
+			buffer ? List.of(new Storage(resource, false)) : List.of(), null, null, null, null, Map.of(),
+			new Names(buffer ? List.of() : List.of(resource), List.of(OUTPUT), buffer ? List.of(resource) : List.of()), 1);
 		return pack.preview(pass, new Resource(OUTPUT, TextureFormat.RGBA8, 1, null, false, null, false, false, null, 1));
 	}
 }

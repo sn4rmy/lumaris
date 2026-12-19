@@ -368,6 +368,11 @@ public record PackDefinition(
 		}
 	}
 
+	/** What the shaders of a pass call its inputs, outputs and storage, in the order of those lists (docs/FORMAT.md §6). */
+	public record Names(List<String> inputs, List<String> outputs, List<String> storage) {
+		public static final Names NONE = new Names(List.of(), List.of(), List.of());
+	}
+
 	/** {@code program} is null for compute passes. {@code invocations}: what a compute pass's dispatch covers, x, y and z, when it is not the size of its first output (docs/FORMAT.md §4). */
 	public record Pass(
 		String name,
@@ -382,11 +387,12 @@ public record PackDefinition(
 		@Nullable Program entities,
 		@Nullable Program hand,
 		Map<GameCategory, Program> gamePrograms,
+		Names names,
 		int line
 	) {
 		public Pass withInputs(List<Input> inputs) {
 			return new Pass(this.name, this.type, this.program, this.compute, List.copyOf(inputs), this.outputs, this.storage, this.invocations, this.shadow,
-				this.entities, this.hand, this.gamePrograms, this.line);
+				this.entities, this.hand, this.gamePrograms, this.names, this.line);
 		}
 
 		public @Nullable String vertex() {
