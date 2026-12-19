@@ -1,0 +1,15 @@
+{
+	"required": true,
+	"package": "io.github.sn4rmy.lumaris.bench.mixin",
+	"plugin": "io.github.sn4rmy.lumaris.bench.BenchMixinPlugin",
+	"compatibilityLevel": "JAVA_25",
+	"client": [
+		"AnimationStateAccessor",
+		"ClientLevelMixin",
+		"LumarisRendererMixin",
+		"TextureAtlasAccessor"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	}
+}

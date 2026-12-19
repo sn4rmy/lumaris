@@ -1,15 +1,15 @@
-# Your first Refract pack
+# Your first Lumaris pack
 
 Build a two-pass colour filter for Minecraft Java Edition 26.4. One pass converts the game image to linear light. The other warms the highlights and cools the shadows. A slider lets you fade between the original and the graded image without reloading the pack.
 
-Use a client with Fabric, Fabric API and Refract. Select Vulkan in the video settings. Close the game before changing the installed mods. Refract and Iris require separate installations.
+Use a client with Fabric, Fabric API and Lumaris. Select Vulkan in the video settings. Close the game before changing the installed mods. Lumaris and Iris require separate installations.
 
 ## 1. Make a folder
 
-Inside the game directory create `refractpacks/daylight/`. Save the following three files as UTF-8 text. The file names are case sensitive in an archive.
+Inside the game directory create `lumarispacks/daylight/`. Save the following three files as UTF-8 text. The file names are case sensitive in an archive.
 
 ```text
-refractpacks/
+lumarispacks/
   daylight/
     pack.json
     shaders/
@@ -54,7 +54,7 @@ Save as **`pack.json`**.
 }
 ```
 
-Read this as a chain. Minecraft supplies `scene_color`. The `decode` pass writes `linear_scene`, which `grade` reads. Refract schedules the writer first and displays the resource named in `final`. Neither pass needs a vertex shader because Refract supplies a fullscreen triangle.
+Read this as a chain. Minecraft supplies `scene_color`. The `decode` pass writes `linear_scene`, which `grade` reads. Lumaris schedules the writer first and displays the resource named in `final`. Neither pass needs a vertex shader because Lumaris supplies a fullscreen triangle.
 
 The current experimental loader accepts `format_version: 0`. This guide uses features of the v1 draft.
 
@@ -77,7 +77,7 @@ void main() {
 }
 ```
 
-Refract binds sampled inputs to set 1 in array order. Here `binding = 0` means the first input of `decode`, the game's sRGB-encoded image. Fragment output location 0 goes to the first output, `linear_scene`. The floating-point texture keeps dark shades precise through the conversion. It cannot recover highlights already clipped by the game.
+Lumaris binds sampled inputs to set 1 in array order. Here `binding = 0` means the first input of `decode`, the game's sRGB-encoded image. Fragment output location 0 goes to the first output, `linear_scene`. The floating-point texture keeps dark shades precise through the conversion. It cannot recover highlights already clipped by the game.
 
 ## 4. Grade and encode the result
 
@@ -85,7 +85,7 @@ Save as **`shaders/grade.frag`**.
 
 ```glsl
 #version 460
-#include <refract.glsl>
+#include <lumaris.glsl>
 
 layout(set = 1, binding = 0) uniform sampler2D sourceImage;
 layout(location = 0) in vec2 uv;
@@ -107,7 +107,7 @@ Binding 0 here reads `linear_scene` because this pass has its own input list. Th
 
 ## 5. Check it in a world
 
-1. Open **Options → Video Settings → Shader Pack**. With Sodium, open **Refract → Shader Packs** in video settings. Search for **Daylight** and select it.
+1. Open **Options → Video Settings → Shader Pack**. With Sodium, open **Lumaris → Shader Packs** in video settings. Search for **Daylight** and select it.
 2. Look for sunlit stone next to a shadow. Open **Pack Options**, set **Warm highlights** to zero and press **Done**. You should see the original colours, apart from rounding. At one the light side should look warmer and the shadow cooler. The interface retains its colours.
 3. Edit the second tint in `grade.frag` to `vec3(0.8, 1.15, 1.0)`. Save and press **F6** in the world. The highlights should shift towards green.
 4. Press **F7** and find `decode` and `grade` in the timing overlay. Press **F8** and preview `linear_scene`. It looks darker because this view shows the values before display encoding. Exit preview in F8 to return to the result.

@@ -1,0 +1,16 @@
+{
+	"required": true,
+	"package": "io.github.sn4rmy.lumaris.compat.sodium.mixin",
+	"plugin": "io.github.sn4rmy.lumaris.compat.sodium.SodiumMixinPlugin",
+	"compatibilityLevel": "JAVA_25",
+	"client": [
+		"ChunkBuilderMeshingTaskMixin",
+		"ChunkMeshFormatsMixin",
+		"RenderSectionManagerMixin",
+		"SodiumWorldRendererAccessor",
+		"SodiumWorldRendererMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	}
+}

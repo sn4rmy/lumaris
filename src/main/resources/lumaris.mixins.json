@@ -1,0 +1,44 @@
+{
+	"required": true,
+	"package": "io.github.sn4rmy.lumaris.mixin",
+	"compatibilityLevel": "JAVA_25",
+	"client": [
+		"BlockEntityRenderDispatcherMixin",
+		"ChunkSectionsToRenderMixin",
+		"ClientChunkCacheMixin",
+		"ClientLevelAccessor",
+		"ClientLevelMixin",
+		"CloudRendererMixin",
+		"DrawIndirectAccessor",
+		"FrontendGpuDeviceAccessor",
+		"GameRendererAccessor",
+		"GameRendererMixin",
+		"HudMixin",
+		"LevelExtractorMixin",
+		"LevelRendererAccessor",
+		"LevelRendererMixin",
+		"PreparedFrameMixin",
+		"PreparedRenderTypeMixin",
+		"QuadParticleFeatureRendererMixin",
+		"RenderSectionMixin",
+		"RenderSystemMixin",
+		"RenderTypeAccessor",
+		"VideoSettingsScreenMixin",
+		"SkyRendererMixin",
+		"ScreenEffectRendererMixin",
+		"SectionBufferBuilderMixin",
+		"SectionCompilerMixin",
+		"SubmitNodeCollectionMixin",
+		"VulkanDeviceAccessor",
+		"VulkanFeatureSetsMixin",
+		"VulkanGpuSamplerAccessor",
+		"VulkanQueryPoolAccessor",
+		"WeatherEffectRendererMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	},
+	"overwrites": {
+		"requireAnnotations": true
+	}
+}

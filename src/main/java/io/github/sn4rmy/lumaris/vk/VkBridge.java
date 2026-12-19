@@ -1,0 +1,138 @@
+package io.github.sn4rmy.lumaris.vk;
+
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.renderpearl.api.device.GpuDevice;
+import com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder;
+import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
+import com.mojang.renderpearl.frontend.FrontendGpuDevice;
+import io.github.sn4rmy.lumaris.mixin.FrontendGpuDeviceAccessor;
+import java.nio.IntBuffer;
+import java.nio.LongBuffer;
+import org.jspecify.annotations.Nullable;
+import org.lwjgl.system.MemoryStack;
+import org.lwjgl.vulkan.VkCommandBuffer;
+import org.lwjgl.vulkan.VkDevice;
+
+import static org.lwjgl.vulkan.VK10.*;
+
+/**
+ * The only place that reaches into Mojang's Vulkan backend. Keep everything version-specific here.
+ */
+public final class VkBridge {
+	private VkBridge() {
+	}
+
+	/** The Vulkan backend device, or null when the game runs on another backend (or has no device yet). */
+	public static @Nullable VulkanDevice device() {
+		GpuDevice device = RenderSystem.tryGetDevice();
+		if (device instanceof FrontendGpuDevice frontend && ((FrontendGpuDeviceAccessor) frontend).lumaris$backend() instanceof VulkanDevice vulkan) {
+			return vulkan;
+		}
+		return null;
+	}
+
+	public static VulkanCommandEncoder encoder(VulkanDevice device) {
+		return device.createCommandEncoder();
+	}
+
+	/**
+	 * Binds a draw's own set 2 and, if the pass has storage ({@code storageSet} not 0), the pass's set 3 after it: binding set 2 with a
+	 * pipeline layout other than the one it was last bound with disturbs every set above it.
+	 */
+	static void bindDrawSets(VkCommandBuffer cmd, MemoryStack stack, long pipelineLayout, long set, long storageSet) {
+		vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout, 2, storageSet != 0L ? stack.longs(set, storageSet) : stack.longs(set), null);
+	}
+
+	/** Set layouts of a draw's pipeline layout: frame, inputs and its own set, then the pass's storage if it has any. */
+	static java.nio.LongBuffer drawSetLayouts(MemoryStack stack, long frameSetLayout, long inputSetLayout, long ownLayout, long storageSetLayout) {
+		return storageSetLayout != 0L ? stack.longs(frameSetLayout, inputSetLayout, ownLayout, storageSetLayout)
+			: stack.longs(frameSetLayout, inputSetLayout, ownLayout);
+	}
+
+	/** Same global barrier Mojang emits after each of its operations. */
+	public static void fullBarrier(VkCommandBuffer cmd) {
+		try (MemoryStack stack = MemoryStack.stackPush()) {
+			VulkanCommandEncoder.memoryBarrier(cmd, stack);
+		}
+	}
+
+	public static void check(int result, String what) {
+		if (result != VK_SUCCESS) {
+			throw new VulkanException(what + " failed: VkResult " + result);
+		}
+	}
+
+	public static long createSampler(VkDevice device, boolean nearest) {
+		return createSampler(device, nearest, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, 0.0F);
+	}
+
+	/** {@code addressMode} on all three axes; {@code maxLod} VK_LOD_CLAMP_NONE to reach every mip level. */
+	public static long createSampler(VkDevice device, boolean nearest, int addressMode, float maxLod) {
+		try (MemoryStack stack = MemoryStack.stackPush()) {
+			int filter = nearest ? VK_FILTER_NEAREST : VK_FILTER_LINEAR;
+			var info = org.lwjgl.vulkan.VkSamplerCreateInfo.calloc(stack).sType$Default()
+				.magFilter(filter)
+				.minFilter(filter)
+				.mipmapMode(nearest ? VK_SAMPLER_MIPMAP_MODE_NEAREST : VK_SAMPLER_MIPMAP_MODE_LINEAR)
+				.addressModeU(addressMode)
+				.addressModeV(addressMode)
+				.addressModeW(addressMode)
+				.maxLod(maxLod);
+			LongBuffer out = stack.mallocLong(1);
+			check(vkCreateSampler(device, info, null, out), "vkCreateSampler");
+			return out.get(0);
+		}
+	}
+
+	/**
+	 * Depth comparison sampler for shadow maps: returns 1 where {@code reference <= stored depth}. Linear filtering blends four
+	 * comparisons (hardware 2x2 PCF). Outside the map the border is depth 1.0, so everything there compares as lit.
+	 */
+	public static long createShadowSampler(VkDevice device, boolean nearest) {
+		try (MemoryStack stack = MemoryStack.stackPush()) {
+			int filter = nearest ? VK_FILTER_NEAREST : VK_FILTER_LINEAR;
+			var info = org.lwjgl.vulkan.VkSamplerCreateInfo.calloc(stack).sType$Default()
+				.magFilter(filter)
+				.minFilter(filter)
+				.mipmapMode(VK_SAMPLER_MIPMAP_MODE_NEAREST)
+				.addressModeU(VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER)
+				.addressModeV(VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER)
+				.addressModeW(VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER)
+				.borderColor(VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE)
+				.compareEnable(true)
+				.compareOp(VK_COMPARE_OP_LESS_OR_EQUAL)
+				.maxLod(0.0F);
+			LongBuffer out = stack.mallocLong(1);
+			check(vkCreateSampler(device, info, null, out), "vkCreateSampler");
+			return out.get(0);
+		}
+	}
+
+	public static boolean hasFormatFeatures(VkDevice device, int format, int features) {
+		try (MemoryStack stack = MemoryStack.stackPush()) {
+			var props = org.lwjgl.vulkan.VkFormatProperties.malloc(stack);
+			vkGetPhysicalDeviceFormatProperties(device.getPhysicalDevice(), format, props);
+			return (props.optimalTilingFeatures() & features) == features;
+		}
+	}
+
+	/** VkSubgroupFeatureFlagBits the GPU supports in all of these shader stages. */
+	static int subgroupOperations(VkDevice device, int stages) {
+		try (MemoryStack stack = MemoryStack.stackPush()) {
+			var subgroup = org.lwjgl.vulkan.VkPhysicalDeviceSubgroupProperties.calloc(stack).sType$Default();
+			var props = org.lwjgl.vulkan.VkPhysicalDeviceProperties2.calloc(stack).sType$Default().pNext(subgroup);
+			org.lwjgl.vulkan.VK11.vkGetPhysicalDeviceProperties2(device.getPhysicalDevice(), props);
+			return (subgroup.supportedStages() & stages) == stages ? subgroup.supportedOperations() : 0;
+		}
+	}
+
+	static IntBuffer ints(MemoryStack stack, int... values) {
+		return stack.ints(values);
+	}
+
+	public static final class VulkanException extends RuntimeException {
+		public VulkanException(String message) {
+			super(message);
+		}
+	}
+}

@@ -1,8 +1,8 @@
-# Moving an OptiFine shader pack to Refract
+# Moving an OptiFine shader pack to Lumaris
 
-Port one effect at a time. You will need the source of a pack you are allowed to modify, a working reference scene, and an empty Refract pack. Keep the license with your working copy and check the redistribution terms before sharing it.
+Port one effect at a time. You will need the source of a pack you are allowed to modify, a working reference scene, and an empty Lumaris pack. Keep the license with your working copy and check the redistribution terms before sharing it.
 
-Refract loads a native [manifest](FORMAT.md#2-packjson) and Vulkan GLSL 460. It does not interpret `shaders.properties`, parse legacy directives or convert an archive on load. This guide draws on a manual port of Photon v1.4. The examples below use small, independent snippets so you can follow the process with your own shaders.
+Lumaris loads a native [manifest](FORMAT.md#2-packjson) and Vulkan GLSL 460. It does not interpret `shaders.properties`, parse legacy directives or convert an archive on load. This guide draws on a manual port of Photon v1.4. The examples below use small, independent snippets so you can follow the process with your own shaders.
 
 ## 1. Label each image by what it contains
 
@@ -10,7 +10,7 @@ Start with the final image. Follow its texture reads back to the last writer of 
 
 In Photon the meaning of a numbered attachment changes during a frame. A sky lookup table, an ambient-occlusion estimate and a temporal colour history each need their own lifetime. Keeping these names separate makes it possible to inspect each stage with **F8**.
 
-| Legacy role | Refract equivalent | Detail to check |
+| Legacy role | Lumaris equivalent | Detail to check |
 |---|---|---|
 | `colortexN`, `gcolor`, `gauxN` | Named `resources` and pass `inputs` | Use a different name after a slot changes meaning. |
 | `DRAWBUFFERS`, `RENDERTARGETS` | Ordered `outputs` | GLSL location 0 writes the first output even when the old target number was 7. |
@@ -23,17 +23,17 @@ In Photon the meaning of a numbered attachment changes during a frame. A sky loo
 | `normals`, `specular` for terrain | `"atlas": "normal"` and `"atlas": "specular"` | Sample with the base atlas UVs. They are filtered linearly too, so snap the coordinates the same way for sharp texels. Decode the channels in the shader. Static first frames only. |
 | Custom images and SSBOs | Compute `outputs` or explicit `storage` with access modes | Declare which passes write. The graph uses that information to place barriers. |
 
-Start by running a fullscreen filter over `scene_color`. The [first-pack guide](GUIDE.md) provides all three files for this step. Keep the GUI outside the grade. Refract draws it after the pack.
+Start by running a fullscreen filter over `scene_color`. The [first-pack guide](GUIDE.md) provides all three files for this step. Keep the GUI outside the grade. Lumaris draws it after the pack.
 
 ## 2. Assign programs to passes
 
 | Source program | Where to move it |
 |---|---|
 | `shadow` and its variants | A `shadow` pass with optional programs for entities and translucent casters. |
-| `gbuffers_terrain`, cutouts | A `terrain` pass using `<refract_terrain.glsl>`. Keep the layer's alpha cutout. |
-| `gbuffers_entities`, block entities, hand | `entities` and `hand` programs of the terrain pass using `<refract_entity.glsl>`. |
+| `gbuffers_terrain`, cutouts | A `terrain` pass using `<lumaris_terrain.glsl>`. Keep the layer's alpha cutout. |
+| `gbuffers_entities`, block entities, hand | `entities` and `hand` programs of the terrain pass using `<lumaris_entity.glsl>`. |
 | `gbuffers_water`, glass, transparent entities | A `translucent` pass and its subprograms. Give each its own write mask and blend settings. |
-| Sky and celestial bodies | A `sky` pass with `<refract_game.glsl>`, or read `sky_color`. Hide replaced game elements where appropriate. |
+| Sky and celestial bodies | A `sky` pass with `<lumaris_game.glsl>`, or read `sky_color`. Hide replaced game elements where appropriate. |
 | Particles, weather and clouds | Programs of the translucent pass. Check which categories the pack takes. |
 | `prepare*`, `deferred*`, `composite*` | Named `fullscreen` or `compute` passes. Express dependencies through resources. |
 | `final` | Write the display image and put its resource name in the top-level `final` field. |
@@ -48,7 +48,7 @@ Replace fixed-function attributes and matrices with the built-in vertex helpers 
 
 | GLSL declaration | Source of the binding |
 |---|---|
-| `#include <refract.glsl>` | Set 0, frame data. Use the matching geometry header for draw-specific data. |
+| `#include <lumaris.glsl>` | Set 0, frame data. Use the matching geometry header for draw-specific data. |
 | `layout(set=1,binding=0) uniform sampler2D lit;` | First item in `inputs`. |
 | `layout(location=0) out vec4 colour;` | First fragment output. |
 | `layout(set=2,binding=0,rgba16f) writeonly uniform image2D result;` | First compute output with matching format. |
@@ -58,7 +58,7 @@ A compute shader declares its workgroup size. The manifest's `invocations` descr
 
 ### Position and history
 
-Refract world depth runs from 1 at the near plane to 0 at the far plane. Shadow depth runs the other way. Do not map a sampled depth to `2*z-1`. For an opaque world pixel with a valid depth, reconstruct its camera-relative position like this.
+Lumaris world depth runs from 1 at the near plane to 0 at the far plane. Shadow depth runs the other way. Do not map a sampled depth to `2*z-1`. For an opaque world pixel with a valid depth, reconstruct its camera-relative position like this.
 
 ```glsl
 vec2 stable = uv - frame.jitter.xy * frame.screenSize.zw;
@@ -91,7 +91,7 @@ For example, add the following member to the manifest.
 }
 ```
 
-The port uses `dimension == default` for Overworld clouds and `shadow && dimension != nether` for its shadow pass, where `shadow` is a boolean option. Use `REFRACT_DIMENSION_NETHER` and `REFRACT_DIMENSION_END` for dimension-specific shader code. Remember that unlisted dimensions also use `default`. Check `frame.dimensionFlags` before assuming sunlight is available.
+The port uses `dimension == default` for Overworld clouds and `shadow && dimension != nether` for its shadow pass, where `shadow` is a boolean option. Use `LUMARIS_DIMENSION_NETHER` and `LUMARIS_DIMENSION_END` for dimension-specific shader code. Remember that unlisted dimensions also use `default`. Check `frame.dimensionFlags` before assuming sunlight is available.
 
 For depth of field, give the focus distance a 1 × 1 history texture and bypass the filter when disabled. The Photon port can also test temporal reconstruction from reduced post-process inputs. The game still renders geometry at the display resolution. This configuration cannot measure the gain from rendering fewer world pixels.
 
@@ -100,7 +100,7 @@ For depth of field, give the focus distance a 1 × 1 history texture and bypass 
 When an effect needs block data near the camera, try [world voxels](FORMAT.md#35-world-voxels-v1-draft). In the port a compute pass reads voxel material groups and emission, propagates colour into a 3D history texture and supplies it to lighting and fog. The shadow camera no longer determines which nearby emitters are available.
 
 1. Request the volume at the top level and put `world_voxels` first in the compute pass's `storage` with `access: "read"`.
-2. Include `<refract_voxels.glsl>` and query an absolute integer block coordinate. Treat unloaded cells separately from loaded air.
+2. Include `<lumaris_voxels.glsl>` and query an absolute integer block coordinate. Treat unloaded cells separately from loaded air.
 3. Align the previous volume to the new camera block before reading it. Reject samples outside its old bounds.
 4. Turn off shadows and check that lanterns still light the scene. Move across a chunk boundary, then teleport and watch the volume refill.
 

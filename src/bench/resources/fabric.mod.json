@@ -1,18 +1,18 @@
 {
 	"schemaVersion": 1,
-	"id": "refract-bench",
+	"id": "lumaris-bench",
 	"version": "0.0.0",
-	"name": "Refract benchmark",
+	"name": "Lumaris benchmark",
 	"environment": "client",
 	"entrypoints": {
 		"client": [
-			"io.github.sn4rmy.refract.bench.Bench"
+			"io.github.sn4rmy.lumaris.bench.Bench"
 		]
 	},
 	"mixins": [
-		"refract-bench.mixins.json"
+		"lumaris-bench.mixins.json"
 	],
 	"depends": {
-		"refract": "*"
+		"lumaris": "*"
 	}
 }

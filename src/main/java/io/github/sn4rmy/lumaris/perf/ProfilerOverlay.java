@@ -1,0 +1,56 @@
+package io.github.sn4rmy.lumaris.perf;
+
+import io.github.sn4rmy.lumaris.LumarisRenderer;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElement;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+
+/** The F7 overlay: FPS, CPU frame time and the GPU timings of {@link GpuProfiler}. */
+public final class ProfilerOverlay implements HudElement {
+	@Override
+	public void extractRenderState(GuiGraphicsExtractor graphics) {
+		if (!GpuProfiler.enabled()) {
+			return;
+		}
+		Minecraft mc = Minecraft.getInstance();
+		Font font = mc.font;
+		List<String> header = new ArrayList<>();
+		String pack = LumarisRenderer.activePackName();
+		header.add("Lumaris: " + (pack != null ? pack : "no pack") + ", " + mc.getWindow().getWidth() + "x" + mc.getWindow().getHeight()
+			+ ", " + mc.options.getEffectiveRenderDistance() + " chunks");
+		header.add(String.format(Locale.ROOT, "%d fps, frame %.2f ms", mc.getFps(), GpuProfiler.cpuFrameMillis()));
+		if (GpuProfiler.unsupported()) {
+			header.add("GPU timestamps are not supported");
+		}
+		List<GpuProfiler.Timing> timings = GpuProfiler.timings();
+
+		int indent = 8;
+		int nameWidth = 0;
+		int valueWidth = font.width("000.00 ms");
+		for (GpuProfiler.Timing t : timings) {
+			nameWidth = Math.max(nameWidth, t.depth() * indent + font.width(t.name()));
+		}
+		int width = nameWidth + 8 + valueWidth;
+		for (String line : header) {
+			width = Math.max(width, font.width(line));
+		}
+		int lineHeight = font.lineHeight + 1;
+		int x = 3;
+		int y = 3;
+		graphics.fill(x - 2, y - 2, x + width + 2, y + (header.size() + timings.size()) * lineHeight + 1, 0xA0000000);
+		for (String line : header) {
+			graphics.text(font, line, x, y, 0xFFFFFFFF, false);
+			y += lineHeight;
+		}
+		for (GpuProfiler.Timing t : timings) {
+			graphics.text(font, t.name(), x + t.depth() * indent, y, t.depth() == 0 ? 0xFFFFFF80 : 0xFFE0E0E0, false);
+			String value = String.format(Locale.ROOT, "%.2f ms", t.millis());
+			graphics.text(font, value, x + width - font.width(value), y, 0xFFE0E0E0, false);
+			y += lineHeight;
+		}
+	}
+}

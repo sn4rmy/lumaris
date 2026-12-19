@@ -1,0 +1,597 @@
+package io.github.sn4rmy.lumaris.pack;
+
+import io.github.sn4rmy.lumaris.api.LumarisMaterials.Material;
+import io.github.sn4rmy.lumaris.shader.ShaderCompiler;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * A validated pack.json (format version 0).
+ *
+ * @param passes passes as listed in pack.json
+ * @param schedule the passes that run, in execution order (see {@link RenderGraph})
+ * @param unusedPasses passes that contribute nothing to the image and are skipped
+ * @param jitter jitter mode: {@code null} for off, {@code ""} for always, otherwise the id of the bool option that enables it
+ * @param requires optional GPU features the pack cannot run without (docs/FORMAT.md §6.5)
+ * @param buffers storage buffers, declared among the resources
+ * @param directionalShade whether the game darkens block faces by the direction they look in when it builds chunk meshes
+ * @param fogCulling chunks hidden by the game's fog may be left out (a chunk renderer such as Sodium does that)
+ * @param wetnessTime seconds in which {@code frame.wetness} follows rain that starts, and rain that stops
+ * @param sunTilt degrees by which the path of sun and moon is tilted, null for none
+ * @param dimensions named groups of dimensions (docs/FORMAT.md §2); every other dimension is {@code default}
+ * @param dimension name of the group the pack was parsed for
+ * @param disabled passes that {@code "enabled"} turned off: not among {@code passes}
+ * @param unwritten resources that only disabled passes write: readers see their clear value
+ */
+public record PackDefinition(
+	String id,
+	String name,
+	String description,
+	List<Option> options,
+	List<Profile> profiles,
+	List<Resource> resources,
+	List<Pass> passes,
+	List<Pass> schedule,
+	List<Pass> unusedPasses,
+	@Nullable String finalResource,
+	@Nullable String jitter,
+	List<BlockGroup> blockGroups,
+	List<EntityGroup> entityGroups,
+	Set<String> hide,
+	Set<String> worldSlot,
+	List<String> requires,
+	List<Buffer> buffers,
+	@Nullable VoxelVolume voxels,
+	boolean modMaterials,
+	boolean directionalShade,
+	boolean fogCulling,
+	float[] wetnessTime,
+	List<BiomeGroup> biomeGroups,
+	@Nullable Setting sunTilt,
+	List<DimensionGroup> dimensions,
+	String dimension,
+	List<Pass> disabled,
+	Set<String> unwritten
+) {
+	/** Attach a diagnostic pass after the normal schedule, keeping every existing writer and history update. */
+	public PackDefinition preview(Pass pass, Resource output) {
+		List<Resource> images = new ArrayList<>(resources);
+		images.add(output);
+		List<Pass> steps = new ArrayList<>(schedule);
+		steps.add(pass);
+		return new PackDefinition(id, name, description, options, profiles, List.copyOf(images), passes, List.copyOf(steps), unusedPasses,
+			output.name, jitter, blockGroups, entityGroups, hide, worldSlot, requires, buffers, voxels, modMaterials, directionalShade, fogCulling, wetnessTime,
+			biomeGroups, sunTilt, dimensions, dimension, disabled, unwritten);
+	}
+
+	public static final float[] DEFAULT_WETNESS_TIME = {60.0F, 30.0F};
+
+	/** The group of every dimension that the pack does not name. */
+	public static final String DEFAULT_DIMENSION = "default";
+
+	/** Game elements a pack can turn off with {@code hide}. */
+	public static final Set<String> HIDEABLE = Set.of("entity_shadows", "clouds", "weather", "vignette", "water_overlay");
+
+	public static final String MOTION = "motion_vectors";
+	public static final String MOTION_PASS = "<lumaris:motion>";
+	public static final String SCENE_COLOR = "scene_color";
+	public static final String SCENE_DEPTH = "scene_depth";
+	/** Depth written by the shadow pass (§4.5). Not a declared resource: it exists when the pack has a shadow pass. */
+	public static final String SHADOW_DEPTH = "shadow_depth";
+	/** Depth of the translucent layer alone, for the shadow pass's translucent program (§4.4): exists when the shadow pass lists it. */
+	public static final String SHADOW_DEPTH_TRANSLUCENT = "shadow_depth_translucent";
+	/**
+	 * Depth with the translucent geometry: a copy of scene_depth that the translucent pass's draws write into (§4.8). Not a declared
+	 * resource: it exists when the pack has a translucent pass, which lists it as an output to make it readable.
+	 */
+	public static final String TRANSLUCENT_DEPTH = "translucent_depth";
+	/** Depth of the first-person hand alone, before the game merges it into scene_depth; 0 where there is no hand. */
+	public static final String HAND_DEPTH = "hand_depth";
+	/** The game's sky alone (sun, moon, stars, sunset, fog colour), drawn by the game into a texture of Lumaris's when a pass reads it. */
+	public static final String SKY_COLOR = "sky_color";
+	public static final String PREV_PREFIX = "prev:";
+
+	/** Built-in resources the game provides: readable by every pass, never written by the pack. */
+	public static boolean isGameResource(String name) {
+		return name.equals(SCENE_COLOR) || name.equals(SCENE_DEPTH) || name.equals(HAND_DEPTH) || name.equals(SKY_COLOR);
+	}
+
+	/** Built-in resources that are complete only after the game has drawn the frame: passes of the world slot cannot read them. */
+	public static boolean isFrameResource(String name) {
+		return name.equals(SCENE_COLOR) || name.equals(SCENE_DEPTH) || name.equals(HAND_DEPTH) || name.equals(MOTION);
+	}
+
+	public enum OptionType { BOOL, INT, FLOAT, ENUM }
+
+	/**
+	 * A user option. {@code defaultValue} is Boolean, Integer (also the value index for enums) or Float.
+	 * {@code name} and {@code description} are for the options screen; {@code name} falls back to the id.
+	 */
+	public record Option(String id, OptionType type, Object defaultValue, @Nullable Double min, @Nullable Double max, List<String> values,
+		@Nullable String name, @Nullable String description, boolean preprocessor, boolean dynamic) {
+		public String displayName() {
+			return this.name != null ? this.name : this.id;
+		}
+	}
+
+	/**
+	 * A preset of option values. {@code values} holds the value (as in {@link Option}) of every option that any profile of the pack names,
+	 * by option id.
+	 */
+	public record Profile(String id, @Nullable String name, @Nullable String description, Map<String, Object> values) {
+		public String displayName() {
+			return this.name != null ? this.name : this.id;
+		}
+	}
+
+	/** The profile whose values are all among {@code optionValues} (in the order of {@link #options}), or null: a custom mix. */
+	public @Nullable Profile currentProfile(List<Object> optionValues) {
+		for (Profile profile : this.profiles) {
+			if (applyProfile(profile, optionValues).equals(optionValues)) {
+				return profile;
+			}
+		}
+		return null;
+	}
+
+	/** {@code optionValues} with those of {@code profile}; options the profile does not name stay as they are. */
+	public List<Object> applyProfile(Profile profile, List<Object> optionValues) {
+		List<Object> values = new ArrayList<>(optionValues);
+		for (int i = 0; i < values.size(); i++) {
+			Object value = profile.values().get(this.options.get(i).id());
+			if (value != null) {
+				values.set(i, value);
+			}
+		}
+		return values;
+	}
+
+	/**
+	 * @param size a fixed size instead of a scale of the screen: width and height, and depth for a 3D resource; null for none
+	 * @param shadowSize {@code "size": "shadow"}, the shadow map's resolution and layers instead of a scale of the screen
+	 * @param clear the value it is cleared to at the start of every frame (4 channels), null if it is not cleared
+	 * @param mipmaps a full mip chain, rebuilt from level 0 after every pass that writes it
+	 * @param file a texture file of the pack the resource is loaded from (read-only), null for none
+	 */
+	public record Resource(String name, TextureFormat format, float scale, @Nullable List<Setting> size, boolean shadowSize, @Nullable List<Double> clear,
+		boolean history, boolean mipmaps, @Nullable FileTexture file, int line) {
+		/** A 3D resource. */
+		public boolean volume() {
+			return this.size != null && this.size.size() == 3;
+		}
+	}
+
+	/** A storage buffer of {@code size} bytes (docs/FORMAT.md §3.4); {@code clear}: filled with zeros at the start of every frame. */
+	public record Buffer(String name, Setting size, boolean clear, int line) {}
+
+	public static final String WORLD_VOXELS = "world_voxels";
+
+	/** Half extents in blocks. A header and a page table precede the 16 cubed sections. */
+	public record VoxelVolume(int x, int y, int z) {
+		public int bytes() {
+			return 32 + (x / 8) * (y / 8) * (z / 8) * (4 + 4096 * 4);
+		}
+	}
+
+	/** An image or buffer a pass binds as storage (set 3); {@code write}: it may write it, which makes the pass a writer in the graph. */
+	public record Storage(String resource, boolean write) {}
+
+	public enum PassType {
+		FULLSCREEN, COMPUTE, TERRAIN, SHADOW, TRANSLUCENT, SKY;
+
+		/** Passes that run inside the game's frame, before its main pass (the world slot), rather than after it. */
+		public boolean world() {
+			return this == TERRAIN || this == SHADOW || this == SKY;
+		}
+	}
+
+	/**
+	 * Kinds of the game's own draws that a pack can draw with its programs (docs/FORMAT.md §4.9): the sky (a sky pass) and particles,
+	 * weather and clouds (programs of the translucent pass).
+	 */
+	public enum GameCategory {
+		SKY("sky"), PARTICLES("particles"), WEATHER("weather"), CLOUDS("clouds");
+
+		public final String key;
+
+		GameCategory(String key) {
+			this.key = key;
+		}
+	}
+
+	/** Biomes (ids or {@code #tags}) whose share of the camera's surroundings shaders read; {@code fade}: seconds a change takes. */
+	public record BiomeGroup(String name, List<String> biomes, float fade) {}
+
+	/** Dimensions ({@code minecraft:the_nether}) that share shaders and {@code enabled} conditions. */
+	public record DimensionGroup(String name, List<String> ids) {}
+
+	/** The pack list and title screen have no world yet. */
+	public static String dimensionGroup(List<DimensionGroup> groups, @Nullable String id) {
+		if (id == null) {
+			return DEFAULT_DIMENSION;
+		}
+		for (DimensionGroup group : groups) {
+			if (group.ids().contains(id)) {
+				return group.name();
+			}
+		}
+		return DEFAULT_DIMENSION;
+	}
+
+	/**
+	 * A named set of blocks; terrain shaders see {@code index + 1} as the block id of these blocks (0 for all others).
+	 * Entries are block ids ({@code minecraft:stone}) or block tags ({@code #minecraft:leaves}).
+	 */
+	public record BlockGroup(String name, List<String> blocks, @Nullable Material material) {}
+
+	/**
+	 * A named set of entity types and block entity types; entity shaders see {@code index + 1} as the entity id (0 for all others).
+	 * Entries are type ids ({@code minecraft:zombie}, {@code minecraft:chest}) or entity type tags ({@code #minecraft:skeletons}).
+	 */
+	public record EntityGroup(String name, List<String> types, @Nullable Material material) {}
+
+	/**
+	 * A program of a pass: the pass's own or one for a kind of geometry (entities, hand...).
+	 *
+	 * @param vertex null for the built-in full-screen triangle
+	 * @param geometry optional; {@code tessControl} and {@code tessEvaluation} too, both or none (docs/FORMAT.md §4.13)
+	 * @param writes the colour outputs of the pass it writes, null for all of them
+	 * @param blend how it blends into them by output, where the pack says so; the others follow the pass
+	 */
+	public record Program(@Nullable String vertex, @Nullable String tessControl, @Nullable String tessEvaluation, @Nullable String geometry, String fragment,
+		@Nullable List<String> writes, Map<String, Blend> blend) {
+		/** The path of the program's shader for a stage, null if it has none. */
+		public @Nullable String shader(ShaderCompiler.Stage stage) {
+			return switch (stage) {
+				case VERTEX -> this.vertex != null ? this.vertex : ShaderCompiler.BUILTIN_FULLSCREEN_VERTEX;
+				case TESS_CONTROL -> this.tessControl;
+				case TESS_EVALUATION -> this.tessEvaluation;
+				case GEOMETRY -> this.geometry;
+				case FRAGMENT -> this.fragment;
+				case COMPUTE -> null;
+			};
+		}
+
+		public boolean writes(String output) {
+			return this.writes == null || this.writes.contains(output);
+		}
+
+		/** The blending for an output the program writes; {@code fallback}: the pass's own rule. */
+		public Blend blend(String output, Blend fallback) {
+			return this.blend.getOrDefault(output, fallback);
+		}
+	}
+
+	/** How a program's colour goes into an output: {@code src * srcFactor op dst * dstFactor}, for colour and alpha. */
+	public record Blend(boolean enabled, BlendOp op, BlendFactor srcColor, BlendFactor dstColor, BlendFactor srcAlpha, BlendFactor dstAlpha) {
+		public static final Blend OFF = new Blend(false, BlendOp.ADD, BlendFactor.ONE, BlendFactor.ZERO, BlendFactor.ONE, BlendFactor.ZERO);
+		/** Premultiplied colour over what is there. */
+		public static final Blend OVER = new Blend(true, BlendOp.ADD, BlendFactor.ONE, BlendFactor.ONE_MINUS_SRC_ALPHA, BlendFactor.ONE,
+			BlendFactor.ONE_MINUS_SRC_ALPHA);
+
+		/** The words pack.json has for common rules. */
+		public static final Map<String, Blend> PRESETS = Map.of(
+			"off", OFF,
+			"over", OVER,
+			"alpha", new Blend(true, BlendOp.ADD, BlendFactor.SRC_ALPHA, BlendFactor.ONE_MINUS_SRC_ALPHA, BlendFactor.ONE, BlendFactor.ONE_MINUS_SRC_ALPHA),
+			"add", new Blend(true, BlendOp.ADD, BlendFactor.ONE, BlendFactor.ONE, BlendFactor.ONE, BlendFactor.ONE),
+			"multiply", new Blend(true, BlendOp.ADD, BlendFactor.DST_COLOR, BlendFactor.ZERO, BlendFactor.DST_ALPHA, BlendFactor.ZERO),
+			"min", new Blend(true, BlendOp.MIN, BlendFactor.ONE, BlendFactor.ONE, BlendFactor.ONE, BlendFactor.ONE),
+			"max", new Blend(true, BlendOp.MAX, BlendFactor.ONE, BlendFactor.ONE, BlendFactor.ONE, BlendFactor.ONE)
+		);
+	}
+
+	public enum BlendOp { ADD, MIN, MAX }
+
+	public enum BlendFactor {
+		ZERO, ONE, SRC_COLOR, ONE_MINUS_SRC_COLOR, DST_COLOR, ONE_MINUS_DST_COLOR, SRC_ALPHA, ONE_MINUS_SRC_ALPHA, DST_ALPHA, ONE_MINUS_DST_ALPHA,
+		SRC_ALPHA_SATURATE;
+
+		public static @Nullable BlendFactor byId(String id) {
+			for (BlendFactor factor : values()) {
+				if (factor.name().toLowerCase(java.util.Locale.ROOT).equals(id)) {
+					return factor;
+				}
+			}
+			return null;
+		}
+	}
+
+	public enum FileKind { PNG, RAW, ATLAS }
+
+	/** A read-only pack file or block atlas layer. Only raw files can specify an RGB layout without alpha. */
+	public record FileTexture(String path, FileKind kind, @Nullable String layout) {}
+
+	/** How a sampler treats coordinates outside [0, 1]. */
+	public enum Wrap {
+		CLAMP, REPEAT, MIRROR
+	}
+
+	/**
+	 * @param compare sample through a depth comparison sampler ({@code sampler2DShadow}), only for {@code shadow_depth}
+	 */
+	public record Input(String resource, boolean nearest, boolean compare, Wrap wrap) {
+		/** The same sampling of another resource. */
+		public Input of(String other) {
+			return new Input(other, this.nearest, this.compare, this.wrap);
+		}
+
+		/** The same input with nearest filtering and no comparison. */
+		public Input asNearest() {
+			return new Input(this.resource, true, false, this.wrap);
+		}
+
+		public boolean isPrevious() {
+			return this.resource.startsWith(PREV_PREFIX);
+		}
+
+		/** The resource name without the {@code prev:} prefix. */
+		public String baseName() {
+			return isPrevious() ? this.resource.substring(PREV_PREFIX.length()) : this.resource;
+		}
+	}
+
+	/** A number in pack.json that may instead name an int or float option, whose configured value is then used. */
+	public record Setting(double value, @Nullable String option) {}
+
+	/** A word in pack.json that may instead name an enum option, whose configured value is then used. */
+	public record Choice(String value, @Nullable String option) {}
+
+	/** How cascades are placed: around the camera's view (default) or as nested squares around the camera. */
+	public static final String CASCADE_FIT_VIEW = "view";
+	public static final String CASCADE_FIT_CAMERA = "camera";
+
+	/**
+	 * Shadow pass settings: map size in texels, how far from the camera (in blocks) shadows reach, and the step (in degrees) in which
+	 * the light direction moves. {@code cascades} is null when the pass has no {@code cascades} field: then shadow_depth is a plain
+	 * 2D image, otherwise a 2D array with one layer per cascade (docs/FORMAT.md §4.4). {@code entityDistance}: how far entities outside
+	 * the camera's view are added; null is as far as the map reaches.
+	 * {@code cascadeIntervals}: every how many frames each cascade is drawn, 1 for cascades it does not list.
+	 */
+	public record ShadowSettings(Setting resolution, Setting distance, Setting lightStep, @Nullable Setting cascades, Choice cascadeFit,
+		List<Setting> cascadeDistances, Setting cascadeSplit, List<Setting> cascadeIntervals, @Nullable Setting entityDistance, @Nullable Program translucent) {
+		public boolean layered() {
+			return this.cascades != null;
+		}
+	}
+
+	/**
+	 * A program of a pass and what it is for, as in pack.json ("" for the pass's own); {@code blends}: it blends into its outputs unless the
+	 * pack says otherwise.
+	 */
+	public record PassProgram(String what, Program program, boolean blends) {
+		public boolean blendsInto(String output) {
+			return this.program.writes(output) && this.program.blend(output, this.blends ? Blend.OVER : Blend.OFF).enabled();
+		}
+	}
+
+	/** {@code program} is null for compute passes. {@code invocations}: what a compute pass's dispatch covers, x, y and z, when it is not the size of its first output (docs/FORMAT.md §4). */
+	public record Pass(
+		String name,
+		PassType type,
+		@Nullable Program program,
+		@Nullable String compute,
+		List<Input> inputs,
+		List<String> outputs,
+		List<Storage> storage,
+		@Nullable List<Setting> invocations,
+		@Nullable ShadowSettings shadow,
+		@Nullable Program entities,
+		@Nullable Program hand,
+		Map<GameCategory, Program> gamePrograms,
+		int line
+	) {
+		public Pass withInputs(List<Input> inputs) {
+			return new Pass(this.name, this.type, this.program, this.compute, List.copyOf(inputs), this.outputs, this.storage, this.invocations, this.shadow,
+				this.entities, this.hand, this.gamePrograms, this.line);
+		}
+
+		public @Nullable String vertex() {
+			return this.program != null ? this.program.vertex() : null;
+		}
+
+		public @Nullable String fragment() {
+			return this.program != null ? this.program.fragment() : null;
+		}
+
+		/** The outputs that are colour attachments (all but the depth outputs). */
+		public List<String> colorOutputs() {
+			return this.outputs.stream().filter(out -> !out.equals(TRANSLUCENT_DEPTH) && !out.equals(SHADOW_DEPTH) && !out.equals(SHADOW_DEPTH_TRANSLUCENT)).toList();
+		}
+
+		/** Every program of a pass that draws (none for compute passes). */
+		public List<PassProgram> programs() {
+			boolean blends = this.type == PassType.TRANSLUCENT || this.type == PassType.SKY;
+			List<PassProgram> out = new ArrayList<>();
+			if (this.program != null) {
+				out.add(new PassProgram("", this.program, blends));
+			}
+			if (this.entities != null) {
+				out.add(new PassProgram("entities", this.entities, blends));
+			}
+			if (this.hand != null) {
+				out.add(new PassProgram("hand", this.hand, blends));
+			}
+			this.gamePrograms.forEach((category, p) -> out.add(new PassProgram(category.key, p, blends)));
+			if (this.shadow != null && this.shadow.translucent() != null) {
+				out.add(new PassProgram("translucent", this.shadow.translucent(), false));
+			}
+			return out;
+		}
+
+		/** What the pass writes: its outputs and the storage it may write. */
+		public List<String> writes() {
+			List<String> out = new ArrayList<>(this.outputs);
+			for (Storage s : this.storage) {
+				if (s.write()) {
+					out.add(s.resource());
+				}
+			}
+			return out;
+		}
+
+		/** What the pass reads: its inputs and the storage it only reads. */
+		public List<Input> reads() {
+			List<Input> out = new ArrayList<>(this.inputs);
+			for (Storage s : this.storage) {
+				if (!s.write()) {
+					out.add(new Input(s.resource(), true, false, Wrap.CLAMP));
+				}
+			}
+			return out;
+		}
+	}
+
+	/** The entity program of the world pass of the given type, if the pack has that pass and the pass has one. */
+	public @Nullable Program entityProgram(PassType type) {
+		Pass pass = scheduled(type);
+		return pass != null ? pass.entities() : null;
+	}
+
+	/** The hand program of the terrain pass (docs/FORMAT.md §4.7), if any. */
+	public @Nullable Program handProgram() {
+		Pass pass = scheduled(PassType.TERRAIN);
+		return pass != null ? pass.hand() : null;
+	}
+
+	/**
+	 * The program that draws the game's draws of this category, if the pack has one: the sky pass's own shaders for {@code SKY}, a
+	 * program of the translucent pass otherwise.
+	 */
+	public @Nullable Program gameProgram(GameCategory category) {
+		if (category == GameCategory.SKY) {
+			Pass sky = scheduled(PassType.SKY);
+			return sky != null && worldMode() ? sky.program() : null;
+		}
+		Pass translucent = translucentPass();
+		return translucent != null ? translucent.gamePrograms().get(category) : null;
+	}
+
+	/** The scheduled translucent pass (docs/FORMAT.md §4.8), if any. */
+	public @Nullable Pass translucentPass() {
+		return scheduled(PassType.TRANSLUCENT);
+	}
+
+	/** True if the pack draws entities itself: world mode and an entity program in the terrain pass. */
+	public boolean drawsEntities() {
+		return worldMode() && entityProgram(PassType.TERRAIN) != null;
+	}
+
+	/** The shadow pass that {@code "enabled"} turned off, if that is why there is none: its readers get a map without shadows. */
+	public @Nullable Pass disabledShadow() {
+		for (Pass pass : this.disabled) {
+			if (pass.type() == PassType.SHADOW) {
+				return pass;
+			}
+		}
+		return null;
+	}
+
+	public boolean hasTerrain() {
+		return scheduled(PassType.TERRAIN) != null;
+	}
+
+	/**
+	 * World mode: the pack draws the opaque world itself, before the game's main pass, and the game draws everything else on a
+	 * transparent {@code scene_color} (docs/FORMAT.md §4.5).
+	 */
+	public boolean worldMode() {
+		return hasTerrain();
+	}
+
+	/** True if {@code pass} is the first scheduled pass that writes {@code name}: a pass that draws geometry clears it then. */
+	public boolean firstWriter(Pass pass, String name) {
+		for (Pass other : this.schedule) {
+			if (other.writes().contains(name)) {
+				return other == pass;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * True if something reads {@code name} as {@code pass} leaves it: a later pass before the next writer, or the next frame
+	 * ({@code prev:}) if no pass writes it after this one.
+	 */
+	public boolean readAfter(Pass pass, String name) {
+		for (int i = this.schedule.indexOf(pass) + 1; i < this.schedule.size(); i++) {
+			Pass later = this.schedule.get(i);
+			if (later.reads().stream().anyMatch(input -> input.resource().equals(name))) {
+				return true;
+			}
+			if (later.writes().contains(name)) {
+				return false;
+			}
+		}
+		return this.schedule.stream().anyMatch(later -> later.reads().stream().anyMatch(input -> input.resource().equals(PREV_PREFIX + name)));
+	}
+
+	/** True if some scheduled pass reads {@code name} (also as {@code prev:name}). */
+	public boolean reads(String name) {
+		for (Pass pass : this.schedule) {
+			for (Input input : pass.inputs()) {
+				if (input.baseName().equals(name)) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * True if the pass runs in the world slot, before the game's main pass: terrain, shadow and sky passes, and every pass whose results
+	 * one of them reads this frame (shadowcomp-style passes over the shadow targets, for example).
+	 */
+	public boolean inWorldSlot(Pass pass) {
+		return this.worldSlot.contains(pass.name());
+	}
+
+	/** True for shadow_depth, shadow_depth_translucent and resources with {@code "size": "shadow"}. */
+	public boolean shadowSized(String name) {
+		if (name.equals(SHADOW_DEPTH) || name.equals(SHADOW_DEPTH_TRANSLUCENT)) {
+			return true;
+		}
+		Resource r = resource(name);
+		return r != null && r.shadowSize();
+	}
+
+	/** The scheduled pass of a type that occurs at most once (terrain, shadow, translucent), or null. */
+	public @Nullable Pass scheduled(PassType type) {
+		for (Pass pass : this.schedule) {
+			if (pass.type == type) {
+				return pass;
+			}
+		}
+		return null;
+	}
+
+	public @Nullable Option option(String id) {
+		for (Option option : this.options) {
+			if (option.id.equals(id)) {
+				return option;
+			}
+		}
+		return null;
+	}
+
+	public @Nullable Buffer buffer(String name) {
+		for (Buffer buffer : this.buffers) {
+			if (buffer.name.equals(name)) {
+				return buffer;
+			}
+		}
+		return null;
+	}
+
+	public @Nullable Resource resource(String name) {
+		for (Resource resource : this.resources) {
+			if (resource.name.equals(name)) {
+				return resource;
+			}
+		}
+		return null;
+	}
+}

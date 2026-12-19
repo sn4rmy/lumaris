@@ -1,0 +1,152 @@
+package io.github.sn4rmy.lumaris.entity;
+
+import com.mojang.renderpearl.api.pipeline.BlendFunction;
+import com.mojang.renderpearl.api.pipeline.ColorTargetState;
+import com.mojang.renderpearl.api.pipeline.DepthStencilState;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
+import java.util.IdentityHashMap;
+import java.util.Map;
+import net.minecraft.client.renderer.pipeline.RenderPipelines;
+import net.minecraft.client.renderer.pipeline.variant.BlockRenderPipelineVariant;
+import net.minecraft.client.renderer.pipeline.variant.EntityRenderPipelineVariant;
+import net.minecraft.client.renderer.pipeline.variant.ItemRenderPipelineVariant;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * Which of the game's pipelines draw models a pack can replace: entity, item and block models without glint, emissive parts, texture
+ * animation or dissolve, either opaque (the terrain pass's entity program) or blended the usual way (the translucent pass's). Everything
+ * else stays with the game. The game caches its pipelines per variant, so the pipelines are recognised by identity.
+ */
+public final class EntityPipelines {
+	/** How Lumaris draws a taken pipeline: vertex layout, alpha cutout and culling. */
+	public enum Kind {
+		SOLID(false, 0.0F, true, false),
+		CUTOUT_CULL(false, 0.1F, true, false),
+		CUTOUT(false, 0.1F, false, false),
+		BLOCK_SOLID(true, 0.0F, true, false),
+		BLOCK_CUTOUT(true, 0.5F, true, false),
+		TRANSLUCENT(false, 0.1F, false, true),
+		TRANSLUCENT_CULL(false, 0.1F, true, true),
+		BLOCK_TRANSLUCENT(true, 0.1F, true, true);
+
+		/** The game's BLOCK vertex layout (no overlay, no normal) instead of ENTITY. */
+		public final boolean blockFormat;
+		public final float alphaCutout;
+		public final boolean cull;
+		/** Blended by the game: drawn by the translucent pass, from the game's translucent phase. */
+		public final boolean translucent;
+
+		Kind(boolean blockFormat, float alphaCutout, boolean cull, boolean translucent) {
+			this.blockFormat = blockFormat;
+			this.alphaCutout = alphaCutout;
+			this.cull = cull;
+			this.translucent = translucent;
+		}
+	}
+
+	private static @Nullable Map<RenderPipeline, Kind> taken;
+	private static @Nullable RenderPipeline skin;
+
+	private EntityPipelines() {
+	}
+
+	/** What a pack takes from a feature frame (docs/FORMAT.md §4.6–4.8). */
+	public record Takes(boolean opaque, boolean skins, boolean translucent) {
+		public static final Takes NONE = new Takes(false, false, false);
+
+		public boolean any() {
+			return this.opaque || this.skins || this.translucent;
+		}
+
+		/** Something from the game's translucent phase. */
+		public boolean fromTranslucentPhase() {
+			return this.skins || this.translucent;
+		}
+	}
+
+	public static void register(RenderPipeline pipeline, Kind kind) {
+		if (kindOf(pipeline) != null) {
+			throw new IllegalArgumentException("Pipeline already belongs to a draw category");
+		}
+		taken.put(pipeline, kind);
+	}
+
+	/**
+	 * How the pack draws {@code pipeline} when the game uses it in its solid ({@code translucentPhase} false) or translucent phase, or
+	 * null if the game keeps it. Opaque kinds come only from the solid phase, translucent kinds and skins only from the translucent one.
+	 */
+	public static @Nullable Kind kindOf(RenderPipeline pipeline, Takes takes, boolean translucentPhase) {
+		if (!translucentPhase) {
+			Kind kind = takes.opaque ? kindOf(pipeline) : null;
+			return kind != null && !kind.translucent ? kind : null;
+		}
+		if (takes.skins && pipeline == skin()) {
+			return Kind.CUTOUT;
+		}
+		Kind kind = takes.translucent ? kindOf(pipeline) : null;
+		return kind != null && kind.translucent ? kind : null;
+	}
+
+	/** Whether the pack draws {@code pipeline}'s draws in some phase: their vertices may carry an entity id instead of the overlay. */
+	public static boolean taken(RenderPipeline pipeline, Takes takes) {
+		if (takes.skins && pipeline == skin()) {
+			return true;
+		}
+		Kind kind = kindOf(pipeline);
+		return kind != null && (kind.translucent ? takes.translucent : takes.opaque);
+	}
+
+	public static @Nullable Kind kindOf(RenderPipeline pipeline) {
+		Map<RenderPipeline, Kind> map = taken;
+		if (map == null) {
+			map = build();
+			taken = map;
+		}
+		return map.get(pipeline);
+	}
+
+	/**
+	 * The game's plain translucent entity pipeline. The game draws player skins (the first-person arm, player heads) with it, since a
+	 * skin may have transparent pixels; the hand program takes those as cutout (docs/FORMAT.md §4.7). Elsewhere the same pipeline draws
+	 * really translucent things (the slime's outer layer).
+	 */
+	private static RenderPipeline skin() {
+		if (skin == null) {
+			skin = RenderPipelines.entity(new RenderPipelines.EntityParameters(EntityRenderPipelineVariant.TRANSLUCENT, null));
+		}
+		return skin;
+	}
+
+	private static Map<RenderPipeline, Kind> build() {
+		Map<RenderPipeline, Kind> map = new IdentityHashMap<>();
+		for (EntityRenderPipelineVariant v : EntityRenderPipelineVariant.values()) {
+			if (!DepthStencilState.DEFAULT.equals(v.nonOitDepthStencilState()) || v.hasGlint() || v.isEmissive() || v.applyTextureMatrix() || v.dissolve()
+				|| v.additive()) {
+				continue;
+			}
+			Kind kind = null;
+			if (opaque(v.nonOitColorTargetState())) {
+				kind = !v.hasAlphaCutout() ? (v.hasBackFaceCulling() ? Kind.SOLID : null) : v.hasBackFaceCulling() ? Kind.CUTOUT_CULL : Kind.CUTOUT;
+			} else if (translucent(v.nonOitColorTargetState())) {
+				kind = v.hasBackFaceCulling() ? Kind.TRANSLUCENT_CULL : Kind.TRANSLUCENT;
+			}
+			if (kind != null) {
+				map.put(RenderPipelines.entity(new RenderPipelines.EntityParameters(v, null)), kind);
+			}
+		}
+		map.put(RenderPipelines.item(new RenderPipelines.ItemParameters(ItemRenderPipelineVariant.CUTOUT, null)), Kind.CUTOUT_CULL);
+		map.put(RenderPipelines.item(new RenderPipelines.ItemParameters(ItemRenderPipelineVariant.TRANSLUCENT, null)), Kind.TRANSLUCENT_CULL);
+		map.put(RenderPipelines.block(new RenderPipelines.BlockParameters(BlockRenderPipelineVariant.SOLID, null)), Kind.BLOCK_SOLID);
+		map.put(RenderPipelines.block(new RenderPipelines.BlockParameters(BlockRenderPipelineVariant.CUTOUT, null)), Kind.BLOCK_CUTOUT);
+		map.put(RenderPipelines.block(new RenderPipelines.BlockParameters(BlockRenderPipelineVariant.TRANSLUCENT, null)), Kind.BLOCK_TRANSLUCENT);
+		return map;
+	}
+
+	private static boolean opaque(ColorTargetState state) {
+		return state.blendFunction().isEmpty();
+	}
+
+	private static boolean translucent(ColorTargetState state) {
+		return state.blendFunction().filter(BlendFunction.TRANSLUCENT::equals).isPresent();
+	}
+}

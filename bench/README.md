@@ -88,5 +88,5 @@ reference.
 
 ## The code
 
-`src/bench` is a development mod of its own, `refract-bench`. Only the benchmark runs and `runClient` load it; it is not in the jar. It does
-nothing, its mixins included, unless the game starts with `-Drefract.bench=<scenario file>`.
+`src/bench` is a development mod of its own, `lumaris-bench`. Only the benchmark runs and `runClient` load it; it is not in the jar. It does
+nothing, its mixins included, unless the game starts with `-Dlumaris.bench=<scenario file>`.

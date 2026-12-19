@@ -1,8 +1,8 @@
-# Refract pack format
+# Lumaris pack format
 
 **Experimental.** Set `format_version` to `0`, including for features marked as part of the v1 draft.
 
-A Refract pack is a set of GLSL shaders plus a `pack.json` that describes the textures the pack needs and the passes that run every frame. Packs run on the Vulkan backend only.
+A Lumaris pack is a set of GLSL shaders plus a `pack.json` that describes the textures the pack needs and the passes that run every frame. Packs run on the Vulkan backend only.
 
 Start with [your first pack](GUIDE.md) or [port an OptiFine pack](PORTING.md). Use the following sections for field definitions and shader interfaces.
 
@@ -17,16 +17,16 @@ Start with [your first pack](GUIDE.md) or [port an OptiFine pack](PORTING.md). U
 
 ## 1. Location and layout
 
-Packs live in `.minecraft/refractpacks/`. A pack is either
+Packs live in `.minecraft/lumarispacks/`. A pack is either
 
-- a folder `refractpacks/<id>/` with `pack.json` at its root, or
-- a zip `refractpacks/<id>.zip` with `pack.json` at the root of the archive.
+- a folder `lumarispacks/<id>/` with `pack.json` at its root, or
+- a zip `lumarispacks/<id>.zip` with `pack.json` at the root of the archive.
 
 Limits: text files up to 4 MB each, zips up to 10000 files, `pack.json` up to 64 levels of nesting and 1000 entries in each of `options`, `profiles`, `resources` and `passes`. Files the pack does not use are never read, whatever their size.
 
 `<id>` (the folder or file name without `.zip`) identifies the pack. All paths inside `pack.json` and in `#include` are relative to the pack root, use `/`, and may not leave the pack (`..` is rejected). Names may contain spaces, but not at their start or end, and none of `< > : " | ? *`: Windows does not allow them, and a pack should work the same on every system.
 
-The active pack is chosen in the game: **Options → Video Settings → Shader Pack** (with Sodium, the **Refract** page of its video settings) lists the packs found in `refractpacks/`, and **Pack Options…** there edits the pack's options (§5). Both are saved to `config/refract.json`, which can also be edited by hand:
+The active pack is chosen in the game: **Options → Video Settings → Shader Pack** (with Sodium, the **Lumaris** page of its video settings) lists the packs found in `lumarispacks/`, and **Pack Options…** there edits the pack's options (§5). Both are saved to `config/lumaris.json`, which can also be edited by hand:
 
 ```json
 {
@@ -37,7 +37,7 @@ The active pack is chosen in the game: **Options → Video Settings → Shader P
 
 `"pack": null` (or no config file) means no pack: the game renders exactly as vanilla. `options` holds per-pack overrides of option defaults (see §5); the options screen writes only values that differ from the default.
 
-Press **F6** (rebindable, category *Refract*) to reload the config and the active pack from disk.
+Press **F6** (rebindable, category *Lumaris*) to reload the config and the active pack from disk.
 
 The search field matches part of a pack's display name or ID, ignoring case. Put an optional square `icon.png` next to
 `pack.json` (up to 256 × 256 pixels and 1 MiB). The list shows it at 16 × 16 GUI units. An invalid icon is ignored.
@@ -105,7 +105,7 @@ Unknown fields are an error, so typos are caught.
 | `atlas` | string | — | Read-only block material layer, `"normal"` or `"specular"` (§3.3). Only `name` and `mipmaps` can accompany it. |
 | `file_layout` | string | — | For a raw `file` without alpha: `rgb8`, `rgb16f` or `rgb32f` (§3.3). |
 | `buffer` | number or string | — | Makes the entry a storage buffer of this many bytes instead of an image (§3.4). |
-| `mipmaps` | bool | `false` | A full mip chain down to 1×1. After every pass that writes the resource, Refract rebuilds the smaller levels from level 0, each a linear 2×2 average of the one before. Passes write level 0; reads can use any level (`textureLod`, or `texture` with derivatives). Not for integer formats. |
+| `mipmaps` | bool | `false` | A full mip chain down to 1×1. After every pass that writes the resource, Lumaris rebuilds the smaller levels from level 0, each a linear 2×2 average of the one before. Passes write level 0; reads can use any level (`textureLod`, or `texture` with derivatives). Not for integer formats. |
 
 Formats:
 
@@ -143,7 +143,7 @@ Integer formats (`...ui`, `...i`):
 - are never blended: a program of a translucent or sky pass that writes one needs `"blend": { "<output>": "off" }` (§4.10). They cannot be `final`;
 - are cleared to 0 by `clear`.
 
-**Formats the GPU cannot use.** Not every GPU supports every format for everything: Vulkan guarantees `rgba8`, `rgba16f`, `rgba32f`, `r32f`, `rg32f`, `r32ui`, `rg32ui`, `rgba8ui`, `rgba16ui`, `rgba32ui`, `r32i` and `rgba32i` for sampling, rendering and compute writes, and `rgba8` and `rgba16f` also for blending and linear filtering. When the GPU cannot use a resource's format for what the pack does with it (sampling, rendering, blending in the translucent pass, compute writes, the copy of `final` to the screen), Refract uses a format with at least the same channels and precision instead and says so in the log:
+**Formats the GPU cannot use.** Not every GPU supports every format for everything: Vulkan guarantees `rgba8`, `rgba16f`, `rgba32f`, `r32f`, `rg32f`, `r32ui`, `rg32ui`, `rgba8ui`, `rgba16ui`, `rgba32ui`, `r32i` and `rgba32i` for sampling, rendering and compute writes, and `rgba8` and `rgba16f` also for blending and linear filtering. When the GPU cannot use a resource's format for what the pack does with it (sampling, rendering, blending in the translucent pass, compute writes, the copy of `final` to the screen), Lumaris uses a format with at least the same channels and precision instead and says so in the log:
 
 | Format | Substitutes, in order |
 |---|---|
@@ -183,7 +183,7 @@ A resource with `history: true` has two images that swap roles every frame (ping
 
 ### 3.2 Limits of the GPU
 
-Refract compares the pack with the limits of the player's GPU when it loads, and refuses it with a message if it goes over one. "Every GPU" is what Vulkan guarantees; staying within it means the pack loads everywhere.
+Lumaris compares the pack with the limits of the player's GPU when it loads, and refuses it with a message if it goes over one. "Every GPU" is what Vulkan guarantees; staying within it means the pack loads everywhere.
 
 | What | Every GPU | Usual on a desktop GPU |
 |---|---|---|
@@ -203,7 +203,7 @@ Refract compares the pack with the limits of the player's GPU when it loads, and
 
 ### 3.3 Texture files
 
-A resource with `file` holds the contents of a file of the pack: noise, a lookup table, a precomputed volume. Refract loads it once, when the pack loads; no pass writes it, and it has no `scale`, `clear` or `history`.
+A resource with `file` holds the contents of a file of the pack: noise, a lookup table, a precomputed volume. Lumaris loads it once, when the pack loads; no pass writes it, and it has no `scale`, `clear` or `history`.
 
 ```json
 { "name": "noise", "file": "textures/noise.png" },
@@ -226,7 +226,7 @@ A resource with `file` holds the contents of a file of the pack: noise, a lookup
 ]
 ```
 
-The loader looks for `textures/block/<name>_n.png` and `_s.png` in each namespace and matches the corresponding block sprite. A map must match its base sprite in pixels. A vertical strip contributes its first frame. Each file and decoded sprite sheet is limited to 16 MiB. The atlas limit is 256 MiB per layer before mip generation. Refract copies the channels as stored and extends edge pixels into sprite padding. The shader decodes the material convention.
+The loader looks for `textures/block/<name>_n.png` and `_s.png` in each namespace and matches the corresponding block sprite. A map must match its base sprite in pixels. A vertical strip contributes its first frame. Each file and decoded sprite sheet is limited to 16 MiB. The atlas limit is 256 MiB per layer before mip generation. Lumaris copies the channels as stored and extends edge pixels into sprite padding. The shader decodes the material convention.
 
 Missing maps use RGBA bytes (128, 128, 255, 255) for normals and zeros for specular. An entirely missing layer is a single texel, so sample with normalized UVs. Replacing the game's block atlas reloads packs using these layers. Entity and item textures have their own coordinates and are outside these layers.
 
@@ -244,7 +244,7 @@ A resource with `buffer` is a block of memory that passes read and write freely 
 | `buffer` | Size in bytes, from 4 to 1 GB, or the id of an `int` option (§5). Rounded up to a multiple of 4. |
 | `clear` | `true`: filled with zeros at the start of every frame. Otherwise the contents stay from frame to frame. |
 
-Buffers start as zeros when the pack loads and when the window size changes (as history does, §3.1). Shaders declare them as `buffer` blocks with the `std430` layout (the default for storage blocks); the last member may be an array without a size, which takes the rest of the buffer. Refract checks that the fixed part of the block fits.
+Buffers start as zeros when the pack loads and when the window size changes (as history does, §3.1). Shaders declare them as `buffer` blocks with the `std430` layout (the default for storage blocks); the last member may be an array without a size, which takes the rest of the buffer. Lumaris checks that the fixed part of the block fits.
 
 ### 3.5 World voxels (v1 draft)
 
@@ -254,7 +254,7 @@ Use `{"resource":"world_voxels","access":"read"}` as the **first** entry in a pa
 A pack without a reader pays no allocation or upload cost.
 
 ```glsl
-#include <refract_voxels.glsl>
+#include <lumaris_voxels.glsl>
 // Absolute integer block coordinates. The block below the camera, for example:
 WorldVoxel v = worldVoxel(frame.cameraBlock.xyz - ivec3(0, 1, 0));
 ```
@@ -262,7 +262,7 @@ WorldVoxel v = worldVoxel(frame.cameraBlock.xyz - ivec3(0, 1, 0));
 All fields are uint. `groupId` uses the same block groups as terrain, `blockLight`, `skyLight` and `emission` are 0–15.
 Test `flags` with `VOXEL_LOADED`, `VOXEL_BLOCK` (non-air), `VOXEL_OCCLUDER` (can occlude), `VOXEL_FLUID` (including waterlogged blocks).
 Outside the volume, unloaded columns and pending sections return all zeros. The runtime never loads chunks for the pack.
-`refractWorld.origin.xyz` is the inclusive minimum block and `refractWorld.size.xyz` the actual extent.
+`lumarisWorld.origin.xyz` is the inclusive minimum block and `lumarisWorld.size.xyz` the actual extent.
 Sections update incrementally, nearest first, up to eight per frame. Allow time for the volume to fill after a teleport.
 
 ### 3.6 Inspecting resources
@@ -277,12 +277,12 @@ This offset only affects the preview.
 
 ### 3.7 Motion vectors (v1 draft)
 
-List `motion_vectors` in a post pass's `inputs`. Refract adds a full-resolution RG16F pass only when read.
+List `motion_vectors` in a post pass's `inputs`. Lumaris adds a full-resolution RG16F pass only when read.
 The two components are previous minus current unjittered UV (bottom left origin), clamped to ±2.
 For history sampled with jitter, use `uv + velocity + (frame.jitter.zw - frame.jitter.xy) * frame.screenSize.zw`.
 The sky follows camera rotation. First frame, reset, points behind the previous camera and pixels covered by hand depth return zero.
 
-When the terrain pass takes entities, Refract also tracks rigid translation of up to 512 moving models per frame, using the last rendered
+When the terrain pass takes entities, Lumaris also tracks rigid translation of up to 512 moving models per frame, using the last rendered
 position. The correction covers opaque and cutout models with overlay coordinates, depth matched against scene_depth. Newly visible entities,
 moves of 16 blocks or more, excess models and models without overlay use camera motion. Limb animation, rotation, shader displacement,
 translucent surfaces and models drawn by the game have no separate motion. Keep using `entityVertex().entityId` for group ids.
@@ -336,7 +336,7 @@ Draws the world's opaque terrain (the solid and cutout layers: everything except
 
 | Field | Meaning |
 |---|---|
-| `vertex` | Vertex shader path. Required; it decodes the game's vertex data with `<refract_terrain.glsl>` (§6.1). |
+| `vertex` | Vertex shader path. Required; it decodes the game's vertex data with `<lumaris_terrain.glsl>` (§6.1). |
 | `fragment` | Fragment shader path. `outputs[i]` is `layout(location = i) out vec4`. |
 | `entities` | Optional `{ "vertex": ..., "fragment": ... }`: the entity program, §4.5. It draws entities, block entities and items in the world into the same outputs, after the terrain. |
 | `hand` | Optional `{ "vertex": ..., "fragment": ... }`: the hand program, §4.7. It draws the first-person hand and held items into the same outputs, later in the frame. |
@@ -347,7 +347,7 @@ Draws the world's opaque terrain (the solid and cutout layers: everything except
 - It sees the chunks the game is about to draw this frame, with the same culling and the same (jittered) projection.
 - `inputs` are allowed (set 1, as usual), with the limits of §4.1: no `scene_color`, `scene_depth`, `hand_depth` or results of passes that run after the game's frame.
 
-The terrain pass works with the game's own terrain renderer and with Sodium (§6.2). With any other chunk renderer, or with a Sodium version Refract does not support, the pass draws nothing: its outputs stay 0, the game draws its own terrain into `scene_color` as without a pack, and a warning is logged once.
+The terrain pass works with the game's own terrain renderer and with Sodium (§6.2). With any other chunk renderer, or with a Sodium version Lumaris does not support, the pass draws nothing: its outputs stay 0, the game draws its own terrain into `scene_color` as without a pack, and a warning is logged once.
 
 ### `shadow`
 
@@ -356,7 +356,7 @@ At most one shadow pass per pack. If nothing reads `shadow_depth`, the pass is s
 
 | Field | Meaning |
 |---|---|
-| `vertex` | Vertex shader path. Required; it uses `<refract_terrain.glsl>` like a terrain pass (§6.1). |
+| `vertex` | Vertex shader path. Required; it uses `<lumaris_terrain.glsl>` like a terrain pass (§6.1). |
 | `fragment` | Fragment shader path. Required. With colour outputs it writes them (`layout(location = i)` for the i-th of them, in `outputs` order without the depth outputs); otherwise it writes no colour and only discards (alpha cutout). |
 | `entities` | Optional `{ "vertex": ..., "fragment": ... }`: an entity program (§4.5) for models, so they cast shadows; see "Entities" below. It writes the same colour outputs. |
 | `entity_distance` | How far from the camera entities outside its view still cast shadows, in blocks, 0 to `distance` (the default). A number or the id of an `int` or `float` option. Only with `entities`. |
@@ -379,12 +379,12 @@ How the map is built:
 - **Projection:** orthographic, looking along `frame.shadowLightDirection` (§7). Without `cascades` it covers a square of `2 × distance` blocks around the camera, and reaches from `distance` behind the camera to `distance + 256` blocks towards the light, so tall casters above the covered area are included. Cascades are described below.
 - **Texel snapping:** the square (each cascade's square) moves with the camera in steps of whole texels, so shadow edges do not shimmer while walking.
 - **Light steps:** the direction is quantised: the sun's and the moon's angles are rounded to multiples of `light_step` before the direction is computed. A map drawn from a slightly different direction every frame makes all shadow edges crawl and flicker as the sun moves; with steps, the map stays identical for a while and then jumps once. The sun moves about 0.3° per second, so the default 0.5° jumps every 1.7 seconds or so. `frame.shadowLightDirection` is the quantised direction (use it for lighting that should match the shadows); `frame.sunDirection` and `frame.moonDirection` stay exact.
-- **Chunk culling:** Refract picks the loaded chunk sections whose 16×16×16 bounds intersect that box, independently of what the camera sees, so sections behind the camera or out of view still cast their shadows. The game's occlusion culling is not used.
-- **Rasterisation:** no face culling by the GPU (thin geometry casts shadows from both sides; what Refract leaves out with Sodium is in §6.2), depth test `LESS_OR_EQUAL`, depth written, no depth bias: bias belongs in the lookup (see below).
+- **Chunk culling:** Lumaris picks the loaded chunk sections whose 16×16×16 bounds intersect that box, independently of what the camera sees, so sections behind the camera or out of view still cast their shadows. The game's occlusion culling is not used.
+- **Rasterisation:** no face culling by the GPU (thin geometry casts shadows from both sides; what Lumaris leaves out with Sodium is in §6.2), depth test `LESS_OR_EQUAL`, depth written, no depth bias: bias belongs in the lookup (see below).
 - **Entities:** with an `entities` program, the models of §4.5 are drawn: those the camera sees, entities and block entities outside its view (mobs up to `entity_distance`, block entities up to 128 blocks and never past the game's own view distance for them, usually 64), and **the player in first person** (body, armour, held items). Models the game draws only for the camera's sake (name tags, the hand) are not. Player skins, which the game blends, are drawn as cutout (`entityAlphaCutout` 0.1). Player skins the camera sees carry their entity id (§4.6) only if the translucent pass has an `entities` program; everything else always carries it. `entity_distance: 0` leaves the models the camera sees and the player.
 - The translucent layer is drawn only with a `translucent` program. Particles cast no shadow.
 - Without Sodium, the game builds a chunk section the first time the camera sees it: a section that was never in view (just after joining, behind the camera) casts no shadow yet.
-- It works with the game's chunk renderer and with Sodium (§6.2). With any other chunk renderer, or a Sodium version Refract does not support, the map stays clear (everything lit) and a warning is logged once.
+- It works with the game's chunk renderer and with Sodium (§6.2). With any other chunk renderer, or a Sodium version Lumaris does not support, the map stays clear (everything lit) and a warning is logged once.
 
 Looking up the map (without `cascades`). `frame.shadowViewMatrix` and `frame.shadowProjectionMatrix` take a camera-relative position (the `relative` of §7) to the shadow clip space; x and y map to the texture like screen positions (`uv = clip.xy * 0.5 + 0.5`), z is the depth to compare. With a comparison input, `texture()` on a `sampler2DShadow` returns 1 where the given depth is `<=` the stored one (lit) and 0 otherwise. With linear filtering, which is the default, the GPU blends the four nearest comparisons (2×2 PCF). Outside the map the sampler returns 1 (lit).
 
@@ -417,7 +417,7 @@ A lookup then has three cases: behind `shadow_depth` → in shadow; behind `shad
 
 ```glsl
 // inputs: { "resource": "shadow_depth", "compare": true }, { "resource": "shadow_depth_translucent", "compare": true }, "shadow_color"
-vec3 s = shadowCascadeCoord(p, cascade);                                          // <refract_shadow.glsl>
+vec3 s = shadowCascadeCoord(p, cascade);                                          // <lumaris_shadow.glsl>
 float lit = texture(shadowMap, vec4(s.xy, float(cascade), s.z - bias));          // 0 behind something opaque
 float front = texture(shadowGlass, vec4(s.xy, float(cascade), s.z - bias));      // 0 behind the translucent layer
 vec3 tint = mix(texture(shadowColor, vec3(s.xy, float(cascade))).rgb, vec3(1.0), front);
@@ -452,7 +452,7 @@ One map over a long distance is blurry near the camera: 2048 texels over 256 blo
 
 Frame uniforms (§7): `shadowCascadeCount`, `shadowCascadeViewProjection[i]` (camera-relative position to that cascade's clip space), `shadowCascadeSize[i]` (half side of its square, blocks) and `shadowCascadeSplit[i]` (where it ends). `shadowViewMatrix` / `shadowProjectionMatrix` describe cascade 0. A texel of cascade *i* is `2 × shadowCascadeSize[i] / resolution` blocks, so normal offsets and depth biases should scale per cascade.
 
-`#include <refract_shadow.glsl>` (built in) has the usual steps; sampling stays with the pack, which declares the map as it likes:
+`#include <lumaris_shadow.glsl>` (built in) has the usual steps; sampling stays with the pack, which declares the map as it likes:
 
 | Function | Returns |
 |---|---|
@@ -464,7 +464,7 @@ Frame uniforms (§7): `shadowCascadeCount`, `shadowCascadeViewProjection[i]` (ca
 | `float shadowCascadeDepthPerBlock(int cascade)` | depth units per block along the light, for a bias in blocks |
 
 ```glsl
-#include <refract_shadow.glsl>
+#include <lumaris_shadow.glsl>
 layout(set = 1, binding = 5) uniform sampler2DArrayShadow shadowMap;   // { "resource": "shadow_depth", "compare": true }
 
 float cascadeShadow(vec3 relative, vec3 normal, int cascade) {
@@ -492,7 +492,7 @@ The example pack's debug view `cascades` colours the scene by cascade.
 
 ### 4.1 Execution order
 
-Refract builds a graph from the inputs and outputs:
+Lumaris builds a graph from the inputs and outputs:
 
 - A pass that reads a resource (an input, or storage with `"access": "read"`) runs after the pass that writes it. Storage a pass may write counts as writing it.
 - **Several passes may write the same resource**, to build a result up in steps. They run in the order they are listed in `pack.json`, and each sees what the earlier ones left: a `fullscreen` pass keeps the pixels it discards and can blend over them, a `compute` pass can `imageLoad` its outputs. A pass listed between two writers reads what the earlier one wrote, and the later writer waits for it; a pass listed after the last writer, or before the first, reads the finished resource. So with one writer per resource the order of the list does not matter, with several it does.
@@ -565,7 +565,7 @@ With an `entities` program in the terrain pass, the pack also draws the opaque m
 
 What stays with the game (drawn into the overlay, lit by the game): anything with blending (translucent parts, slime outer layer, armour trims and decals; with an `entities` program in the translucent pass (§4.8) the translucent parts and the slime's outer layer move there), enchantment glint, glowing parts (spider and enderman eyes), animated textures (charged creeper, wither armour), dissolving models, particles, text, name tags, leashes, the block outline, and items with glint. A pack can recognise game-drawn things in the overlay only by colour, so keep this list in mind.
 
-The entity program runs inside the terrain pass's render pass, with the same outputs, inputs (set 1) and depth. Its shaders use `<refract_entity.glsl>` (§6.3). Models carry the id of their entity or block entity type (§4.6); held and worn items get the id of the mob that holds them.
+The entity program runs inside the terrain pass's render pass, with the same outputs, inputs (set 1) and depth. Its shaders use `<lumaris_entity.glsl>` (§6.3). Models carry the id of their entity or block entity type (§4.6); held and worn items get the id of the mob that holds them.
 
 Requires world mode (a terrain pass). In the shadow pass, an `entities` program draws the same models into `shadow_depth`, and more: models outside the camera's view and the player in first person (§4.4).
 
@@ -589,7 +589,7 @@ With a `hand` program in the terrain pass, the pack draws the first-person hand 
 
 The game's overlay (`scene_color`) is then cleared to transparent where the pack drew the hand: the water, particles or clouds the game drew there are behind the hand. After that the game draws what stays with it on top, depth-tested against the hand: enchantment glint, translucent parts (unless the translucent pass has a `hand` program, §4.8), items with glint (in 26.4 they are drawn by one pipeline together with their glint).
 
-The program uses `<refract_entity.glsl>` (§6.3) exactly like the entity program, so the same shaders can serve both. The differences:
+The program uses `<lumaris_entity.glsl>` (§6.3) exactly like the entity program, so the same shaders can serve both. The differences:
 
 - `entityPass.projection` is the hand's projection (`frame.handProjectionMatrix`): its own field of view, the near plane at 0.05, never jittered. `entityClipPosition` applies it.
 - `EntityVertex.position` and `normal` are still relative to the camera in world axes (view bobbing included), as if the hand were in the world right in front of the camera, so it can be lit with the same lights and shadow map as the world.
@@ -632,11 +632,11 @@ Outputs:
 
 What is drawn, in the game's order:
 
-1. translucent models (`entities` program, `<refract_entity.glsl>`): translucent entity parts, the slime's and players' outer layers, translucent items (stained glass and ice as items, in item frames or on the ground), translucent blocks carried by entities. `entityAlphaCutout` is 0.1;
-2. the translucent terrain layer (vertex and fragment shaders, `<refract_terrain.glsl>`), sorted back to front per section as the game sorts it (with Sodium too). `terrainAlphaCutout` is 0.1. Back faces are culled as in the game; the game draws the top of water twice, facing up and facing down, so a water face facing down is seen from under water. The pass draws terrain only on frames where the terrain pass drew the opaque terrain;
+1. translucent models (`entities` program, `<lumaris_entity.glsl>`): translucent entity parts, the slime's and players' outer layers, translucent items (stained glass and ice as items, in item frames or on the ground), translucent blocks carried by entities. `entityAlphaCutout` is 0.1;
+2. the translucent terrain layer (vertex and fragment shaders, `<lumaris_terrain.glsl>`), sorted back to front per section as the game sorts it (with Sodium too). `terrainAlphaCutout` is 0.1. Back faces are culled as in the game; the game draws the top of water twice, facing up and facing down, so a water face facing down is seen from under water. The pass draws terrain only on frames where the terrain pass drew the opaque terrain;
 3. translucent parts of the first-person hand (`hand` program): held stained glass, translucent skin pixels... With the hand's projection, as in §4.7, depth-tested against `hand_depth` without writing it, into the same outputs (not `translucent_depth`). Mark them in an output if a temporal pass should leave them alone, as the example pack does with `translucent_mask`.
 
-Model and hand programs use the same `<refract_entity.glsl>` uniforms as in §4.5 and §4.7, so the gbuffer vertex shader can be reused.
+Model and hand programs use the same `<lumaris_entity.glsl>` uniforms as in §4.5 and §4.7, so the gbuffer vertex shader can be reused.
 
 Notes:
 
@@ -646,7 +646,7 @@ Notes:
 
 ### 4.9 The game's sky, particles, weather and clouds
 
-The pack can draw these with its own shaders from the game's own geometry: what the game would draw this frame, recorded instead of drawn. One shader header, `<refract_game.glsl>` (§6.4), covers all of them.
+The pack can draw these with its own shaders from the game's own geometry: what the game would draw this frame, recorded instead of drawn. One shader header, `<lumaris_game.glsl>` (§6.4), covers all of them.
 
 **Sky pass.**
 
@@ -744,7 +744,7 @@ A pass that reads the output of a disabled pass still runs. If another enabled p
 "dimensions": { "nether": ["minecraft:the_nether"], "end": ["minecraft:the_end"] }
 ```
 
-Conditions compare `dimension` with a group. Shaders get the constants `dimension`, `dimension_default`, `dimension_<name>` (`if (dimension == dimension_nether)`) and the macro `REFRACT_DIMENSION_<NAME>` of the current group (`#ifdef REFRACT_DIMENSION_NETHER`). When the player enters a dimension of another group the pack is loaded again for it; shaders already compiled for that group come from the cache. Without `dimensions` a pack is the same everywhere and is not reloaded.
+Conditions compare `dimension` with a group. Shaders get the constants `dimension`, `dimension_default`, `dimension_<name>` (`if (dimension == dimension_nether)`) and the macro `LUMARIS_DIMENSION_<NAME>` of the current group (`#ifdef LUMARIS_DIMENSION_NETHER`). When the player enters a dimension of another group the pack is loaded again for it; shaders already compiled for that group come from the cache. Without `dimensions` a pack is the same everywhere and is not reloaded.
 
 ### 4.12 Biome groups
 
@@ -755,7 +755,7 @@ Conditions compare `dimension` with a group. Shaders get the constants `dimensio
 ]
 ```
 
-Up to 16 groups of biome ids and tags. `biomeWeight(biome_arid)` (from `<refract.glsl>`) is 1 while the camera is in a biome of the group and 0 elsewhere, and fades between them: `fade` is the time in seconds (default 5) after which about two thirds of a change have arrived. Tags are the ones the client knows; ids that do not exist match nothing.
+Up to 16 groups of biome ids and tags. `biomeWeight(biome_arid)` (from `<lumaris.glsl>`) is 1 while the camera is in a biome of the group and 0 elsewhere, and fades between them: `fade` is the time in seconds (default 5) after which about two thirds of a change have arrived. Tags are the ones the client knows; ids that do not exist match nothing.
 
 ### 4.13 Geometry and tessellation shaders
 
@@ -772,7 +772,7 @@ Programs that draw geometry (terrain, entities, the hand, shadow programs, sky, 
 - Patches are triangles: three vertices. `layout(triangles, ..., ccw) in` in the evaluation shader keeps the winding of the original triangle (as in OpenGL), `cw` turns it inside out and back faces are culled. Sky, particle, weather and cloud programs cannot be tessellated.
 - The last shader before the fragment shader sets `gl_Position`. `terrainClipPosition`, `entityClipPosition` and `gameClipPosition` are available in all stages, so the vertex shader can hand on the position relative to the camera. `terrainVertex()` and its siblings stay in the vertex shader.
 - Each shader is checked against the one before it: locations, types and `patch`.
-- Macros: `REFRACT_GEOMETRY_SHADER`, `REFRACT_TESS_CONTROL_SHADER`, `REFRACT_TESS_EVALUATION_SHADER`.
+- Macros: `LUMARIS_GEOMETRY_SHADER`, `LUMARIS_TESS_CONTROL_SHADER`, `LUMARIS_TESS_EVALUATION_SHADER`.
 
 Geometry shaders are slow on most GPUs, also when they do nothing. For writing voxels, a vertex or fragment shader with `storage` does the same job faster.
 
@@ -787,14 +787,14 @@ Geometry shaders are slow on most GPUs, also when they do nothing. For writing v
 ]
 ```
 
-- Each `id` must be unique and match `[a-z][a-z0-9_]*`. It names a GLSL constant or dynamic field. Avoid GLSL keywords, reserved words (`filter`, `sample`, `input`, `output`, `common`, `half`), names used by Refract (`frame`, `terrain`, `uv`, `texture`, `mix`, `min`, `max`, `clamp`, `length`, `normalize`) and the prefixes `gl_` and `refract_`. Also avoid collisions with constants for enum values (`<id>_<value>`), block groups (`block_<name>`) and entity groups (`entity_<name>`).
+- Each `id` must be unique and match `[a-z][a-z0-9_]*`. It names a GLSL constant or dynamic field. Avoid GLSL keywords, reserved words (`filter`, `sample`, `input`, `output`, `common`, `half`), names used by Lumaris (`frame`, `terrain`, `uv`, `texture`, `mix`, `min`, `max`, `clamp`, `length`, `normalize`) and the prefixes `gl_` and `lumaris_`. Also avoid collisions with constants for enum values (`<id>_<value>`), block groups (`block_<name>`) and entity groups (`entity_<name>`).
 - `min`/`max` are optional for `int` and `float`; values outside are clamped.
 - `name` (optional): the label on the options screen; without it the `id` is shown. `description` (optional): its tooltip.
-- Values come from `config/refract.json` (`options.<pack id>.<option id>`), falling back to `default`.
+- Values come from `config/lumaris.json` (`options.<pack id>.<option id>`), falling back to `default`.
 
 The options screen shows options in the listed order. Booleans and enums cycle through values. Numbers get a slider when both `min` and `max` are present, otherwise a text field. A `float` slider moves in decimal steps of about 1/100 of the range (0.01 for 0–1, 1 for 0–256). Closing the screen saves and applies the batch.
 
-By default options reach shaders as **specialization constants**. Refract declares them right after the `#version` line of every shader.
+By default options reach shaders as **specialization constants**. Lumaris declares them right after the `#version` line of every shader.
 
 ```glsl
 layout(constant_id = 0) const bool  bloom = true;
@@ -814,7 +814,7 @@ const int tonemap_none = 2;
 { "id": "exposure_ev", "type": "float", "default": 0.0, "min": -2.0, "max": 2.0, "dynamic": true }
 ```
 
-Include `<refract.glsl>` and read `frame.options.exposure_ev` (for instance, `color *= exp2(frame.options.exposure_ev);`). All four types work. Enum labels keep their global integer constants. The value lives only in the frame block, with no specialization constant at that index. Dynamic options cannot control `enabled`, `jitter`, sizes, shadow settings or other manifest expressions, or have `preprocessor` set to true.
+Include `<lumaris.glsl>` and read `frame.options.exposure_ev` (for instance, `color *= exp2(frame.options.exposure_ev);`). All four types work. Enum labels keep their global integer constants. The value lives only in the frame block, with no specialization constant at that index. Dynamic options cannot control `enabled`, `jitter`, sizes, shadow settings or other manifest expressions, or have `preprocessor` set to true.
 
 If every changed value is dynamic, the active pack sees the new values on the next frame. Pipelines, resources and history survive. Use **F6** to reload edited files.
 
@@ -886,30 +886,30 @@ original IDs in conditions and shaders. Blank strings, non-string values and fil
 - Compiled to SPIR-V (Vulkan 1.2) by shaderc when the pack loads. Errors are reported as `file:line: message`.
 - `#include "path/to/file.glsl"` is resolved relative to the pack root (quotes or angle brackets).
 - A file that includes itself, directly or through other files, needs an include guard (`#ifndef` / `#define` / `#endif`); without one the pack is refused with the cycle in the message. Includes can be nested 32 deep, and one shader can include 4096 files and 16 MB of text, counting a file every time it is included.
-- `#include <refract.glsl>` is built in and declares the frame uniforms (§7).
-- `#include <refract_terrain.glsl>` is built in and decodes terrain vertices (§6.1).
-- `#include <refract_entity.glsl>` is built in and decodes entity vertices (§6.3).
-- `#include <refract_shadow.glsl>` is built in and finds positions in the shadow cascades (§4, shadow).
-- Each shader has `REFRACT_VERTEX_SHADER`, `REFRACT_FRAGMENT_SHADER` or `REFRACT_COMPUTE_SHADER` defined, so one file can serve several stages.
+- `#include <lumaris.glsl>` is built in and declares the frame uniforms (§7).
+- `#include <lumaris_terrain.glsl>` is built in and decodes terrain vertices (§6.1).
+- `#include <lumaris_entity.glsl>` is built in and decodes entity vertices (§6.3).
+- `#include <lumaris_shadow.glsl>` is built in and finds positions in the shadow cascades (§4, shadow).
+- Each shader has `LUMARIS_VERTEX_SHADER`, `LUMARIS_FRAGMENT_SHADER` or `LUMARIS_COMPUTE_SHADER` defined, so one file can serve several stages.
 - Options (§5), block groups (§4.4) and entity groups (§4.6) are declared before the first line; error line numbers still refer to the file as written.
 
 ### Binding convention
 
 | Set | Binding | Contents | Stages |
 |---|---|---|---|
-| 0 | 0 | `RefractFrame` uniform block (§7) | all |
+| 0 | 0 | `LumarisFrame` uniform block (§7) | all |
 | 1 | *i* | `inputs[i]`: `uniform sampler2D` (`usampler2D`, `isampler2D` for integer formats) | all |
 | 2 | *i* | `outputs[i]`: `uniform writeonly image2D` (`uimage2D`, `iimage2D`) with a format qualifier (table in §3) | compute only |
-| 2 | 0–3 | terrain data, declared by `<refract_terrain.glsl>` (§6.1) | terrain and shadow passes |
-| 2 | 0–4 | entity data, declared by `<refract_entity.glsl>` (§6.3) | entity programs |
-| 2 | 0–5 | the game's draws, declared by `<refract_game.glsl>` (§6.4) | sky, particle, weather and cloud programs |
+| 2 | 0–3 | terrain data, declared by `<lumaris_terrain.glsl>` (§6.1) | terrain and shadow passes |
+| 2 | 0–4 | entity data, declared by `<lumaris_entity.glsl>` (§6.3) | entity programs |
+| 2 | 0–5 | the game's draws, declared by `<lumaris_game.glsl>` (§6.4) | sky, particle, weather and cloud programs |
 | 3 | *i* | `storage[i]`: an image (`image2D`, `image3D`... with a format qualifier) or a `buffer` block (§4) | all |
 
 Inputs with `"compare": true` are `sampler2DShadow` instead of `sampler2D`; shadow resources with cascades are the `Array` forms.
 
 Fullscreen outputs are `layout(location = i) out vec4` in the fragment shader (`uvec4`, `ivec4` or fewer components for integer formats).
 
-**Refract checks every shader against this table when the pack loads** and refuses the pack, with file and line, when something does not fit. Vulkan itself would not complain: the result would be undefined, from garbage to a crash of the game. What a shader declares but does not use is ignored. The rules:
+**Lumaris checks every shader against this table when the pack loads** and refuses the pack, with file and line, when something does not fit. Vulkan itself would not complain: the result would be undefined, from garbage to a crash of the game. What a shader declares but does not use is ignored. The rules:
 
 - every set and binding the shader uses exists for its pass, with the same type (`sampler2D`, `sampler2DArray`, `sampler2DShadow`, `image2D`, `buffer`...); for storage images the format qualifier is the resource's format; a storage buffer's block (without a final array of no size) fits in the buffer; storage the pass only reads is `readonly`;
 - a fragment shader reads only locations its vertex shader writes, with the same type;
@@ -922,7 +922,7 @@ Example fragment shader:
 
 ```glsl
 #version 460
-#include <refract.glsl>
+#include <lumaris.glsl>
 
 layout(set = 1, binding = 0) uniform sampler2D sceneColor;   // inputs[0]
 layout(location = 0) in vec2 uv;
@@ -937,7 +937,7 @@ Example compute shader:
 
 ```glsl
 #version 460
-#include <refract.glsl>
+#include <lumaris.glsl>
 
 layout(local_size_x = 8, local_size_y = 8) in;
 layout(set = 1, binding = 0) uniform sampler2D src;                       // inputs[0]
@@ -954,7 +954,7 @@ void main() {
 
 ### 6.1 Terrain shaders
 
-`<refract_terrain.glsl>` hides the game's vertex format, which can change between game versions. In the vertex shader of a terrain or shadow pass it provides:
+`<lumaris_terrain.glsl>` hides the game's vertex format, which can change between game versions. In the vertex shader of a terrain or shadow pass it provides:
 
 ```glsl
 struct TerrainVertex {
@@ -991,8 +991,8 @@ And in both stages:
 ```glsl
 // gbuffer.vert
 #version 460
-#include <refract.glsl>
-#include <refract_terrain.glsl>
+#include <lumaris.glsl>
+#include <lumaris_terrain.glsl>
 layout(location = 0) out vec2 uv;
 layout(location = 1) out vec3 normal;
 layout(location = 2) out vec3 tint;
@@ -1006,8 +1006,8 @@ void main() {
 
 // gbuffer.frag
 #version 460
-#include <refract.glsl>
-#include <refract_terrain.glsl>
+#include <lumaris.glsl>
+#include <lumaris_terrain.glsl>
 layout(location = 0) in vec2 uv;
 layout(location = 1) in vec3 normal;
 layout(location = 2) in vec3 tint;
@@ -1023,17 +1023,17 @@ void main() {
 
 ### 6.2 With Sodium
 
-When Sodium is installed, it builds and draws the chunks instead of the game. Refract then draws from Sodium's meshes: the terrain pass the sections Sodium drew this frame (with those behind the game's fog, unless `fog_culling` is set, §2), the shadow pass every loaded section in the shadow box (the same culling as without Sodium). The pack's terrain and shadow shaders do not change: `<refract_terrain.glsl>` decodes Sodium's vertices into the same `TerrainVertex`, and `terrainClipPosition`, the atlas and lightmap helpers work the same. The differences a pack may notice:
+When Sodium is installed, it builds and draws the chunks instead of the game. Lumaris then draws from Sodium's meshes: the terrain pass the sections Sodium drew this frame (with those behind the game's fog, unless `fog_culling` is set, §2), the shadow pass every loaded section in the shadow box (the same culling as without Sodium). The pack's terrain and shadow shaders do not change: `<lumaris_terrain.glsl>` decodes Sodium's vertices into the same `TerrainVertex`, and `terrainClipPosition`, the atlas and lightmap helpers work the same. The differences a pack may notice:
 
 - `visibility` is always 1 (Sodium's chunk fade-in is not passed on yet).
-- `REFRACT_SODIUM` is defined, for the rare case where a pack wants to know.
+- `LUMARIS_SODIUM` is defined, for the rare case where a pack wants to know.
 - While a pack with a terrain or shadow pass is active, Sodium's chunk vertices are 32 bytes instead of 20 (normal, tint, shade and block id are added for the pack), so chunk meshes take about 60% more video memory. Loading or unloading such a pack rebuilds all chunks once; until the rebuild has happened (usually the next frame), the terrain targets stay 0.
 - Sides of blocks that cannot matter are left out, as in Sodium itself: in the terrain pass the opaque sides the camera cannot see, in the shadow pass the sides of solid blocks (not of leaves and plants) that face away from the light. A vertex shader that moves terrain far, for example for a curved world, can turn such sides into view. **Use Block Face Culling** in Sodium's settings turns this off for both passes.
-- Sodium versions are checked at startup: Refract reads Sodium internals that are not an API. With a version it does not know, terrain and shadow passes draw nothing and a warning is logged, as with any other chunk renderer.
+- Sodium versions are checked at startup: Lumaris reads Sodium internals that are not an API. With a version it does not know, terrain and shadow passes draw nothing and a warning is logged, as with any other chunk renderer.
 
 ### 6.3 Entity shaders
 
-`<refract_entity.glsl>` hides the game's model vertex formats. In the vertex shader of an entity program it provides:
+`<lumaris_entity.glsl>` hides the game's model vertex formats. In the vertex shader of an entity program it provides:
 
 ```glsl
 struct EntityVertex {
@@ -1066,8 +1066,8 @@ Many models are drawn without back-face culling (capes, wings, armour); use `gl_
 ```glsl
 // entity.vert
 #version 460
-#include <refract.glsl>
-#include <refract_entity.glsl>
+#include <lumaris.glsl>
+#include <lumaris_entity.glsl>
 layout(location = 0) out vec2 uv;
 layout(location = 1) out vec4 color;
 layout(location = 2) out vec3 normal;
@@ -1081,8 +1081,8 @@ void main() {
 
 // entity.frag
 #version 460
-#include <refract.glsl>
-#include <refract_entity.glsl>
+#include <lumaris.glsl>
+#include <lumaris_entity.glsl>
 layout(location = 0) in vec2 uv;
 layout(location = 1) in vec4 color;
 layout(location = 2) in vec3 normal;
@@ -1098,7 +1098,7 @@ void main() {
 
 ### 6.4 Game shaders
 
-`<refract_game.glsl>` is for the sky pass and the translucent pass's `particles`, `weather` and `clouds` programs. In the vertex shader it provides:
+`<lumaris_game.glsl>` is for the sky pass and the translucent pass's `particles`, `weather` and `clouds` programs. In the vertex shader it provides:
 
 ```glsl
 struct GameVertex {
@@ -1129,8 +1129,8 @@ The header uses set 2 and a push constant; sets 0 and 1 stay as in every pass. A
 ```glsl
 // game.vert
 #version 460
-#include <refract.glsl>
-#include <refract_game.glsl>
+#include <lumaris.glsl>
+#include <lumaris_game.glsl>
 layout(location = 0) out vec4 color;
 layout(location = 1) out vec2 uv;
 void main() {
@@ -1142,8 +1142,8 @@ void main() {
 
 // sky.frag
 #version 460
-#include <refract.glsl>
-#include <refract_game.glsl>
+#include <lumaris.glsl>
+#include <lumaris_game.glsl>
 layout(location = 0) in vec4 color;
 layout(location = 1) in vec2 uv;
 layout(location = 0) out vec4 outSky;
@@ -1156,7 +1156,7 @@ void main() {
 
 ### 6.5 GPU features
 
-Some things a pack may want are optional in Vulkan. Refract asks the game to turn on each of these that the GPU has, when the game starts, and tells the pack which ones it got:
+Some things a pack may want are optional in Vulkan. Lumaris asks the game to turn on each of these that the GPU has, when the game starts, and tells the pack which ones it got:
 
 | Feature | What it allows |
 |---|---|
@@ -1170,7 +1170,7 @@ Some things a pack may want are optional in Vulkan. Refract asks the game to tur
 | `clip_distance`, `cull_distance` | `gl_ClipDistance`, `gl_CullDistance`. |
 | `float64`, `int64`, `int16` | `double`, 64-bit and 16-bit integer types. |
 
-- Every shader has `#define REFRACT_FEATURE_<NAME>` (upper case: `REFRACT_FEATURE_FRAGMENT_STORES`) for each feature that is on, so a pack can keep a path for GPUs without it.
+- Every shader has `#define LUMARIS_FEATURE_<NAME>` (upper case: `LUMARIS_FEATURE_FRAGMENT_STORES`) for each feature that is on, so a pack can keep a path for GPUs without it.
 - `"requires"` in pack.json (§2) lists features the pack cannot do without; the pack is refused on a GPU that lacks one.
 - A shader that uses a feature the GPU does not have is refused with file and line, naming the feature.
 
@@ -1183,7 +1183,7 @@ Set 1 holds sampled inputs and set 2 is pass-specific. Set 3 holds storage buffe
 World voxels occupy binding 0 of set 3 only when explicitly listed. Other passes keep their own binding 0.
 
 `feature.fsr`, `feature.dlss`, `feature.ray_query`, `feature.bindless`, `feature.async_compute` and `feature.mesh_shaders`
-are reserved and currently false. Their `REFRACT_FEATURE_*` macros are absent. A requirement fails at load.
+are reserved and currently false. Their `LUMARIS_FEATURE_*` macros are absent. A requirement fails at load.
 These flags describe usable runtime paths. Drivers exposing an extension alone cannot turn them on.
 Use an enabled fallback pass. The parser still validates disabled pass declarations.
 
@@ -1193,10 +1193,10 @@ Motion is in normalized UV and independent of pixel scale.
 
 ## 7. Frame uniforms
 
-`#include <refract.glsl>` declares:
+`#include <lumaris.glsl>` declares:
 
 ```glsl
-layout(set = 0, binding = 0, std140) uniform RefractFrame {
+layout(set = 0, binding = 0, std140) uniform LumarisFrame {
     mat4  viewMatrix;              // world-relative-to-camera -> view (rotation only)
     mat4  projectionMatrix;        // view -> clip; reverse-Z, z in [0, 1]; without jitter
     mat4  viewMatrixInverse;
@@ -1265,7 +1265,7 @@ layout(set = 0, binding = 0, std140) uniform RefractFrame {
     vec2  renderScale;             // render extent / display extent
     // Optional fields supplied by the built-in header.
     // vec4 entityMotion[512] when entity motion is enabled (reserved for the runtime)
-    // RefractOptions options when dynamic settings are present (§5)
+    // LumarisOptions options when dynamic settings are present (§5)
 } frame;
 ```
 

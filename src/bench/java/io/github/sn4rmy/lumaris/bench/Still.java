@@ -1,0 +1,57 @@
+package io.github.sn4rmy.lumaris.bench;
+
+import io.github.sn4rmy.lumaris.LumarisRenderer;
+import io.github.sn4rmy.lumaris.bench.mixin.AnimationStateAccessor;
+import io.github.sn4rmy.lumaris.bench.mixin.TextureAtlasAccessor;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.texture.SpriteContents;
+
+/**
+ * Holds everything that moves by itself, so that two runs of the same code give the same picture: clouds (game time), animated textures
+ * (the client's level is frozen, the animations are put on their first frame), particles (there are none) and the time the pack's shaders see.
+ */
+public final class Still {
+	/** Pack time in a still picture. */
+	public static final long PACK_NANOS = 100_000_000_000L;
+	/** Game time in a still picture, it moves the clouds. */
+	public static final long GAME_TIME = 100_000L;
+	/** Length of Lumaris's jitter sequence: with TAA the picture depends a little on the place in it. */
+	private static final int JITTER_SAMPLES = 8;
+	/** The pack's frame index of the last frame. */
+	public static int frameIndex;
+	private static boolean active;
+
+	private Still() {
+	}
+
+	public static boolean active() {
+		return active;
+	}
+
+	static void begin(Minecraft mc) {
+		active = true;
+		mc.level.tickRateManager().setFrozen(true);
+		mc.level.setTimeFromServer(GAME_TIME);
+		// flames of torches are born at random, no new ones come while the level is frozen
+		mc.particleEngine.clearParticles();
+		mc.getAtlasManager().forEach((id, atlas) -> {
+			TextureAtlasAccessor animated = (TextureAtlasAccessor) atlas;
+			for (SpriteContents.AnimationState animation : animated.lumaris$animations()) {
+				AnimationStateAccessor state = (AnimationStateAccessor) animation;
+				state.lumaris$setFrame(0);
+				state.lumaris$setSubFrame(0);
+				state.lumaris$setDirty(true);
+			}
+			animated.lumaris$upload();
+		});
+	}
+
+	static boolean rightFrame() {
+		return LumarisRenderer.activePackId() == null || frameIndex % JITTER_SAMPLES == 0;
+	}
+
+	static void end(Minecraft mc) {
+		active = false;
+		mc.level.tickRateManager().setFrozen(false);
+	}
+}

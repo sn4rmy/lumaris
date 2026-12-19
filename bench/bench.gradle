@@ -17,7 +17,7 @@ sourceSets {
 
 loom {
 	mods {
-		'refract-bench' {
+		'lumaris-bench' {
 			sourceSet sourceSets.bench
 		}
 	}
@@ -270,12 +270,12 @@ def benchRun = { String scenario, boolean sodium, boolean prepare ->
 		ideConfigGenerated false
 		runDir = 'run/bench'
 		vmArgs '-Xms4G', '-Xmx4G'
-		vmArg "-Drefract.extraPackDir=${file('examples').absolutePath}"
-		vmArg "-Drefract.bench=${file("bench/scenarios/${scenario}.json").absolutePath}"
-		vmArg prepare ? '-Drefract.bench.prepare=true' : "-Drefract.bench.out=${result.absolutePath}"
-		vmArg "-Drefract.bench.shots=${shotDir.absolutePath}"
+		vmArg "-Dlumaris.extraPackDir=${file('examples').absolutePath}"
+		vmArg "-Dlumaris.bench=${file("bench/scenarios/${scenario}.json").absolutePath}"
+		vmArg prepare ? '-Dlumaris.bench.prepare=true' : "-Dlumaris.bench.out=${result.absolutePath}"
+		vmArg "-Dlumaris.bench.shots=${shotDir.absolutePath}"
 		if (shotsOnly) {
-			vmArg '-Drefract.bench.shotsOnly=true'
+			vmArg '-Dlumaris.bench.shotsOnly=true'
 		}
 		// the name decides the skin, and the hand is in the picture
 		programArgs '--width', '1920', '--height', '1080', '--username', 'Bench'
@@ -287,7 +287,7 @@ def benchRun = { String scenario, boolean sodium, boolean prepare ->
 		outputs.upToDateWhen { false }
 		into gameDir
 		from 'bench/game'
-		into('saves/refract-bench') {
+		into('saves/lumaris-bench') {
 			from worldDir
 			exclude 'session.lock'
 		}
@@ -369,7 +369,7 @@ tasks.register('benchWorld', Sync) {
 	group = 'benchmark'
 	description = 'Visits all scenes so that the benchmark world has every chunk, and saves it to bench/world.'
 	dependsOn world.task
-	from new File(gameDir, 'saves/refract-bench')
+	from new File(gameDir, 'saves/lumaris-bench')
 	exclude 'session.lock'
 	into worldDir
 }

@@ -20,32 +20,32 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - CI build on GitHub Actions.
 - Pack format version 0 (`docs/FORMAT.md`): `pack.json` with resources, fullscreen and compute passes, options, built-in `scene_color`/`scene_depth`, frame uniforms.
 - Pack runtime on raw Vulkan: GLSL 460 compiled with shaderc at load time, options as specialization constants, passes recorded into the game's frame submission.
-- Packs from folders or zips in `.minecraft/refractpacks/`, selected in `config/refract.json`; F6 reloads.
+- Packs from folders or zips in `.minecraft/lumarispacks/`, selected in `config/lumaris.json`; F6 reloads.
 - Errors in a pack disable it and are reported in chat/toast and the log with file and line; the game keeps running as vanilla.
-- Refract stays inactive on the OpenGL backend and says so once.
+- Lumaris stays inactive on the OpenGL backend and says so once.
 - Render graph: pass order computed from inputs and outputs, unused passes skipped, errors for cycles, missing writers and resources with two writers.
 - Synchronisation between passes derived from their inputs and outputs instead of a full barrier after every pass.
 - History resources are ping-pong pairs (no copy per frame); `frame.historyValid` tells when `prev:` is empty.
 - `jitter` in pack.json: sub-pixel jitter of the world projection for temporal anti-aliasing; `frame.jitter` and `frame.cameraMotion` uniforms.
 - `terrain` passes: the opaque terrain redrawn with pack shaders into several targets at once (gbuffer), depth-tested against the game's depth.
-- `<refract_terrain.glsl>`: decoded terrain vertices (position, normal, tint, shade/AO, uv, light, block id), atlas and lightmap.
+- `<lumaris_terrain.glsl>`: decoded terrain vertices (position, normal, tint, shade/AO, uv, light, block id), atlas and lightmap.
 - `block_groups` in pack.json: block ids and tags mapped to ids that terrain shaders read, as `block_<name>` constants.
-- `REFRACT_VERTEX_SHADER` / `REFRACT_FRAGMENT_SHADER` / `REFRACT_COMPUTE_SHADER` defines.
+- `LUMARIS_VERTEX_SHADER` / `LUMARIS_FRAGMENT_SHADER` / `LUMARIS_COMPUTE_SHADER` defines.
 - `shadow` pass: the opaque terrain drawn from the sun (or the moon at night) into the built-in `shadow_depth`, with its own chunk culling against the shadow box. Resolution and distance can be set by options.
 - `"compare": true` on a `shadow_depth` input: depth comparison sampler (`sampler2DShadow`, hardware 2x2 PCF).
 - Shadow uniforms: `shadowViewMatrix`, `shadowProjectionMatrix`, `shadowLightDirection`, `shadowMapSize`, `shadowDistance`.
-- Shader pack screen in Video Settings: lists the packs in `refractpacks/` (with parse errors), selects one, opens the pack folder.
-- Pack options screen generated from `options` in pack.json: toggles, value cycles, sliders and text fields, reset to defaults; saved to `config/refract.json`.
+- Shader pack screen in Video Settings: lists the packs in `lumarispacks/` (with parse errors), selects one, opens the pack folder.
+- Pack options screen generated from `options` in pack.json: toggles, value cycles, sliders and text fields, reset to defaults; saved to `config/lumaris.json`.
 - Optional `name` and `description` on options for the options screen.
 - English and Russian translations.
 - Built-in `hand_depth`: depth of the first-person hand alone (0 elsewhere), usable as a hand mask.
 - `light_step` on the shadow pass: the shadow light direction moves in steps (default 0.5°), so shadow edges no longer crawl as the sun moves.
 - F7 overlay: FPS, frame time and GPU times from timestamp queries for the game's world, its opaque terrain, the whole pack, each pass and the GUI.
-- Terrain and shadow passes work with Sodium 0.9.4: they draw from Sodium's chunk meshes, with block ids, normals, tint and shade, through the same `<refract_terrain.glsl>` functions. Sodium is optional and not bundled.
+- Terrain and shadow passes work with Sodium 0.9.4: they draw from Sodium's chunk meshes, with block ids, normals, tint and shade, through the same `<lumaris_terrain.glsl>` functions. Sodium is optional and not bundled.
 - World mode: with a terrain pass, the pack draws the opaque terrain and the game's depth before the game's main pass; the game skips its own opaque terrain and sky, and `scene_color` becomes the overlay of what the game drew on top (premultiplied, coverage in alpha). The full example pack gains about 20% FPS.
 - Built-in `sky_color`: the game's sky alone, drawn only when a pass reads it.
 - Frame uniforms `thunder`, `moonPhase`, `starBrightness`, `skyColor`, `fogColor`, `sunsetColor`, `fogRange`.
-- Entity programs (`entities` in terrain and shadow passes): the pack draws mobs, block entities and items in the world into its gbuffer and the shadow map, through `<refract_entity.glsl>`; the game skips them.
+- Entity programs (`entities` in terrain and shadow passes): the pack draws mobs, block entities and items in the world into its gbuffer and the shadow map, through `<lumaris_entity.glsl>`; the game skips them.
 - `entity_groups` in pack.json: entity and block entity types mapped to ids that entity shaders read, as `entity_<name>` constants.
 - `hide` in pack.json: turn off the game's round entity shadows, clouds, weather, vignette or the water texture over the screen.
 - Hand programs (`hand` in the terrain pass): the pack draws the first-person arm and held items into its gbuffer and `hand_depth` with the hand's projection; the game draws only glint and translucent parts on top.
@@ -54,15 +54,15 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - Built-in `translucent_depth`: depth with the nearest translucent surface.
 - `sky` passes: the pack draws the game's sky elements (sky dome, sunrise glow, sun, moon, stars, end sky) with its own shaders into its own HDR resources.
 - `particles`, `weather` and `clouds` programs in the translucent pass: the pack draws the game's particles, rain, snow and clouds into its translucent layer, lit like the rest of its world.
-- `<refract_game.glsl>`: the game's sky, particle, weather and cloud vertices in one form, with `gameElement()` telling what is drawn.
+- `<lumaris_game.glsl>`: the game's sky, particle, weather and cloud vertices in one form, with `gameElement()` telling what is drawn.
 - Frame uniform `fogEnd`: the distances at which the game fades the sky into the fog and clouds out, so packs can fade far clouds like the game.
 - Cascaded shadow maps: `cascades` (1–4), `cascade_fit` (`view` around what the camera sees, or `camera` squares), `cascade_distances` and `cascade_split` on the shadow pass, all of them bindable to options. `shadow_depth` is then a 2D array with a layer per cascade; per-cascade matrices, sizes and ends in the frame uniforms; `shadowCascade` in the terrain and entity uniforms.
-- `<refract_shadow.glsl>`: picking the cascade for a position, fading between cascades, texel size and depth scale per cascade.
+- `<lumaris_shadow.glsl>`: picking the cascade for a position, fading between cascades, texel size and depth scale per cascade.
 - Coloured and translucent shadows: resources with `"size": "shadow"` as colour outputs of the shadow pass (cleared to white, layered with cascades), a `translucent` program for the translucent layer with blending, and the built-in `shadow_depth_translucent` (depth of the translucent layer alone; `shadow_depth` holds only what blocks the light).
 - Fullscreen and compute passes whose results a world pass reads run in the world slot too (shadowcomp-style processing of the shadow targets); compute passes over layered resources dispatch one z slice per cascade.
 - The player casts a shadow in first person, and so do entities and block entities outside the camera's view (with an `entities` program in the shadow pass; `entity_distance` limits it).
 - Option profiles: `profiles` in pack.json are presets of option values with a button on the options screen.
-- Optional GPU features (`requires`, `REFRACT_FEATURE_...` macros, `feature.<name>` in conditions): stores in vertex and fragment shaders, independent blending and others, as far as the GPU has them.
+- Optional GPU features (`requires`, `LUMARIS_FEATURE_...` macros, `feature.<name>` in conditions): stores in vertex and fragment shaders, independent blending and others, as far as the GPU has them.
 - More resource formats: 8-bit, 16-bit UNORM, `rgb10a2` and integer ones. Compute passes write any format the GPU can store; a format the GPU cannot use is replaced by a wider one.
 - Resources with a fixed size or three dimensions, clear values, mipmaps; `wrap` on inputs.
 - Textures from the pack's files: PNG and raw texels, 2D and 3D.
@@ -78,10 +78,11 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - Benchmark for development: `./gradlew bench` and `benchFull`, with a baseline and reference pictures to compare with (`bench/README.md`). Not part of the jar.
 
 ### Changed
+- The mod is called Lumaris now, it was Refract. The mod id is `lumaris`, packs go in `.minecraft/lumarispacks/` and settings in `config/lumaris.json`. Packs need the new names too: `<lumaris.glsl>` and the other headers, `LUMARIS_` macros, `lumarisWorld`.
 - The shadow pass takes less CPU time with Sodium: chunk sections are looked through once per frame instead of once per cascade and layer.
 - With Sodium, packs no longer draw the sides of blocks that face away from the camera or, in the shadow map, from the light: 11–18% more FPS in the example pack at 24 chunks. It follows Sodium's **Use Block Face Culling** setting.
 - F6, option changes and profiles reload a pack much faster: shaders whose text and includes did not change are not compiled again, pipelines come from a cache kept for the session, and chunks are rebuilt only if the pack's block groups or vertex format changed.
-- Refract refuses to start next to Iris: both change Sodium's chunk vertex format, so together a pack's terrain would read the wrong vertex layout.
+- Lumaris refuses to start next to Iris: both change Sodium's chunk vertex format, so together a pack's terrain would read the wrong vertex layout.
 - With cascades, shadows near the camera are about as sharp at the sides of the screen as in the middle: cascades end at distances from the camera. Every cascade reaches as far towards the light as the last one, so far mountains shade the ground nearby in the morning and evening.
 - With Sodium, chunks behind the game's fog are drawn for packs (`fog_culling` turns that off).
 - Cascades with `cascade_fit: "view"` draw only casters that can shadow something in view: with Sodium up to 65% fewer chunk sections and about 20% more FPS in the example pack.
@@ -97,7 +98,7 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - Casters at a low sun went missing from the shadow map when looking towards the sun through a spyglass.
 - With Sodium, `sky_color` and the pack's sky were missing under water.
 - Temporal effects carried over the old picture after a teleport or a change of world; `time` lost precision after hours of play.
-- With Sodium the pack list could not be opened from the game, only by editing `config/refract.json`: Sodium replaces the video settings screen. Refract now has a page in Sodium's settings.
+- With Sodium the pack list could not be opened from the game, only by editing `config/lumaris.json`: Sodium replaces the video settings screen. Lumaris now has a page in Sodium's settings.
 - After the game crashed while a pack was loading or drawing a world (a GPU hang, a driver crash), the pack stayed selected and could crash the game again on the next world. It is turned off on the next start, with a message saying why.
 - An error late in loading a pack left it half active after the "pack disabled" message.
 - An error while a pack that draws the world renders still crashed the game when its "improved transparency" setting was on (the highest graphics preset turns it on). Now the pack is disabled with a message, as with the setting off.

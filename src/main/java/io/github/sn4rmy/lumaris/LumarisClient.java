@@ -1,0 +1,67 @@
+package io.github.sn4rmy.lumaris;
+
+import com.mojang.blaze3d.platform.InputConstants;
+import io.github.sn4rmy.lumaris.compat.sodium.SodiumSupport;
+import io.github.sn4rmy.lumaris.compat.sodium.SodiumTerrain;
+import io.github.sn4rmy.lumaris.perf.GpuProfiler;
+import io.github.sn4rmy.lumaris.perf.ProfilerOverlay;
+import io.github.sn4rmy.lumaris.terrain.BlockIds;
+import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
+import net.fabricmc.fabric.api.event.lifecycle.v1.CommonLifecycleEvents;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.resources.Identifier;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+public class LumarisClient implements ClientModInitializer {
+	public static final String MOD_ID = "lumaris";
+	public static final Logger LOGGER = LoggerFactory.getLogger("Lumaris");
+
+	@Override
+	public void onInitializeClient() {
+		KeyMapping.Category category = KeyMapping.Category.register(Identifier.fromNamespaceAndPath(MOD_ID, "main"));
+		KeyMapping reloadKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.lumaris.reload", InputConstants.KEY_F6, category));
+		KeyMapping profilerKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.lumaris.profiler", InputConstants.KEY_F7, category));
+		KeyMapping resources = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.lumaris.resources", InputConstants.KEY_F8, category));
+		HudElementRegistry.addLast(Identifier.fromNamespaceAndPath(MOD_ID, "profiler"), new ProfilerOverlay());
+		initCompat();
+
+		ClientLifecycleEvents.CLIENT_STARTED.register(client -> LumarisRenderer.onClientStarted());
+		ClientLifecycleEvents.CLIENT_STOPPING.register(client -> LumarisRenderer.shutdown());
+		CommonLifecycleEvents.TAGS_LOADED.register((registries, client) -> {
+			BlockIds.tagsChanged();
+			var world = LumarisRenderer.voxels();
+			if (world != null) {
+				world.invalidate();
+			}
+		});
+		ClientTickEvents.END_CLIENT_TICK.register(client -> {
+			LumarisRenderer.updateDimension();
+			LumarisRenderer.updateRunningMarker();
+			while (reloadKey.consumeClick()) {
+				LumarisRenderer.reload();
+			}
+			while (resources.consumeClick()) {
+				LumarisRenderer.openResources();
+			}
+			while (profilerKey.consumeClick()) {
+				if (LumarisRenderer.isVulkan()) {
+					GpuProfiler.toggle();
+				}
+			}
+		});
+	}
+
+	private static void initCompat() {
+		if (SodiumSupport.supported()) {
+			SodiumTerrain.init();
+		} else if (SodiumSupport.installedVersion().isPresent()) {
+			LOGGER.warn("Sodium {} is not a version Lumaris supports ({}): terrain and shadow passes stay empty",
+				SodiumSupport.installedVersion().get(), SodiumSupport.supportedVersions());
+		}
+	}
+}

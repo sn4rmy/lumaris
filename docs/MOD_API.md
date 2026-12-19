@@ -1,18 +1,18 @@
-# Refract client API (v1 draft)
+# Lumaris client API (v1 draft)
 
-Register during client initialisation, before the first pack loads. Compile against the Refract jar.
-For an optional integration, check Fabric Loader for mod id `refract` before loading your integration class.
+Register during client initialisation, before the first pack loads. Compile against the Lumaris jar.
+For an optional integration, check Fabric Loader for mod id `lumaris` before loading your integration class.
 Keep all references to the API inside that class. A server needs none of these classes.
 
 ```java
-import io.github.sn4rmy.refract.api.RefractMaterials;
-import io.github.sn4rmy.refract.api.RefractMaterials.Group;
-import io.github.sn4rmy.refract.api.RefractMaterials.Material;
+import io.github.sn4rmy.lumaris.api.LumarisMaterials;
+import io.github.sn4rmy.lumaris.api.LumarisMaterials.Group;
+import io.github.sn4rmy.lumaris.api.LumarisMaterials.Material;
 import net.minecraft.resources.Identifier;
 
 // In the integration's client initialiser
-RefractMaterials.block(Identifier.parse("example:copper_lamp"), new Material(Group.METAL, 0.8f, 0.65f));
-RefractMaterials.entity(Identifier.parse("example:firefly"), new Material(Group.DEFAULT, 1f, 0f));
+LumarisMaterials.block(Identifier.parse("example:copper_lamp"), new Material(Group.METAL, 0.8f, 0.65f));
+LumarisMaterials.entity(Identifier.parse("example:firefly"), new Material(Group.DEFAULT, 1f, 0f));
 ```
 
 Use the registered block or entity type id. Entity registrations also cover block entity types with that id.
@@ -21,12 +21,12 @@ They leave the game's light engine unchanged. Repeating an identical registratio
 
 ## Reading materials
 
-Set `"mod_materials": true` at the root of pack.json. Refract appends material groups after the pack's own groups.
+Set `"mod_materials": true` at the root of pack.json. Lumaris appends material groups after the pack's own groups.
 The first match wins, so a pack can override a registration with a block state, id or tag.
 Materials with equal properties share a group. Never persist the numeric id across loads.
 
 ```glsl
-RefractMaterial m = blockMaterial(vertex.blockId);
+LumarisMaterial m = blockMaterial(vertex.blockId);
 if (m.group == MATERIAL_METAL) roughness = 1.0 - m.reflectivity;
 ```
 
@@ -37,7 +37,7 @@ Unknown ids, zero and pack-defined groups return DEFAULT with both numbers zero.
 
 ## Registering a model pipeline
 
-Call `RefractMaterials.pipeline(pipeline, RefractMaterials.Category.CUTOUT)` once with the concrete non-OIT RenderPipeline.
+Call `LumarisMaterials.pipeline(pipeline, LumarisMaterials.Category.CUTOUT)` once with the concrete non-OIT RenderPipeline.
 Use a custom pipeline submitted through the game's model feature dispatcher. Provide the standard dynamic transforms,
 Sampler0 model texture, normal entity UVs, overlay and lightmap. Only DefaultVertexFormat.ENTITY at binding 0 with QUADS is accepted.
 The pipeline must match the chosen category, including phase and culling.

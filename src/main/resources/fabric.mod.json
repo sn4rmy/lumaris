@@ -1,8 +1,8 @@
 {
 	"schemaVersion": 1,
-	"id": "refract",
+	"id": "lumaris",
 	"version": "${version}",
-	"name": "Refract",
+	"name": "Lumaris",
 	"description": "Native Vulkan shader pack runtime with its own pack format.",
 	"authors": [
 		"sn4rmy"
@@ -10,19 +10,19 @@
 	"contact": {
 		"sources": "https://github.com/sn4rmy/refract"
 	},
-	"icon": "assets/refract/icon.png",
+	"icon": "assets/lumaris/icon.png",
 	"environment": "client",
 	"entrypoints": {
 		"client": [
-			"io.github.sn4rmy.refract.RefractClient"
+			"io.github.sn4rmy.lumaris.LumarisClient"
 		],
 		"sodium:config_api_user": [
-			"io.github.sn4rmy.refract.compat.sodium.SodiumConfigPage"
+			"io.github.sn4rmy.lumaris.compat.sodium.SodiumConfigPage"
 		]
 	},
 	"mixins": [
-		"refract.mixins.json",
-		"refract.sodium.mixins.json"
+		"lumaris.mixins.json",
+		"lumaris.sodium.mixins.json"
 	],
 	"depends": {
 		"fabricloader": ">=0.20.1",
