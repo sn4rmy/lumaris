@@ -82,7 +82,11 @@ public final class EntityTags {
 	}
 
 	public static void beginEntity(EntityType<?> type) {
-		current = ENTITY_IDS.computeIfAbsent(type, EntityTags::idOf);
+		current = groupId(type);
+	}
+
+	public static int groupId(EntityType<?> type) {
+		return ENTITY_IDS.computeIfAbsent(type, EntityTags::idOf);
 	}
 
 	public static void beginEntity(EntityRenderState state) {

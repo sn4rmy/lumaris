@@ -6,6 +6,7 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 ## [Unreleased]
 
 ### Added
+- Optional `world_entities` snapshots expose nearby entities, their bounds, movement, groups and instance IDs to shaders.
 - Packs can list emitting blocks in the streamed world volume and trace rays through it with `traceWorld`.
 - Fullscreen and compute passes can repeat. Pick a mip level by name, or walk a chain in either direction with `bloom[i]` and `bloom[r]`. Manual mipmaps let the pack choose its own filter.
 - Shaders declare samplers, images, buffers, outputs and what one stage hands to the next by name, as in OptiFine: `uniform sampler2D lit;`, `out vec4 color;`. Sets, bindings, locations and image formats are filled in; numbers still work.

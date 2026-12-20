@@ -62,6 +62,27 @@ public final class ShaderCompiler {
 		#endif
 		""";
 
+	private static final String WORLD_ENTITIES_HEADER = """
+		#ifndef LUMARIS_WORLD_ENTITIES
+		#define LUMARIS_WORLD_ENTITIES
+		const uint ENTITY_CAMERA = 1u, ENTITY_ON_FIRE = 2u, ENTITY_GLOWING = 4u;
+		struct WorldEntity {
+		    vec3 boundsMin;
+		    int id;
+		    vec3 boundsMax;
+		    uint groupId;
+		    vec3 velocity;
+		    uint flags;
+		};
+		layout(std430) readonly buffer world_entities {
+		    int worldEntityCount;
+		    int worldEntityTotal;
+		    ivec2 lumarisEntityPadding;
+		    WorldEntity worldEntities[];
+		};
+		#endif
+		""";
+
 	private static final String TRACE_HEADER = """
 		#ifndef LUMARIS_TRACE
 		#define LUMARIS_TRACE
@@ -1048,6 +1069,10 @@ public final class ShaderCompiler {
 				case "lumaris_trace.glsl" -> {
 					name = "<" + requested + ">";
 					text = TRACE_HEADER;
+				}
+				case "lumaris_entities.glsl" -> {
+					name = "<" + requested + ">";
+					text = WORLD_ENTITIES_HEADER;
 				}
 				case TERRAIN_HEADER_NAME -> {
 					name = "<" + requested + ">";

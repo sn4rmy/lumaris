@@ -77,6 +77,7 @@ This complete manifest expects a fragment shader at `shaders/grade.frag`. The [g
 | `final` | string | no | A resource whose contents are copied into `scene_color` after all passes. Use it when the last pass cannot write `scene_color` directly (for example because it also reads it). |
 | `jitter` | bool or string | no | Sub-pixel jitter of the world for temporal anti-aliasing, §4.2. `true`, `false` (default) or the id of a `bool` option that turns it on. |
 | `world_voxels` | object | no | Half extents of the streamed world volume, §3.5. |
+| `world_entities` | integer | no | Maximum number of nearby entities to expose, §3.5. |
 | `mod_materials` | bool | no | Append materials registered by client mods, §3.8. |
 | `block_groups` | object | no | Named groups of blocks whose id terrain shaders can read, §4.4. |
 | `entity_groups` | object | no | Named groups of entity and block entity types whose id entity shaders can read, §4.6. |
@@ -325,6 +326,31 @@ On success `WorldHit` contains the absolute `ivec3 block`, its `WorldVoxel voxel
 pointing back across the entry face. A ray starting inside a cell has a zero normal there. At an exact edge or corner the
 ray steps along all tied axes, with one nonzero component per crossed face. On a miss the function returns false and
 `hit` is undefined. This is block traversal only. It needs neither a shadow pass nor hardware ray tracing.
+
+#### Nearby entities
+
+Add `"world_entities": 128` at the top level (1–1024) and list `"world_entities"` by its own name anywhere in
+`storage`. The snapshot is read-only and costs nothing without a scheduled reader. It works with or without voxels,
+entity draws and shadows. Each frame it selects the closest loaded entities by distance from the camera to the current
+entity position, breaking ties by instance ID. It includes off-screen entities and skips removed and invisible entities,
+spectators and block entities.
+
+```glsl
+#include <lumaris_entities.glsl>
+// Inside main, for example in a compute pass with one invocation per slot
+int i = int(gl_GlobalInvocationID.x);
+if (i >= worldEntityCount) return;
+WorldEntity e = worldEntities[i];
+vec3 center = (e.boundsMin + e.boundsMax) * 0.5;
+bool onFire = (e.flags & ENTITY_ON_FIRE) != 0u;
+```
+
+`worldEntityCount` is the live prefix length and `worldEntityTotal` counts candidates before truncation. Both are
+`int`. The remaining slots are undefined. Use the game's `int id` to follow an instance while loaded. Its index can
+change. The `uint groupId` uses `entity_groups` (zero for no match). `vec3 boundsMin` and `boundsMax` are the interpolated
+bounding box in camera-relative world axes. `vec3 velocity` is the game's movement vector in blocks per tick.
+The `uint flags` bits are `ENTITY_CAMERA`, `ENTITY_ON_FIRE` and `ENTITY_GLOWING`. F8 shows one tile per entry with
+the centre in RGB (grey at the camera, ±32 blocks) and flags in alpha.
 
 ### 3.6 Inspecting resources
 
@@ -1346,6 +1372,7 @@ Most desktop GPUs have the first five; which of the others are there varies (App
 Set 0 binding 0 is the frame. Set 0 binding 1 is reserved for a scene TLAS. It has no descriptor today.
 Set 1 holds sampled inputs and set 2 is pass-specific. Set 3 holds storage buffers and images in declaration order.
 World voxels occupy binding 0 of set 3 only when explicitly listed. Other passes keep their own binding 0.
+The entity snapshot takes its position in the same list. Both built-in buffers default to read-only.
 
 `feature.fsr`, `feature.dlss`, `feature.ray_query`, `feature.bindless`, `feature.async_compute` and `feature.mesh_shaders`
 are reserved and currently false. Their `LUMARIS_FEATURE_*` macros are absent. A requirement fails at load.

@@ -101,7 +101,7 @@ public final class PackParser {
 		PackShorthand shorthand = new PackShorthand(source);
 		Json.Obj obj = shorthand.expand(object(root, "pack.json root"));
 		allowFields(obj, "format_version", "name", "description", "options", "profiles", "resources", "passes", "final", "jitter", "block_groups", "entity_groups", "hide",
-			"requires", "dimensions", "biome_groups", "pages", "option_macros", "sun_tilt", "fog_culling", "directional_shade", "wetness_time", "world_voxels", "mod_materials");
+			"requires", "dimensions", "biome_groups", "pages", "option_macros", "sun_tilt", "fog_culling", "directional_shade", "wetness_time", "world_voxels", "world_entities", "mod_materials");
 
 		Json.Value versionValue = required(obj, "format_version");
 		int version = integer(versionValue, "format_version");
@@ -139,6 +139,15 @@ public final class PackParser {
 			}
 			voxels = new PackDefinition.VoxelVolume(radius(radius.get(0)), radius(radius.get(1)), radius(radius.get(2)), lights);
 			buffers.add(new PackDefinition.Buffer(PackDefinition.WORLD_VOXELS, new PackDefinition.Setting(voxels.bytes(), null), false, world.line()));
+		}
+		Json.Value entities = obj.fields().get(PackDefinition.WORLD_ENTITIES);
+		if (entities != null) {
+			int limit = integer(entities, "world_entities");
+			if (limit < 1 || limit > 1024) {
+				throw err(entities, "world_entities must be between 1 and 1024");
+			}
+			int bytes = PackDefinition.ENTITY_HEADER_BYTES + PackDefinition.ENTITY_STRIDE * limit;
+			buffers.add(new PackDefinition.Buffer(PackDefinition.WORLD_ENTITIES, new PackDefinition.Setting(bytes, null), false, entities.line()));
 		}
 		Set<String> resourceNames = new HashSet<>();
 		for (Resource r : resources) {
@@ -201,9 +210,7 @@ public final class PackParser {
 		}
 		unwritten.removeAll(List.of(PackDefinition.TRANSLUCENT_DEPTH, PackDefinition.SCENE_COLOR));
 		Set<String> ready = new HashSet<>(fileResources);
-		if (voxels != null) {
-			ready.add(PackDefinition.WORLD_VOXELS);
-		}
+		buffers.stream().map(PackDefinition.Buffer::name).filter(PackDefinition::isWorldBuffer).forEach(ready::add);
 		ready.addAll(unwritten);
 		if (passes.stream().anyMatch(p -> p.inputs().stream().anyMatch(i -> i.resource().equals(PackDefinition.MOTION)))) {
 			resources.add(new Resource(PackDefinition.MOTION, TextureFormat.RG16F, 1, null, false, null, false, Mipmaps.NONE, null, 1));
@@ -765,7 +772,7 @@ public final class PackParser {
 			Json.Value nameValue = required(o, "name");
 			String name = string(nameValue, "name");
 			checkName(nameValue, name, "resource name");
-			if (PackDefinition.isGameResource(name) || name.equals(PackDefinition.WORLD_VOXELS) || name.equals(PackDefinition.MOTION) || name.equals(PackDefinition.SHADOW_DEPTH) || name.equals(PackDefinition.SHADOW_DEPTH_TRANSLUCENT)
+			if (PackDefinition.isGameResource(name) || PackDefinition.isWorldBuffer(name) || name.equals(PackDefinition.MOTION) || name.equals(PackDefinition.SHADOW_DEPTH) || name.equals(PackDefinition.SHADOW_DEPTH_TRANSLUCENT)
 				|| name.equals(PackDefinition.TRANSLUCENT_DEPTH)) {
 				throw err(nameValue, "'" + name + "' is a built-in resource and cannot be declared");
 			}
@@ -1340,12 +1347,12 @@ public final class PackParser {
 			Mip level = Mip.BASE;
 			if (item instanceof Json.Str s) {
 				resource = s.value();
-				write = !resource.equals(PackDefinition.WORLD_VOXELS);
+				write = !PackDefinition.isWorldBuffer(resource);
 			} else {
 				Json.Obj o = object(item, "storage");
 				allowFields(o, "resource", "access", "mip");
 				resource = string(required(o, "resource"), "resource");
-				write = !resource.equals(PackDefinition.WORLD_VOXELS);
+				write = !PackDefinition.isWorldBuffer(resource);
 				if (o.fields().containsKey("access")) {
 					Json.Value accessValue = o.fields().get("access");
 					write = switch (string(accessValue, "access")) {
@@ -1367,6 +1374,13 @@ public final class PackParser {
 			}
 			if (resource.equals(PackDefinition.WORLD_VOXELS) && (write || !out.isEmpty())) {
 				throw err(item, "world_voxels must be first in storage with access 'read'");
+			}
+			if (resource.equals(PackDefinition.WORLD_ENTITIES) && write) {
+				throw err(item, "world_entities is read-only");
+			}
+			if (entry.name() != null && !entry.name().equals(resource)
+				&& (resource.equals(PackDefinition.WORLD_ENTITIES) || entry.name().equals(PackDefinition.WORLD_ENTITIES))) {
+				throw err(item, "world_entities must keep its name in storage");
 			}
 			if (image != null && (image.file() != null && write || image.shadowSize())) {
 				throw err(item, "pass '" + pass + "': '" + resource + "' cannot be storage" + (image.shadowSize() ? " (it has the shadow map's size)"

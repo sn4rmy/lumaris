@@ -83,6 +83,7 @@ public final class PackRuntime {
 	/** Storage buffers of the pack by name (docs/FORMAT.md §3.4). */
 	private final Map<String, StorageBuffer> buffers = new LinkedHashMap<>();
 	private @Nullable WorldVoxels voxels;
+	private @Nullable WorldEntities worldEntities;
 
 	public @Nullable WorldVoxels voxels() {
 		return this.voxels;
@@ -1172,6 +1173,8 @@ public final class PackRuntime {
 				this.buffers.put(b.name(), created);
 				if (b.name().equals(PackDefinition.WORLD_VOXELS)) {
 					this.voxels = new WorldVoxels(this.pack.voxels(), created.buffer());
+				} else if (b.name().equals(PackDefinition.WORLD_ENTITIES)) {
+					this.worldEntities = new WorldEntities(created.buffer(), (int) size);
 				}
 			}
 		}
@@ -1618,6 +1621,9 @@ public final class PackRuntime {
 			resetSyncs();
 			if (this.voxels != null) {
 				this.voxels.update(cmd, frame);
+			}
+			if (this.worldEntities != null) {
+				this.worldEntities.update(cmd, frame);
 			}
 			frame.width = this.screenWidth;
 			frame.height = this.screenHeight;
@@ -2146,7 +2152,7 @@ public final class PackRuntime {
 
 	private void initImages(VkCommandBuffer cmd, MemoryStack stack) {
 		for (var entry : this.buffers.entrySet()) {
-			if (!entry.getKey().equals(PackDefinition.WORLD_VOXELS)) {
+			if (!PackDefinition.isWorldBuffer(entry.getKey())) {
 				vkCmdFillBuffer(cmd, entry.getValue().buffer(), 0, VK_WHOLE_SIZE, 0);
 			}
 		}

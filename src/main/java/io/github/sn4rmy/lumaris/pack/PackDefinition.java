@@ -257,6 +257,13 @@ public record PackDefinition(
 	public record Buffer(String name, Setting size, boolean clear, int line) {}
 
 	public static final String WORLD_VOXELS = "world_voxels";
+	public static final String WORLD_ENTITIES = "world_entities";
+	public static final int ENTITY_HEADER_BYTES = 16;
+	public static final int ENTITY_STRIDE = 48;
+
+	public static boolean isWorldBuffer(String name) {
+		return name.equals(WORLD_VOXELS) || name.equals(WORLD_ENTITIES);
+	}
 
 	/** Half extents in blocks. A header, page table and optional light list precede the 16 cubed sections. */
 	public record VoxelVolume(int x, int y, int z, int lights) {

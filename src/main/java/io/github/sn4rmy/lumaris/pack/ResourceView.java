@@ -68,6 +68,18 @@ public record ResourceView(String resource, Channel channel, float gain, int zoo
 				WorldVoxel v = worldVoxel(lumarisWorld.origin.xyz + p);
 				vec4 value = vec4(v.blockLight, v.skyLight, v.emission, v.flags) / 15.0;
 				""";
+		} else if (resource.equals(WORLD_ENTITIES)) {
+			declaration = "#include <lumaris_entities.glsl>";
+			sample = """
+				int side = max(1, int(ceil(sqrt(float(worldEntityCount)))));
+				ivec2 cell = ivec2(st * float(side));
+				int i = cell.y * side + cell.x;
+				vec4 value = vec4(0);
+				if (i < worldEntityCount) {
+				    WorldEntity e = worldEntities[i];
+				    value = vec4((e.boundsMin + e.boundsMax) / 128.0 + 0.5, e.flags / 7.0);
+				}
+				""";
 		} else if (buffer) {
 			declaration = "layout(std430,set=3,binding=0) readonly buffer Words { uint words[]; };";
 			sample = """
