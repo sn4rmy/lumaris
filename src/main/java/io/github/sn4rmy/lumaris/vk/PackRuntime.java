@@ -233,6 +233,8 @@ public final class PackRuntime {
 		/** Shadow pass: loads the colour targets and clears the depth, for the translucent layer's own depth map. */
 		long translucentRenderPass;
 		int[] localSize = {1, 1, 1};
+		/** What one workgroup covers of {@link #invocations} and of counts from the GPU: local_size, or 1 with {@code workgroups}. */
+		int[] perGroup = {1, 1, 1};
 		/** {@code update}; null when the pass runs every frame. */
 		@Nullable Cache cache;
 		/** A compute pass's {@code invocations}, resolved; null when its dispatch covers its first output. */
@@ -1185,13 +1187,15 @@ public final class PackRuntime {
 				throw new PackError(path, "compute shader has no local_size (use layout(local_size_x = ..., local_size_y = ...) in;)");
 			}
 			objects.localSize = contents.workgroupSize;
+			objects.perGroup = objects.def.workgroups() ? new int[] {1, 1, 1} : objects.localSize;
 			if (objects.invocations != null) {
 				for (int i = 0; i < 3; i++) {
-					long groups = (objects.invocations[i] + (long) objects.localSize[i] - 1) / Math.max(1, objects.localSize[i]);
+					long groups = (objects.invocations[i] + (long) objects.perGroup[i] - 1) / Math.max(1, objects.perGroup[i]);
 					if (groups > this.limits.workgroupCount()[i]) {
-						throw new PackError(PackParser.PACK_JSON, objects.def.line(), "pass '" + objects.def.name() + "': " + objects.invocations[i]
-							+ " invocations in " + "xyz".charAt(i) + " are " + groups + " workgroups of local_size " + objects.localSize[i] + ", this GPU allows "
-							+ this.limits.workgroupCount()[i] + " (use a larger local_size)");
+						throw new PackError(PackParser.PACK_JSON, objects.def.line(), "pass '" + objects.def.name() + "': " + (objects.def.workgroups()
+							? groups + " workgroups in " + "xyz".charAt(i) + ", this GPU allows " + this.limits.workgroupCount()[i]
+							: objects.invocations[i] + " invocations in " + "xyz".charAt(i) + " are " + groups + " workgroups of local_size " + objects.localSize[i]
+								+ ", this GPU allows " + this.limits.workgroupCount()[i] + " (use a larger local_size)"));
 					}
 				}
 			}
@@ -1353,7 +1357,7 @@ public final class PackRuntime {
 	/** Before a pass that takes counts from a buffer: the clamped commands, once the counts are written (outside any render pass). */
 	private void recordIndirect(VkCommandBuffer cmd, MemoryStack stack, PassObjects p, int parity) {
 		if (p.indirectSlot >= 0) {
-			clampCounts(cmd, stack, p.def.indirect(), p.indirectSlot, p.def.type() == PassType.COMPUTE ? p.localSize : null, parity);
+			clampCounts(cmd, stack, p.def.indirect(), p.indirectSlot, p.def.type() == PassType.COMPUTE ? p.perGroup : null, parity);
 		}
 		if (p.generatedSlot >= 0) {
 			clampCounts(cmd, stack, p.def.generated().indirect(), p.generatedSlot, null, parity);
@@ -2134,9 +2138,10 @@ public final class PackRuntime {
 				vkCmdDispatchIndirect(cmd, this.indirect.buffer(), IndirectCommands.offset(p.indirectSlot));
 				return;
 			}
-			int gx = (b.width + p.localSize[0] - 1) / p.localSize[0];
-			int gy = (b.height + p.localSize[1] - 1) / p.localSize[1];
-			int gz = (b.depth + p.localSize[2] - 1) / p.localSize[2];
+			int[] per = p.invocations != null ? p.perGroup : p.localSize;
+			int gx = (b.width + per[0] - 1) / per[0];
+			int gy = (b.height + per[1] - 1) / per[1];
+			int gz = (b.depth + per[2] - 1) / per[2];
 			vkCmdDispatch(cmd, gx, gy, gz);
 			return;
 		}

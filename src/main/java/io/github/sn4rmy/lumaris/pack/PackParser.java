@@ -254,7 +254,7 @@ public final class PackParser {
 			passes.add(0, new Pass(PackDefinition.MOTION_PASS, PassType.FULLSCREEN, motion, null,
 				List.of(new Input(PackDefinition.SCENE_DEPTH, true, false, PackDefinition.Wrap.CLAMP),
 					new Input(PackDefinition.HAND_DEPTH, true, false, PackDefinition.Wrap.CLAMP)),
-				List.of(PackDefinition.MOTION), List.of(), null, null, null, null, Map.of(), new PackDefinition.Names(
+				List.of(PackDefinition.MOTION), List.of(), null, false, null, null, null, Map.of(), new PackDefinition.Names(
 					List.of(PackDefinition.SCENE_DEPTH, PackDefinition.HAND_DEPTH), List.of(PackDefinition.MOTION), List.of()), PackDefinition.Draw.TRIANGLE, null, Map.of(), 1,
 				null, null, null));
 		}
@@ -1041,6 +1041,7 @@ public final class PackParser {
 			List<String> colors = colorNames(o.fields().get("outputs"));
 			PackDefinition.ShadowSettings shadow = null;
 			List<PackDefinition.Setting> invocations = null;
+			boolean workgroups = false;
 			PackDefinition.Program entities = null;
 			PackDefinition.Program hand = null;
 			PackDefinition.Indirect indirect = null;
@@ -1160,10 +1161,15 @@ public final class PackParser {
 					translucent
 				);
 			} else {
-				allowFields(o, "name", "type", "enabled", "bypass", "compute", "inputs", "outputs", "storage", "invocations", "repeat", "update");
+				allowFields(o, "name", "type", "enabled", "bypass", "compute", "inputs", "outputs", "storage", "invocations", "workgroups", "repeat", "update");
 				compute = shaderPath(required(o, "compute"), source);
-				if (o.fields().containsKey("invocations") && o.fields().get("invocations") instanceof Json.Obj spec) {
-					indirect = indirect(spec, "invocations", name, 3, MAX_INVOCATIONS, buffers, options, values);
+				if (o.fields().containsKey("invocations") && o.fields().containsKey("workgroups")) {
+					throw err(o.fields().get("workgroups"), "pass '" + name + "': give 'invocations' or 'workgroups', not both");
+				}
+				workgroups = o.fields().containsKey("workgroups");
+				String sizeField = workgroups ? "workgroups" : "invocations";
+				if (o.fields().get(sizeField) instanceof Json.Obj spec) {
+					indirect = indirect(spec, sizeField, name, 3, MAX_INVOCATIONS, buffers, options, values);
 					invocations = new ArrayList<>();
 					for (int max : indirect.max()) {
 						invocations.add(new PackDefinition.Setting(max, null));
@@ -1171,14 +1177,14 @@ public final class PackParser {
 					while (invocations.size() < 3) {
 						invocations.add(new PackDefinition.Setting(1, null));
 					}
-				} else if (o.fields().containsKey("invocations")) {
-					Json.Arr arr = array(o.fields().get("invocations"), "invocations");
+				} else if (o.fields().containsKey(sizeField)) {
+					Json.Arr arr = array(o.fields().get(sizeField), sizeField);
 					if (arr.items().isEmpty() || arr.items().size() > 3) {
-						throw err(arr, "pass '" + name + "': 'invocations' is [x], [x, y] or [x, y, z], or {\"buffer\": ..., \"max\": [...]}");
+						throw err(arr, "pass '" + name + "': '" + sizeField + "' is [x], [x, y] or [x, y, z], or {\"buffer\": ..., \"max\": [...]}");
 					}
 					invocations = new ArrayList<>();
 					for (Json.Value v : arr.items()) {
-						invocations.add(setting(v, "invocations", 1, 1, MAX_INVOCATIONS, true, options));
+						invocations.add(setting(v, sizeField, 1, 1, MAX_INVOCATIONS, true, options));
 					}
 					while (invocations.size() < 3) {
 						invocations.add(new PackDefinition.Setting(1, null));
@@ -1343,7 +1349,7 @@ public final class PackParser {
 			}
 			PackDefinition.Update update = update(o.fields().get("update"), name, type, options);
 			Pass pass = new Pass(name, type, program, compute, List.copyOf(inputs), List.copyOf(outputs), storage,
-				invocations != null ? List.copyOf(invocations) : null, shadow, entities, hand, Map.copyOf(gamePrograms),
+				invocations != null ? List.copyOf(invocations) : null, workgroups, shadow, entities, hand, Map.copyOf(gamePrograms),
 				new PackDefinition.Names(List.copyOf(inputShaderNames), List.copyOf(outputShaderNames), List.copyOf(storageShaderNames)), draw, repeat, Map.copyOf(outputMips), o.line(),
 				indirect, generated, update);
 			for (PackDefinition.PassProgram p : pass.programs()) {

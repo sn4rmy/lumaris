@@ -7,7 +7,7 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 
 ### Added
 - Passes can skip frames with `update`: run once, every few frames, or when the camera moves or turns, the sun moves, the weather or the world changes. `frame.age.<pass>` says how old the result is.
-- Compute passes can take their size, and draws their vertex and instance counts, from a buffer a shader wrote. Lumaris clamps the counts on the GPU to limits in `pack.json`, so a wrong count cannot hang the GPU.
+- Compute passes can give their size in `workgroups`, like `workGroups` in OptiFine, as well as in `invocations`. Both, and the vertex and instance counts of draws, can come from a buffer a shader wrote. Lumaris clamps them on the GPU to limits in `pack.json`, so a wrong count cannot hang the GPU.
 - Terrain, translucent and shadow passes can draw geometry made by the pack (`generated`): it has the depth test of the world, lands in the gbuffer and casts shadows.
 - `world_changes`: a ring of what changed in the voxel volume (sections loaded, changed or gone, light sources added or removed), so a pack can update its own data only where the world changed.
 - Entities in `world_entities` carry their look direction, eye height, age, the blocks in their hands and the light they give; new flags for players, dropped items, mobs, water and ground.

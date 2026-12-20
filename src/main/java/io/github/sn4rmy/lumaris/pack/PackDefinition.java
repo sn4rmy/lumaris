@@ -513,6 +513,8 @@ public record PackDefinition(
 		List<String> outputs,
 		List<Storage> storage,
 		@Nullable List<Setting> invocations,
+		/** True when {@link #invocations} (or the counts from the GPU) are workgroups rather than invocations. */
+		boolean workgroups,
 		@Nullable ShadowSettings shadow,
 		@Nullable Program entities,
 		@Nullable Program hand,
@@ -540,7 +542,7 @@ public record PackDefinition(
 		}
 
 		public Pass withInputs(List<Input> inputs) {
-			return new Pass(this.name, this.type, this.program, this.compute, List.copyOf(inputs), this.outputs, this.storage, this.invocations, this.shadow,
+			return new Pass(this.name, this.type, this.program, this.compute, List.copyOf(inputs), this.outputs, this.storage, this.invocations, this.workgroups, this.shadow,
 				this.entities, this.hand, this.gamePrograms, this.names, this.draw, this.repeat, this.outputMips, this.line, this.indirect, this.generated, this.update);
 		}
 

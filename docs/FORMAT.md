@@ -498,6 +498,7 @@ All outputs must have the same size: the same `scale` (`scene_color` has 1.0), t
 |---|---|
 | `compute` | Compute shader path. |
 | `invocations` | Optional. `[x]`, `[x, y]` or `[x, y, z]`: what the dispatch covers instead of the size of `outputs[0]` (missing entries are 1). Each entry is a number or the id of an `int` option. With it, `outputs` may be left out when the pass writes only `storage`: a pass that fills a buffer, or computes 9 coefficients with `"invocations": [9]`. Or an object that takes the counts from a buffer at run time (§4.16). |
+| `workgroups` | Optional, instead of `invocations`: the same forms, but the numbers are workgroups, as `workGroups` in OptiFine. `"workgroups": [4]` runs 4 workgroups of the shader's `local_size`. Use it when each workgroup handles one item of a list, such as one screen tile. |
 
 The shader declares its own `local_size_x/y` (`local_size_z` must be 1, except when `outputs[0]` is 3D or the pass has `invocations`). An `int` option can set it: `layout(local_size_x_id = N, local_size_y_id = N) in;`, where `N` is the `constant_id` of the option (§5). Without `invocations`, the dispatch covers the size of `outputs[0]`: `ceil(width / local_size_x) × ceil(height / local_size_y) × z`, where `z` is `ceil(depth / local_size_z)` for a 3D output, the number of cascades for a layered `"size": "shadow"` resource (`gl_GlobalInvocationID.z` is the cascade, the output is an `image2DArray`), and 1 otherwise. Shaders must bounds-check (`imageSize`).
 
@@ -1075,7 +1076,7 @@ Give an object instead of the array:
 "resources": { "tiles": { "buffer": 32772 } },
 "passes": {
   "classify": { "invocations": [8160], "storage": ["tiles"] },
-  "clouds": { "invocations": { "buffer": "tiles", "max": [8160] }, "storage": [{ "resource": "tiles", "access": "read" }], "outputs": ["cloud_color"] }
+  "clouds": { "workgroups": { "buffer": "tiles", "max": [8160] }, "storage": [{ "resource": "tiles", "access": "read" }], "outputs": ["cloud_color"] }
 }
 ```
 
@@ -1083,12 +1084,14 @@ Give an object instead of the array:
 |---|---|
 | `buffer` | A buffer of the pack (§3.4), or `world_entities` (its first number is the count of entries). |
 | `offset` | Byte offset of the first count, a multiple of 4. Default 0. |
-| `max` | The largest value of each count, a number or the id of an `int` option. Its length says how many `uint`s are read: for `invocations` 1 to 3 (x, y, z, the missing ones are 1), for `draw` 1 or 2 (vertices, instances; one instance when missing). |
+| `max` | The largest value of each count, a number or the id of an `int` option. Its length says how many `uint`s are read: for `invocations` and `workgroups` 1 to 3 (x, y, z, the missing ones are 1), for `draw` 1 or 2 (vertices, instances; one instance when missing). |
 
-Write the counts as `uint`s, for example with `atomicAdd` while you append to a list. For a dispatch they are **invocations**, not
-workgroups: Lumaris divides by the shader's `local_size` and rounds up, so append items one by one without a second pass that computes
-groups. The dispatch has at least as many invocations as the count, up to a whole workgroup more, so test the index against
-`min(count, max)` (or the length of your list). A draw uses the vertex count rounded down to a multiple of 3.
+Write the counts as `uint`s, for example with `atomicAdd` while you append to a list. Under `invocations` they count invocations:
+Lumaris divides by the shader's `local_size` and rounds up, so a list with one item per invocation needs no second pass that computes
+groups. The dispatch then has up to a whole workgroup more invocations than the count, so test the index against `min(count, max)` (or
+the length of your list). Under `workgroups` each count is a number of workgroups, for a list with one item per workgroup: the tiles in
+the example above, where the 64 invocations of an 8×8 workgroup shade one tile (`tiles[gl_WorkGroupID.x]`). A draw uses the vertex
+count rounded down to a multiple of 3.
 
 Before the pass, a small compute shader of Lumaris's own reads the counts, clamps each to `max` and writes the command into a buffer of
 Lumaris's. A wrong count, an uncleared buffer or garbage in it can at worst launch `max` worth of work, never hang the GPU, and nothing
