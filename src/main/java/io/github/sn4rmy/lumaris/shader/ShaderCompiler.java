@@ -178,6 +178,8 @@ public final class ShaderCompiler {
 	/** Fragment shaders of a shadow pass without its own: the depth of what is not see-through, no colours. */
 	public static final String BUILTIN_TERRAIN_SHADOW = "<lumaris:terrain_shadow.frag>";
 	public static final String BUILTIN_ENTITY_SHADOW = "<lumaris:entity_shadow.frag>";
+	/** Fragment shader of a shadow pass's generated program without its own: depth only. */
+	public static final String BUILTIN_GENERATED_SHADOW = "<lumaris:generated_shadow.frag>";
 
 	static final String FRAME_HEADER = """
 		#ifndef LUMARIS_GLSL
@@ -661,6 +663,11 @@ public final class ShaderCompiler {
 
 	private static final Map<String, String> BUILTIN = Map.of(
 		BUILTIN_FULLSCREEN_VERTEX, FULLSCREEN_VERTEX,
+		BUILTIN_GENERATED_SHADOW, """
+			#version 460
+			void main() {
+			}
+			""",
 		BUILTIN_TERRAIN_VERTEX, """
 			#version 460
 			#include <lumaris.glsl>

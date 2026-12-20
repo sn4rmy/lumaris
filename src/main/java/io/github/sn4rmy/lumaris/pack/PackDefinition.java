@@ -485,6 +485,22 @@ public record PackDefinition(
 		public static final Draw TRIANGLE = new Draw(3, 1);
 	}
 
+	/**
+	 * Counts a pass reads from a buffer when it runs (docs/FORMAT.md §4.16): {@code max.size()} uints from byte {@code offset}, each clamped
+	 * to its entry of {@code max} on the GPU. For a dispatch they are invocations in x, y and z, for a draw vertices and instances.
+	 */
+	public record Indirect(String buffer, int offset, List<Integer> max) {}
+
+	/** A program of a terrain, translucent or shadow pass that draws triangles a vertex shader makes from the pass's resources (§4.15). */
+	public record Generated(Program program, Draw draw, @Nullable Indirect indirect) {}
+
+	/**
+	 * When a fullscreen or compute pass runs (docs/FORMAT.md §4.17); null fields are no trigger. {@code every}: frames, {@code moved}: blocks,
+	 * {@code turned} and {@code sun}: degrees, {@code weather}: change of rain or thunder strength.
+	 */
+	public record Update(@Nullable Setting every, @Nullable Setting moved, @Nullable Setting turned, @Nullable Setting sun, @Nullable Setting weather,
+		boolean world) {}
+
 	/** {@code program} is null for compute passes. {@code invocations}: what a compute pass's dispatch covers, x, y and z, when it is not the size of its first output (docs/FORMAT.md §4). */
 	public record Pass(
 		String name,
@@ -503,7 +519,10 @@ public record PackDefinition(
 		Draw draw,
 		@Nullable Integer repeat,
 		Map<String, Mip> outputMips,
-		int line
+		int line,
+		@Nullable Indirect indirect,
+		@Nullable Generated generated,
+		@Nullable Update update
 	) {
 		public int iterations() {
 			return this.repeat == null ? 1 : this.repeat;
@@ -520,7 +539,19 @@ public record PackDefinition(
 
 		public Pass withInputs(List<Input> inputs) {
 			return new Pass(this.name, this.type, this.program, this.compute, List.copyOf(inputs), this.outputs, this.storage, this.invocations, this.shadow,
-				this.entities, this.hand, this.gamePrograms, this.names, this.draw, this.repeat, this.outputMips, this.line);
+				this.entities, this.hand, this.gamePrograms, this.names, this.draw, this.repeat, this.outputMips, this.line, this.indirect, this.generated, this.update);
+		}
+
+		/** The buffers whose counts the pass reads when it runs: its own dispatch or draw and its generated program's draw. */
+		public List<Indirect> indirectSources() {
+			List<Indirect> out = new ArrayList<>();
+			if (this.indirect != null) {
+				out.add(this.indirect);
+			}
+			if (this.generated != null && this.generated.indirect() != null) {
+				out.add(this.generated.indirect());
+			}
+			return out;
 		}
 
 		public @Nullable String vertex() {
@@ -553,6 +584,9 @@ public record PackDefinition(
 			if (this.shadow != null && this.shadow.translucent() != null) {
 				out.add(new PassProgram("translucent", this.shadow.translucent(), false));
 			}
+			if (this.generated != null) {
+				out.add(new PassProgram("generated", this.generated.program(), blends));
+			}
 			return out;
 		}
 
@@ -574,12 +608,18 @@ public record PackDefinition(
 			return out;
 		}
 
-		/** What the pass reads: its inputs and the storage it only reads. */
+		/** What the pass reads: its inputs, the storage it only reads and the buffers it takes counts from. */
 		public List<Input> reads() {
 			List<Input> out = new ArrayList<>(this.inputs);
 			for (Storage s : this.storage) {
 				if (!s.write()) {
 					out.add(new Input(s.resource(), true, false, Wrap.CLAMP, s.mip));
+				}
+			}
+			List<String> written = writes();
+			for (Indirect source : indirectSources()) {
+				if (!written.contains(source.buffer()) && out.stream().noneMatch(i -> i.resource().equals(source.buffer()))) {
+					out.add(new Input(source.buffer(), true, false, Wrap.CLAMP, Mip.BASE));
 				}
 			}
 			return out;

@@ -442,7 +442,7 @@ A resource normally appears once per pass. Several inputs may sample it differen
 | Field | Meaning |
 |---|---|
 | `vertex` | Optional. Vertex shader path. If omitted, a built-in full-screen triangle is used; it writes `layout(location = 0) out vec2 uv` (see §7 for orientation). |
-| `draw` | Optional. `[vertices]` or `[vertices, instances]` with a custom vertex shader, for example to draw particles from a compute buffer (§4.15). |
+| `draw` | Optional. `[vertices]` or `[vertices, instances]` with a custom vertex shader, for example to draw particles from a compute buffer (§4.15). Or an object that takes the counts from a buffer (§4.16). |
 | `fragment` | Fragment shader path. |
 
 All outputs must have the same size: the same `scale` (`scene_color` has 1.0), the same fixed `size`, or all of them `"size": "shadow"`. 3D resources cannot be outputs. The viewport covers the whole output. `outputs[i]` is the fragment output at `layout(location = i)`. Outputs are loaded (not cleared) before drawing, so the pass overwrites only what it draws; with the built-in vertex shader that is every pixel.
@@ -452,7 +452,7 @@ All outputs must have the same size: the same `scale` (`scene_color` has 1.0), t
 | Field | Meaning |
 |---|---|
 | `compute` | Compute shader path. |
-| `invocations` | Optional. `[x]`, `[x, y]` or `[x, y, z]`: what the dispatch covers instead of the size of `outputs[0]` (missing entries are 1). Each entry is a number or the id of an `int` option. With it, `outputs` may be left out when the pass writes only `storage`: a pass that fills a buffer, or computes 9 coefficients with `"invocations": [9]`. |
+| `invocations` | Optional. `[x]`, `[x, y]` or `[x, y, z]`: what the dispatch covers instead of the size of `outputs[0]` (missing entries are 1). Each entry is a number or the id of an `int` option. With it, `outputs` may be left out when the pass writes only `storage`: a pass that fills a buffer, or computes 9 coefficients with `"invocations": [9]`. Or an object that takes the counts from a buffer at run time (§4.16). |
 
 The shader declares its own `local_size_x/y` (`local_size_z` must be 1, except when `outputs[0]` is 3D or the pass has `invocations`). An `int` option can set it: `layout(local_size_x_id = N, local_size_y_id = N) in;`, where `N` is the `constant_id` of the option (§5). Without `invocations`, the dispatch covers the size of `outputs[0]`: `ceil(width / local_size_x) × ceil(height / local_size_y) × z`, where `z` is `ceil(depth / local_size_z)` for a 3D output, the number of cascades for a layered `"size": "shadow"` resource (`gl_GlobalInvocationID.z` is the cascade, the output is an `image2DArray`), and 1 otherwise. Shaders must bounds-check (`imageSize`).
 
@@ -957,7 +957,7 @@ void main() {
 A `fullscreen` pass with a custom vertex shader can draw a triangle list of any shape. Give `draw` the vertex count
 per instance (a multiple of three) and optionally the instance count. The default is `[3, 1]`. Each count is a positive
 integer or the ID of a static integer option. The product must fit in 16,777,216 vertices per draw. Counts are fixed
-when loading the pack. To skip a slot, put all its vertices outside the clip volume.
+when loading the pack, unless they come from a buffer (§4.16). To skip a slot, put all its vertices outside the clip volume.
 
 For example, generate 256 quads in compute. Each has six clip-space positions at 16 bytes each. Both passes
 declare `layout(std430) buffer quads { vec4 positions[]; };`. The reader gets `readonly` automatically.
@@ -981,6 +981,37 @@ storage write before the draw and makes the data visible to the vertex shader. N
 The pass has no vertex attributes, face culling or depth attachment. To hide particles behind blocks, bind
 `scene_depth` and discard fragments with a smaller `gl_FragCoord.z` than the sampled depth (reversed Z).
 Use a separate layer with a clear value or blend over an earlier colour writer.
+
+### 4.16 Counts from the GPU (v1 draft)
+
+A compute pass can take the size of its dispatch, and a pass with `draw` its vertex and instance counts, from numbers a shader wrote
+into a buffer this frame: a list of the screen tiles that need work, of the entities near a light, of grass blades that survived culling.
+Give an object instead of the array:
+
+```json
+"resources": { "tiles": { "buffer": 32772 } },
+"passes": {
+  "classify": { "invocations": [8160], "storage": ["tiles"] },
+  "clouds": { "invocations": { "buffer": "tiles", "max": [8160] }, "storage": [{ "resource": "tiles", "access": "read" }], "outputs": ["cloud_color"] }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `buffer` | A buffer of the pack (§3.4), or `world_entities` (its first number is the count of entries). |
+| `offset` | Byte offset of the first count, a multiple of 4. Default 0. |
+| `max` | The largest value of each count, a number or the id of an `int` option. Its length says how many `uint`s are read: for `invocations` 1 to 3 (x, y, z, the missing ones are 1), for `draw` 1 or 2 (vertices, instances; one instance when missing). |
+
+Write the counts as `uint`s, for example with `atomicAdd` while you append to a list. For a dispatch they are **invocations**, not
+workgroups: Lumaris divides by the shader's `local_size` and rounds up, so append items one by one without a second pass that computes
+groups. The dispatch has at least as many invocations as the count, up to a whole workgroup more, so test the index against
+`min(count, max)` (or the length of your list). A draw uses the vertex count rounded down to a multiple of 3.
+
+Before the pass, a small compute shader of Lumaris's own reads the counts, clamps each to `max` and writes the command into a buffer of
+Lumaris's. A wrong count, an uncleared buffer or garbage in it can at worst launch `max` worth of work, never hang the GPU, and nothing
+is read back to the CPU. The graph runs the passes that write the buffer before the pass that takes counts from it (§4.1). With
+`repeat`, every repetition reads the counts again, so a pass can consume a queue that the previous repetition filled. Iris has a
+similar indirect dispatch whose buffer holds workgroup counts and is used as written; it has no indirect draw.
 
 ## 5. Options
 

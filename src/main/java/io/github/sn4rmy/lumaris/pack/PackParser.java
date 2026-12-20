@@ -53,6 +53,7 @@ public final class PackParser {
 	private static final Pattern NAME = Pattern.compile("[a-z][a-z0-9_]*");
 	private static final Pattern MIP = Pattern.compile("([ir])(?:\\+([0-9]+))?|([0-9]+)");
 	private static final int MAX_REPEAT = 64;
+	public static final int MAX_UPDATE_FRAMES = 1024;
 	private static final Pattern SHADER_NAME = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
 	private static final Pattern BLOCK_ID = Pattern.compile("[a-z0-9_.-]+:[a-z0-9_./-]+");
 	/** A block or tag, optionally with the values of some block state properties. */
@@ -180,6 +181,7 @@ public final class PackParser {
 		if (passes.isEmpty()) {
 			throw err(passesValue, disabled.isEmpty() ? "'passes' must contain at least one pass" : "every pass is turned off by its 'enabled'");
 		}
+		checkUpdates(passes, resources, buffers, voxels, obj);
 
 		String finalResource = null;
 		Json.Value finalValue = obj.fields().get("final");
@@ -241,7 +243,8 @@ public final class PackParser {
 				List.of(new Input(PackDefinition.SCENE_DEPTH, true, false, PackDefinition.Wrap.CLAMP),
 					new Input(PackDefinition.HAND_DEPTH, true, false, PackDefinition.Wrap.CLAMP)),
 				List.of(PackDefinition.MOTION), List.of(), null, null, null, null, Map.of(), new PackDefinition.Names(
-					List.of(PackDefinition.SCENE_DEPTH, PackDefinition.HAND_DEPTH), List.of(PackDefinition.MOTION), List.of()), PackDefinition.Draw.TRIANGLE, null, Map.of(), 1));
+					List.of(PackDefinition.SCENE_DEPTH, PackDefinition.HAND_DEPTH), List.of(PackDefinition.MOTION), List.of()), PackDefinition.Draw.TRIANGLE, null, Map.of(), 1,
+				null, null, null));
 		}
 		RenderGraph.Result graph = RenderGraph.build(passes, finalResource, ready);
 		return new PackDefinition(source.id(), name, description, List.copyOf(options), List.copyOf(profiles), List.copyOf(resources), List.copyOf(passes),
@@ -1028,20 +1031,27 @@ public final class PackParser {
 			List<PackDefinition.Setting> invocations = null;
 			PackDefinition.Program entities = null;
 			PackDefinition.Program hand = null;
+			PackDefinition.Indirect indirect = null;
+			PackDefinition.Generated generated = null;
 			Map<PackDefinition.GameCategory, PackDefinition.Program> gamePrograms = new EnumMap<>(PackDefinition.GameCategory.class);
 			if (type == PassType.FULLSCREEN) {
-				allowFields(o, "name", "type", "enabled", "bypass", "vertex", "fragment", "blend", "inputs", "outputs", "storage", "repeat", "draw");
+				allowFields(o, "name", "type", "enabled", "bypass", "vertex", "fragment", "blend", "inputs", "outputs", "storage", "repeat", "draw", "update");
 				program = readProgram(o, name, colors, null, null, source);
 				if (o.fields().containsKey("draw")) {
 					Json.Value at = o.fields().get("draw");
 					if (program.vertex() == null) {
 						throw err(at, "pass '" + name + "': 'draw' needs a vertex shader");
 					}
-					draw = draw(at, options, values);
+					if (at instanceof Json.Obj spec) {
+						indirect = indirect(spec, "draw", name, 2, 1 << 24, buffers, options, values);
+						draw = indirectDraw(spec, indirect);
+					} else {
+						draw = draw(at, options, values);
+					}
 				}
 			} else if (type == PassType.TERRAIN) {
 				allowFields(o, "name", "type", "enabled", "bypass", "vertex", "tess_control", "tess_evaluation", "geometry", "fragment", "writes", "blend",
-					"entities", "hand", "inputs", "outputs", "storage");
+					"entities", "hand", "generated", "inputs", "outputs", "storage");
 				if (enabled && terrainSeen) {
 					throw err(typeValue, "pass '" + name + "': only one terrain pass is allowed");
 				}
@@ -1049,9 +1059,10 @@ public final class PackParser {
 				program = readProgram(o, name, colors, ShaderCompiler.BUILTIN_TERRAIN_VERTEX, null, source);
 				entities = program(o.fields().get("entities"), "entities", name, colors, source, conditions);
 				hand = program(o.fields().get("hand"), "hand", name, colors, source, conditions);
+				generated = generated(o.fields().get("generated"), name, null, colors, source, conditions, buffers, options, values);
 			} else if (type == PassType.TRANSLUCENT) {
 				allowFields(o, "name", "type", "enabled", "bypass", "vertex", "tess_control", "tess_evaluation", "geometry", "fragment", "writes", "blend",
-					"entities", "hand", "particles", "weather", "clouds", "inputs", "outputs", "storage");
+					"entities", "hand", "particles", "weather", "clouds", "generated", "inputs", "outputs", "storage");
 				if (enabled) {
 					if (translucentType != null) {
 						throw err(typeValue, "pass '" + name + "': only one translucent pass is allowed");
@@ -1061,6 +1072,7 @@ public final class PackParser {
 				program = readProgram(o, name, colors, ShaderCompiler.BUILTIN_TERRAIN_VERTEX, null, source);
 				entities = program(o.fields().get("entities"), "entities", name, colors, source, conditions);
 				hand = program(o.fields().get("hand"), "hand", name, colors, source, conditions);
+				generated = generated(o.fields().get("generated"), name, null, colors, source, conditions, buffers, options, values);
 				for (PackDefinition.GameCategory category : PackDefinition.GameCategory.values()) {
 					PackDefinition.Program game = program(o.fields().get(category.key), category.key, name, colors, source, conditions);
 					if (game != null) {
@@ -1078,7 +1090,7 @@ public final class PackParser {
 				program = readProgram(o, name, colors, ShaderCompiler.BUILTIN_GAME_VERTEX, null, source);
 			} else if (type == PassType.SHADOW) {
 				allowFields(o, "name", "type", "enabled", "bypass", "vertex", "tess_control", "tess_evaluation", "geometry", "fragment", "writes", "blend",
-					"entities", "inputs", "outputs", "storage", "resolution", "distance", "light_step",
+					"entities", "generated", "inputs", "outputs", "storage", "resolution", "distance", "light_step",
 					"cascades", "cascade_fit", "cascade_distances", "cascade_split", "cascade_intervals", "entity_distance", "translucent");
 				if (enabled && shadowSeen) {
 					throw err(typeValue, "pass '" + name + "': only one shadow pass is allowed");
@@ -1086,6 +1098,7 @@ public final class PackParser {
 				shadowSeen |= enabled;
 				program = readProgram(o, name, colors, ShaderCompiler.BUILTIN_TERRAIN_VERTEX, ShaderCompiler.BUILTIN_TERRAIN_SHADOW, source);
 				entities = program(o.fields().get("entities"), "shadow entities", name, colors, source, conditions);
+				generated = generated(o.fields().get("generated"), name, ShaderCompiler.BUILTIN_GENERATED_SHADOW, colors, source, conditions, buffers, options, values);
 				PackDefinition.Program translucent = program(o.fields().get("translucent"), "translucent", name, colors, source, conditions);
 				Json.Value entityDistance = o.fields().get("entity_distance");
 				if (entityDistance != null && !o.fields().containsKey("entities")) {
@@ -1135,12 +1148,21 @@ public final class PackParser {
 					translucent
 				);
 			} else {
-				allowFields(o, "name", "type", "enabled", "bypass", "compute", "inputs", "outputs", "storage", "invocations", "repeat");
+				allowFields(o, "name", "type", "enabled", "bypass", "compute", "inputs", "outputs", "storage", "invocations", "repeat", "update");
 				compute = shaderPath(required(o, "compute"), source);
-				if (o.fields().containsKey("invocations")) {
+				if (o.fields().containsKey("invocations") && o.fields().get("invocations") instanceof Json.Obj spec) {
+					indirect = indirect(spec, "invocations", name, 3, MAX_INVOCATIONS, buffers, options, values);
+					invocations = new ArrayList<>();
+					for (int max : indirect.max()) {
+						invocations.add(new PackDefinition.Setting(max, null));
+					}
+					while (invocations.size() < 3) {
+						invocations.add(new PackDefinition.Setting(1, null));
+					}
+				} else if (o.fields().containsKey("invocations")) {
 					Json.Arr arr = array(o.fields().get("invocations"), "invocations");
 					if (arr.items().isEmpty() || arr.items().size() > 3) {
-						throw err(arr, "pass '" + name + "': 'invocations' is [x], [x, y] or [x, y, z]");
+						throw err(arr, "pass '" + name + "': 'invocations' is [x], [x, y] or [x, y, z], or {\"buffer\": ..., \"max\": [...]}");
 					}
 					invocations = new ArrayList<>();
 					for (Json.Value v : arr.items()) {
@@ -1307,9 +1329,11 @@ public final class PackParser {
 			if (outputs.isEmpty() && storage.stream().noneMatch(PackDefinition.Storage::write)) {
 				throw err(o, "pass '" + name + "': writes nothing: it has no outputs and no storage it may write");
 			}
+			PackDefinition.Update update = update(o.fields().get("update"), name, type, options);
 			Pass pass = new Pass(name, type, program, compute, List.copyOf(inputs), List.copyOf(outputs), storage,
 				invocations != null ? List.copyOf(invocations) : null, shadow, entities, hand, Map.copyOf(gamePrograms),
-				new PackDefinition.Names(List.copyOf(inputShaderNames), List.copyOf(outputShaderNames), List.copyOf(storageShaderNames)), draw, repeat, Map.copyOf(outputMips), o.line());
+				new PackDefinition.Names(List.copyOf(inputShaderNames), List.copyOf(outputShaderNames), List.copyOf(storageShaderNames)), draw, repeat, Map.copyOf(outputMips), o.line(),
+				indirect, generated, update);
 			for (PackDefinition.PassProgram p : pass.programs()) {
 				for (String out : pass.colorOutputs()) {
 					if (!out.equals(PackDefinition.SCENE_COLOR) && find(resources, out).format().integer() && p.blendsInto(out)) {
@@ -1513,6 +1537,135 @@ public final class PackParser {
 			return null;
 		}
 		return count(value, "repeat", MAX_REPEAT, options, values);
+	}
+
+	/** {@code {"buffer": ..., "offset": 0, "max": [...]}}: counts the pass reads from one of the pack's buffers when it runs. */
+	private static PackDefinition.Indirect indirect(Json.Obj o, String field, String pass, int entries, int limit, List<PackDefinition.Buffer> buffers,
+		List<Option> options, List<Object> values) throws PackError {
+		allowFields(o, "buffer", "offset", "max");
+		Json.Value bufferValue = required(o, "buffer");
+		String buffer = string(bufferValue, "buffer");
+		if (buffers.stream().noneMatch(b -> b.name().equals(buffer))) {
+			throw err(bufferValue, "pass '" + pass + "': '" + field + "' takes its counts from '" + buffer + "', which is not a buffer of the pack");
+		}
+		int offset = 0;
+		if (o.fields().containsKey("offset")) {
+			Json.Value at = o.fields().get("offset");
+			offset = integer(at, "offset");
+			if (offset < 0 || offset % 4 != 0 || offset > MAX_BUFFER_BYTES - 12) {
+				throw err(at, "pass '" + pass + "': 'offset' is a byte offset into the buffer, a multiple of 4");
+			}
+		}
+		Json.Arr maxValue = array(required(o, "max"), "max");
+		if (maxValue.items().isEmpty() || maxValue.items().size() > entries) {
+			throw err(maxValue, "pass '" + pass + "': '" + field + "' needs 'max' with 1 to " + entries + " entries, the largest count the buffer may give for each");
+		}
+		List<Integer> max = new ArrayList<>();
+		for (Json.Value v : maxValue.items()) {
+			max.add(count(v, field + " max", limit, options, values));
+		}
+		return new PackDefinition.Indirect(buffer, offset, List.copyOf(max));
+	}
+
+	/** The largest draw an indirect {@code draw} may make. */
+	private static PackDefinition.Draw indirectDraw(Json.Obj at, PackDefinition.Indirect indirect) throws PackError {
+		int vertices = indirect.max().getFirst();
+		int instances = indirect.max().size() > 1 ? indirect.max().get(1) : 1;
+		if (vertices < 3) {
+			throw err(at, "the largest vertex count of 'draw' must be at least 3");
+		}
+		if ((long) vertices * instances > 1 << 24) {
+			throw err(at, "'draw' may exceed " + (1 << 24) + " vertices across all instances");
+		}
+		return new PackDefinition.Draw(vertices - vertices % 3, instances);
+	}
+
+	/** {@code "generated"} of a terrain, translucent or shadow pass, or null if it has none or its {@code enabled} turns it off. */
+	private static PackDefinition.@Nullable Generated generated(Json.@Nullable Value value, String pass, @Nullable String ownFragment, List<String> colors,
+		PackSource source, Conditions conditions, List<PackDefinition.Buffer> buffers, List<Option> options, List<Object> values) throws PackError {
+		if (value == null || value instanceof Json.Null) {
+			return null;
+		}
+		Json.Obj o = object(value, "generated");
+		allowFields(o, "vertex", "geometry", "fragment", "writes", "blend", "enabled", "draw");
+		if (!o.fields().containsKey("vertex")) {
+			throw err(o, "pass '" + pass + "': 'generated' needs its own vertex shader, which makes the triangles");
+		}
+		Json.Value at = required(o, "draw");
+		PackDefinition.Indirect indirect = null;
+		PackDefinition.Draw draw;
+		if (at instanceof Json.Obj spec) {
+			indirect = indirect(spec, "draw", pass, 2, 1 << 24, buffers, options, values);
+			draw = indirectDraw(spec, indirect);
+		} else {
+			draw = draw(at, options, values);
+		}
+		PackDefinition.Program program = readProgram(o, pass, colors, null, ownFragment, source);
+		return conditions.test(o.fields().get("enabled")) ? new PackDefinition.Generated(program, draw, indirect) : null;
+	}
+
+	/** {@code "update"}: {@code "once"}, or when the pass runs again. */
+	private static PackDefinition.@Nullable Update update(Json.@Nullable Value value, String pass, PassType type, List<Option> options) throws PackError {
+		if (value == null) {
+			return null;
+		}
+		if (type != PassType.FULLSCREEN && type != PassType.COMPUTE) {
+			throw err(value, "pass '" + pass + "': only fullscreen and compute passes can have 'update'");
+		}
+		if (!SHADER_NAME.matcher(pass).matches() || pass.startsWith("gl_") || pass.startsWith("lumaris_")) {
+			throw err(value, "pass '" + pass + "': a pass with 'update' needs a name shaders can use (letters, digits and _), its age is frame.age." + pass);
+		}
+		if (value instanceof Json.Str s) {
+			if (!s.value().equals("once")) {
+				throw err(value, "pass '" + pass + "': 'update' is \"once\" or an object with every, moved, turned, sun, weather and world");
+			}
+			return new PackDefinition.Update(null, null, null, null, null, false);
+		}
+		Json.Obj o = object(value, "update");
+		allowFields(o, "every", "moved", "turned", "sun", "weather", "world");
+		Map<String, Json.Value> f = o.fields();
+		return new PackDefinition.Update(
+			f.containsKey("every") ? setting(f.get("every"), "every", 1, 1, MAX_UPDATE_FRAMES, true, options) : null,
+			f.containsKey("moved") ? setting(f.get("moved"), "moved", 1, 0, 4096, false, options) : null,
+			f.containsKey("turned") ? setting(f.get("turned"), "turned", 1, 0, 180, false, options) : null,
+			f.containsKey("sun") ? setting(f.get("sun"), "sun", 1, 0, 180, false, options) : null,
+			f.containsKey("weather") ? setting(f.get("weather"), "weather", 0.1, 0, 1, false, options) : null,
+			f.containsKey("world") && bool(f.get("world"), "world"));
+	}
+
+	/**
+	 * What a pass with {@code update} writes must keep its contents while the pass does not run: nothing clears it, nothing else writes it,
+	 * and it has no second image for history.
+	 */
+	private static void checkUpdates(List<Pass> passes, List<Resource> resources, List<PackDefinition.Buffer> buffers, PackDefinition.@Nullable VoxelVolume voxels,
+		Json.Obj root) throws PackError {
+		for (Pass pass : passes) {
+			if (pass.update() == null) {
+				continue;
+			}
+			String where = "pass '" + pass.name() + "' has 'update', so ";
+			if (pass.update().world() && voxels == null) {
+				throw new PackError(PACK_JSON, pass.line(), where + "its 'world' trigger needs 'world_voxels': the volume says how far it looks");
+			}
+			for (String out : pass.writes()) {
+				if (out.equals(PackDefinition.SCENE_COLOR)) {
+					throw new PackError(PACK_JSON, pass.line(), where + "it cannot write scene_color, which is new in every frame");
+				}
+				Resource r = resources.stream().filter(x -> x.name().equals(out)).findFirst().orElse(null);
+				PackDefinition.Buffer b = buffers.stream().filter(x -> x.name().equals(out)).findFirst().orElse(null);
+				if (r != null && (r.clear() != null || r.history())) {
+					throw new PackError(PACK_JSON, pass.line(), where + "'" + out + "' must keep what it wrote: give it no " + (r.history() ? "history" : "clear"));
+				}
+				if (b != null && b.clear()) {
+					throw new PackError(PACK_JSON, pass.line(), where + "buffer '" + out + "' must keep what it wrote: give it no clear");
+				}
+				for (Pass other : passes) {
+					if (other != pass && other.writes().contains(out)) {
+						throw new PackError(PACK_JSON, pass.line(), where + "it must be the only pass that writes '" + out + "', and '" + other.name() + "' writes it too");
+					}
+				}
+			}
+		}
 	}
 
 	private static PackDefinition.Draw draw(Json.Value value, List<Option> options, List<Object> values) throws PackError {

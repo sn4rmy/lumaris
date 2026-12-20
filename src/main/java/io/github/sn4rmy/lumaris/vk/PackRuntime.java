@@ -84,6 +84,8 @@ public final class PackRuntime {
 	private final Map<String, StorageBuffer> buffers = new LinkedHashMap<>();
 	private @Nullable WorldVoxels voxels;
 	private @Nullable WorldEntities worldEntities;
+	/** Commands of indirect dispatches and draws (docs/FORMAT.md §4.16); null when no pass takes its counts from a buffer. */
+	private @Nullable IndirectCommands indirect;
 
 	public @Nullable WorldVoxels voxels() {
 		return this.voxels;
@@ -198,6 +200,9 @@ public final class PackRuntime {
 		int[] localSize = {1, 1, 1};
 		/** A compute pass's {@code invocations}, resolved; null when its dispatch covers its first output. */
 		int @Nullable [] invocations;
+		/** Slots in {@link #indirect} of the pass's own dispatch or draw and of its generated program's draw, -1 for none. */
+		int indirectSlot = -1;
+		int generatedSlot = -1;
 		long storageSetLayout;
 		/** Shadow pass: one framebuffer per cascade (layer of shadow_depth), per parity. */
 		final long[][] layerFramebuffers = new long[2][];
@@ -473,6 +478,7 @@ public final class PackRuntime {
 				}
 				compiler.storageFormats(Map.of());
 			}
+			createIndirect(device);
 			this.descriptorPool = createDescriptorPool(setCount, samplerCount, storageCount, bufferCount);
 			ok = true;
 		} finally {
@@ -1152,6 +1158,7 @@ public final class PackRuntime {
 			for (PackDefinition.Storage storage : pass.storage()) {
 				used.add(storage.resource());
 			}
+			pass.indirectSources().forEach(source -> used.add(source.buffer()));
 		}
 		for (PackDefinition.Buffer b : this.pack.buffers()) {
 			if (!used.contains(b.name())) {
@@ -1178,6 +1185,49 @@ public final class PackRuntime {
 				}
 			}
 		}
+	}
+
+	/** One slot of {@link #indirect} per pass that takes counts from a buffer, checked against the buffer's size. */
+	private void createIndirect(VulkanDevice device) throws PackError {
+		List<Long> sources = new ArrayList<>();
+		for (PassObjects p : this.passes) {
+			if (p.def.indirect() != null) {
+				p.indirectSlot = indirectSlot(sources, p.def, p.def.indirect());
+			}
+			if (p.def.generated() != null && p.def.generated().indirect() != null) {
+				p.generatedSlot = indirectSlot(sources, p.def, p.def.generated().indirect());
+			}
+		}
+		if (!sources.isEmpty()) {
+			this.indirect = new IndirectCommands(device, sources.stream().mapToLong(Long::longValue).toArray(), this.staticDestroyers);
+		}
+	}
+
+	private int indirectSlot(List<Long> sources, Pass pass, PackDefinition.Indirect source) throws PackError {
+		StorageBuffer buffer = this.buffers.get(source.buffer());
+		long end = source.offset() + 4L * source.max().size();
+		if (buffer == null || end > buffer.size()) {
+			throw new PackError(PackParser.PACK_JSON, pass.line(), "pass '" + pass.name() + "': its counts end at byte " + end + " of buffer '" + source.buffer()
+				+ "'" + (buffer == null ? ", which no pass uses" : ", which has " + buffer.size()));
+		}
+		sources.add(buffer.buffer());
+		return sources.size() - 1;
+	}
+
+	/** Before a pass that takes counts from a buffer: the clamped commands, once the counts are written (outside any render pass). */
+	private void recordIndirect(VkCommandBuffer cmd, MemoryStack stack, PassObjects p, int parity) {
+		if (p.indirectSlot >= 0) {
+			clampCounts(cmd, stack, p.def.indirect(), p.indirectSlot, p.def.type() == PassType.COMPUTE ? p.localSize : null, parity);
+		}
+		if (p.generatedSlot >= 0) {
+			clampCounts(cmd, stack, p.def.generated().indirect(), p.generatedSlot, null, parity);
+		}
+	}
+
+	private void clampCounts(VkCommandBuffer cmd, MemoryStack stack, PackDefinition.Indirect source, int slot, int @Nullable [] local, int parity) {
+		this.barriers.read(syncOf(source.buffer(), parity, 0), VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
+		this.barriers.flush(cmd, stack);
+		this.indirect.record(cmd, stack, slot, source, local);
 	}
 
 	/** A pipeline layout with the given sets and, if the pass binds storage, set 3 after them (an empty set 2 in between if needed). */
@@ -1815,6 +1865,7 @@ public final class PackRuntime {
 
 	private void runIteration(VkCommandBuffer cmd, MemoryStack stack, PassObjects p, int iteration, FrameData frame) {
 		int parity = this.parity;
+		recordIndirect(cmd, stack, p, parity);
 		boolean compute = p.def.type() == PassType.COMPUTE;
 		boolean shadowPass = p.def.type() == PassType.SHADOW;
 		if (p.def.type() == PassType.TERRAIN) {
@@ -1932,6 +1983,10 @@ public final class PackRuntime {
 			vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, p.pipelineLayout, 0,
 				p.storageSetLayout != 0L ? stack.longs(this.frameSet, b.inputSet[parity], b.outputSet[parity], b.storageSet[parity])
 					: stack.longs(this.frameSet, b.inputSet[parity], b.outputSet[parity]), null);
+			if (p.indirectSlot >= 0) {
+				vkCmdDispatchIndirect(cmd, this.indirect.buffer(), IndirectCommands.offset(p.indirectSlot));
+				return;
+			}
 			int gx = (b.width + p.localSize[0] - 1) / p.localSize[0];
 			int gy = (b.height + p.localSize[1] - 1) / p.localSize[1];
 			int gz = (b.depth + p.localSize[2] - 1) / p.localSize[2];
@@ -2030,7 +2085,11 @@ public final class PackRuntime {
 		} else {
 			vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p.pipeline);
 			bindStorage(cmd, stack, p, b, parity, VK_PIPELINE_BIND_POINT_GRAPHICS);
-			vkCmdDraw(cmd, p.def.draw().vertices(), p.def.draw().instances(), 0, 0);
+			if (p.indirectSlot >= 0) {
+				vkCmdDrawIndirect(cmd, this.indirect.buffer(), IndirectCommands.offset(p.indirectSlot), 1, IndirectCommands.STRIDE);
+			} else {
+				vkCmdDraw(cmd, p.def.draw().vertices(), p.def.draw().instances(), 0, 0);
+			}
 			if (this.motionEntities != null && p.def.name().equals(PackDefinition.MOTION_PASS) && this.entitiesDrawn) {
 				this.motionEntities.draw(cmd, stack, this.entityDraws, this.frameSet, b.inputSet[parity], this.terrain.uniformBuffer, TerrainDraw.UNIFORM_SIZE,
 					this.samplerLinear, this.samplerNearest);
