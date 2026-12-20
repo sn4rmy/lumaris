@@ -389,6 +389,49 @@ dropped item), `ENTITY_LIVING` (mobs, animals and players), `ENTITY_IN_WATER` an
 later; test the ones you need. An entry is 80 bytes. F8 shows one tile per entry with the centre in RGB (grey at the camera, ±32
 blocks) and flags in alpha.
 
+#### What changed in the world
+
+A pack that keeps its own data about the world (a light propagation volume, a distance field, a GI cache, a cleaned-up light list)
+should not rebuild it every frame. Add `"world_changes": 4096` at the top level, next to `world_voxels`, and list `"world_changes"`
+in a pass's `storage` (read-only, keeps its name). It is a ring of records of what changed inside the voxel volume; the number is
+how many records it holds, a power of two from 64 to 65536, 16 bytes each.
+
+```glsl
+#include <lumaris_changes.glsl>
+// my_state.tail is in a buffer of the pack: how far this pass has read
+uint tail = my_state.tail;
+if (worldChangesLost(tail)) {
+    // first frame, resize, teleport, another world, or more changes than the ring holds: rebuild from world_voxels
+    tail = worldChangeHead;
+} else {
+    for (uint i = tail; i != worldChangeHead; i++) {
+        WorldChange c = worldChange(i);
+        // c.kind is CHANGE_SECTION, CHANGE_REMOVED, CHANGE_LIGHT_ADDED or CHANGE_LIGHT_REMOVED
+    }
+}
+my_state.tail = worldChangeHead;
+```
+
+| Kind | `position` | Meaning |
+|---|---|---|
+| `CHANGE_SECTION` | section (block / 16) | The section's voxels are new: it loaded, entered the volume, its blocks changed or its light changed. `boxMin` and `boxMax` (0–15, inclusive) bound the blocks that changed; for loads, light changes and sections entering the volume they cover the whole section. The voxels already hold the new contents when the record appears. |
+| `CHANGE_REMOVED` | section | The section is gone: it unloaded or left the volume when the volume moved. Its voxels read as zeros. |
+| `CHANGE_LIGHT_ADDED` | block | A light source of the light list (§3.5) appeared, with `emission` and `groupId`. |
+| `CHANGE_LIGHT_REMOVED` | block | A light source disappeared, with the `emission` and `groupId` it had. A source whose emission or group changes (a lamp turned on, more candles) is removed and added again. |
+
+Positions are absolute, like `worldVoxel()`. Light records need `lights` in `world_voxels` and cover the sources the list holds,
+at most `lights` per section; a section's removal also removes its lights. `worldChangeHead` counts all records ever written,
+`worldChangeFrameStart` the count before this frame (records from it on are new this frame), and `worldChangeOrigin.xyz` is the
+volume's origin like `lumarisWorld.origin`. Counts are `uint` and wrap around; compare them only by difference, as
+`worldChangesLost` does.
+
+The ring belongs to Lumaris and is not cleared with the pack's buffers, so a pass may read it once in several frames and still
+see every change, as long as no more than the ring holds happened in between. The pack's own buffers are zeroed after a resize,
+a teleport or a move to another dimension, so a tail stored there starts at 0 and the next read either sees everything from the
+start or reports the records as lost. How far a change reaches is up to the pack: a block of light that changes may need light
+propagated over 15 blocks into neighbouring sections, an occluder only the cells it covers. With `"update": {"world": true}` (§4.17)
+a pass runs only in frames where the voxels changed.
+
 ### 3.6 Inspecting resources
 
 Press F8 in a world with a pack active. Pick a resource, RGB or one channel, gain, zoom and slice, then Done.

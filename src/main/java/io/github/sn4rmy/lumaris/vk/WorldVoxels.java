@@ -36,6 +36,9 @@ public final class WorldVoxels {
 	private final long[] held;
 	private final ByteBuffer table;
 	private final @Nullable Lights lights;
+	private @Nullable WorldChanges changes;
+	/** Blocks changed in each slot since its upload, 4 bits per coordinate (min x, y, z, max x, y, z), or -1. */
+	private final int[] box;
 	private final ByteBuffer page = ByteBuffer.allocateDirect(4096 * 4).order(ByteOrder.nativeOrder());
 	private WeakReference<ClientLevel> lastLevel = new WeakReference<>(null);
 	private int x, y, z;
@@ -57,6 +60,8 @@ public final class WorldVoxels {
 		this.dirty = new boolean[count];
 		this.held = new long[count];
 		Arrays.fill(this.held, NONE);
+		this.box = new int[count];
+		Arrays.fill(this.box, -1);
 		this.lights = volume.lights() == 0 ? null : new Lights(count, volume.lights(), volume.lightMin(), volume.lightExclude());
 		this.table = ByteBuffer.allocateDirect(32 + 4 * (count + volume.lights())).order(ByteOrder.nativeOrder());
 		table.putInt(16, nx * 16).putInt(20, ny * 16).putInt(24, nz * 16);
@@ -68,8 +73,15 @@ public final class WorldVoxels {
 
 	public void invalidate() {
 		Arrays.fill(dirty, true);
+		Arrays.fill(box, FULL);
 		pending = true;
 	}
+
+	void changes(WorldChanges changes) {
+		this.changes = changes;
+	}
+
+	private static final int FULL = 0xfff000;
 
 	private boolean inside(int sx, int sy, int sz) {
 		return sx >= x && sx < x + nx && sy >= y && sy < y + ny && sz >= z && sz < z + nz;
@@ -79,7 +91,18 @@ public final class WorldVoxels {
 		return Math.floorMod(sx, nx) + nx * (Math.floorMod(sz, nz) + nz * Math.floorMod(sy, ny));
 	}
 
+	/** Anything in the section may have changed: a chunk loaded or unloaded, or its light. */
 	public void dirty(int sx, int sy, int sz) {
+		if (inside(sx, sy, sz)) {
+			int slot = slot(sx, sy, sz);
+			dirty[slot] = true;
+			box[slot] = FULL;
+			pending = true;
+		}
+	}
+
+	/** Uploads the section again without a change of its own blocks. */
+	private void touch(int sx, int sy, int sz) {
 		if (inside(sx, sy, sz)) {
 			dirty[slot(sx, sy, sz)] = true;
 			pending = true;
@@ -89,17 +112,25 @@ public final class WorldVoxels {
 	/** A changed block. The light list of a neighbouring section depends on blocks along its faces. */
 	public void block(int bx, int by, int bz) {
 		int sx = bx >> 4, sy = by >> 4, sz = bz >> 4;
-		dirty(sx, sy, sz);
+		int lx = bx & 15, ly = by & 15, lz = bz & 15;
+		if (inside(sx, sy, sz)) {
+			int slot = slot(sx, sy, sz);
+			dirty[slot] = true;
+			int b = box[slot];
+			box[slot] = b == -1 ? lx | ly << 4 | lz << 8 | lx << 12 | ly << 16 | lz << 20
+				: Math.min(b & 15, lx) | Math.min(b >> 4 & 15, ly) << 4 | Math.min(b >> 8 & 15, lz) << 8
+					| Math.max(b >> 12 & 15, lx) << 12 | Math.max(b >> 16 & 15, ly) << 16 | Math.max(b >> 20 & 15, lz) << 20;
+			pending = true;
+		}
 		if (lights != null) {
-			int lx = bx & 15, ly = by & 15, lz = bz & 15;
 			if (lx == 0 || lx == 15) {
-				dirty(lx == 0 ? sx - 1 : sx + 1, sy, sz);
+				touch(lx == 0 ? sx - 1 : sx + 1, sy, sz);
 			}
 			if (ly == 0 || ly == 15) {
-				dirty(sx, ly == 0 ? sy - 1 : sy + 1, sz);
+				touch(sx, ly == 0 ? sy - 1 : sy + 1, sz);
 			}
 			if (lz == 0 || lz == 15) {
-				dirty(sx, sy, lz == 0 ? sz - 1 : sz + 1);
+				touch(sx, sy, lz == 0 ? sz - 1 : sz + 1);
 			}
 		}
 	}
@@ -117,6 +148,12 @@ public final class WorldVoxels {
 		if (level == null || lastLevel.get() != level) {
 			lastLevel = new WeakReference<>(level);
 			Arrays.fill(held, NONE);
+			if (lights != null) {
+				lights.clearAll();
+			}
+			if (changes != null) {
+				changes.lose();
+			}
 			invalidate();
 		}
 		int ox = ((frame.cameraBlock.x + 8) >> 4) - nx / 2;
@@ -127,7 +164,14 @@ public final class WorldVoxels {
 			for (Offset d : order) {
 				int sx = ox + nx / 2 + d.x, sy = oy + ny / 2 + d.y, sz = oz + nz / 2 + d.z;
 				if (!inside(sx, sy, sz)) {
-					dirty[slot(sx, sy, sz)] = true;
+					int slot = slot(sx, sy, sz);
+					dirty[slot] = true;
+					box[slot] = FULL;
+					if (held[slot] != NONE) {
+						// the section it held is now outside the volume
+						removed(slot, held[slot]);
+						held[slot] = NONE;
+					}
 				}
 			}
 			x = ox;
@@ -136,6 +180,9 @@ public final class WorldVoxels {
 			pending = true;
 		}
 		if (!pending) {
+			if (changes != null) {
+				changes.upload(cmd, x * 16, y * 16, z * 16);
+			}
 			return;
 		}
 		pending = false;
@@ -155,19 +202,36 @@ public final class WorldVoxels {
 					pending = true;
 				} else {
 					dirty[slot] = false;
+					long old = held[slot];
+					int changed = box[slot];
+					box[slot] = -1;
 					held[slot] = NONE;
-					if (level != null && sy >= level.getMinSectionY() && sy <= level.getMaxSectionY()) {
-						LevelChunk chunk = level.getChunkSource().getChunk(sx, sz, ChunkStatus.FULL, false);
-						if (chunk != null) {
-							fill(level, chunk.getSection(sy - level.getMinSectionY()), sx, sy, sz);
-							if (lights != null) {
-								lights.scan(slot, page, new Neighbours(level, sx, sy, sz));
-							}
-							VkBridge.updateBuffer(cmd, buffer, 32L + 4L * offset, page);
-							held[slot] = section;
-							budget--;
-							generation++;
+					if (old != NONE && old != section) {
+						removed(slot, old);
+					}
+					int[] before = lights != null && old == section ? lights.listed(slot) : null;
+					LevelChunk chunk = level != null && sy >= level.getMinSectionY() && sy <= level.getMaxSectionY()
+						? level.getChunkSource().getChunk(sx, sz, ChunkStatus.FULL, false) : null;
+					if (chunk != null) {
+						fill(level, chunk.getSection(sy - level.getMinSectionY()), sx, sy, sz);
+						if (lights != null) {
+							lights.scan(slot, page, new Neighbours(level, sx, sy, sz));
 						}
+						VkBridge.updateBuffer(cmd, buffer, 32L + 4L * offset, page);
+						held[slot] = section;
+						budget--;
+						generation++;
+						if (changes != null) {
+							if (old != section || changed != -1) {
+								changes.section(WorldChanges.SECTION, sx, sy, sz, old != section ? FULL : changed);
+							}
+							if (lights != null) {
+								diffLights(sx, sy, sz, before != null ? before : new int[0], lights.listed(slot));
+							}
+						}
+					} else if (old == section) {
+						removed(slot, old);
+						generation++;
 					}
 				}
 			}
@@ -179,6 +243,45 @@ public final class WorldVoxels {
 		}
 		table.putInt(12, (table.position() - 32) / 4 - order.length).putInt(28, totalLights);
 		VkBridge.updateBuffer(cmd, buffer, 0, table.flip());
+		if (changes != null) {
+			changes.upload(cmd, x * 16, y * 16, z * 16);
+		}
+	}
+
+	/** A section left: records for its lights and itself, and its light list is gone. */
+	private void removed(int slot, long section) {
+		int sx = SectionPos.x(section), sy = SectionPos.y(section), sz = SectionPos.z(section);
+		if (changes != null) {
+			if (lights != null) {
+				for (int light : lights.listed(slot)) {
+					changes.light(WorldChanges.LIGHT_REMOVED, sx, sy, sz, light);
+				}
+			}
+			changes.section(WorldChanges.REMOVED, sx, sy, sz, FULL);
+		}
+		if (lights != null) {
+			lights.clear(slot);
+		}
+	}
+
+	/** Both lists are in the order of the blocks in the section. A light whose emission or group changed is removed and added again. */
+	private void diffLights(int sx, int sy, int sz, int[] before, int[] after) {
+		int i = 0, j = 0;
+		while (i < before.length || j < after.length) {
+			int a = i < before.length ? before[i] & 0xfff : Integer.MAX_VALUE;
+			int b = j < after.length ? after[j] & 0xfff : Integer.MAX_VALUE;
+			if (a == b && before[i] == after[j]) {
+				i++;
+				j++;
+				continue;
+			}
+			if (a <= b) {
+				changes.light(WorldChanges.LIGHT_REMOVED, sx, sy, sz, before[i++]);
+			}
+			if (b <= a) {
+				changes.light(WorldChanges.LIGHT_ADDED, sx, sy, sz, after[j++]);
+			}
+		}
 	}
 
 	/** Changes whenever a section is uploaded or the volume moves. */
@@ -237,14 +340,15 @@ public final class WorldVoxels {
 	 * neighbour that neither occludes nor emits at least as much light, so buried blocks and the inside of a lava lake stay out.
 	 */
 	static final class Lights {
-		private final short[][] indices;
+		/** Per slot: block index in the section, emission << 12 and group << 16 of the first {@link #limit} sources. */
+		private final int[][] indices;
 		private final int[] counts;
 		private final int limit;
 		private final int min;
 		private final BitSet excluded = new BitSet();
 
 		Lights(int slots, int limit, int min, List<Integer> excluded) {
-			this.indices = new short[slots][];
+			this.indices = new int[slots][];
 			this.counts = new int[slots];
 			this.limit = limit;
 			this.min = min;
@@ -253,7 +357,8 @@ public final class WorldVoxels {
 
 		void scan(int slot, ByteBuffer page, Border border) {
 			int count = 0;
-			short[] found = indices[slot];
+			// a new array: the old one is still compared with in WorldVoxels#diffLights
+			int[] found = null;
 			for (int i = 0; i < 4096; i++) {
 				int bits = page.getInt(4 * i);
 				int emission = (bits >>> 24) & 15;
@@ -262,11 +367,11 @@ public final class WorldVoxels {
 				}
 				if (count < limit) {
 					if (found == null) {
-						found = new short[8];
+						found = new int[8];
 					} else if (count == found.length) {
 						found = Arrays.copyOf(found, 2 * count);
 					}
-					found[count] = (short) i;
+					found[count] = i | emission << 12 | (bits & 0xffff) << 16;
 				}
 				count++;
 			}
@@ -292,10 +397,26 @@ public final class WorldVoxels {
 			int base = x << 4 | y << 12 | z << 20;
 			int n = Math.min(counts[slot], table.remaining() / 4);
 			for (int i = 0; i < n; i++) {
-				int p = indices[slot][i];
+				int p = indices[slot][i] & 0xfff;
 				table.putInt(base | (p & 15) | (p & 0xf00) | ((p & 0xf0) << 12));
 			}
 			return counts[slot];
+		}
+
+		/** The sources of a slot that are in the list, at most {@link #limit}. */
+		int[] listed(int slot) {
+			int[] found = indices[slot];
+			return found == null ? new int[0] : Arrays.copyOf(found, Math.min(counts[slot], limit));
+		}
+
+		void clear(int slot) {
+			indices[slot] = null;
+			counts[slot] = 0;
+		}
+
+		void clearAll() {
+			Arrays.fill(indices, null);
+			Arrays.fill(counts, 0);
 		}
 	}
 

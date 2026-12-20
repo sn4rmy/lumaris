@@ -102,7 +102,7 @@ public final class PackParser {
 		PackShorthand shorthand = new PackShorthand(source);
 		Json.Obj obj = shorthand.expand(object(root, "pack.json root"));
 		allowFields(obj, "format_version", "name", "description", "options", "profiles", "resources", "passes", "final", "jitter", "block_groups", "entity_groups", "hide",
-			"requires", "dimensions", "biome_groups", "pages", "option_macros", "sun_tilt", "fog_culling", "directional_shade", "wetness_time", "world_voxels", "world_entities", "mod_materials");
+			"requires", "dimensions", "biome_groups", "pages", "option_macros", "sun_tilt", "fog_culling", "directional_shade", "wetness_time", "world_voxels", "world_entities", "world_changes", "mod_materials");
 
 		Json.Value versionValue = required(obj, "format_version");
 		int version = integer(versionValue, "format_version");
@@ -168,6 +168,18 @@ public final class PackParser {
 			}
 			int bytes = PackDefinition.ENTITY_HEADER_BYTES + PackDefinition.ENTITY_STRIDE * limit;
 			buffers.add(new PackDefinition.Buffer(PackDefinition.WORLD_ENTITIES, new PackDefinition.Setting(bytes, null), false, entities.line()));
+		}
+		Json.Value changes = obj.fields().get(PackDefinition.WORLD_CHANGES);
+		if (changes != null) {
+			int capacity = integer(changes, "world_changes");
+			if (capacity < 64 || capacity > 65536 || Integer.bitCount(capacity) != 1) {
+				throw err(changes, "world_changes is the number of records the ring holds, a power of two from 64 to 65536");
+			}
+			if (voxels == null) {
+				throw err(changes, "world_changes tells what changed inside world_voxels, so it needs world_voxels");
+			}
+			int bytes = PackDefinition.CHANGES_HEADER_BYTES + 16 * capacity;
+			buffers.add(new PackDefinition.Buffer(PackDefinition.WORLD_CHANGES, new PackDefinition.Setting(bytes, null), false, changes.line()));
 		}
 		Set<String> resourceNames = new HashSet<>();
 		for (Resource r : resources) {
@@ -1448,12 +1460,13 @@ public final class PackParser {
 			if (resource.equals(PackDefinition.WORLD_VOXELS) && (write || !out.isEmpty())) {
 				throw err(item, "world_voxels must be first in storage with access 'read'");
 			}
-			if (resource.equals(PackDefinition.WORLD_ENTITIES) && write) {
-				throw err(item, "world_entities is read-only");
+			boolean namedBuffer = resource.equals(PackDefinition.WORLD_ENTITIES) || resource.equals(PackDefinition.WORLD_CHANGES);
+			if (namedBuffer && write) {
+				throw err(item, resource + " is read-only");
 			}
 			if (entry.name() != null && !entry.name().equals(resource)
-				&& (resource.equals(PackDefinition.WORLD_ENTITIES) || entry.name().equals(PackDefinition.WORLD_ENTITIES))) {
-				throw err(item, "world_entities must keep its name in storage");
+				&& (namedBuffer || entry.name().equals(PackDefinition.WORLD_ENTITIES) || entry.name().equals(PackDefinition.WORLD_CHANGES))) {
+				throw err(item, (namedBuffer ? resource : entry.name()) + " must keep its name in storage");
 			}
 			if (image != null && (image.file() != null && write || image.shadowSize())) {
 				throw err(item, "pass '" + pass + "': '" + resource + "' cannot be storage" + (image.shadowSize() ? " (it has the shadow map's size)"

@@ -1288,6 +1288,10 @@ public final class PackRuntime {
 				used.add(PackDefinition.WORLD_VOXELS);
 			}
 		}
+		if (used.contains(PackDefinition.WORLD_CHANGES)) {
+			// the voxels see the changes
+			used.add(PackDefinition.WORLD_VOXELS);
+		}
 		for (PackDefinition.Buffer b : this.pack.buffers()) {
 			if (!used.contains(b.name())) {
 				continue;
@@ -1312,6 +1316,10 @@ public final class PackRuntime {
 					this.worldEntities = new WorldEntities(created.buffer(), (int) size);
 				}
 			}
+		}
+		StorageBuffer changes = this.buffers.get(PackDefinition.WORLD_CHANGES);
+		if (changes != null) {
+			this.voxels.changes(new WorldChanges(changes.buffer(), (int) ((changes.size() - WorldChanges.HEADER_BYTES) / 16)));
 		}
 	}
 
