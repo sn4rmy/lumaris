@@ -3,6 +3,7 @@ package io.github.sn4rmy.lumaris;
 import com.mojang.blaze3d.platform.InputConstants;
 import io.github.sn4rmy.lumaris.compat.sodium.SodiumSupport;
 import io.github.sn4rmy.lumaris.compat.sodium.SodiumTerrain;
+import io.github.sn4rmy.lumaris.pack.PackParser;
 import io.github.sn4rmy.lumaris.perf.GpuProfiler;
 import io.github.sn4rmy.lumaris.perf.ProfilerOverlay;
 import io.github.sn4rmy.lumaris.terrain.BlockIds;
@@ -12,6 +13,7 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.fabric.api.event.lifecycle.v1.CommonLifecycleEvents;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.resources.Identifier;
 import org.slf4j.Logger;
@@ -23,6 +25,8 @@ public class LumarisClient implements ClientModInitializer {
 
 	@Override
 	public void onInitializeClient() {
+		PackParser.runtimeVersion = FabricLoader.getInstance().getModContainer(MOD_ID)
+			.map(c -> c.getMetadata().getVersion().getFriendlyString()).orElse(null);
 		KeyMapping.Category category = KeyMapping.Category.register(Identifier.fromNamespaceAndPath(MOD_ID, "main"));
 		KeyMapping reloadKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.lumaris.reload", InputConstants.KEY_F6, category));
 		KeyMapping profilerKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.lumaris.profiler", InputConstants.KEY_F7, category));

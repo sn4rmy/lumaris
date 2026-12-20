@@ -30,6 +30,8 @@ import org.jspecify.annotations.Nullable;
 public final class PackParser {
 	public static final String PACK_JSON = "pack.json";
 	public static final int FORMAT_VERSION = 0;
+	/** The version of the running mod, set when the client starts; null in tools that run without it (no version checks then). */
+	public static volatile @Nullable String runtimeVersion;
 	public static final int DEFAULT_SHADOW_RESOLUTION = 2048;
 	public static final int MIN_SHADOW_RESOLUTION = 256;
 	public static final int MAX_SHADOW_RESOLUTION = 8192;
@@ -104,14 +106,15 @@ public final class PackParser {
 		Json.Value root = Json.parse(PACK_JSON, source.read(PACK_JSON));
 		PackShorthand shorthand = new PackShorthand(source);
 		Json.Obj obj = shorthand.expand(object(root, "pack.json root"));
-		allowFields(obj, "format_version", "name", "description", "options", "profiles", "resources", "passes", "final", "jitter", "block_groups", "entity_groups", "hide",
-			"requires", "dimensions", "biome_groups", "pages", "option_macros", "sun_tilt", "fog_culling", "directional_shade", "wetness_time", "world_voxels", "world_entities", "world_changes", "mod_materials");
-
+		// versions first: a pack for a newer Lumaris should say so, not fail on a field this one does not know
 		Json.Value versionValue = required(obj, "format_version");
 		int version = integer(versionValue, "format_version");
 		if (version != FORMAT_VERSION) {
 			throw err(versionValue, "unsupported format_version " + version + " (this version of Lumaris reads format " + FORMAT_VERSION + ")");
 		}
+		checkMinLumaris(obj.fields().get("min_lumaris"));
+		allowFields(obj, "format_version", "min_lumaris", "name", "description", "options", "profiles", "resources", "passes", "final", "jitter", "block_groups", "entity_groups", "hide",
+			"requires", "dimensions", "biome_groups", "pages", "option_macros", "sun_tilt", "fog_culling", "directional_shade", "wetness_time", "world_voxels", "world_entities", "world_changes", "mod_materials");
 
 		String name = string(required(obj, "name"), "name");
 		String description = obj.fields().containsKey("description") ? string(obj.fields().get("description"), "description") : "";
@@ -1476,15 +1479,11 @@ public final class PackParser {
 			if (image == null && !buffer) {
 				throw err(item, "pass '" + pass + "': storage '" + resource + "' is not a pack resource or buffer");
 			}
-			if (resource.equals(PackDefinition.WORLD_VOXELS) && (write || !out.isEmpty())) {
-				throw err(item, "world_voxels must be first in storage with access 'read'");
-			}
-			boolean namedBuffer = resource.equals(PackDefinition.WORLD_ENTITIES) || resource.equals(PackDefinition.WORLD_CHANGES);
+			boolean namedBuffer = PackDefinition.isWorldBuffer(resource);
 			if (namedBuffer && write) {
 				throw err(item, resource + " is read-only");
 			}
-			if (entry.name() != null && !entry.name().equals(resource)
-				&& (namedBuffer || entry.name().equals(PackDefinition.WORLD_ENTITIES) || entry.name().equals(PackDefinition.WORLD_CHANGES))) {
+			if (entry.name() != null && !entry.name().equals(resource) && (namedBuffer || PackDefinition.isWorldBuffer(entry.name()))) {
 				throw err(item, (namedBuffer ? resource : entry.name()) + " must keep its name in storage");
 			}
 			if (image != null && (image.file() != null && write || image.shadowSize())) {
@@ -2064,8 +2063,45 @@ public final class PackParser {
 		Set<String> set = Set.of(allowed);
 		for (Map.Entry<String, Integer> key : o.keyLines().entrySet()) {
 			if (!set.contains(key.getKey())) {
-				throw new PackError(PACK_JSON, key.getValue(), "unknown field '" + key.getKey() + "' (allowed: " + String.join(", ", allowed) + ")");
+				String newer = runtimeVersion != null ? "; if it is not a typo, the pack may need a newer Lumaris than " + runtimeVersion : "";
+				throw new PackError(PACK_JSON, key.getValue(), "unknown field '" + key.getKey() + "' (allowed: " + String.join(", ", allowed) + ")" + newer);
 			}
+		}
+	}
+
+	/** {@code "min_lumaris": "0.6"}: the oldest Lumaris that has everything the pack uses. */
+	private static void checkMinLumaris(Json.@Nullable Value value) throws PackError {
+		if (value == null) {
+			return;
+		}
+		String wanted = string(value, "min_lumaris");
+		if (!wanted.matches("\\d+(\\.\\d+){0,2}")) {
+			throw err(value, "'min_lumaris' is a version like \"0.6\" or \"1.2.0\", not '" + wanted + "'");
+		}
+		if (runtimeVersion != null && compareVersions(runtimeVersion, wanted) < 0) {
+			throw err(value, "this pack needs Lumaris " + wanted + " or newer, this is " + runtimeVersion + ": update Lumaris");
+		}
+	}
+
+	/** Compares dotted versions by their numbers; anything after '-' or '+' is ignored. */
+	static int compareVersions(String a, String b) {
+		String[] x = a.split("[-+]", 2)[0].split("\\.");
+		String[] y = b.split("[-+]", 2)[0].split("\\.");
+		for (int i = 0; i < Math.max(x.length, y.length); i++) {
+			int p = i < x.length ? parseVersionPart(x[i]) : 0;
+			int q = i < y.length ? parseVersionPart(y[i]) : 0;
+			if (p != q) {
+				return Integer.compare(p, q);
+			}
+		}
+		return 0;
+	}
+
+	private static int parseVersionPart(String part) {
+		try {
+			return Integer.parseInt(part);
+		} catch (NumberFormatException e) {
+			return 0;
 		}
 	}
 

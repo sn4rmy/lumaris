@@ -6,6 +6,7 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 ## [Unreleased]
 
 ### Added
+- `min_lumaris` in `pack.json`: the oldest Lumaris a pack needs. An older one refuses the pack and says to update, and an unknown field mentions that the pack may need a newer Lumaris.
 - Number options can list the only values they take, `"pixel_size": { "values": [1, 2, 3, 4, 6, 8] }`, like `// [1 2 3 4 6 8]` in OptiFine; the options screen cycles through them.
 - Number fields in `pack.json` take calculations with options, `"scale": "1 / pixel_size"`, and a resource's `scale` can follow an option.
 - Passes can skip frames with `update`: run once, every few frames, or when the camera moves or turns, the sun moves, the weather or the world changes. `frame.age.<pass>` says how old the result is.
@@ -94,7 +95,8 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - Benchmark for development: `./gradlew bench` and `benchFull`, with a baseline and reference pictures to compare with (`bench/README.md`). Not part of the jar.
 
 ### Changed
-- The mod is called Lumaris now, it was Refract. The mod id is `lumaris`, packs go in `.minecraft/lumarispacks/` and settings in `config/lumaris.json`. Packs need the new names too: `<lumaris.glsl>` and the other headers, `LUMARIS_` macros, `lumarisWorld`.
+- The mod is called Lumaris now, it was Refract. The mod id is `lumaris`, packs go in `.minecraft/lumarispacks/` and settings in `config/lumaris.json`. Packs need the new names too: `<lumaris.glsl>` and the other headers, `LUMARIS_` macros.
+- `world_voxels` can stand anywhere in a pass's `storage`, like the other world buffers, instead of first. Its header gives `worldVoxelOrigin()` and `worldVoxelSize()`; the `lumarisWorld` block is gone.
 - The shadow pass takes less CPU time with Sodium: chunk sections are looked through once per frame instead of once per cascade and layer.
 - With Sodium, packs no longer draw the sides of blocks that face away from the camera or, in the shadow map, from the light: 11–18% more FPS in the example pack at 24 chunks. It follows Sodium's **Use Block Face Culling** setting.
 - F6, option changes and profiles reload a pack much faster: shaders whose text and includes did not change are not compiled again, pipelines come from a cache kept for the session, and chunks are rebuilt only if the pack's block groups or vertex format changed.

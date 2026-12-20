@@ -33,31 +33,34 @@ public final class ShaderCompiler {
 	private static final String VOXEL_HEADER = """
 		#ifndef LUMARIS_VOXELS
 		#define LUMARIS_VOXELS
-		layout(std430, set=3, binding=0) readonly buffer LumarisWorld {
+		layout(std430) readonly buffer LumarisWorld {
 		    ivec4 origin;
 		    ivec4 size;
 		    uint data[];
-		} lumarisWorld;
+		} world_voxels;
+		// the lowest block of the volume, and its extent in blocks
+		ivec3 worldVoxelOrigin() { return world_voxels.origin.xyz; }
+		ivec3 worldVoxelSize() { return world_voxels.size.xyz; }
 		const uint VOXEL_LOADED = 1u, VOXEL_BLOCK = 2u, VOXEL_OCCLUDER = 4u, VOXEL_FLUID = 8u;
 		struct WorldVoxel { uint groupId, blockLight, skyLight, emission, flags; };
 		WorldVoxel worldVoxel(ivec3 blockPos) {
-		    ivec3 p = blockPos - lumarisWorld.origin.xyz;
-		    ivec3 n = lumarisWorld.size.xyz;
+		    ivec3 p = blockPos - world_voxels.origin.xyz;
+		    ivec3 n = world_voxels.size.xyz;
 		    uint v = 0u;
 		    if (all(greaterThanEqual(p, ivec3(0))) && all(lessThan(p, n))) {
 		        ivec3 s = p >> 4;
-		        uint page = lumarisWorld.data[s.x + (n.x >> 4) * (s.z + (n.z >> 4) * s.y)];
+		        uint page = world_voxels.data[s.x + (n.x >> 4) * (s.z + (n.z >> 4) * s.y)];
 		        ivec3 q = p & 15;
-		        if (page != 0u) v = lumarisWorld.data[page + uint(q.x + 16 * q.z + 256 * q.y)];
+		        if (page != 0u) v = world_voxels.data[page + uint(q.x + 16 * q.z + 256 * q.y)];
 		    }
 		    return WorldVoxel(v & 65535u, (v >> 16) & 15u, (v >> 20) & 15u, (v >> 24) & 15u, v >> 28);
 		}
-		int worldLightCount() { return lumarisWorld.origin.w; }
-		int worldLightTotal() { return lumarisWorld.size.w; }
+		int worldLightCount() { return world_voxels.origin.w; }
+		int worldLightTotal() { return world_voxels.size.w; }
 		ivec3 worldLightBlock(int index) {
-		    ivec3 n = lumarisWorld.size.xyz >> 4;
-		    uint p = lumarisWorld.data[n.x * n.y * n.z + index];
-		    return lumarisWorld.origin.xyz + ivec3((uvec3(p) >> uvec3(0, 8, 16)) & 255u);
+		    ivec3 n = world_voxels.size.xyz >> 4;
+		    uint p = world_voxels.data[n.x * n.y * n.z + index];
+		    return world_voxels.origin.xyz + ivec3((uvec3(p) >> uvec3(0, 8, 16)) & 255u);
 		}
 		#endif
 		""";
@@ -152,8 +155,8 @@ public final class ShaderCompiler {
 		    ivec3 stepDir = ivec3(sign(d));
 		    bvec3 parallel = equal(stepDir, ivec3(0));
 		    vec3 delta = 1.0 / max(abs(d), vec3(1e-30));
-		    ivec3 size = lumarisWorld.size.xyz;
-		    vec3 p = vec3(frame.cameraBlock.xyz - lumarisWorld.origin.xyz) + (frame.cameraFract.xyz + origin);
+		    ivec3 size = world_voxels.size.xyz;
+		    vec3 p = vec3(frame.cameraBlock.xyz - world_voxels.origin.xyz) + (frame.cameraFract.xyz + origin);
 		    for (int axis = 0; axis < 3; ++axis) {
 		        if (parallel[axis] && (p[axis] < 0.0 || p[axis] >= size[axis])) return false;
 		    }
@@ -171,7 +174,7 @@ public final class ShaderCompiler {
 		    vec3 nextT = mix(abs(boundary - p) * delta, vec3(1e30), parallel);
 		    vec3 normal = -vec3(stepDir) * vec3(equal(entry, vec3(t)));
 		    for (int i = 0; i < size.x + size.y + size.z; ++i) {
-		        ivec3 block = lumarisWorld.origin.xyz + cell;
+		        ivec3 block = world_voxels.origin.xyz + cell;
 		        WorldVoxel v = worldVoxel(block);
 		        if ((v.flags & mask) != 0u) {
 		            hit = WorldHit(block, normal, t, v);

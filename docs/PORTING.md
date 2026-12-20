@@ -106,7 +106,7 @@ For depth of field, give the focus distance a 1 × 1 history texture and bypass 
 
 When an effect needs block data near the camera, try [world voxels](FORMAT.md#35-world-voxels-v1-draft). In the port a compute pass reads voxel material groups and emission, propagates colour into a 3D history texture and supplies it to lighting and fog. The shadow camera no longer determines which nearby emitters are available.
 
-1. Request the volume at the top level and put `"world_voxels"` first in the compute pass's `storage`. The short form is read-only.
+1. Request the volume at the top level and list `"world_voxels"` in the compute pass's `storage`. It is read-only.
 2. Include `<lumaris_voxels.glsl>` and query an absolute integer block coordinate. Treat unloaded cells separately from loaded air.
 3. Align the previous volume to the new camera block before reading it. Reject samples outside its old bounds.
 4. Turn off shadows and check that lanterns still light the scene. Move across a chunk boundary, then teleport and watch the volume refill.
