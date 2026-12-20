@@ -101,6 +101,7 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - The game's "improved transparency" is off while a pack with a terrain pass is active.
 
 ### Fixed
+- The list of light sources no longer fills up with buried blocks and the inside of lava lakes. It can also leave out weak emitters (`min_emission`) and whole block groups (`exclude`).
 - World voxels: a chunk section that changed went missing for a few frames, so light computed from voxels could blink. It now shows its old blocks until the new ones are uploaded, and filling a section is several times faster.
 - Restore the benchmark world and settings before every client run, even when the previous session added files that Gradle did not track.
 - Packs with dimension groups can be listed and selected before joining a world.

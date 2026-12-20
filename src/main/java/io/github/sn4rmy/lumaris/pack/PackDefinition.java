@@ -265,10 +265,17 @@ public record PackDefinition(
 		return name.equals(WORLD_VOXELS) || name.equals(WORLD_ENTITIES);
 	}
 
-	/** Half extents in blocks. A header, page table and optional light list precede the 16 cubed sections. */
-	public record VoxelVolume(int x, int y, int z, int lights) {
+	/**
+	 * Half extents in blocks. A header, page table and optional light list precede the 16 cubed sections. The list takes emitters of at
+	 * least {@code lightMin} that are not in the block groups {@code lightExclude} (ids).
+	 */
+	public record VoxelVolume(int x, int y, int z, int lights, int lightMin, List<Integer> lightExclude) {
 		public int bytes() {
 			return 32 + lights * 4 + (x / 8) * (y / 8) * (z / 8) * (4 + 4096 * 4);
+		}
+
+		public VoxelVolume excluding(List<Integer> groups) {
+			return new VoxelVolume(x, y, z, lights, lightMin, groups);
 		}
 	}
 

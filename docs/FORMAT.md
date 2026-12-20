@@ -297,10 +297,29 @@ Sections update incrementally, nearest first, up to eight per frame. Allow time 
 #### Light sources
 
 Add `"lights": 256` inside `world_voxels` to list emitting blocks in the same pages. The limit is 0–8192, default 0 (off).
-Each source occupies four extra bytes on the GPU. A block with nonzero emission appears once, even when invisible or outside
-the view. Light received from neighbours does not count. The list follows section upload priority, then block order within a
-section. Indices can change. When enabled, `worldLightTotal()` counts sources before truncation. Only index up to
+Each source occupies four extra bytes on the GPU. A block with nonzero emission appears once, even when outside the view.
+Light received from neighbours does not count. A source needs at least one open face: a neighbour that is neither an
+occluder nor an emitter at least as bright. Buried blocks, the inside of a glowstone cluster and the inside of a lava lake
+stay out; the surface of a lava lake still counts. A neighbour in a chunk that is not loaded counts as open.
+
+The list follows section upload priority, then block order within a section, so the nearest sections win when it is full.
+Indices can change. When enabled, `worldLightTotal()` counts sources before truncation. Only index up to
 `worldLightCount() - 1`. Both functions return zero when disabled.
+
+To keep big emitters from filling the list, give an object instead of the number:
+
+```json
+"world_voxels": {
+    "radius": [64, 32, 64],
+    "lights": { "limit": 256, "min_emission": 8, "exclude": ["lava"] }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `limit` | Required, the same as the number form, 0–8192. |
+| `min_emission` | Leave out weaker blocks, 1–15 (default 1: every emitter). |
+| `exclude` | Names from `block_groups` (§4.4) whose blocks never enter the list. The voxels themselves still carry their emission, so a pack can light lava some other way, for example from `worldVoxel` along a traced ray. |
 
 ```glsl
 #include <lumaris_trace.glsl> // includes lumaris.glsl and lumaris_voxels.glsl

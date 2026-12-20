@@ -23,7 +23,7 @@ abstract class ClientLevelMixin {
 	private void lumaris$block(BlockPos pos, BlockState oldState, BlockState newState, CallbackInfo ci) {
 		WorldVoxels world = LumarisRenderer.voxels();
 		if (world != null) {
-			world.dirty(pos.getX() >> 4, pos.getY() >> 4, pos.getZ() >> 4);
+			world.block(pos.getX(), pos.getY(), pos.getZ());
 		}
 	}
 

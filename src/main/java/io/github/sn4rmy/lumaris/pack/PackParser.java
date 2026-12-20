@@ -125,6 +125,7 @@ public final class PackParser {
 		List<PackDefinition.Buffer> buffers = new ArrayList<>();
 		List<Resource> resources = parseResources(obj.fields().get("resources"), options, source, buffers);
 		PackDefinition.VoxelVolume voxels = null;
+		List<Json.Value> lightExclude = List.of();
 		if (obj.fields().containsKey(PackDefinition.WORLD_VOXELS)) {
 			Json.Obj world = object(obj.fields().get(PackDefinition.WORLD_VOXELS), "world_voxels");
 			allowFields(world, "radius", "lights");
@@ -133,11 +134,29 @@ public final class PackParser {
 				throw err(world, "world_voxels.radius needs three half extents in blocks");
 			}
 			Json.Value limit = world.fields().get("lights");
+			int lightMin = 1;
+			if (limit instanceof Json.Obj spec) {
+				allowFields(spec, "limit", "min_emission", "exclude");
+				Json.Value min = spec.fields().get("min_emission");
+				if (min != null) {
+					lightMin = integer(min, "world_voxels.lights.min_emission");
+					if (lightMin < 1 || lightMin > 15) {
+						throw err(min, "world_voxels.lights.min_emission must be between 1 and 15");
+					}
+				}
+				if (spec.fields().containsKey("exclude")) {
+					lightExclude = array(spec.fields().get("exclude"), "world_voxels.lights.exclude").items();
+				}
+				limit = spec.fields().get("limit");
+				if (limit == null) {
+					throw err(spec, "world_voxels.lights needs 'limit', the most sources to list");
+				}
+			}
 			int lights = limit == null ? 0 : integer(limit, "world_voxels.lights");
 			if (lights < 0 || lights > 8192) {
 				throw err(limit, "world_voxels.lights must be between 0 and 8192");
 			}
-			voxels = new PackDefinition.VoxelVolume(radius(radius.get(0)), radius(radius.get(1)), radius(radius.get(2)), lights);
+			voxels = new PackDefinition.VoxelVolume(radius(radius.get(0)), radius(radius.get(1)), radius(radius.get(2)), lights, lightMin, List.of());
 			buffers.add(new PackDefinition.Buffer(PackDefinition.WORLD_VOXELS, new PackDefinition.Setting(voxels.bytes(), null), false, world.line()));
 		}
 		Json.Value entities = obj.fields().get(PackDefinition.WORLD_ENTITIES);
@@ -187,6 +206,9 @@ public final class PackParser {
 			if (blockGroups.size() > MAX_BLOCK_GROUPS || entityGroups.size() > MAX_ENTITY_GROUPS) {
 				throw err(obj.fields().get("mod_materials"), "too many groups including mod materials (maximum 65535 of each kind)");
 			}
+		}
+		if (!lightExclude.isEmpty()) {
+			voxels = voxels.excluding(lightGroups(lightExclude, blockGroups));
 		}
 		List<PackDefinition.BiomeGroup> biomeGroups = shorthand.in("biome_groups", () -> parseBiomeGroups(obj.fields().get("biome_groups"), constants));
 		PackDefinition.Setting sunTilt = obj.fields().containsKey("sun_tilt")
@@ -386,6 +408,25 @@ public final class PackParser {
 			groups.add(new PackDefinition.BlockGroup(name, List.copyOf(blocks), null));
 		}
 		return groups;
+	}
+
+	/** Block group ids (1 + index) of the names in world_voxels.lights.exclude. */
+	private static List<Integer> lightGroups(List<Json.Value> names, List<PackDefinition.BlockGroup> groups) throws PackError {
+		Set<Integer> ids = new java.util.TreeSet<>();
+		for (Json.Value item : names) {
+			String name = string(item, "world_voxels.lights.exclude");
+			int index = -1;
+			for (int i = 0; i < groups.size() && index < 0; i++) {
+				if (groups.get(i).name().equals(name)) {
+					index = i;
+				}
+			}
+			if (index < 0) {
+				throw err(item, "world_voxels.lights.exclude: '" + name + "' is not a block group of this pack");
+			}
+			ids.add(index + 1);
+		}
+		return List.copyOf(ids);
 	}
 
 	/** Entity ids share the overlay coordinates of the game's vertices with the overlay itself: 22 bits, capped like block groups. */

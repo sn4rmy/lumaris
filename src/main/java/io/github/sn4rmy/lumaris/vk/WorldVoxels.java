@@ -6,7 +6,9 @@ import java.lang.ref.WeakReference;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.Arrays;
+import java.util.BitSet;
 import java.util.Comparator;
+import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
@@ -56,7 +58,7 @@ public final class WorldVoxels {
 		this.dirty = new boolean[count];
 		this.held = new long[count];
 		Arrays.fill(this.held, NONE);
-		this.lights = volume.lights() == 0 ? null : new Lights(count, volume.lights());
+		this.lights = volume.lights() == 0 ? null : new Lights(count, volume.lights(), volume.lightMin(), volume.lightExclude());
 		this.table = ByteBuffer.allocateDirect(32 + 4 * (count + volume.lights())).order(ByteOrder.nativeOrder());
 		table.putInt(16, nx * 16).putInt(20, ny * 16).putInt(24, nz * 16);
 		for (int i = 0; i < count; i++) {
@@ -82,6 +84,24 @@ public final class WorldVoxels {
 		if (inside(sx, sy, sz)) {
 			dirty[slot(sx, sy, sz)] = true;
 			pending = true;
+		}
+	}
+
+	/** A changed block. The light list of a neighbouring section depends on blocks along its faces. */
+	public void block(int bx, int by, int bz) {
+		int sx = bx >> 4, sy = by >> 4, sz = bz >> 4;
+		dirty(sx, sy, sz);
+		if (lights != null) {
+			int lx = bx & 15, ly = by & 15, lz = bz & 15;
+			if (lx == 0 || lx == 15) {
+				dirty(lx == 0 ? sx - 1 : sx + 1, sy, sz);
+			}
+			if (ly == 0 || ly == 15) {
+				dirty(sx, ly == 0 ? sy - 1 : sy + 1, sz);
+			}
+			if (lz == 0 || lz == 15) {
+				dirty(sx, sy, lz == 0 ? sz - 1 : sz + 1);
+			}
 		}
 	}
 
@@ -139,7 +159,7 @@ public final class WorldVoxels {
 						if (chunk != null) {
 							fill(level, chunk.getSection(sy - level.getMinSectionY()), sx, sy, sz);
 							if (lights != null) {
-								lights.scan(slot, page);
+								lights.scan(slot, page, new Neighbours(level, sx, sy, sz));
 							}
 							vkCmdUpdateBuffer(cmd, buffer, 32L + 4L * offset, page);
 							held[slot] = section;
@@ -158,23 +178,78 @@ public final class WorldVoxels {
 		vkCmdUpdateBuffer(cmd, buffer, 0, table.flip());
 	}
 
-	/** Keep the same local indices as the uploaded pages, including while a replacement is pending. */
+	/** Blocks next to a section, packed like page entries (only emission and the occluder flag are read). */
+	interface Border {
+		/** One coordinate is -1 or 16, the others are inside the section. */
+		int at(int x, int y, int z);
+	}
+
+	/** The six sections around one, looked up when first needed. Unloaded neighbours read as air. */
+	private static final class Neighbours implements Border {
+		private final ClientLevel level;
+		private final int sx, sy, sz;
+		private final LevelChunkSection[] sections = new LevelChunkSection[6];
+		private final boolean[] looked = new boolean[6];
+
+		Neighbours(ClientLevel level, int sx, int sy, int sz) {
+			this.level = level;
+			this.sx = sx;
+			this.sy = sy;
+			this.sz = sz;
+		}
+
+		@Override
+		public int at(int x, int y, int z) {
+			int side = x < 0 ? 0 : x > 15 ? 1 : y < 0 ? 2 : y > 15 ? 3 : z < 0 ? 4 : 5;
+			if (!looked[side]) {
+				looked[side] = true;
+				int nx = sx + (side == 0 ? -1 : side == 1 ? 1 : 0);
+				int ny = sy + (side == 2 ? -1 : side == 3 ? 1 : 0);
+				int nz = sz + (side == 4 ? -1 : side == 5 ? 1 : 0);
+				if (ny >= level.getMinSectionY() && ny <= level.getMaxSectionY()) {
+					LevelChunk chunk = level.getChunkSource().getChunk(nx, nz, ChunkStatus.FULL, false);
+					if (chunk != null) {
+						sections[side] = chunk.getSection(ny - level.getMinSectionY());
+					}
+				}
+			}
+			LevelChunkSection section = sections[side];
+			if (section == null || section.hasOnlyAir()) {
+				return 0;
+			}
+			BlockState state = section.getBlockState(x & 15, y & 15, z & 15);
+			return (state.getLightEmission() << 24) | (state.canOcclude() ? OCCLUDER : 0);
+		}
+	}
+
+	private static final int OCCLUDER = 4 << 28;
+
+	/**
+	 * Keep the same local indices as the uploaded pages, including while a replacement is pending. A source needs an open face: a
+	 * neighbour that neither occludes nor emits at least as much light, so buried blocks and the inside of a lava lake stay out.
+	 */
 	static final class Lights {
 		private final short[][] indices;
 		private final int[] counts;
 		private final int limit;
+		private final int min;
+		private final BitSet excluded = new BitSet();
 
-		Lights(int slots, int limit) {
+		Lights(int slots, int limit, int min, List<Integer> excluded) {
 			this.indices = new short[slots][];
 			this.counts = new int[slots];
 			this.limit = limit;
+			this.min = min;
+			excluded.forEach(this.excluded::set);
 		}
 
-		void scan(int slot, ByteBuffer page) {
+		void scan(int slot, ByteBuffer page, Border border) {
 			int count = 0;
 			short[] found = indices[slot];
 			for (int i = 0; i < 4096; i++) {
-				if ((page.getInt(4 * i) & 0x0f000000) == 0) {
+				int bits = page.getInt(4 * i);
+				int emission = (bits >>> 24) & 15;
+				if (emission < min || excluded.get(bits & 0xffff) || !open(page, border, i, emission)) {
 					continue;
 				}
 				if (count < limit) {
@@ -189,6 +264,20 @@ public final class WorldVoxels {
 			}
 			indices[slot] = found;
 			counts[slot] = count;
+		}
+
+		private static boolean open(ByteBuffer page, Border border, int i, int emission) {
+			int x = i & 15, y = i >> 8, z = (i >> 4) & 15;
+			return open(x > 0 ? page.getInt(4 * (i - 1)) : border.at(-1, y, z), emission)
+				|| open(x < 15 ? page.getInt(4 * (i + 1)) : border.at(16, y, z), emission)
+				|| open(y > 0 ? page.getInt(4 * (i - 256)) : border.at(x, -1, z), emission)
+				|| open(y < 15 ? page.getInt(4 * (i + 256)) : border.at(x, 16, z), emission)
+				|| open(z > 0 ? page.getInt(4 * (i - 16)) : border.at(x, y, -1), emission)
+				|| open(z < 15 ? page.getInt(4 * (i + 16)) : border.at(x, y, 16), emission);
+		}
+
+		private static boolean open(int neighbour, int emission) {
+			return (neighbour & OCCLUDER) == 0 && ((neighbour >>> 24) & 15) < emission;
 		}
 
 		int append(int slot, int x, int y, int z, ByteBuffer table) {
