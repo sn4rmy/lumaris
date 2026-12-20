@@ -101,7 +101,7 @@ record GpuLimits(int colorOutputs, int textures, int storageImages, int storageB
 		}
 		if (largest > limit) {
 			String sides = String.join("x", java.util.Arrays.stream(size).mapToObj(String::valueOf).toList());
-			throw new PackError(PackParser.PACK_JSON, resource.line(), "resource '" + resource.name() + "'" + (resource.size() == null ? " (scale " + resource.scale() + ")" : "")
+			throw new PackError(PackParser.PACK_JSON, resource.line(), "resource '" + resource.name() + "'" + (resource.size() == null ? " (scale " + (resource.scale().option() != null ? "'" + resource.scale().option() + "'" : resource.scale().value()) + ")" : "")
 				+ " would be " + sides + " pixels, this GPU allows " + limit + (size.length > 2 ? " for 3D images" : ""));
 		}
 	}

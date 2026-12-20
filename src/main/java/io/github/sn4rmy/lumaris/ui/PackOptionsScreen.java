@@ -215,7 +215,7 @@ public final class PackOptionsScreen extends OptionsSubScreen {
 
 	private static boolean needsTextField(Option option) {
 		return (option.type() == PackDefinition.OptionType.INT || option.type() == PackDefinition.OptionType.FLOAT)
-			&& (option.min() == null || option.max() == null);
+			&& option.steps().isEmpty() && (option.min() == null || option.max() == null);
 	}
 
 	private void describe(AbstractWidget widget, Option option) {
@@ -241,6 +241,16 @@ public final class PackOptionsScreen extends OptionsSubScreen {
 				yield button;
 			}
 			case INT, FLOAT -> {
+				if (!option.steps().isEmpty()) {
+					// a number from a fixed list cycles like an enum
+					List<Object> steps = option.steps().stream()
+						.map(s -> option.type() == PackDefinition.OptionType.INT ? (Object) (int) Math.round(s) : (Object) (float) (double) s).toList();
+					CycleButton<Object> button = CycleButton.builder(v -> Component.literal(format(option, v)), this.values.get(index))
+						.withValues(steps)
+						.create(name, (b, value) -> set(index, value));
+					this.refreshers.put(index, () -> button.setValue(this.values.get(index)));
+					yield button;
+				}
 				Slider slider = new Slider(index, option);
 				this.refreshers.put(index, slider::refresh);
 				yield slider;

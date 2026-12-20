@@ -80,6 +80,7 @@ public final class PackRuntime {
 	private final Set<String> nearestOnly = new HashSet<>();
 	/** Width, height and, for 3D resources, depth of resources with a fixed size, with the pack's options applied. */
 	private final Map<String, int[]> fixedSizes = new HashMap<>();
+	private final Map<String, Float> scales = new HashMap<>();
 	private final Map<String, Integer> highestMip = new HashMap<>();
 	/** Storage buffers of the pack by name (docs/FORMAT.md §3.4). */
 	private final Map<String, StorageBuffer> buffers = new LinkedHashMap<>();
@@ -790,7 +791,7 @@ public final class PackRuntime {
 		PackDefinition.ShadowSettings settings = pass.shadow();
 		double resolution = settingValue(settings.resolution(), optionValues);
 		double distance = settingValue(settings.distance(), optionValues);
-		this.shadowResolution = (int) Math.clamp(resolution, PackParser.MIN_SHADOW_RESOLUTION, Math.min(PackParser.MAX_SHADOW_RESOLUTION, this.limits.imageSize()));
+		this.shadowResolution = (int) Math.clamp(Math.round(resolution), PackParser.MIN_SHADOW_RESOLUTION, Math.min(PackParser.MAX_SHADOW_RESOLUTION, this.limits.imageSize()));
 		this.shadowDistance = (float) Math.clamp(distance, PackParser.MIN_SHADOW_DISTANCE, PackParser.MAX_SHADOW_DISTANCE);
 		this.shadowEntityDistance = settings.entityDistance() == null ? this.shadowDistance
 			: (float) Math.clamp(settingValue(settings.entityDistance(), optionValues), 0.0, this.shadowDistance);
@@ -856,11 +857,7 @@ public final class PackRuntime {
 	}
 
 	private double settingValue(PackDefinition.Setting setting, List<Object> optionValues) {
-		if (setting.option() == null) {
-			return setting.value();
-		}
-		Object value = optionValues.get(this.pack.options().indexOf(this.pack.option(setting.option())));
-		return ((Number) value).doubleValue();
+		return setting.resolve(this.pack.options(), optionValues);
 	}
 
 	private void checkRequired() throws PackError {
@@ -996,6 +993,7 @@ public final class PackRuntime {
 
 	private void resolveFixedSizes(List<Object> optionValues) {
 		for (Resource r : this.pack.resources()) {
+			this.scales.put(r.name(), (float) Math.clamp(settingValue(r.scale(), optionValues), PackParser.MIN_SCALE, PackParser.MAX_SCALE));
 			if (r.size() != null) {
 				int[] size = new int[r.size().size()];
 				for (int i = 0; i < size.length; i++) {
@@ -1028,7 +1026,7 @@ public final class PackRuntime {
 				continue;
 			}
 			int[] fixed = this.fixedSizes.get(r.name());
-			int[] size = fixed != null ? fixed : new int[] {scaled(screenWidth, r.scale()), scaled(screenHeight, r.scale())};
+			int[] size = fixed != null ? fixed : new int[] {scaled(screenWidth, scale(r)), scaled(screenHeight, scale(r))};
 			this.limits.checkSize(r, size);
 			checkLevels(r, size[0], size[1], size.length > 2 ? size[2] : 1);
 		}
@@ -1475,6 +1473,11 @@ public final class PackRuntime {
 
 	// ---------------------------------------------------------------- size-dependent state
 
+	/** A resource's scale with the pack's option values. */
+	private float scale(Resource r) {
+		return this.scales.getOrDefault(r.name(), 1.0F);
+	}
+
 	private static int scaled(int size, float scale) {
 		return Math.max(1, (int) Math.floor(size * scale));
 	}
@@ -1520,7 +1523,7 @@ public final class PackRuntime {
 			}
 			int vkFormat = format(r.name()).vkFormat();
 			int[] fixed = this.fixedSizes.get(r.name());
-			int[] size = fixed != null ? fixed : new int[] {scaled(w, r.scale()), scaled(h, r.scale())};
+			int[] size = fixed != null ? fixed : new int[] {scaled(w, scale(r)), scaled(h, scale(r))};
 			int depth = size.length > 2 ? size[2] : 1;
 			int mips = r.mipmaps() != Mipmaps.NONE ? GpuImage.fullMipChain(size[0], size[1], depth) : 1;
 			GpuImage[] pair = new GpuImage[r.history() ? 2 : 1];

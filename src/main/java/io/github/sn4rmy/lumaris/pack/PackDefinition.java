@@ -113,10 +113,31 @@ public record PackDefinition(
 	 * A user option. {@code defaultValue} is Boolean, Integer (also the value index for enums) or Float.
 	 * {@code name} and {@code description} are for the options screen; {@code name} falls back to {@link #title}.
 	 */
+	/** {@code steps}: the only values an int or float option takes, in order (empty: any value in [min, max]). */
 	public record Option(String id, OptionType type, Object defaultValue, @Nullable Double min, @Nullable Double max, List<String> values,
-		@Nullable String name, @Nullable String description, boolean preprocessor, boolean dynamic) {
+		List<Double> steps, @Nullable String name, @Nullable String description, boolean preprocessor, boolean dynamic) {
 		public String displayName() {
 			return this.name != null ? this.name : title(this.id);
+		}
+
+		/** A number moved into the option's range, or to the closest of its steps. */
+		public double fit(double v) {
+			if (!this.steps.isEmpty()) {
+				double best = this.steps.getFirst();
+				for (double step : this.steps) {
+					if (Math.abs(step - v) < Math.abs(best - v)) {
+						best = step;
+					}
+				}
+				return best;
+			}
+			if (this.min != null) {
+				v = Math.max(this.min, v);
+			}
+			if (this.max != null) {
+				v = Math.min(this.max, v);
+			}
+			return v;
 		}
 	}
 
@@ -213,7 +234,7 @@ public record PackDefinition(
 	 * @param mipmaps who fills the levels below the base image
 	 * @param file a texture file of the pack the resource is loaded from (read-only), null for none
 	 */
-	public record Resource(String name, TextureFormat format, float scale, @Nullable List<Setting> size, boolean shadowSize, @Nullable List<Double> clear,
+	public record Resource(String name, TextureFormat format, Setting scale, @Nullable List<Setting> size, boolean shadowSize, @Nullable List<Double> clear,
 		boolean history, Mipmaps mipmaps, @Nullable FileTexture file, int line) {
 		/** A 3D resource. */
 		public boolean volume() {
@@ -444,7 +465,25 @@ public record PackDefinition(
 	}
 
 	/** A number in pack.json that may instead name an int or float option, whose configured value is then used. */
-	public record Setting(double value, @Nullable String option) {}
+	/** A number from pack.json; {@code option} is the id of a number option or an expression over them ({@link Arithmetic}). */
+	public record Setting(double value, @Nullable String option) {
+		public static final Setting ONE = new Setting(1.0, null);
+
+		/** The number with the given option values (in the order of {@code options}). */
+		public double resolve(List<Option> options, List<Object> values) {
+			if (this.option == null) {
+				return this.value;
+			}
+			return Arithmetic.evaluate(this.option, id -> {
+				for (int i = 0; i < options.size(); i++) {
+					if (options.get(i).id().equals(id)) {
+						return ((Number) values.get(i)).doubleValue();
+					}
+				}
+				throw new IllegalArgumentException("unknown option '" + id + "'");
+			});
+		}
+	}
 
 	/** A word in pack.json that may instead name an enum option, whose configured value is then used. */
 	public record Choice(String value, @Nullable String option) {}

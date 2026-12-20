@@ -166,8 +166,8 @@ public final class LumarisConfig {
 	private static @Nullable Object parse(Option option, JsonPrimitive p) {
 		return switch (option.type()) {
 			case BOOL -> p.isBoolean() ? p.getAsBoolean() : null;
-			case INT -> p.isNumber() ? (int) clamp(option, Math.round(p.getAsDouble())) : null;
-			case FLOAT -> p.isNumber() ? (float) clamp(option, p.getAsDouble()) : null;
+			case INT -> p.isNumber() ? (int) Math.round(option.fit(p.getAsDouble())) : null;
+			case FLOAT -> p.isNumber() ? (float) option.fit(p.getAsDouble()) : null;
 			case ENUM -> {
 				if (!p.isString()) {
 					yield null;
@@ -176,15 +176,5 @@ public final class LumarisConfig {
 				yield index < 0 ? null : index;
 			}
 		};
-	}
-
-	private static double clamp(Option option, double v) {
-		if (option.min() != null) {
-			v = Math.max(option.min(), v);
-		}
-		if (option.max() != null) {
-			v = Math.min(option.max(), v);
-		}
-		return v;
 	}
 }

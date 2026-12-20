@@ -123,7 +123,9 @@ final class PackShorthand {
 			return o;
 		}
 		String type;
-		if (values != null) {
+		if (values instanceof Json.Arr list && !list.items().isEmpty() && list.items().stream().allMatch(v -> v instanceof Json.Num)) {
+			type = list.items().stream().allMatch(v -> ((Json.Num) v).integral()) && (!(start instanceof Json.Num n) || n.integral()) ? "int" : "float";
+		} else if (values != null) {
 			type = "enum";
 		} else if (start instanceof Json.Bool) {
 			type = "bool";

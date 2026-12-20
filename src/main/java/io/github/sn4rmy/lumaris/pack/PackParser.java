@@ -35,6 +35,9 @@ public final class PackParser {
 	public static final int MAX_SHADOW_RESOLUTION = 8192;
 	/** Largest literal width, height or depth of a resource with a fixed size; the GPU's own limit is checked when the pack loads. */
 	public static final int MAX_FIXED_SIZE = 16384;
+	/** Range of a resource's scale; an option's value is clamped to it. */
+	public static final double MIN_SCALE = 0.01;
+	public static final double MAX_SCALE = 4.0;
 	/** Largest literal entry of a compute pass's {@code invocations}. */
 	public static final int MAX_INVOCATIONS = 1 << 24;
 	/** Largest literal size of a storage buffer; the GPU's own limit is checked when the pack loads. */
@@ -249,7 +252,7 @@ public final class PackParser {
 		buffers.stream().map(PackDefinition.Buffer::name).filter(PackDefinition::isWorldBuffer).forEach(ready::add);
 		ready.addAll(unwritten);
 		if (passes.stream().anyMatch(p -> p.inputs().stream().anyMatch(i -> i.resource().equals(PackDefinition.MOTION)))) {
-			resources.add(new Resource(PackDefinition.MOTION, TextureFormat.RG16F, 1, null, false, null, false, Mipmaps.NONE, null, 1));
+			resources.add(new Resource(PackDefinition.MOTION, TextureFormat.RG16F, PackDefinition.Setting.ONE, null, false, null, false, Mipmaps.NONE, null, 1));
 			PackDefinition.Program motion = new PackDefinition.Program(null, null, null, null, PackDefinition.MOTION_PASS, null, Map.of());
 			passes.add(0, new Pass(PackDefinition.MOTION_PASS, PassType.FULLSCREEN, motion, null,
 				List.of(new Input(PackDefinition.SCENE_DEPTH, true, false, PackDefinition.Wrap.CLAMP),
@@ -684,17 +687,19 @@ public final class PackParser {
 					if (!(def instanceof Json.Bool b)) {
 						throw err(def, "option '" + id + "': default must be true or false");
 					}
-					options.add(new Option(id, OptionType.BOOL, b.value(), null, null, List.of(), displayName, description, preprocessor, dynamic));
+					options.add(new Option(id, OptionType.BOOL, b.value(), null, null, List.of(), List.of(), displayName, description, preprocessor, dynamic));
 				}
 				case "int" -> {
-					noValues(o, id);
+					List<Double> steps = steps(o, id, min, max, true);
 					int d = integer(def, "default");
-					options.add(new Option(id, OptionType.INT, d, min, max, List.of(), displayName, description, preprocessor, dynamic));
+					checkStep(def, id, steps, d);
+					options.add(new Option(id, OptionType.INT, d, min, max, List.of(), steps, displayName, description, preprocessor, dynamic));
 				}
 				case "float" -> {
-					noValues(o, id);
+					List<Double> steps = steps(o, id, min, max, false);
 					double d = number(def, "default");
-					options.add(new Option(id, OptionType.FLOAT, (float) d, min, max, List.of(), displayName, description, preprocessor, dynamic));
+					checkStep(def, id, steps, (float) d);
+					options.add(new Option(id, OptionType.FLOAT, (float) d, min, max, List.of(), steps, displayName, description, preprocessor, dynamic));
 				}
 				case "enum" -> {
 					noRange(o, id, min, max);
@@ -720,7 +725,7 @@ public final class PackParser {
 					if (index < 0) {
 						throw err(def, "option '" + id + "': default '" + d + "' is not one of " + values);
 					}
-					options.add(new Option(id, OptionType.ENUM, index, null, null, List.copyOf(values), displayName, description, preprocessor, dynamic));
+					options.add(new Option(id, OptionType.ENUM, index, null, null, List.copyOf(values), List.of(), displayName, description, preprocessor, dynamic));
 				}
 				default -> throw err(typeValue, "unknown option type '" + typeName + "' (expected bool, int, float or enum)");
 			}
@@ -809,6 +814,9 @@ public final class PackParser {
 		if (option.min() != null && number < option.min() || option.max() != null && number > option.max()) {
 			throw err(value, what + " is outside the option's range");
 		}
+		if (!option.steps().isEmpty() && !option.steps().contains(option.type() == OptionType.INT ? number : (float) number)) {
+			throw err(value, what + " must be one of " + option.steps().stream().map(PackParser::fmt).toList());
+		}
 		if (option.type() == OptionType.INT) {
 			return (int) number;
 		}
@@ -856,12 +864,17 @@ public final class PackParser {
 			if (file != null) {
 				checkFileFormat(o, name, file, format);
 			}
-			float scale = 1.0F;
+			PackDefinition.Setting scale = PackDefinition.Setting.ONE;
 			if (o.fields().containsKey("scale")) {
 				Json.Value scaleValue = o.fields().get("scale");
-				scale = (float) number(scaleValue, "scale");
-				if (!(scale > 0.0F && scale <= 4.0F)) {
-					throw err(scaleValue, "scale must be in (0, 4], got " + scale);
+				if (scaleValue instanceof Json.Str) {
+					scale = setting(scaleValue, "scale", 1.0, MIN_SCALE, MAX_SCALE, false, options);
+				} else {
+					double number = number(scaleValue, "scale");
+					if (!(number > 0.0 && number <= MAX_SCALE)) {
+						throw err(scaleValue, "scale must be in (0, 4], got " + fmt(number));
+					}
+					scale = new PackDefinition.Setting(number, null);
 				}
 			}
 			List<Double> clear = parseClear(o.fields().get("clear"), format);
@@ -1301,7 +1314,7 @@ public final class PackParser {
 					}
 				} else if (!resourceNames.contains(outName)) {
 					throw err(out, "pass '" + name + "': unknown output resource '" + outName + "'");
-				} else if ((type == PassType.TERRAIN || type == PassType.TRANSLUCENT) && (find(resources, outName).scale() != 1.0F
+				} else if ((type == PassType.TERRAIN || type == PassType.TRANSLUCENT) && (!find(resources, outName).scale().equals(PackDefinition.Setting.ONE)
 					|| find(resources, outName).size() != null)) {
 					throw err(out, "pass '" + name + "': " + typeName + " outputs must have the screen's size, scale 1.0 (they share the game's depth buffer)");
 				} else if (find(resources, outName).file() != null) {
@@ -1493,7 +1506,11 @@ public final class PackParser {
 		if (r != null && r.size() != null) {
 			return "size " + r.size().stream().map(v -> v.option() != null ? v.option() : fmt(v.value())).toList();
 		}
-		return r != null && r.shadowSize() ? "the shadow map's size" : "scale " + (r == null ? 1.0F : r.scale());
+		if (r != null && r.shadowSize()) {
+			return "the shadow map's size";
+		}
+		PackDefinition.Setting scale = r == null ? PackDefinition.Setting.ONE : r.scale();
+		return "scale " + (scale.option() != null ? scale.option() : fmt(scale.value()));
 	}
 
 	/**
@@ -1516,7 +1533,28 @@ public final class PackParser {
 					return new PackDefinition.Setting(fallback, s.value());
 				}
 			}
-			throw err(value, "'" + field + "' must be a number or the id of an option; there is no option '" + s.value() + "'");
+			if (s.value().chars().allMatch(c -> Character.isLetterOrDigit(c) || c == '_')) {
+				throw err(value, "'" + field + "' must be a number, the id of an option or a calculation with them; there is no option '" + s.value() + "'");
+			}
+			try {
+				Arithmetic.evaluate(s.value(), id -> {
+					for (Option option : options) {
+						if (option.id().equals(id)) {
+							if (option.type() != OptionType.INT && option.type() != OptionType.FLOAT) {
+								throw new IllegalArgumentException("'" + id + "' is not an int or float option");
+							}
+							if (option.dynamic()) {
+								throw new IllegalArgumentException("'" + id + "' is a dynamic option");
+							}
+							return 1.0;
+						}
+					}
+					throw new IllegalArgumentException("there is no option '" + id + "'");
+				});
+			} catch (IllegalArgumentException e) {
+				throw err(value, "'" + field + "': " + e.getMessage());
+			}
+			return new PackDefinition.Setting(fallback, s.value());
 		}
 		double number = integral ? integer(value, field) : number(value, field);
 		if (number < min || number > max) {
@@ -1712,12 +1750,7 @@ public final class PackParser {
 		if (count.option() == null) {
 			return (int) count.value();
 		}
-		for (int i = 0; i < options.size(); i++) {
-			if (options.get(i).id().equals(count.option())) {
-				return Math.clamp((Integer) values.get(i), 1, max);
-			}
-		}
-		throw err(value, "unknown " + field + " count '" + count.option() + "'");
+		return (int) Math.clamp(Math.round(count.resolve(options, values)), 1, max);
 	}
 
 	private static Mip mip(Json.Value at, @Nullable Integer repeat) throws PackError {
@@ -1977,7 +2010,36 @@ public final class PackParser {
 
 	private static void noValues(Json.Obj o, String id) throws PackError {
 		if (o.fields().containsKey("values")) {
-			throw err(o, "option '" + id + "': 'values' is only allowed for enum options");
+			throw err(o, "option '" + id + "': 'values' is only allowed for enum and number options");
+		}
+	}
+
+	/** The numbers in 'values' of an int or float option: the only values it takes, cycled through on the options screen. */
+	private static List<Double> steps(Json.Obj o, String id, @Nullable Double min, @Nullable Double max, boolean integral) throws PackError {
+		Json.Value valuesValue = o.fields().get("values");
+		if (valuesValue == null) {
+			return List.of();
+		}
+		if (min != null || max != null) {
+			throw err(o, "option '" + id + "': 'values' lists every value it can take, leave out min and max");
+		}
+		List<Double> steps = new ArrayList<>();
+		for (Json.Value v : array(valuesValue, "values").items()) {
+			double step = integral ? integer(v, "value") : (float) number(v, "value");
+			if (steps.contains(step)) {
+				throw err(v, "option '" + id + "': duplicate value " + fmt(step));
+			}
+			steps.add(step);
+		}
+		if (steps.isEmpty()) {
+			throw err(valuesValue, "option '" + id + "': 'values' is empty");
+		}
+		return List.copyOf(steps);
+	}
+
+	private static void checkStep(Json.Value at, String id, List<Double> steps, double value) throws PackError {
+		if (!steps.isEmpty() && !steps.contains(value)) {
+			throw err(at, "option '" + id + "': " + fmt(value) + " is not one of its values " + steps.stream().map(PackParser::fmt).toList());
 		}
 	}
 

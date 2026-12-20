@@ -111,6 +111,6 @@ public record ResourceView(String resource, Channel channel, float gain, int zoo
 		Pass pass = new Pass(OUTPUT, PassType.FULLSCREEN, program, null, buffer ? List.of() : List.of(input), List.of(OUTPUT),
 			buffer ? List.of(new Storage(resource, false, PackDefinition.Mip.BASE)) : List.of(), null, false, null, null, null, Map.of(),
 			new Names(buffer ? List.of() : List.of(resource), List.of(OUTPUT), buffer ? List.of(resource) : List.of()), Draw.TRIANGLE, null, Map.of(), 1, null, null, null);
-		return pack.preview(pass, new Resource(OUTPUT, TextureFormat.RGBA8, 1, null, false, null, false, PackDefinition.Mipmaps.NONE, null, 1));
+		return pack.preview(pass, new Resource(OUTPUT, TextureFormat.RGBA8, PackDefinition.Setting.ONE, null, false, null, false, PackDefinition.Mipmaps.NONE, null, 1));
 	}
 }

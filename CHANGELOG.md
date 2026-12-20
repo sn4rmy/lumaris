@@ -6,6 +6,8 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 ## [Unreleased]
 
 ### Added
+- Number options can list the only values they take, `"pixel_size": { "values": [1, 2, 3, 4, 6, 8] }`, like `// [1 2 3 4 6 8]` in OptiFine; the options screen cycles through them.
+- Number fields in `pack.json` take calculations with options, `"scale": "1 / pixel_size"`, and a resource's `scale` can follow an option.
 - Passes can skip frames with `update`: run once, every few frames, or when the camera moves or turns, the sun moves, the weather or the world changes. `frame.age.<pass>` says how old the result is.
 - Compute passes can give their size in `workgroups`, like `workGroups` in OptiFine, as well as in `invocations`. Both, and the vertex and instance counts of draws, can come from a buffer a shader wrote. Lumaris clamps them on the GPU to limits in `pack.json`, so a wrong count cannot hang the GPU.
 - Terrain, translucent and shadow passes can draw geometry made by the pack (`generated`): it has the depth test of the world, lands in the gbuffer and casts shadows.

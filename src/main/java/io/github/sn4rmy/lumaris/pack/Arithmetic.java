@@ -1,0 +1,103 @@
+package io.github.sn4rmy.lumaris.pack;
+
+import java.util.function.ToDoubleFunction;
+
+/**
+ * Numbers in pack.json that follow options: {@code "1 / pixel_size"}, {@code "volume_size * 2"}. Numbers, option ids, + - * / and
+ * parentheses. An id is looked up by the caller, which also checks that it is a number option.
+ */
+public final class Arithmetic {
+	private final String text;
+	private final ToDoubleFunction<String> lookup;
+	private int at;
+
+	private Arithmetic(String text, ToDoubleFunction<String> lookup) {
+		this.text = text;
+		this.lookup = lookup;
+	}
+
+	/** The value of the expression; {@code lookup} gives the value of each id. Non-finite results (a division by zero) give 0. */
+	public static double evaluate(String text, ToDoubleFunction<String> lookup) {
+		Arithmetic parser = new Arithmetic(text, lookup);
+		double value = parser.sum();
+		parser.skipSpaces();
+		if (parser.at < text.length()) {
+			throw new IllegalArgumentException("unexpected '" + text.charAt(parser.at) + "' in '" + text + "'");
+		}
+		return Double.isFinite(value) ? value : 0.0;
+	}
+
+	private double sum() {
+		double value = product();
+		while (true) {
+			if (eat('+')) {
+				value += product();
+			} else if (eat('-')) {
+				value -= product();
+			} else {
+				return value;
+			}
+		}
+	}
+
+	private double product() {
+		double value = factor();
+		while (true) {
+			if (eat('*')) {
+				value *= factor();
+			} else if (eat('/')) {
+				value /= factor();
+			} else {
+				return value;
+			}
+		}
+	}
+
+	private double factor() {
+		if (eat('-')) {
+			return -factor();
+		}
+		if (eat('(')) {
+			double value = sum();
+			if (!eat(')')) {
+				throw new IllegalArgumentException("missing ')' in '" + this.text + "'");
+			}
+			return value;
+		}
+		skipSpaces();
+		int start = this.at;
+		if (start < this.text.length() && (Character.isDigit(this.text.charAt(start)) || this.text.charAt(start) == '.')) {
+			while (this.at < this.text.length() && (Character.isDigit(this.text.charAt(this.at)) || this.text.charAt(this.at) == '.')) {
+				this.at++;
+			}
+			try {
+				return Double.parseDouble(this.text.substring(start, this.at));
+			} catch (NumberFormatException e) {
+				throw new IllegalArgumentException("'" + this.text.substring(start, this.at) + "' is not a number");
+			}
+		}
+		while (this.at < this.text.length() && (Character.isLetterOrDigit(this.text.charAt(this.at)) || this.text.charAt(this.at) == '_')) {
+			this.at++;
+		}
+		if (this.at == start) {
+			throw new IllegalArgumentException(start < this.text.length() ? "unexpected '" + this.text.charAt(start) + "' in '" + this.text + "'"
+				: "'" + this.text + "' ends too early");
+		}
+		return this.lookup.applyAsDouble(this.text.substring(start, this.at));
+	}
+
+	private boolean eat(char c) {
+		skipSpaces();
+		if (this.at < this.text.length() && this.text.charAt(this.at) == c) {
+			this.at++;
+			return true;
+		}
+		return false;
+	}
+
+	private void skipSpaces() {
+		while (this.at < this.text.length() && this.text.charAt(this.at) == ' ') {
+			this.at++;
+		}
+	}
+}

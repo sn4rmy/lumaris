@@ -104,6 +104,7 @@ Sections of named things are objects: the key is the name (or the `id` of an opt
 | Option, on or off | `"bloom": true` | `"bloom": { "default": true }` |
 | Option, a number with a range | `"steps": [16, 4, 64]` | `"steps": { "default": 16, "min": 4, "max": 64 }` |
 | Option, a choice | `"tonemap": ["aces", "reinhard"]` | `"tonemap": { "values": ["aces", "reinhard"], "default": "aces" }` |
+| Option, one of a few numbers | — | `"pixel_size": { "values": [1, 2, 3, 4, 6, 8] }` |
 | Resource | `"lit": "rgba16f"` | `"lit": { "format": "rgba16f" }` |
 | Resource with a scale | `"half": ["rgba16f", 0.5]` | `"half": { "format": "rgba16f", "scale": 0.5 }` |
 | One mip level (§4.14) | `"src": "bloom[2]"` | `"src": { "resource": "bloom", "mip": 2 }` |
@@ -127,7 +128,7 @@ Sections of named things are objects: the key is the name (or the `id` of an opt
 |---|---|---|---|
 | `name` | string | — | `[a-z][a-z0-9_]*`. Must not clash with built-in names. |
 | `format` | string | — | See the table below. |
-| `scale` | number | `1.0` | Size relative to the screen, `0 < scale ≤ 4`. Width and height are `max(1, floor(screen * scale))`. Resources are recreated when the window size changes. |
+| `scale` | number or string | `1.0` | Size relative to the screen, `0 < scale ≤ 4`. Width and height are `max(1, floor(screen * scale))`. Resources are recreated when the window size changes. The id of an `int` or `float` option or a calculation with options (§5.4), such as `"1 / pixel_size"` or `"cloud_scale"`, works too; the value is clamped to 0.01–4. |
 | `size` | array or string | — | A size that does not follow the screen, instead of `scale`. `[width, height]`: a fixed 2D size (lookup tables, a small image for auto exposure). `[width, height, depth]`: a **3D** resource (volumes: voxels, light propagation, fog), read as `sampler3D` and written as `image3D` by compute passes only. Each entry is a number from 1 to 16384 or the id of an `int` option (§5). `"shadow"`: the shadow map's size (§4, `shadow`, "Shadow colour"): `resolution`², and a 2D **array** with one layer per cascade when the shadow pass has `cascades`; written only by the shadow pass, compute passes, and fullscreen passes when the shadow pass has no `cascades` (a fullscreen pass draws one layer); not with `clear`, `history` or `mipmaps`. |
 | `clear` | bool or array | `false` | Clear at the start of every frame: `true` to zero, or a value per channel, `[r, g, b, a]` (missing channels are 0, alpha 1 for float formats; whole numbers for integer formats). |
 | `history` | bool | `false` | Keep the previous frame's contents, readable as `prev:<name>` (§3.1). |
@@ -1162,16 +1163,16 @@ An option is a value, a list (§2.1) or an object with these fields:
 | `default` | `true`, `false`, a number or one of `values` (there the first one if left out). |
 | `type` | `"bool"`, `"int"`, `"float"` or `"enum"`. Only needed to make a number with whole values a `float`. |
 | `min`, `max` | The range of a number. |
-| `values` | The names an enum option chooses from. |
+| `values` | The names an enum option chooses from, or the only numbers an `int` or `float` option takes, such as `[1, 2, 3, 4, 6, 8]`. |
 | `name`, `description` | Label and tooltip (below). |
 | `dynamic`, `preprocessor` | How shaders get the value (below). |
 
 - Each `id` must be unique and match `[a-z][a-z0-9_]*`. It names a GLSL constant or dynamic field. Avoid GLSL keywords, reserved words (`filter`, `sample`, `input`, `output`, `common`, `half`), names used by Lumaris (`frame`, `terrain`, `uv`, `texture`, `mix`, `min`, `max`, `clamp`, `length`, `normalize`) and the prefixes `gl_` and `lumaris_`. Also avoid collisions with constants for enum values (`<id>_<value>`), block groups (`block_<name>`) and entity groups (`entity_<name>`).
-- `min`/`max` are optional for `int` and `float`; values outside are clamped.
+- `min`/`max` are optional for `int` and `float`; values outside are clamped. With a list of numbers in `values` (instead of `min` and `max`) the option takes only those, like `#define PIXEL_SIZE 4 // [1 2 3 4 6 8]` in OptiFine: a value from the config that is not in the list moves to the closest one. The type is `int` when every number is whole.
 - `name` (optional): the label on the options screen; without it the `id` in words, "Bloom Strength" for `bloom_strength`. `description` (optional): its tooltip. A language file (§5.2) can hold both.
 - Values come from `config/lumaris.json` (`options.<pack id>.<option id>`), falling back to `default`.
 
-The options screen shows options in the listed order. Booleans and enums cycle through values. Numbers get a slider when both `min` and `max` are present, otherwise a text field. A `float` slider moves in decimal steps of about 1/100 of the range (0.01 for 0–1, 1 for 0–256). Closing the screen saves and applies the batch.
+The options screen shows options in the listed order. Booleans, enums and numbers with `values` cycle through values. Other numbers get a slider when both `min` and `max` are present, otherwise a text field. A `float` slider moves in decimal steps of about 1/100 of the range (0.01 for 0–1, 1 for 0–256). Closing the screen saves and applies the batch.
 
 By default options reach shaders as **specialization constants**. Lumaris declares them right after the `#version` line of every shader.
 
@@ -1276,6 +1277,20 @@ A long list of options is easier to use on pages, as with `screen` in OptiFine's
 A page lists option ids, separated by spaces in one string or several; `[clouds]` is a button that opens another page. The label is `name`, the entry `page.clouds` of the language file (with `page.clouds.description`), or the id in words.
 
 The first screen shows a button for every page that no other page links to, then the options that are on no page. For an order of your own, make a page called `main`: its entries come first. An option or a link may be on several pages. **Reset** on a page resets that page and those it leads to.
+
+### 5.4 Calculations with options
+
+Wherever pack.json takes "a number or the id of an option" (sizes, `scale`, `invocations`, `repeat`, shadow settings, `update`, buffer sizes, ...), it also takes a short calculation in a string: numbers, ids of `int` and `float` options, `+ - * /` and parentheses.
+
+```json
+"options": { "pixel_size": { "values": [1, 2, 3, 4, 6, 8] }, "fog_quality": [64, 16, 128] },
+"resources": {
+  "lit": ["rgba16f", "1 / pixel_size"],
+  "fog": { "format": "rgba16f", "size": ["fog_quality", "fog_quality / 2", "fog_quality"] }
+}
+```
+
+The result is used like a number in that place: rounded where the field takes whole numbers, then clamped to the field's range (a division by zero gives 0). Dynamic options cannot be used, and changing an option a calculation uses reloads the pack. The ranges in the tables are checked only for plain numbers.
 
 ## 6. Shaders
 
