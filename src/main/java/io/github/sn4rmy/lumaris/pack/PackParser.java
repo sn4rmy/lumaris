@@ -1556,7 +1556,10 @@ public final class PackParser {
 	private static PackDefinition.Indirect indirect(Json.Obj o, String field, String pass, int entries, int limit, List<PackDefinition.Buffer> buffers,
 		List<Option> options, List<Object> values) throws PackError {
 		allowFields(o, "buffer", "offset", "max");
-		Json.Value bufferValue = required(o, "buffer");
+		if (!o.fields().containsKey("buffer") || !o.fields().containsKey("max")) {
+			throw err(o, "pass '" + pass + "': '" + field + "' as an object takes its counts from a buffer: {\"buffer\": name, \"max\": [...]}");
+		}
+		Json.Value bufferValue = o.fields().get("buffer");
 		String buffer = string(bufferValue, "buffer");
 		if (buffers.stream().noneMatch(b -> b.name().equals(buffer))) {
 			throw err(bufferValue, "pass '" + pass + "': '" + field + "' takes its counts from '" + buffer + "', which is not a buffer of the pack");
