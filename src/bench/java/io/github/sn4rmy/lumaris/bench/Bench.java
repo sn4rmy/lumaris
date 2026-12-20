@@ -53,7 +53,7 @@ public final class Bench implements ClientModInitializer {
 	 */
 	private static final float[][] LOOKS = {{0, -30}, {90, -30}, {180, -30}, {270, -30}, {270, 35}, {180, 35}, {90, 35}, {0, 35}};
 
-	private enum State { TITLE, JOIN, START, RESIZE, LOAD, LOOK, BUILD, WARMUP, MEASURE, STILL, SAVING, DONE }
+	private enum State { TITLE, JOIN, START, RESIZE, LOAD, LOOK, BUILD, WARMUP, MEASURE, MOVING, STILL, SAVING, DONE }
 
 	private final Scenario scenario;
 	private final List<Scenario.Step> steps;
@@ -200,7 +200,12 @@ public final class Bench implements ClientModInitializer {
 						return;
 					}
 					if (SHOTS_ONLY) {
-						still(mc);
+						if (this.steps.get(this.step).scene().fly() != null) {
+							shoot(mc, "-moving");
+							enter(State.MOVING);
+						} else {
+							still(mc);
+						}
 						return;
 					}
 					this.frames.clear();
@@ -213,8 +218,18 @@ public final class Bench implements ClientModInitializer {
 				addTimings();
 				if (seconds >= this.scenario.measureSeconds()) {
 					if (record(mc)) {
-						still(mc);
+						if (this.steps.get(this.step).scene().fly() != null) {
+							shoot(mc, "-moving");
+							enter(State.MOVING);
+						} else {
+							still(mc);
+						}
 					}
+				}
+			}
+			case MOVING -> {
+				if (this.shotSaved) {
+					still(mc);
 				}
 			}
 			case STILL -> {
@@ -309,8 +324,13 @@ public final class Bench implements ClientModInitializer {
 	}
 
 	private void shoot(Minecraft mc) {
+		shoot(mc, "");
+	}
+
+	/** A picture of the step; {@code tag} goes after the scene name, "-moving" for one taken in flight. */
+	private void shoot(Minecraft mc, String tag) {
 		Scenario.Step s = this.steps.get(this.step);
-		Path file = Path.of(SHOTS, sceneName(mc, s) + "-" + s.chunks() + "-" + s.pack().name()
+		Path file = Path.of(SHOTS, sceneName(mc, s) + tag + "-" + s.chunks() + "-" + s.pack().name()
 			+ (this.renderer.equals("sodium") ? "_sodium.png" : "_vanilla.png"));
 		this.shotSaved = false;
 		Screenshot.takeScreenshot(mc.gameRenderer.mainRenderTarget(), image -> {
@@ -359,7 +379,7 @@ public final class Bench implements ClientModInitializer {
 			mc.mouseHandler.releaseMouse();
 		}
 		mc.player.getAbilities().flying = true;
-		boolean moving = scene.fly() != null && (this.state == State.WARMUP || this.state == State.MEASURE);
+		boolean moving = scene.fly() != null && (this.state == State.WARMUP || this.state == State.MEASURE || this.state == State.MOVING);
 		mc.player.setDeltaMovement(moving ? new Vec3(scene.fly().get(0), scene.fly().get(1), scene.fly().get(2)) : Vec3.ZERO);
 		boolean looking = this.state == State.LOOK;
 		mc.player.setYRot(looking ? LOOKS[this.look][0] : scene.yaw());
@@ -376,7 +396,9 @@ public final class Bench implements ClientModInitializer {
 		// to 1230 drawn sections for the same view): calculate it anew until it stays the same
 		mc.levelRenderer.sectionOcclusionGraph().invalidate();
 		int sections = mc.levelRenderer.hasRenderedAllSections() ? mc.levelExtractor.countRenderedSections() : -1;
-		this.settledTicks = sections > 0 && sections == this.lastSections && atScene(mc, this.steps.get(this.step).scene()) ? this.settledTicks + 1 : 0;
+		// looking around, an empty view counts too: straight up from above the terrain there is nothing to draw
+		boolean some = sections > 0 || sections == 0 && this.state == State.LOOK;
+		this.settledTicks = some && sections == this.lastSections && atScene(mc, this.steps.get(this.step).scene()) ? this.settledTicks + 1 : 0;
 		this.lastSections = sections;
 		return this.settledTicks >= ticks;
 	}
