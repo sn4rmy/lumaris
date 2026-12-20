@@ -43,7 +43,11 @@ world back. Results from different worlds can't be compared: make a new baseline
 | `measure_seconds` | length of the measurement |
 | `chunks` | render distances |
 | `packs` | pack ids, `null` for no pack |
+| `packs` entry as an object | `{"pack": "showcase", "name": "showcase-high", "options": {"cloud_quality": "high"}}`: a pack with other settings, named `name` in the results |
+| `sizes` | optional window sizes, `[[1920, 1080], [2560, 1440]]`; the scene column then says the size the window really got (it cannot grow past the screen) |
 | `scenes` | `name`, position, `yaw`, `pitch` and `time` (ticks of the day); optional `commands`, run when the chunks are there |
+| scene `fly` | optional `[x, y, z]` blocks per tick: the camera moves from the scene's place while warming up and measuring. A first flight that is not recorded loads the chunks along the way |
+| scene `only` | optional pack names measured in this scene |
 
 Every scene is measured at every distance with every pack. Before that the game loads all chunks, looks around once (it builds only what
 was seen, and the shadow map shows everything built) and waits until nothing changes any more. Weather, daylight cycle, mob spawning and

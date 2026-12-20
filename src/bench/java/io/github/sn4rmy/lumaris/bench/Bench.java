@@ -53,7 +53,7 @@ public final class Bench implements ClientModInitializer {
 	 */
 	private static final float[][] LOOKS = {{0, -30}, {90, -30}, {180, -30}, {270, -30}, {270, 35}, {180, 35}, {90, 35}, {0, 35}};
 
-	private enum State { TITLE, JOIN, START, LOAD, LOOK, BUILD, WARMUP, MEASURE, STILL, SAVING, DONE }
+	private enum State { TITLE, JOIN, START, RESIZE, LOAD, LOOK, BUILD, WARMUP, MEASURE, STILL, SAVING, DONE }
 
 	private final Scenario scenario;
 	private final List<Scenario.Step> steps;
@@ -151,6 +151,13 @@ public final class Bench implements ClientModInitializer {
 			}
 			case START -> {
 				if (seconds >= 1.0) {
+					resize(mc);
+				}
+			}
+			case RESIZE -> {
+				Scenario.Step s = this.steps.get(this.step);
+				// a window may not grow past the screen: then the size it got goes into the results
+				if (mc.getWindow().getWidth() == s.width() && mc.getWindow().getHeight() == s.height() || seconds >= 5.0) {
 					start(mc);
 				}
 			}
@@ -186,6 +193,12 @@ public final class Bench implements ClientModInitializer {
 				if (PREPARE) {
 					next(mc);
 				} else if (seconds >= this.scenario.warmupSeconds()) {
+					if (!this.steps.get(this.step).recorded()) {
+						if (seconds >= this.scenario.warmupSeconds() + this.scenario.measureSeconds()) {
+							next(mc);
+						}
+						return;
+					}
 					if (SHOTS_ONLY) {
 						still(mc);
 						return;
@@ -221,6 +234,16 @@ public final class Bench implements ClientModInitializer {
 		}
 	}
 
+	private void resize(Minecraft mc) {
+		Scenario.Step s = this.steps.get(this.step);
+		if (s.width() > 0 && (mc.getWindow().getWidth() != s.width() || mc.getWindow().getHeight() != s.height())) {
+			mc.getWindow().setWindowed(s.width(), s.height());
+			enter(State.RESIZE);
+			return;
+		}
+		start(mc);
+	}
+
 	private void start(Minecraft mc) {
 		Scenario.Step s = this.steps.get(this.step);
 		LumarisClient.LOGGER.info("Benchmark step {}/{}: {}", this.step + 1, this.steps.size(), s);
@@ -228,7 +251,7 @@ public final class Bench implements ClientModInitializer {
 		mc.options.simulationDistance().set(Math.min(s.chunks(), 12));
 		// without this the server keeps sending chunks for the old distance
 		mc.options.broadcastOptions();
-		LumarisRenderer.selectPack(s.pack());
+		selectPack(s.pack());
 		if (!packLoaded(mc)) {
 			return;
 		}
@@ -287,7 +310,7 @@ public final class Bench implements ClientModInitializer {
 
 	private void shoot(Minecraft mc) {
 		Scenario.Step s = this.steps.get(this.step);
-		Path file = Path.of(SHOTS, s.scene().name() + "-" + s.chunks() + "-" + (s.pack() == null ? "none" : s.pack())
+		Path file = Path.of(SHOTS, sceneName(mc, s) + "-" + s.chunks() + "-" + s.pack().name()
 			+ (this.renderer.equals("sodium") ? "_sodium.png" : "_vanilla.png"));
 		this.shotSaved = false;
 		Screenshot.takeScreenshot(mc.gameRenderer.mainRenderTarget(), image -> {
@@ -302,8 +325,26 @@ public final class Bench implements ClientModInitializer {
 		});
 	}
 
+	/** The pack with the step's options: the benchmark owns the config of its game directory. */
+	private static void selectPack(Scenario.Pack pack) {
+		com.google.gson.JsonObject root = new com.google.gson.JsonObject();
+		root.addProperty("pack", pack.id());
+		com.google.gson.JsonObject options = new com.google.gson.JsonObject();
+		if (pack.id() != null && pack.options() != null) {
+			options.add(pack.id(), pack.options());
+		}
+		root.add("options", options);
+		try {
+			Files.createDirectories(io.github.sn4rmy.lumaris.LumarisConfig.path().getParent());
+			Files.writeString(io.github.sn4rmy.lumaris.LumarisConfig.path(), root.toString());
+		} catch (IOException e) {
+			throw new java.io.UncheckedIOException(e);
+		}
+		LumarisRenderer.reload();
+	}
+
 	private boolean packLoaded(Minecraft mc) {
-		String wanted = this.steps.get(this.step).pack();
+		String wanted = this.steps.get(this.step).pack().id();
 		if (Objects.equals(LumarisRenderer.activePackId(), wanted)) {
 			return true;
 		}
@@ -318,7 +359,8 @@ public final class Bench implements ClientModInitializer {
 			mc.mouseHandler.releaseMouse();
 		}
 		mc.player.getAbilities().flying = true;
-		mc.player.setDeltaMovement(Vec3.ZERO);
+		boolean moving = scene.fly() != null && (this.state == State.WARMUP || this.state == State.MEASURE);
+		mc.player.setDeltaMovement(moving ? new Vec3(scene.fly().get(0), scene.fly().get(1), scene.fly().get(2)) : Vec3.ZERO);
 		boolean looking = this.state == State.LOOK;
 		mc.player.setYRot(looking ? LOOKS[this.look][0] : scene.yaw());
 		mc.player.setXRot(looking ? LOOKS[this.look][1] : scene.pitch());
@@ -384,8 +426,13 @@ public final class Bench implements ClientModInitializer {
 
 	private void row(Minecraft mc, String metric, double millis) {
 		Scenario.Step s = this.steps.get(this.step);
-		this.rows.add(String.format(Locale.ROOT, "%s,%s,%s,%d,%s,%s,%.4f,%s", this.name, this.renderer, s.scene().name(), s.chunks(),
-			s.pack() == null ? "none" : s.pack(), metric.replace(',', ';'), millis, environment(mc)));
+		this.rows.add(String.format(Locale.ROOT, "%s,%s,%s,%d,%s,%s,%.4f,%s", this.name, this.renderer, sceneName(mc, s), s.chunks(),
+			s.pack().name(), metric.replace(',', ';'), millis, environment(mc)));
+	}
+
+	/** With window sizes in the scenario, the size the window really had. */
+	private static String sceneName(Minecraft mc, Scenario.Step s) {
+		return s.width() > 0 ? s.scene().name() + "@" + mc.getWindow().getWidth() + "x" + mc.getWindow().getHeight() : s.scene().name();
 	}
 
 	private static String environment(Minecraft mc) {

@@ -6,6 +6,11 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 ## [Unreleased]
 
 ### Added
+- Passes can skip frames with `update`: run once, every few frames, or when the camera moves or turns, the sun moves, the weather or the world changes. `frame.age.<pass>` says how old the result is.
+- Compute passes can take their size, and draws their vertex and instance counts, from a buffer a shader wrote. Lumaris clamps the counts on the GPU to limits in `pack.json`, so a wrong count cannot hang the GPU.
+- Terrain, translucent and shadow passes can draw geometry made by the pack (`generated`): it has the depth test of the world, lands in the gbuffer and casts shadows.
+- `world_changes`: a ring of what changed in the voxel volume (sections loaded, changed or gone, light sources added or removed), so a pack can update its own data only where the world changed.
+- Entities in `world_entities` carry their look direction, eye height, age, the blocks in their hands and the light they give; new flags for players, dropped items, mobs, water and ground.
 - Draw instanced triangles from compute buffers with `draw` and a custom vertex shader.
 - Optional `world_entities` snapshots expose nearby entities, their bounds, movement, groups and instance IDs to shaders.
 - Packs can list emitting blocks in the streamed world volume and trace rays through it with `traceWorld`.
