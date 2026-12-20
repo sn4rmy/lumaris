@@ -626,6 +626,22 @@ public record PackDefinition(
 		}
 	}
 
+	/**
+	 * Passes with {@code update} whose age shaders read as {@code frame.age.<name>} (docs/FORMAT.md §4.17), in this order: the running ones
+	 * and those {@code enabled} turned off, which stay -1.
+	 */
+	public List<String> agedPasses() {
+		List<String> out = new ArrayList<>();
+		for (List<Pass> list : List.of(this.passes, this.disabled)) {
+			for (Pass pass : list) {
+				if (pass.update != null && !out.contains(pass.name)) {
+					out.add(pass.name);
+				}
+			}
+		}
+		return out;
+	}
+
 	/** The entity program of the world pass of the given type, if the pack has that pass and the pass has one. */
 	public @Nullable Program entityProgram(PassType type) {
 		Pass pass = scheduled(type);

@@ -251,6 +251,9 @@ public final class ShaderCompiler {
 		#ifdef LUMARIS_DYNAMIC_OPTIONS
 		    LumarisOptions options;
 		#endif
+		#ifdef LUMARIS_PASS_AGES
+		    LumarisAges age;
+		#endif
 		} frame;
 
 		const int FLUID_NONE = 0;
@@ -810,7 +813,7 @@ public final class ShaderCompiler {
 		this.source = source;
 		this.optionPreamble = buildFeaturePreamble(features) + buildOptionPreamble(pack.options(), optionValues) + buildBlockGroupPreamble(pack.blockGroups())
 			+ buildEntityGroupPreamble(pack.entityGroups()) + buildBiomeGroupPreamble(pack.biomeGroups()) + buildDimensionPreamble(pack) + materialPreamble(pack)
-			+ (pack.reads(PackDefinition.MOTION) && pack.drawsEntities() ? "#define LUMARIS_ENTITY_MOTION 1\n" : "");
+			+ (pack.reads(PackDefinition.MOTION) && pack.drawsEntities() ? "#define LUMARIS_ENTITY_MOTION 1\n" : "") + buildAgePreamble(pack.agedPasses());
 		if (pack.reads(PackDefinition.MOTION)) {
 			MotionShaders.install(this);
 		}
@@ -1171,6 +1174,18 @@ public final class ShaderCompiler {
 			return -1;
 		}
 		return colon;
+	}
+
+	/** Frames since each pass with {@code update} last ran, after the dynamic options at the end of the frame block. */
+	static String buildAgePreamble(List<String> passes) {
+		if (passes.isEmpty()) {
+			return "";
+		}
+		StringBuilder sb = new StringBuilder("#define LUMARIS_PASS_AGES 1\nstruct LumarisAges {\n");
+		for (String pass : passes) {
+			sb.append("    int ").append(pass).append(";\n");
+		}
+		return sb.append("};\n").toString();
 	}
 
 	static String buildFeaturePreamble(Collection<String> features) {

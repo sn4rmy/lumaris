@@ -1013,6 +1013,50 @@ is read back to the CPU. The graph runs the passes that write the buffer before 
 `repeat`, every repetition reads the counts again, so a pass can consume a queue that the previous repetition filled. Iris has a
 similar indirect dispatch whose buffer holds workgroup counts and is used as written; it has no indirect draw.
 
+### 4.17 Passes that do not run every frame (v1 draft)
+
+Much of what a pack computes changes slowly: a weather map, a sky lookup table, a noise volume, the shadow of clouds far away. A
+fullscreen or compute pass with `update` runs only when it is due, and in the other frames what it wrote last time stays.
+
+```json
+"cloud_noise":   { "type": "compute", "compute": "noise.comp", "outputs": ["noise_3d"], "update": "once" },
+"weather_map":   { "type": "compute", "compute": "weather.comp", "outputs": ["weather"], "update": { "every": 60, "weather": 0.05 } },
+"sky_lut":       { "fragment": "sky_lut.frag", "outputs": ["sky_lut"], "update": { "sun": 0.25, "weather": 0.02, "every": 120 } },
+"light_volume":  { "type": "compute", "compute": "light.comp", "storage": ["light_grid"], "update": { "world": true, "moved": 4 } }
+```
+
+`"once"` runs the pass only when it must (below). The object gives triggers; the pass runs when any one of them fires:
+
+| Trigger | Runs again when |
+|---|---|
+| `every` | this many frames passed since it last ran (1–1024, or an `int` option). `"every": 2` halves its cost. |
+| `moved` | the camera moved this many blocks from where it was when the pass last ran. |
+| `turned` | the view direction turned this many degrees. |
+| `sun` | the direction of the sun (and with it the moon) changed this many degrees. |
+| `weather` | rain or thunder strength (0–1) changed by this much. |
+| `world` | blocks inside `world_voxels` (§3.5) changed or the volume moved with the camera. Needs `world_voxels`. |
+
+Each trigger is a number or the id of an option. The pass also runs, whatever its triggers say:
+
+- in the first frame of the pack, after the window or render scale changes, after a teleport or a move to another dimension, and
+  whenever the images are reset, because what it wrote is gone or about another place;
+- after a setting changes in game (§5);
+- in the same frame as another pass with `update` whose results it reads: `sky_lut` above runs whenever `weather_map` does, if it
+  takes `weather` as an input. Passes that run every frame do not count, so a pass that reads `scene_depth` and has `every: 4` sees a
+  depth up to 3 frames old.
+
+What such a pass writes must keep its contents between runs, so the loader checks that it is the only pass that writes each of its
+outputs and storage, and that they have no `clear` and no `history`; it cannot write `scene_color`. Its outputs are pack resources or
+buffers. Inputs and storage it reads are free.
+
+In shaders, `frame.age.<pass>` is an `int`: 0 in a frame the pass runs, otherwise the frames since it last ran, and -1 for a pass
+with `update` that is turned off or not used. With it a shader that reads the cached result can blend in what is new or extrapolate:
+for example, cloud shadows computed with `every: 4` and moved by the wind for the frames they are old. Such a pass needs a name
+shaders can use (letters, digits and `_`). Its time in the F7 overlay is near zero in the frames it is skipped.
+
+Iris has no equivalent: a program is on or off for the whole session, so packs either compute everything each frame or keep their own
+frame counters in buffers and still pay for the dispatch.
+
 ## 5. Options
 
 ```json

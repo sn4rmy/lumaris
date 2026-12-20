@@ -22,7 +22,6 @@ import net.minecraft.world.level.chunk.status.ChunkStatus;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.vulkan.VkCommandBuffer;
 
-import static org.lwjgl.vulkan.VK10.vkCmdUpdateBuffer;
 
 /** A toroidal cache of chunk sections. Only the page table moves when the camera crosses a section boundary. */
 public final class WorldVoxels {
@@ -111,6 +110,8 @@ public final class WorldVoxels {
 		}
 	}
 
+	private int generation;
+
 	void update(VkCommandBuffer cmd, FrameData frame) {
 		ClientLevel level = Minecraft.getInstance().level;
 		if (level == null || lastLevel.get() != level) {
@@ -122,6 +123,7 @@ public final class WorldVoxels {
 		int oy = ((frame.cameraBlock.y + 8) >> 4) - ny / 2;
 		int oz = ((frame.cameraBlock.z + 8) >> 4) - nz / 2;
 		if (ox != x || oy != y || oz != z) {
+			generation++;
 			for (Offset d : order) {
 				int sx = ox + nx / 2 + d.x, sy = oy + ny / 2 + d.y, sz = oz + nz / 2 + d.z;
 				if (!inside(sx, sy, sz)) {
@@ -161,9 +163,10 @@ public final class WorldVoxels {
 							if (lights != null) {
 								lights.scan(slot, page, new Neighbours(level, sx, sy, sz));
 							}
-							vkCmdUpdateBuffer(cmd, buffer, 32L + 4L * offset, page);
+							VkBridge.updateBuffer(cmd, buffer, 32L + 4L * offset, page);
 							held[slot] = section;
 							budget--;
+							generation++;
 						}
 					}
 				}
@@ -175,7 +178,12 @@ public final class WorldVoxels {
 			}
 		}
 		table.putInt(12, (table.position() - 32) / 4 - order.length).putInt(28, totalLights);
-		vkCmdUpdateBuffer(cmd, buffer, 0, table.flip());
+		VkBridge.updateBuffer(cmd, buffer, 0, table.flip());
+	}
+
+	/** Changes whenever a section is uploaded or the volume moves. */
+	int generation() {
+		return generation;
 	}
 
 	/** Blocks next to a section, packed like page entries (only emission and the occluder flag are read). */

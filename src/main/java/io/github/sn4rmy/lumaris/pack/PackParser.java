@@ -1612,7 +1612,7 @@ public final class PackParser {
 		if (type != PassType.FULLSCREEN && type != PassType.COMPUTE) {
 			throw err(value, "pass '" + pass + "': only fullscreen and compute passes can have 'update'");
 		}
-		if (!SHADER_NAME.matcher(pass).matches() || pass.startsWith("gl_") || pass.startsWith("lumaris_")) {
+		if (!SHADER_NAME.matcher(pass).matches() || GLSL_RESERVED.contains(pass) || pass.startsWith("gl_") || pass.startsWith("lumaris_")) {
 			throw err(value, "pass '" + pass + "': a pass with 'update' needs a name shaders can use (letters, digits and _), its age is frame.age." + pass);
 		}
 		if (value instanceof Json.Str s) {
