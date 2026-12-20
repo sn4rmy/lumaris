@@ -369,7 +369,10 @@ bool onFire = (e.flags & ENTITY_ON_FIRE) != 0u;
 `worldEntityCount` is the live prefix length and `worldEntityTotal` counts candidates before truncation. Both are
 `int`. The remaining slots are undefined. Use the game's `int id` to follow an instance while loaded. Its index can
 change. The `uint groupId` uses `entity_groups` (zero for no match). `vec3 boundsMin` and `boundsMax` are the interpolated
-bounding box in camera-relative world axes. `vec3 velocity` is the game's movement vector in blocks per tick.
+bounding box in camera-relative world axes. `vec3 velocity` is in blocks per tick, from the change of the interpolated
+position since the previous frame, the same movement that motion vectors (§3.7) see. It works for other players as well.
+It is zero in the first frame an entity enters the list, while the game is paused or the entity is frozen by `/tick`,
+and after a jump of 16 blocks or more (a teleport).
 The `uint flags` bits are `ENTITY_CAMERA`, `ENTITY_ON_FIRE` and `ENTITY_GLOWING`. F8 shows one tile per entry with
 the centre in RGB (grey at the camera, ±32 blocks) and flags in alpha.
 
