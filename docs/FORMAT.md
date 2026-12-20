@@ -10,6 +10,8 @@ Start with [your first pack](GUIDE.md), then [a pack that draws the world](GUIDE
 |---|---|
 | Install and configure a pack | [Layout](#1-location-and-layout), [manifest](#2-packjson), [short forms](#21-short-forms), [options](#5-options), [translations](#52-translations), [pages](#53-pages) |
 | Allocate and inspect data | [Resources](#3-resources), [images and material maps](#33-texture-files), [buffers](#34-storage-buffers), [world voxels](#35-world-voxels-v1-draft), [F8](#36-inspecting-resources) |
+| Find lights, obstacles and moving objects | [Light sources](#light-sources), [tracing blocks](#tracing-blocks), [nearby entities](#nearby-entities) |
+| Draw grass or particles | [Drawing geometry from compute buffers](#415-drawing-geometry-from-compute-buffers-v1-draft) |
 | Schedule rendering | [Passes](#4-passes), [execution order](#41-execution-order), [blending](#410-what-a-program-writes-and-blending), [conditions and dimensions](#411-passes-that-depend-on-options-and-dimensions) |
 | Build a bloom pyramid or run an iterative filter | [Repeating a pass and selecting mip levels](#414-repeating-a-pass-and-selecting-mip-levels-v1-draft) |
 | Write Vulkan GLSL | [Shaders](#6-shaders), [declarations by name](#names), [terrain](#61-terrain-shaders), [entities](#63-entity-shaders), [game elements](#64-game-shaders), [device features](#65-gpu-features) |

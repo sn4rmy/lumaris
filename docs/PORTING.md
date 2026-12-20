@@ -106,10 +106,19 @@ For depth of field, give the focus distance a 1 × 1 history texture and bypass 
 
 When an effect needs block data near the camera, try [world voxels](FORMAT.md#35-world-voxels-v1-draft). In the port a compute pass reads voxel material groups and emission, propagates colour into a 3D history texture and supplies it to lighting and fog. The shadow camera no longer determines which nearby emitters are available.
 
-1. Request the volume at the top level and put `world_voxels` first in the compute pass's `storage` with `access: "read"`.
+1. Request the volume at the top level and put `"world_voxels"` first in the compute pass's `storage`. The short form is read-only.
 2. Include `<lumaris_voxels.glsl>` and query an absolute integer block coordinate. Treat unloaded cells separately from loaded air.
 3. Align the previous volume to the new camera block before reading it. Reject samples outside its old bounds.
 4. Turn off shadows and check that lanterns still light the scene. Move across a chunk boundary, then teleport and watch the volume refill.
+
+If the old pack collects sources from terrain vertices, try the [light list](FORMAT.md#light-sources).
+It includes invisible light blocks and skips duplicate faces. Use [block traversal](FORMAT.md#tracing-blocks)
+for line of sight. Allow for the emitting block itself when tracing to a solid light source.
+
+For effects that follow a mob, [world_entities](FORMAT.md#nearby-entities) supplies an instance ID alongside
+the group, even outside the view. Use the group for the material and the instance ID for tracking.
+For example, put sparks above burning mobs in compute, then [draw the buffer](FORMAT.md#415-drawing-geometry-from-compute-buffers-v1-draft)
+as six vertices per spark. Bind it with `"access": "read"` in the drawing pass to keep the compute writer live.
 
 ## 6. Check the port
 
