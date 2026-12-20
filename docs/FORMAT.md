@@ -1025,6 +1025,44 @@ The pass has no vertex attributes, face culling or depth attachment. To hide par
 `scene_depth` and discard fragments with a smaller `gl_FragCoord.z` than the sampled depth (reversed Z).
 Use a separate layer with a clear value or blend over an earlier colour writer.
 
+#### Generated geometry in the world passes
+
+A fullscreen pass draws over the finished image. To make geometry part of the world (grass blades, pebbles, leaf litter,
+rain splashes, debris) give a `terrain`, `translucent` or `shadow` pass a `generated` program. It draws into the same targets
+as the pass's terrain, with the game's depth test and depth write, so it hides and is hidden by blocks and entities, lands in the
+gbuffer like terrain and, in the shadow pass, casts shadows in every cascade.
+
+```json
+"gbuffer": {
+  "type": "terrain", "vertex": "terrain.vert", "fragment": "terrain.frag", "outputs": ["albedo", "normals"],
+  "storage": [{ "resource": "blades", "access": "read" }],
+  "generated": { "vertex": "grass.vert", "fragment": "grass.frag", "draw": { "buffer": "blade_count", "max": [393216] } }
+},
+"shadows": {
+  "type": "shadow", "vertex": "shadow.vert", "fragment": "shadow.frag",
+  "storage": [{ "resource": "blades", "access": "read" }],
+  "generated": { "vertex": "grass_shadow.vert", "draw": { "buffer": "blade_count", "max": [393216] } }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `vertex` | Required. Makes the vertices from `gl_VertexIndex`, `gl_InstanceIndex` and the pass's storage; it has no vertex inputs. |
+| `fragment` | Required in terrain and translucent passes. A shadow pass without one writes depth only. |
+| `geometry`, `writes`, `blend`, `enabled` | As for the pass's other programs (§4.10, §4.11, §4.13). |
+| `draw` | `[vertices]` or `[vertices, instances]` (§4.15), or counts from a buffer (§4.16). |
+
+Its shaders see `#define LUMARIS_GENERATED` and include `<lumaris_terrain.glsl>` as usual: then the header leaves out the terrain's
+vertex inputs and `terrainVertex()`, and keeps `terrainClipPosition()`, the atlas, the lightmap and the uniforms. Positions are
+relative to the camera; `gl_Position = terrainClipPosition(position)` gives the same depth as terrain. In the shadow pass
+`terrainClipPosition` uses the cascade being drawn. Triangles are drawn from both sides, without culling.
+
+When it draws: in the terrain pass after terrain and entities; in the translucent pass after translucent terrain and before
+translucent particles, blending like the pass (`over` unless `blend` says otherwise); in the shadow pass after the opaque terrain
+and entities of each cascade. The geometry is produced by the pack, so Sodium and the game's own culling do not see it: cull it in
+the compute pass that fills the buffer, for example against `frame.view` and the shadow cascades, and count what is left. Iris has
+no equivalent; packs there make grass out of the terrain's own vertices in geometry shaders, so it grows only where blocks are.
+
 ### 4.16 Counts from the GPU (v1 draft)
 
 A compute pass can take the size of its dispatch, and a pass with `draw` its vertex and instance counts, from numbers a shader wrote

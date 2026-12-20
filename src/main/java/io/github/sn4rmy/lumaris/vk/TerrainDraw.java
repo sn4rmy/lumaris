@@ -19,6 +19,7 @@ import io.github.sn4rmy.lumaris.pack.PackDefinition.Pass;
 import io.github.sn4rmy.lumaris.pack.PackError;
 import io.github.sn4rmy.lumaris.shader.ShaderCompiler;
 import io.github.sn4rmy.lumaris.shader.ShaderInterface;
+import io.github.sn4rmy.lumaris.shader.ShaderNames;
 import io.github.sn4rmy.lumaris.shadow.ShadowSections;
 import io.github.sn4rmy.lumaris.shadow.ShadowVolume;
 import io.github.sn4rmy.lumaris.terrain.ExternalTerrain;
@@ -105,6 +106,9 @@ final class TerrainDraw {
 	private final long[] pipelines;
 	/** Shadow pass with a blending translucent program: the translucent layer again, depth only (colour came from the first draw). */
 	private long translucentDepthPipeline;
+	/** The pass's generated program (docs/FORMAT.md §4.15), 0 without one. */
+	private long generatedPipeline;
+	private PackDefinition.@Nullable Generated generated;
 	private final List<Runnable> destroyers;
 	/** Instance data and indirect commands built on the CPU each frame: shadow pass, and terrain pass with an external renderer. */
 	private @Nullable HostRing shadowBuffers;
@@ -295,6 +299,23 @@ final class TerrainDraw {
 				}
 			}
 		}
+		if (pass.generated() != null) {
+			this.generated = pass.generated();
+			PackDefinition.Program program = pass.generated().program();
+			shaders.noAttributes();
+			ShaderNames names = shaders.names();
+			if (names != null) {
+				names.generated(true);
+			}
+			try (ProgramStages stages = ProgramStages.compile(this.vk, program, compiler, shaders)) {
+				this.generatedPipeline = createPipeline(pass, program, stages, pipelineLayout, renderPass, optionSpecData, optionCount, 0.0F, true, true);
+				register.accept(this.generatedPipeline);
+			} finally {
+				if (names != null) {
+					names.generated(false);
+				}
+			}
+		}
 	}
 
 	private VkPipelineVertexInputStateCreateInfo vertexInput(MemoryStack stack) {
@@ -315,6 +336,12 @@ final class TerrainDraw {
 
 	private long createPipeline(Pass pass, PackDefinition.Program program, ProgramStages stages, long pipelineLayout, long renderPass,
 		ByteBuffer optionSpecData, int optionCount, float cutout, boolean depthWrite) throws PackError {
+		return createPipeline(pass, program, stages, pipelineLayout, renderPass, optionSpecData, optionCount, cutout, depthWrite, false);
+	}
+
+	/** {@code generated}: no vertex data and no culling, the vertex shader makes triangles of either winding. */
+	private long createPipeline(Pass pass, PackDefinition.Program program, ProgramStages stages, long pipelineLayout, long renderPass,
+		ByteBuffer optionSpecData, int optionCount, float cutout, boolean depthWrite, boolean generated) throws PackError {
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			ByteBuffer specData = stack.calloc(4, optionCount * 4 + 4);
 			MemoryUtil.memCopy(MemoryUtil.memAddress(optionSpecData), MemoryUtil.memAddress(specData), optionCount * 4L);
@@ -337,7 +364,7 @@ final class TerrainDraw {
 				depth.depthWriteEnable(depthWrite).depthCompareOp(VK_COMPARE_OP_LESS_OR_EQUAL);
 			} else {
 				// same culling and depth test as the game's terrain (reverse-Z); this depth is what the game draws everything else against
-				raster.cullMode(VK_CULL_MODE_BACK_BIT).frontFace(VK_FRONT_FACE_CLOCKWISE);
+				raster.cullMode(generated ? VK_CULL_MODE_NONE : VK_CULL_MODE_BACK_BIT).frontFace(VK_FRONT_FACE_CLOCKWISE);
 				depth.depthWriteEnable(true).depthCompareOp(VK_COMPARE_OP_GREATER_OR_EQUAL);
 			}
 			VkPipelineMultisampleStateCreateInfo multisample = VkPipelineMultisampleStateCreateInfo.calloc(stack).sType$Default()
@@ -351,7 +378,7 @@ final class TerrainDraw {
 
 			VkGraphicsPipelineCreateInfo.Buffer info = VkGraphicsPipelineCreateInfo.calloc(1, stack);
 			info.get(0).sType$Default()
-				.pVertexInputState(vertexInput(stack))
+				.pVertexInputState(generated ? VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default() : vertexInput(stack))
 				.pViewportState(viewport)
 				.pRasterizationState(raster)
 				.pMultisampleState(multisample)
@@ -575,19 +602,8 @@ final class TerrainDraw {
 		}
 		long lightmapView = ((VulkanGpuTextureView) Minecraft.getInstance().gameRenderer.lightmap()).vkImageView();
 
-		long pool = createFramePool(stack, 1);
-		encoder.queueForDestroy(() -> vkDestroyDescriptorPool(this.vk, pool, null));
-		long set = allocateSet(stack, pool);
-		// binding 0 (the vanilla texel buffer) is not used by the external header, so it stays unwritten
-		VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(3, stack);
-		writes.get(0).sType$Default().dstSet(set).dstBinding(1).descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(1)
-			.pImageInfo(VkDescriptorImageInfo.calloc(1, stack).sampler(atlasSampler).imageView(atlasView).imageLayout(VK_IMAGE_LAYOUT_GENERAL));
-		writes.get(1).sType$Default().dstSet(set).dstBinding(2).descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(1)
-			.pImageInfo(VkDescriptorImageInfo.calloc(1, stack).sampler(linearSampler).imageView(lightmapView).imageLayout(VK_IMAGE_LAYOUT_GENERAL));
-		writes.get(2).sType$Default().dstSet(set).dstBinding(3).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(1)
-			.pBufferInfo(VkDescriptorBufferInfo.calloc(1, stack).buffer(this.uniformBuffer).offset(uniformOffset(cascade)).range(UNIFORM_SIZE));
-		vkUpdateDescriptorSets(this.vk, writes, null);
-		VkBridge.bindDrawSets(cmd, stack, pipelineLayout, set, this.storageSet);
+		VkBridge.bindDrawSets(cmd, stack, pipelineLayout, setWithoutTerrain(stack, encoder, atlasView, atlasSampler, linearSampler, lightmapView, cascade),
+			this.storageSet);
 
 		RenderSystem.AutoStorageIndexBuffer quads = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
 		long boundIndex = -1L;
@@ -614,6 +630,57 @@ final class TerrainDraw {
 			vkCmdBindVertexBuffers(cmd, 0, stack.longs(group.vertexBuffer, prepared.buffer()), stack.longs(0L, prepared.base()));
 			drawIndirect(cmd, prepared.buffer(), prepared.base() + prepared.commandOffset() + (long) group.firstCommand * DRAW_COMMAND_STRIDE, group.count,
 				maxDrawCount);
+		}
+	}
+
+	/** Set 2 for draws that do not read the game's terrain data: binding 0 stays unwritten (the external header and generated programs). */
+	private long setWithoutTerrain(MemoryStack stack, VulkanCommandEncoder encoder, long atlasView, long atlasSampler, long linearSampler, long lightmapView,
+		int cascade) {
+		long pool = createFramePool(stack, 1);
+		encoder.queueForDestroy(() -> vkDestroyDescriptorPool(this.vk, pool, null));
+		long set = allocateSet(stack, pool);
+		VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(3, stack);
+		writes.get(0).sType$Default().dstSet(set).dstBinding(1).descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(1)
+			.pImageInfo(VkDescriptorImageInfo.calloc(1, stack).sampler(atlasSampler).imageView(atlasView).imageLayout(VK_IMAGE_LAYOUT_GENERAL));
+		writes.get(1).sType$Default().dstSet(set).dstBinding(2).descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(1)
+			.pImageInfo(VkDescriptorImageInfo.calloc(1, stack).sampler(linearSampler).imageView(lightmapView).imageLayout(VK_IMAGE_LAYOUT_GENERAL));
+		writes.get(2).sType$Default().dstSet(set).dstBinding(3).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(1)
+			.pBufferInfo(VkDescriptorBufferInfo.calloc(1, stack).buffer(this.uniformBuffer).offset(uniformOffset(cascade)).range(UNIFORM_SIZE));
+		vkUpdateDescriptorSets(this.vk, writes, null);
+		return set;
+	}
+
+	/**
+	 * Draws the pass's generated program, if it has one, inside the begun render pass, after the pass's other draws of the phase.
+	 * {@code indirectBuffer}: the clamped command of an indirect draw, 0 for the counts in pack.json.
+	 */
+	void drawGenerated(VkCommandBuffer cmd, MemoryStack stack, long pipelineLayout, long frameSet, long inputSet, long linearSampler, int cascade,
+		long indirectBuffer, long indirectOffset) {
+		if (this.generatedPipeline == 0L) {
+			return;
+		}
+		VulkanCommandEncoder encoder = VkBridge.encoder(this.device);
+		TerrainCapture.Frame captured = TerrainCapture.thisFrame();
+		long atlasView;
+		long atlasSampler;
+		if (captured != null) {
+			atlasView = ((VulkanGpuTextureView) captured.atlas()).vkImageView();
+			atlasSampler = ((VulkanGpuSamplerAccessor) (Object) captured.atlasSampler()).lumaris$vkSampler();
+		} else {
+			GpuTextureView atlas = Minecraft.getInstance().getTextureManager().getTexture(TextureAtlas.LOCATION_BLOCKS).textureView();
+			atlasView = ((VulkanGpuTextureView) atlas).vkImageView();
+			atlasSampler = linearSampler;
+		}
+		long lightmapView = ((VulkanGpuTextureView) Minecraft.getInstance().gameRenderer.lightmap()).vkImageView();
+		// entity draws before may have bound sets of another layout
+		vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout, 0, stack.longs(frameSet, inputSet), null);
+		VkBridge.bindDrawSets(cmd, stack, pipelineLayout, setWithoutTerrain(stack, encoder, atlasView, atlasSampler, linearSampler, lightmapView, cascade),
+			this.storageSet);
+		vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, this.generatedPipeline);
+		if (indirectBuffer != 0L) {
+			vkCmdDrawIndirect(cmd, indirectBuffer, indirectOffset, 1, IndirectCommands.STRIDE);
+		} else {
+			vkCmdDraw(cmd, this.generated.draw().vertices(), this.generated.draw().instances(), 0, 0);
 		}
 	}
 

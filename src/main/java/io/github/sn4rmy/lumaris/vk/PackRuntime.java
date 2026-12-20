@@ -2193,6 +2193,7 @@ public final class PackRuntime {
 					this.samplerLinear, this.samplerNearest);
 				this.entitiesDrawn = true;
 			}
+			drawGenerated(cmd, stack, p, this.terrain, b.inputSet[parity], 0);
 		} else if (skyPass) {
 			if (this.sky != null) {
 				this.sky.draw(cmd, stack, GameCapture.draws(GameCategory.SKY), this.frameSet, b.inputSet[parity], this.samplerLinear, this.samplerNearest);
@@ -2218,6 +2219,9 @@ public final class PackRuntime {
 				} else {
 					this.translucentTerrain.drawCaptured(cmd, stack, p.pipelineLayout, this.samplerLinear);
 				}
+			}
+			if (this.translucentTerrain != null) {
+				drawGenerated(cmd, stack, p, this.translucentTerrain, b.inputSet[parity], 0);
 			}
 			if (particleDraw != null) {
 				particleDraw.draw(cmd, stack, particles.stream().filter(d -> GameDraw.blended(d.pipeline())).toList(), this.frameSet, b.inputSet[parity],
@@ -2296,6 +2300,7 @@ public final class PackRuntime {
 				this.shadowEntities.draw(cmd, stack, entityDraws, this.frameSet, p.bindings[0].inputSet[parity], shadow.uniformBuffer, TerrainDraw.uniformOffset(c),
 					TerrainDraw.UNIFORM_SIZE, this.samplerLinear, this.samplerNearest);
 			}
+			drawGenerated(cmd, stack, p, shadow, p.bindings[0].inputSet[parity], c);
 			vkCmdEndRenderPass(cmd);
 			if (!translucent) {
 				continue;
@@ -2319,6 +2324,12 @@ public final class PackRuntime {
 		if (this.shadowCascades != null) {
 			this.shadowCascades.recorded(frame);
 		}
+	}
+
+	private void drawGenerated(VkCommandBuffer cmd, MemoryStack stack, PassObjects p, TerrainDraw draw, long inputSet, int cascade) {
+		long indirectBuffer = p.generatedSlot >= 0 ? this.indirect.buffer() : 0L;
+		draw.drawGenerated(cmd, stack, p.pipelineLayout, this.frameSet, inputSet, this.samplerLinear, cascade, indirectBuffer,
+			IndirectCommands.offset(Math.max(0, p.generatedSlot)));
 	}
 
 	/** Between two render passes of a cascade: the next one loads what the last one wrote into the same layers. */

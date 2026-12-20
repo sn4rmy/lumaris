@@ -54,6 +54,8 @@ public final class ShaderNames {
 
 	private final String pass;
 	final boolean repeated;
+	/** The next program is a generated program of a world pass (docs/FORMAT.md §4.15): its shaders see LUMARIS_GENERATED. */
+	boolean generated;
 	private final List<Bound> samplers = new ArrayList<>();
 	private final List<Bound> images = new ArrayList<>();
 	private final List<Bound> buffers = new ArrayList<>();
@@ -89,6 +91,10 @@ public final class ShaderNames {
 			Bound bound = new Bound(names.storage().get(i), 3, i, false, resource != null ? resource.format().glsl() : null, !storage.write());
 			(resource != null ? this.images : this.buffers).add(bound);
 		}
+	}
+
+	public void generated(boolean generated) {
+		this.generated = generated;
 	}
 
 	/** Starts a program: its stages follow in pipeline order. */

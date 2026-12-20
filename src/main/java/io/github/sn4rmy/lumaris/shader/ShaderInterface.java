@@ -164,6 +164,12 @@ public final class ShaderInterface {
 		return this;
 	}
 
+	/** A program without vertex data: it makes its vertices from gl_VertexIndex and the pass's resources. */
+	public ShaderInterface noAttributes() {
+		this.attributes.clear();
+		return this;
+	}
+
 	/** The colour outputs by location, with what each takes. */
 	public ShaderInterface outputs(List<String> outputs, List<TextureFormat.Numbers> numbers) {
 		this.outputs = outputs;

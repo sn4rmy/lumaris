@@ -667,7 +667,9 @@ public final class ShaderCompiler {
 
 			#ifdef LUMARIS_VERTEX_SHADER
 			invariant gl_Position;
+			#ifndef LUMARIS_GENERATED
 			%s
+			#endif
 			#endif
 
 			// The game's transform: use it for gl_Position so the depth matches the game's depth buffer.
@@ -894,7 +896,7 @@ public final class ShaderCompiler {
 	 * and must be freed by the caller.
 	 */
 	public ByteBuffer compile(String path, Stage stage, @Nullable ShaderNames names) throws PackError {
-		String text = injectPreamble(path, shaderText(path), stage, names != null && names.repeated);
+		String text = injectPreamble(path, shaderText(path), stage, names != null && names.repeated, names != null && names.generated);
 		this.resolved.remove(stage + path);
 		if (names != null) {
 			String preprocessed = new String(cached(path, text, stage, true), StandardCharsets.UTF_8);
@@ -922,7 +924,7 @@ public final class ShaderCompiler {
 		this.terrainHeader = terrainHeader;
 	}
 
-	private String injectPreamble(String path, String text, Stage stage, boolean repeated) throws PackError {
+	private String injectPreamble(String path, String text, Stage stage, boolean repeated, boolean generated) throws PackError {
 		String[] lines = text.split("\n", -1);
 		for (int i = 0; i < lines.length; i++) {
 			String trimmed = lines[i].trim();
@@ -937,6 +939,9 @@ public final class ShaderCompiler {
 				out.append(lines[j]).append('\n');
 			}
 			out.append("#define LUMARIS_").append(stage.name()).append("_SHADER\n");
+			if (generated) {
+				out.append("#define LUMARIS_GENERATED 1\n");
+			}
 			out.append(this.optionPreamble);
 			if (repeated) {
 				out.append("layout(push_constant) uniform LumarisRepeat { int lumaris_iteration; int lumaris_repeat; };\n");
@@ -959,7 +964,7 @@ public final class ShaderCompiler {
 			return new Declarations(path, this.resolved.get(stage + path));
 		}
 		String text = shaderText(path);
-		ByteBuffer preprocessed = run(path, injectPreamble(path, text, stage, false), stage, true);
+		ByteBuffer preprocessed = run(path, injectPreamble(path, text, stage, false, false), stage, true);
 		try {
 			return new Declarations(path, MemoryUtil.memUTF8(preprocessed));
 		} finally {
