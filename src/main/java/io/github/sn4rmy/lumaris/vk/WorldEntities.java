@@ -1,6 +1,7 @@
 package io.github.sn4rmy.lumaris.vk;
 
 import io.github.sn4rmy.lumaris.entity.EntityTags;
+import io.github.sn4rmy.lumaris.terrain.BlockIds;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.Comparator;
@@ -10,13 +11,18 @@ import java.util.PriorityQueue;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.item.ItemEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import org.lwjgl.vulkan.VkCommandBuffer;
 
 import static io.github.sn4rmy.lumaris.pack.PackDefinition.ENTITY_HEADER_BYTES;
 import static io.github.sn4rmy.lumaris.pack.PackDefinition.ENTITY_STRIDE;
-import static org.lwjgl.vulkan.VK10.vkCmdUpdateBuffer;
 
 /** One bounded snapshot per frame, independent of visibility and the pack's model passes. */
 final class WorldEntities {
@@ -74,17 +80,38 @@ final class WorldEntities {
 			float partial = mc.getDeltaTracker().getGameTimeDeltaPartialTick(!level.tickRateManager().isEntityFrozen(entity));
 			AABB box = entity.tickCount == 0 ? entity.getBoundingBox() : entity.getInterpolatedBoundingBox(partial);
 			Vec3 velocity = velocity(entity, partial);
-			int flags = (entity == mc.getCameraEntity() ? 1 : 0) | (entity.isOnFire() ? 2 : 0) | (entity.isCurrentlyGlowing() ? 4 : 0);
+			Vec3 look = entity.getViewVector(partial);
+			BlockState main = null;
+			BlockState off = null;
+			if (entity instanceof LivingEntity living) {
+				main = heldBlock(living.getMainHandItem());
+				off = heldBlock(living.getOffhandItem());
+			} else if (entity instanceof ItemEntity item) {
+				main = heldBlock(item.getItem());
+			}
+			int mainLight = main != null ? main.getLightEmission() : 0;
+			int offLight = off != null ? off.getLightEmission() : 0;
+			int ownLight = Math.max(entity.isOnFire() ? 15 : 0, Math.max(mainLight, offLight));
+			int flags = (entity == mc.getCameraEntity() ? 1 : 0) | (entity.isOnFire() ? 2 : 0) | (entity.isCurrentlyGlowing() ? 4 : 0)
+				| (entity instanceof Player ? 8 : 0) | (entity instanceof ItemEntity ? 16 : 0) | (entity instanceof LivingEntity ? 32 : 0)
+				| (entity.isInWater() ? 64 : 0) | (entity.onGround() ? 128 : 0);
 			data.position(ENTITY_HEADER_BYTES + nearest.size() * ENTITY_STRIDE);
 			data.putFloat((float) (box.minX - x)).putFloat((float) (box.minY - y)).putFloat((float) (box.minZ - z)).putInt(entity.getId());
 			data.putFloat((float) (box.maxX - x)).putFloat((float) (box.maxY - y)).putFloat((float) (box.maxZ - z)).putInt(EntityTags.groupId(entity.getType()));
 			data.putFloat((float) velocity.x).putFloat((float) velocity.y).putFloat((float) velocity.z).putInt(flags);
+			data.putFloat((float) look.x).putFloat((float) look.y).putFloat((float) look.z).putInt(ownLight | mainLight << 4 | offLight << 8);
+			data.putInt(main != null ? BlockIds.idOf(main) : 0).putInt(off != null ? BlockIds.idOf(off) : 0).putFloat(entity.getEyeHeight())
+				.putFloat(entity.tickCount + partial);
 		}
-		vkCmdUpdateBuffer(cmd, buffer, 0, data.position(0).limit(ENTITY_HEADER_BYTES + count * ENTITY_STRIDE));
+		VkBridge.updateBuffer(cmd, buffer, 0, data.position(0).limit(ENTITY_HEADER_BYTES + count * ENTITY_STRIDE));
 		Map<Entity, Sample> old = previous;
 		previous = current;
 		current = old;
 		current.clear();
+	}
+
+	private static BlockState heldBlock(ItemStack stack) {
+		return stack.getItem() instanceof BlockItem item ? item.getBlock().defaultBlockState() : null;
 	}
 
 	/**

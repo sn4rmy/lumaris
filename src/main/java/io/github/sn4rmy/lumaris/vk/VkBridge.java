@@ -49,6 +49,17 @@ public final class VkBridge {
 			: stack.longs(frameSetLayout, inputSetLayout, ownLayout);
 	}
 
+	/** vkCmdUpdateBuffer in pieces of at most 64 KiB, the most one call may write. Reads {@code data} from its position to its limit. */
+	static void updateBuffer(VkCommandBuffer cmd, long buffer, long offset, java.nio.ByteBuffer data) {
+		int start = data.position();
+		int end = data.limit();
+		for (int at = start; at < end; at += 65536) {
+			data.position(at).limit(Math.min(end, at + 65536));
+			vkCmdUpdateBuffer(cmd, buffer, offset + at - start, data);
+		}
+		data.position(start).limit(end);
+	}
+
 	/** Same global barrier Mojang emits after each of its operations. */
 	public static void fullBarrier(VkCommandBuffer cmd) {
 		try (MemoryStack stack = MemoryStack.stackPush()) {

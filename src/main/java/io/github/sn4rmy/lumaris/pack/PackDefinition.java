@@ -259,7 +259,7 @@ public record PackDefinition(
 	public static final String WORLD_VOXELS = "world_voxels";
 	public static final String WORLD_ENTITIES = "world_entities";
 	public static final int ENTITY_HEADER_BYTES = 16;
-	public static final int ENTITY_STRIDE = 48;
+	public static final int ENTITY_STRIDE = 80;
 
 	public static boolean isWorldBuffer(String name) {
 		return name.equals(WORLD_VOXELS) || name.equals(WORLD_ENTITIES);
