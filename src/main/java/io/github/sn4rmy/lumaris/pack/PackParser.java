@@ -219,7 +219,7 @@ public final class PackParser {
 				List.of(new Input(PackDefinition.SCENE_DEPTH, true, false, PackDefinition.Wrap.CLAMP),
 					new Input(PackDefinition.HAND_DEPTH, true, false, PackDefinition.Wrap.CLAMP)),
 				List.of(PackDefinition.MOTION), List.of(), null, null, null, null, Map.of(), new PackDefinition.Names(
-					List.of(PackDefinition.SCENE_DEPTH, PackDefinition.HAND_DEPTH), List.of(PackDefinition.MOTION), List.of()), null, Map.of(), 1));
+					List.of(PackDefinition.SCENE_DEPTH, PackDefinition.HAND_DEPTH), List.of(PackDefinition.MOTION), List.of()), PackDefinition.Draw.TRIANGLE, null, Map.of(), 1));
 		}
 		RenderGraph.Result graph = RenderGraph.build(passes, finalResource, ready);
 		return new PackDefinition(source.id(), name, description, List.copyOf(options), List.copyOf(profiles), List.copyOf(resources), List.copyOf(passes),
@@ -980,6 +980,7 @@ public final class PackParser {
 			Integer repeat = repeat(o.fields().get("repeat"), options, values);
 			int count = repeat == null ? 1 : repeat;
 			PackDefinition.Program program = null;
+			PackDefinition.Draw draw = PackDefinition.Draw.TRIANGLE;
 			String compute = null;
 			List<String> colors = colorNames(o.fields().get("outputs"));
 			PackDefinition.ShadowSettings shadow = null;
@@ -988,8 +989,15 @@ public final class PackParser {
 			PackDefinition.Program hand = null;
 			Map<PackDefinition.GameCategory, PackDefinition.Program> gamePrograms = new EnumMap<>(PackDefinition.GameCategory.class);
 			if (type == PassType.FULLSCREEN) {
-				allowFields(o, "name", "type", "enabled", "bypass", "vertex", "fragment", "blend", "inputs", "outputs", "storage", "repeat");
+				allowFields(o, "name", "type", "enabled", "bypass", "vertex", "fragment", "blend", "inputs", "outputs", "storage", "repeat", "draw");
 				program = readProgram(o, name, colors, null, null, source);
+				if (o.fields().containsKey("draw")) {
+					Json.Value at = o.fields().get("draw");
+					if (program.vertex() == null) {
+						throw err(at, "pass '" + name + "': 'draw' needs a vertex shader");
+					}
+					draw = draw(at, options, values);
+				}
 			} else if (type == PassType.TERRAIN) {
 				allowFields(o, "name", "type", "enabled", "bypass", "vertex", "tess_control", "tess_evaluation", "geometry", "fragment", "writes", "blend",
 					"entities", "hand", "inputs", "outputs", "storage");
@@ -1260,7 +1268,7 @@ public final class PackParser {
 			}
 			Pass pass = new Pass(name, type, program, compute, List.copyOf(inputs), List.copyOf(outputs), storage,
 				invocations != null ? List.copyOf(invocations) : null, shadow, entities, hand, Map.copyOf(gamePrograms),
-				new PackDefinition.Names(List.copyOf(inputShaderNames), List.copyOf(outputShaderNames), List.copyOf(storageShaderNames)), repeat, Map.copyOf(outputMips), o.line());
+				new PackDefinition.Names(List.copyOf(inputShaderNames), List.copyOf(outputShaderNames), List.copyOf(storageShaderNames)), draw, repeat, Map.copyOf(outputMips), o.line());
 			for (PackDefinition.PassProgram p : pass.programs()) {
 				for (String out : pass.colorOutputs()) {
 					if (!out.equals(PackDefinition.SCENE_COLOR) && find(resources, out).format().integer() && p.blendsInto(out)) {
@@ -1463,16 +1471,37 @@ public final class PackParser {
 		if (value == null) {
 			return null;
 		}
-		PackDefinition.Setting count = setting(value, "repeat", 1, 1, MAX_REPEAT, true, options);
+		return count(value, "repeat", MAX_REPEAT, options, values);
+	}
+
+	private static PackDefinition.Draw draw(Json.Value value, List<Option> options, List<Object> values) throws PackError {
+		List<Json.Value> args = array(value, "draw").items();
+		if (args.isEmpty() || args.size() > 2) {
+			throw err(value, "'draw' needs [vertices] or [vertices, instances]");
+		}
+		int limit = 1 << 24;
+		int vertices = count(args.getFirst(), "draw vertices", limit, options, values);
+		int instances = args.size() == 2 ? count(args.get(1), "draw instances", limit, options, values) : 1;
+		if (vertices % 3 != 0) {
+			throw err(args.getFirst(), "draw vertices must be a multiple of 3");
+		}
+		if ((long) vertices * instances > limit) {
+			throw err(value, "'draw' exceeds " + limit + " vertices across all instances");
+		}
+		return new PackDefinition.Draw(vertices, instances);
+	}
+
+	private static int count(Json.Value value, String field, int max, List<Option> options, List<Object> values) throws PackError {
+		PackDefinition.Setting count = setting(value, field, 1, 1, max, true, options);
 		if (count.option() == null) {
 			return (int) count.value();
 		}
 		for (int i = 0; i < options.size(); i++) {
 			if (options.get(i).id().equals(count.option())) {
-				return Math.clamp((Integer) values.get(i), 1, MAX_REPEAT);
+				return Math.clamp((Integer) values.get(i), 1, max);
 			}
 		}
-		throw err(value, "unknown repeat count '" + count.option() + "'");
+		throw err(value, "unknown " + field + " count '" + count.option() + "'");
 	}
 
 	private static Mip mip(Json.Value at, @Nullable Integer repeat) throws PackError {

@@ -2030,7 +2030,7 @@ public final class PackRuntime {
 		} else {
 			vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p.pipeline);
 			bindStorage(cmd, stack, p, b, parity, VK_PIPELINE_BIND_POINT_GRAPHICS);
-			vkCmdDraw(cmd, 3, 1, 0, 0);
+			vkCmdDraw(cmd, p.def.draw().vertices(), p.def.draw().instances(), 0, 0);
 			if (this.motionEntities != null && p.def.name().equals(PackDefinition.MOTION_PASS) && this.entitiesDrawn) {
 				this.motionEntities.draw(cmd, stack, this.entityDraws, this.frameSet, b.inputSet[parity], this.terrain.uniformBuffer, TerrainDraw.UNIFORM_SIZE,
 					this.samplerLinear, this.samplerNearest);

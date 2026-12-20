@@ -473,6 +473,11 @@ public record PackDefinition(
 		public static final Names NONE = new Names(List.of(), List.of(), List.of());
 	}
 
+	/** A triangle list with no vertex attributes. The vertex shader fetches its data from the pass's resources. */
+	public record Draw(int vertices, int instances) {
+		public static final Draw TRIANGLE = new Draw(3, 1);
+	}
+
 	/** {@code program} is null for compute passes. {@code invocations}: what a compute pass's dispatch covers, x, y and z, when it is not the size of its first output (docs/FORMAT.md §4). */
 	public record Pass(
 		String name,
@@ -488,6 +493,7 @@ public record PackDefinition(
 		@Nullable Program hand,
 		Map<GameCategory, Program> gamePrograms,
 		Names names,
+		Draw draw,
 		@Nullable Integer repeat,
 		Map<String, Mip> outputMips,
 		int line
@@ -507,7 +513,7 @@ public record PackDefinition(
 
 		public Pass withInputs(List<Input> inputs) {
 			return new Pass(this.name, this.type, this.program, this.compute, List.copyOf(inputs), this.outputs, this.storage, this.invocations, this.shadow,
-				this.entities, this.hand, this.gamePrograms, this.names, this.repeat, this.outputMips, this.line);
+				this.entities, this.hand, this.gamePrograms, this.names, this.draw, this.repeat, this.outputMips, this.line);
 		}
 
 		public @Nullable String vertex() {

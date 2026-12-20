@@ -405,6 +405,7 @@ A resource normally appears once per pass. Several inputs may sample it differen
 | Field | Meaning |
 |---|---|
 | `vertex` | Optional. Vertex shader path. If omitted, a built-in full-screen triangle is used; it writes `layout(location = 0) out vec2 uv` (see §7 for orientation). |
+| `draw` | Optional. `[vertices]` or `[vertices, instances]` with a custom vertex shader, for example to draw particles from a compute buffer (§4.15). |
 | `fragment` | Fragment shader path. |
 
 All outputs must have the same size: the same `scale` (`scene_color` has 1.0), the same fixed `size`, or all of them `"size": "shadow"`. 3D resources cannot be outputs. The viewport covers the whole output. `outputs[i]` is the fragment output at `layout(location = i)`. Outputs are loaded (not cleared) before drawing, so the pass overwrites only what it draws; with the built-in vertex shader that is every pixel.
@@ -913,6 +914,36 @@ void main() {
 - Use `"mipmaps": "manual"` on a writable pack image to choose a destination level. This works with integer formats too. File textures, atlases, shadow-sized targets, buffers and built-in resources cannot be manual chains. Outputs and storage images default to level 0. A write leaves the other manual levels alone. Fill the levels you intend to sample. A resource clear covers every level, and `final` displays level 0.
 - All fullscreen outputs must have the same base size and select the same level. The viewport follows that level. A compute dispatch follows the first output's selected level unless you specify `invocations`. Geometry passes keep their colour attachments at level 0.
 - Writers of a chain run in manifest order (§4.1). A pass sampling its own target must select a single input level that stays separate from the destination on **every** iteration. Use different shader names for the two bindings. An entire chain as input overlaps every destination. Each resource can have at most one output or storage binding per pass.
+
+### 4.15 Drawing geometry from compute buffers (v1 draft)
+
+A `fullscreen` pass with a custom vertex shader can draw a triangle list of any shape. Give `draw` the vertex count
+per instance (a multiple of three) and optionally the instance count. The default is `[3, 1]`. Each count is a positive
+integer or the ID of a static integer option. The product must fit in 16,777,216 vertices per draw. Counts are fixed
+when loading the pack. To skip a slot, put all its vertices outside the clip volume.
+
+For example, generate 256 quads in compute. Each has six clip-space positions at 16 bytes each. Both passes
+declare `layout(std430) buffer quads { vec4 positions[]; };`. The reader gets `readonly` automatically.
+
+```json
+"resources": { "quads": { "buffer": 24576 }, "color": { "format": "rgba16f", "clear": true } },
+"passes": {
+  "generate": { "invocations": [256], "storage": ["quads"] },
+  "particles": {
+    "draw": [6, 256], "storage": [{"resource":"quads", "access":"read"}],
+    "outputs": ["color"], "blend": "add"
+  }
+}
+```
+
+In `generate.comp`, invocation `i` fills `positions[6*i]` through `positions[6*i+5]`. In `particles.vert` use
+`gl_Position = positions[6 * gl_InstanceIndex + gl_VertexIndex];`. Both indices start at zero. For billboards
+you can store just the centre and size and expand the six corners in the vertex shader. The graph orders the
+storage write before the draw and makes the data visible to the vertex shader. No CPU readback is involved.
+
+The pass has no vertex attributes, face culling or depth attachment. To hide particles behind blocks, bind
+`scene_depth` and discard fragments with a smaller `gl_FragCoord.z` than the sampled depth (reversed Z).
+Use a separate layer with a clear value or blend over an earlier colour writer.
 
 ## 5. Options
 
