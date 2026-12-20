@@ -258,10 +258,10 @@ public record PackDefinition(
 
 	public static final String WORLD_VOXELS = "world_voxels";
 
-	/** Half extents in blocks. A header and a page table precede the 16 cubed sections. */
-	public record VoxelVolume(int x, int y, int z) {
+	/** Half extents in blocks. A header, page table and optional light list precede the 16 cubed sections. */
+	public record VoxelVolume(int x, int y, int z, int lights) {
 		public int bytes() {
-			return 32 + (x / 8) * (y / 8) * (z / 8) * (4 + 4096 * 4);
+			return 32 + lights * 4 + (x / 8) * (y / 8) * (z / 8) * (4 + 4096 * 4);
 		}
 	}
 

@@ -17,6 +17,7 @@ import net.minecraft.world.level.chunk.DataLayer;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.vulkan.VkCommandBuffer;
 
 import static org.lwjgl.vulkan.VK10.vkCmdUpdateBuffer;
@@ -33,6 +34,7 @@ public final class WorldVoxels {
 	/** The section whose blocks a slot holds ({@link SectionPos#asLong}), or {@link #NONE}. */
 	private final long[] held;
 	private final ByteBuffer table;
+	private final @Nullable Lights lights;
 	private final ByteBuffer page = ByteBuffer.allocateDirect(4096 * 4).order(ByteOrder.nativeOrder());
 	private WeakReference<ClientLevel> lastLevel = new WeakReference<>(null);
 	private int x, y, z;
@@ -54,7 +56,8 @@ public final class WorldVoxels {
 		this.dirty = new boolean[count];
 		this.held = new long[count];
 		Arrays.fill(this.held, NONE);
-		this.table = ByteBuffer.allocateDirect(32 + 4 * count).order(ByteOrder.nativeOrder());
+		this.lights = volume.lights() == 0 ? null : new Lights(count, volume.lights());
+		this.table = ByteBuffer.allocateDirect(32 + 4 * (count + volume.lights())).order(ByteOrder.nativeOrder());
 		table.putInt(16, nx * 16).putInt(20, ny * 16).putInt(24, nz * 16);
 		for (int i = 0; i < count; i++) {
 			order[i] = new Offset(i % nx - nx / 2, i / (nx * nz) - ny / 2, i / nx % nz - nz / 2);
@@ -115,12 +118,15 @@ public final class WorldVoxels {
 		}
 		pending = false;
 		table.putInt(0, x * 16).putInt(4, y * 16).putInt(8, z * 16);
+		int pages = (table.capacity() - 32) / 4;
+		table.clear().position(32 + 4 * order.length);
+		int totalLights = 0;
 		int budget = UPLOADS_PER_FRAME;
 		for (Offset d : order) {
 			int sx = x + nx / 2 + d.x, sy = y + ny / 2 + d.y, sz = z + nz / 2 + d.z;
 			int slot = slot(sx, sy, sz);
 			int entry = 32 + 4 * (sx - x + nx * (sz - z + nz * (sy - y)));
-			int offset = order.length + 4096 * slot;
+			int offset = pages + 4096 * slot;
 			long section = SectionPos.asLong(sx, sy, sz);
 			if (dirty[slot]) {
 				if (budget == 0) {
@@ -132,6 +138,9 @@ public final class WorldVoxels {
 						LevelChunk chunk = level.getChunkSource().getChunk(sx, sz, ChunkStatus.FULL, false);
 						if (chunk != null) {
 							fill(level, chunk.getSection(sy - level.getMinSectionY()), sx, sy, sz);
+							if (lights != null) {
+								lights.scan(slot, page);
+							}
 							vkCmdUpdateBuffer(cmd, buffer, 32L + 4L * offset, page);
 							held[slot] = section;
 							budget--;
@@ -141,8 +150,56 @@ public final class WorldVoxels {
 			}
 			// a section that waits for its turn shows what it was before; another one's blocks in its slot never show
 			table.putInt(entry, held[slot] == section ? offset : 0);
+			if (lights != null && held[slot] == section) {
+				totalLights += lights.append(slot, sx - x, sy - y, sz - z, table);
+			}
 		}
-		vkCmdUpdateBuffer(cmd, buffer, 0, table);
+		table.putInt(12, (table.position() - 32) / 4 - order.length).putInt(28, totalLights);
+		vkCmdUpdateBuffer(cmd, buffer, 0, table.flip());
+	}
+
+	/** Keep the same local indices as the uploaded pages, including while a replacement is pending. */
+	static final class Lights {
+		private final short[][] indices;
+		private final int[] counts;
+		private final int limit;
+
+		Lights(int slots, int limit) {
+			this.indices = new short[slots][];
+			this.counts = new int[slots];
+			this.limit = limit;
+		}
+
+		void scan(int slot, ByteBuffer page) {
+			int count = 0;
+			short[] found = indices[slot];
+			for (int i = 0; i < 4096; i++) {
+				if ((page.getInt(4 * i) & 0x0f000000) == 0) {
+					continue;
+				}
+				if (count < limit) {
+					if (found == null) {
+						found = new short[8];
+					} else if (count == found.length) {
+						found = Arrays.copyOf(found, 2 * count);
+					}
+					found[count] = (short) i;
+				}
+				count++;
+			}
+			indices[slot] = found;
+			counts[slot] = count;
+		}
+
+		int append(int slot, int x, int y, int z, ByteBuffer table) {
+			int base = x << 4 | y << 12 | z << 20;
+			int n = Math.min(counts[slot], table.remaining() / 4);
+			for (int i = 0; i < n; i++) {
+				int p = indices[slot][i];
+				table.putInt(base | (p & 15) | (p & 0xf00) | ((p & 0xf0) << 12));
+			}
+			return counts[slot];
+		}
 	}
 
 	private void fill(ClientLevel level, LevelChunkSection section, int sx, int sy, int sz) {

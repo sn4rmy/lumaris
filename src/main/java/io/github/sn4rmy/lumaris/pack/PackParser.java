@@ -127,12 +127,17 @@ public final class PackParser {
 		PackDefinition.VoxelVolume voxels = null;
 		if (obj.fields().containsKey(PackDefinition.WORLD_VOXELS)) {
 			Json.Obj world = object(obj.fields().get(PackDefinition.WORLD_VOXELS), "world_voxels");
-			allowFields(world, "radius");
+			allowFields(world, "radius", "lights");
 			List<Json.Value> radius = array(required(world, "radius"), "radius").items();
 			if (radius.size() != 3) {
 				throw err(world, "world_voxels.radius needs three half extents in blocks");
 			}
-			voxels = new PackDefinition.VoxelVolume(radius(radius.get(0)), radius(radius.get(1)), radius(radius.get(2)));
+			Json.Value limit = world.fields().get("lights");
+			int lights = limit == null ? 0 : integer(limit, "world_voxels.lights");
+			if (lights < 0 || lights > 8192) {
+				throw err(limit, "world_voxels.lights must be between 0 and 8192");
+			}
+			voxels = new PackDefinition.VoxelVolume(radius(radius.get(0)), radius(radius.get(1)), radius(radius.get(2)), lights);
 			buffers.add(new PackDefinition.Buffer(PackDefinition.WORLD_VOXELS, new PackDefinition.Setting(voxels.bytes(), null), false, world.line()));
 		}
 		Set<String> resourceNames = new HashSet<>();
@@ -1331,14 +1336,16 @@ public final class PackParser {
 		for (Named entry : named(value, "storage")) {
 			Json.Value item = entry.value();
 			String resource;
-			boolean write = true;
+			boolean write;
 			Mip level = Mip.BASE;
 			if (item instanceof Json.Str s) {
 				resource = s.value();
+				write = !resource.equals(PackDefinition.WORLD_VOXELS);
 			} else {
 				Json.Obj o = object(item, "storage");
 				allowFields(o, "resource", "access", "mip");
 				resource = string(required(o, "resource"), "resource");
+				write = !resource.equals(PackDefinition.WORLD_VOXELS);
 				if (o.fields().containsKey("access")) {
 					Json.Value accessValue = o.fields().get("access");
 					write = switch (string(accessValue, "access")) {

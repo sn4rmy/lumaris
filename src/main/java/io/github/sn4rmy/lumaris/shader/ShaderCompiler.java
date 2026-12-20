@@ -52,6 +52,67 @@ public final class ShaderCompiler {
 		    }
 		    return WorldVoxel(v & 65535u, (v >> 16) & 15u, (v >> 20) & 15u, (v >> 24) & 15u, v >> 28);
 		}
+		int worldLightCount() { return lumarisWorld.origin.w; }
+		int worldLightTotal() { return lumarisWorld.size.w; }
+		ivec3 worldLightBlock(int index) {
+		    ivec3 n = lumarisWorld.size.xyz >> 4;
+		    uint p = lumarisWorld.data[n.x * n.y * n.z + index];
+		    return lumarisWorld.origin.xyz + ivec3((uvec3(p) >> uvec3(0, 8, 16)) & 255u);
+		}
+		#endif
+		""";
+
+	private static final String TRACE_HEADER = """
+		#ifndef LUMARIS_TRACE
+		#define LUMARIS_TRACE
+		#include <lumaris.glsl>
+		#include <lumaris_voxels.glsl>
+		struct WorldHit {
+		    ivec3 block;
+		    vec3 normal;
+		    float distance;
+		    WorldVoxel voxel;
+		};
+		bool traceWorld(vec3 origin, vec3 direction, float reach, uint mask, out WorldHit hit) {
+		    if (!(reach > 0.0) || dot(direction, direction) == 0.0) return false;
+		    vec3 d = normalize(direction);
+		    ivec3 stepDir = ivec3(sign(d));
+		    bvec3 parallel = equal(stepDir, ivec3(0));
+		    vec3 delta = 1.0 / max(abs(d), vec3(1e-30));
+		    ivec3 size = lumarisWorld.size.xyz;
+		    vec3 p = vec3(frame.cameraBlock.xyz - lumarisWorld.origin.xyz) + (frame.cameraFract.xyz + origin);
+		    for (int axis = 0; axis < 3; ++axis) {
+		        if (parallel[axis] && (p[axis] < 0.0 || p[axis] >= size[axis])) return false;
+		    }
+		    vec3 nearT = -p * vec3(stepDir) * delta;
+		    vec3 farT = (vec3(size) - p) * vec3(stepDir) * delta;
+		    vec3 entry = mix(min(nearT, farT), vec3(-1e30), parallel);
+		    vec3 exitT = mix(max(nearT, farT), vec3(1e30), parallel);
+		    float t = max(0.0, max(entry.x, max(entry.y, entry.z)));
+		    float endT = min(reach, min(exitT.x, min(exitT.y, exitT.z)));
+		    if (t >= endT) return false;
+		    vec3 q = p + d * t;
+		    ivec3 cell = ivec3(mix(floor(q), ceil(q) - 1.0, lessThan(d, vec3(0))));
+		    cell = clamp(cell, ivec3(0), size - 1);
+		    vec3 boundary = vec3(cell) + max(vec3(stepDir), vec3(0));
+		    vec3 nextT = mix(abs(boundary - p) * delta, vec3(1e30), parallel);
+		    vec3 normal = -vec3(stepDir) * vec3(equal(entry, vec3(t)));
+		    for (int i = 0; i < size.x + size.y + size.z; ++i) {
+		        ivec3 block = lumarisWorld.origin.xyz + cell;
+		        WorldVoxel v = worldVoxel(block);
+		        if ((v.flags & mask) != 0u) {
+		            hit = WorldHit(block, normal, t, v);
+		            return true;
+		        }
+		        t = min(nextT.x, min(nextT.y, nextT.z));
+		        if (t >= endT) break;
+		        ivec3 axes = ivec3(equal(nextT, vec3(t)));
+		        cell += axes * stepDir;
+		        normal = -vec3(axes * stepDir);
+		        nextT += vec3(axes) * delta;
+		    }
+		    return false;
+		}
 		#endif
 		""";
 
@@ -983,6 +1044,10 @@ public final class ShaderCompiler {
 				case "lumaris_voxels.glsl" -> {
 					name = "<" + requested + ">";
 					text = VOXEL_HEADER;
+				}
+				case "lumaris_trace.glsl" -> {
+					name = "<" + requested + ">";
+					text = TRACE_HEADER;
 				}
 				case TERRAIN_HEADER_NAME -> {
 					name = "<" + requested + ">";

@@ -276,7 +276,7 @@ Buffers start as zeros when the pack loads and when the window size changes (as 
 
 Add `"world_voxels": {"radius": [64, 32, 64]}` at the top level. Half extents in X, Y, Z are multiples of 16 from 16 through 128 blocks.
 This example gives 128 × 64 × 128 blocks (about 4 MiB). The centre follows the camera, rounded to the nearest section boundary.
-Use `{"resource":"world_voxels","access":"read"}` as the **first** entry in a pass's `storage` (set 3, binding 0).
+Use `"world_voxels"` as the **first** entry in a pass's `storage` (read-only, set 3, binding 0).
 A pack without a reader pays no allocation or upload cost.
 
 ```glsl
@@ -290,6 +290,41 @@ Test `flags` with `VOXEL_LOADED`, `VOXEL_BLOCK` (non-air), `VOXEL_OCCLUDER` (can
 Outside the volume, unloaded columns and pending sections return all zeros. The runtime never loads chunks for the pack.
 `lumarisWorld.origin.xyz` is the inclusive minimum block and `lumarisWorld.size.xyz` the actual extent.
 Sections update incrementally, nearest first, up to eight per frame. Allow time for the volume to fill after a teleport.
+
+#### Light sources
+
+Add `"lights": 256` inside `world_voxels` to list emitting blocks in the same pages. The limit is 0–8192, default 0 (off).
+Each source occupies four extra bytes on the GPU. A block with nonzero emission appears once, even when invisible or outside
+the view. Light received from neighbours does not count. The list follows section upload priority, then block order within a
+section. Indices can change. When enabled, `worldLightTotal()` counts sources before truncation. Only index up to
+`worldLightCount() - 1`. Both functions return zero when disabled.
+
+```glsl
+#include <lumaris_trace.glsl> // includes lumaris.glsl and lumaris_voxels.glsl
+bool seesLight(vec3 surface, int i) {
+    ivec3 block = worldLightBlock(i);
+    vec3 toLight = vec3(block - frame.cameraBlock.xyz) + 0.5 - frame.cameraFract.xyz - surface;
+    WorldHit hit;
+    return !traceWorld(surface, toLight, length(toLight), VOXEL_OCCLUDER, hit)
+        || all(equal(hit.block, block));
+}
+```
+
+Use `worldVoxel(block).emission` for strength and `.groupId` to choose a colour. For many lights, filter the list in compute
+before shading pixels.
+
+#### Tracing blocks
+
+`traceWorld(origin, direction, reach, mask, hit)` works with or without the light list. Pass a camera-relative world position,
+a direction of any nonzero length, a distance in blocks and a bit mask. Offset a surface slightly along its normal to avoid
+self-intersection. The ray visits whole cells, starting at distance zero and stopping before `reach`. It skips missing pages
+and clips to the volume. The first cell with **any** requested flag wins. Use `VOXEL_BLOCK` for all non-air blocks or
+`VOXEL_OCCLUDER | VOXEL_FLUID` for occluders and fluids.
+
+On success `WorldHit` contains the absolute `ivec3 block`, its `WorldVoxel voxel`, `float distance` and a `vec3 normal`
+pointing back across the entry face. A ray starting inside a cell has a zero normal there. At an exact edge or corner the
+ray steps along all tied axes, with one nonzero component per crossed face. On a miss the function returns false and
+`hit` is undefined. This is block traversal only. It needs neither a shadow pass nor hardware ray tracing.
 
 ### 3.6 Inspecting resources
 
