@@ -110,6 +110,7 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - The game's "improved transparency" is off while a pack with a terrain pass is active.
 
 ### Fixed
+- In third person the block outline, particles and name tags behind the player no longer show through the player: translucent models (player skins) now leave their depth before the game draws those.
 - The list of light sources no longer fills up with buried blocks and the inside of lava lakes. It can also leave out weak emitters (`min_emission`) and whole block groups (`exclude`).
 - Entity velocity in `world_entities` comes from interpolated positions: other players were always standing still, and mobs moved differently from what was drawn.
 - World voxels: a chunk section that changed went missing for a few frames, so light computed from voxels could blink. It now shows its old blocks until the new ones are uploaded, and filling a section is several times faster.

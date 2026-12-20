@@ -39,7 +39,13 @@ final class EntityDraw {
 		/** Translucent models, blended, writing translucent_depth. */
 		TRANSLUCENT,
 		/** Translucent parts of the hand, blended, tested against hand_depth without writing it. */
-		TRANSLUCENT_HAND;
+		TRANSLUCENT_HAND,
+		/**
+		 * The mostly opaque pixels of translucent models (player skins) into the game's depth, at the end of the terrain pass, with
+		 * Lumaris's own shaders: the translucent pass draws these models only after the game's main pass, and without their depth the
+		 * game's block outline, particles and name tags behind a player would be drawn over it.
+		 */
+		DEPTH;
 
 		boolean blended() {
 			return this == TRANSLUCENT || this == TRANSLUCENT_HAND;
@@ -47,6 +53,30 @@ final class EntityDraw {
 	}
 
 	private static final int SPEC_ID_CUTOUT = 1000;
+	private static final String DEPTH_VERTEX = """
+		#version 460
+		#define LUMARIS_VERTEX_SHADER 1
+		#include <lumaris_entity.glsl>
+		layout(location = 0) out vec2 uv;
+		layout(location = 1) out float alpha;
+
+		void main() {
+		    EntityVertex v = entityVertex();
+		    uv = v.uv;
+		    alpha = v.color.a;
+		    gl_Position = entityClipPosition(v.position);
+		}
+		""";
+	private static final String DEPTH_FRAGMENT = """
+		#version 460
+		#include <lumaris_entity.glsl>
+		layout(location = 0) in vec2 uv;
+		layout(location = 1) in float alpha;
+
+		void main() {
+		    if (texture(entityTexture, uv).a * alpha < 0.5) discard;
+		}
+		""";
 	/** {@code OverlayTexture.NO_OVERLAY}: u = 0, v = 10. */
 	private static final short NO_OVERLAY_V = 10;
 
@@ -132,6 +162,98 @@ final class EntityDraw {
 		return format.getElement(name).offset();
 	}
 
+	/** The game's vertex layout of a kind of model: 0 position, 1 colour, 2 uv, 3 overlay + entity id, 4 light, 5 normal (ShaderCompiler.ENTITY_HEADER). */
+	private static VkPipelineVertexInputStateCreateInfo vertexInput(MemoryStack stack, Kind kind) {
+		VertexFormat format = kind.blockFormat ? DefaultVertexFormat.BLOCK : DefaultVertexFormat.ENTITY;
+		VkVertexInputBindingDescription.Buffer bindings = VkVertexInputBindingDescription.calloc(2, stack);
+		bindings.get(0).binding(0).stride(format.getVertexSize()).inputRate(VK_VERTEX_INPUT_RATE_VERTEX);
+		bindings.get(1).binding(1).stride(0).inputRate(VK_VERTEX_INPUT_RATE_VERTEX);
+		VkVertexInputAttributeDescription.Buffer attributes = VkVertexInputAttributeDescription.calloc(6, stack);
+		attributes.get(0).location(0).binding(0).format(VK_FORMAT_R32G32B32_SFLOAT).offset(offset(format, "Position"));
+		attributes.get(1).location(1).binding(0).format(VK_FORMAT_R8G8B8A8_UNORM).offset(offset(format, "Color"));
+		attributes.get(2).location(2).binding(0).format(VK_FORMAT_R32G32_SFLOAT).offset(offset(format, "UV0"));
+		attributes.get(4).location(4).binding(0).format(VK_FORMAT_R16G16_SINT).offset(offset(format, "UV2"));
+		if (kind.blockFormat) {
+			attributes.get(3).location(3).binding(1).format(VK_FORMAT_R16G16_SINT).offset(0);
+			attributes.get(5).location(5).binding(1).format(VK_FORMAT_R8G8B8A8_SNORM).offset(4);
+		} else {
+			attributes.get(3).location(3).binding(0).format(VK_FORMAT_R16G16_SINT).offset(offset(format, "UV1"));
+			attributes.get(5).location(5).binding(0).format(VK_FORMAT_R8G8B8A8_SNORM).offset(offset(format, "Normal"));
+		}
+		return VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default()
+			.pVertexBindingDescriptions(bindings)
+			.pVertexAttributeDescriptions(attributes);
+	}
+
+	/**
+	 * {@link Mode#DEPTH}: pipelines for the translucent kinds inside the terrain pass's render pass ({@code colorCount} colour
+	 * attachments, none written). The same transform as the entity programs (an invariant gl_Position) and a small bias away from the
+	 * camera, so the translucent pass's own draws of these models still pass the depth test.
+	 */
+	void createDepthPipelines(long renderPass, int colorCount, Consumer<Long> register) throws PackError {
+		ByteBuffer vertexSpirv = ShaderCompiler.compileInternal("<lumaris:model_depth.vert>", DEPTH_VERTEX, ShaderCompiler.Stage.VERTEX);
+		ByteBuffer fragmentSpirv = null;
+		long vertexModule = 0L;
+		long fragmentModule = 0L;
+		try (MemoryStack stack = MemoryStack.stackPush()) {
+			fragmentSpirv = ShaderCompiler.compileInternal("<lumaris:model_depth.frag>", DEPTH_FRAGMENT, ShaderCompiler.Stage.FRAGMENT);
+			vertexModule = Pipelines.module(this.vk, vertexSpirv);
+			fragmentModule = Pipelines.module(this.vk, fragmentSpirv);
+			VkPipelineShaderStageCreateInfo.Buffer stages = VkPipelineShaderStageCreateInfo.calloc(2, stack);
+			stages.get(0).sType$Default().stage(VK_SHADER_STAGE_VERTEX_BIT).module(vertexModule).pName(stack.UTF8("main"));
+			stages.get(1).sType$Default().stage(VK_SHADER_STAGE_FRAGMENT_BIT).module(fragmentModule).pName(stack.UTF8("main"));
+			VkPipelineColorBlendStateCreateInfo blend = VkPipelineColorBlendStateCreateInfo.calloc(stack).sType$Default();
+			if (colorCount > 0) {
+				// calloc: blending off, nothing written
+				blend.pAttachments(VkPipelineColorBlendAttachmentState.calloc(colorCount, stack));
+			}
+			for (Kind kind : Kind.values()) {
+				if (!kind.translucent) {
+					continue;
+				}
+				VkGraphicsPipelineCreateInfo.Buffer info = VkGraphicsPipelineCreateInfo.calloc(1, stack);
+				info.get(0).sType$Default()
+					.pStages(stages)
+					.pVertexInputState(vertexInput(stack, kind))
+					.pInputAssemblyState(VkPipelineInputAssemblyStateCreateInfo.calloc(stack).sType$Default().topology(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST))
+					.pViewportState(VkPipelineViewportStateCreateInfo.calloc(stack).sType$Default().viewportCount(1).scissorCount(1))
+					.pRasterizationState(VkPipelineRasterizationStateCreateInfo.calloc(stack).sType$Default()
+						.polygonMode(VK_POLYGON_MODE_FILL)
+						.lineWidth(1.0F)
+						.frontFace(VK_FRONT_FACE_CLOCKWISE)
+						.cullMode(kind.cull ? VK_CULL_MODE_BACK_BIT : VK_CULL_MODE_NONE)
+						// reverse-Z: negative is away from the camera
+						.depthBiasEnable(true)
+						.depthBiasConstantFactor(-2.0F)
+						.depthBiasSlopeFactor(-1.0F))
+					.pMultisampleState(VkPipelineMultisampleStateCreateInfo.calloc(stack).sType$Default().rasterizationSamples(VK_SAMPLE_COUNT_1_BIT))
+					.pDepthStencilState(VkPipelineDepthStencilStateCreateInfo.calloc(stack).sType$Default()
+						.depthTestEnable(true).depthWriteEnable(true).depthCompareOp(VK_COMPARE_OP_GREATER_OR_EQUAL))
+					.pColorBlendState(blend)
+					.pDynamicState(VkPipelineDynamicStateCreateInfo.calloc(stack).sType$Default()
+						.pDynamicStates(stack.ints(VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR)))
+					.layout(this.pipelineLayout)
+					.renderPass(renderPass)
+					.subpass(0);
+				LongBuffer out = stack.mallocLong(1);
+				VkBridge.check(Pipelines.graphics(this.vk, info, out), "vkCreateGraphicsPipelines");
+				this.pipelines[kind.ordinal()] = out.get(0);
+				register.accept(out.get(0));
+			}
+		} finally {
+			if (vertexModule != 0L) {
+				Pipelines.destroyModule(this.vk, vertexModule);
+			}
+			if (fragmentModule != 0L) {
+				Pipelines.destroyModule(this.vk, fragmentModule);
+			}
+			MemoryUtil.memFree(vertexSpirv);
+			if (fragmentSpirv != null) {
+				MemoryUtil.memFree(fragmentSpirv);
+			}
+		}
+	}
+
 	private long createPipeline(Pass pass, Program program, Kind kind, ProgramStages stages, long renderPass, ByteBuffer optionSpecData,
 		int optionCount) throws PackError {
 		try (MemoryStack stack = MemoryStack.stackPush()) {
@@ -145,26 +267,7 @@ final class EntityDraw {
 			entries.get(optionCount).constantID(SPEC_ID_CUTOUT).offset(optionCount * 4).size(4);
 			VkSpecializationInfo spec = VkSpecializationInfo.calloc(stack).pMapEntries(entries).pData(specData);
 
-			// locations: 0 position, 1 colour, 2 uv, 3 overlay + entity id, 4 light, 5 normal (see ShaderCompiler.ENTITY_HEADER)
-			VertexFormat format = kind.blockFormat ? DefaultVertexFormat.BLOCK : DefaultVertexFormat.ENTITY;
-			VkVertexInputBindingDescription.Buffer bindings = VkVertexInputBindingDescription.calloc(2, stack);
-			bindings.get(0).binding(0).stride(format.getVertexSize()).inputRate(VK_VERTEX_INPUT_RATE_VERTEX);
-			bindings.get(1).binding(1).stride(0).inputRate(VK_VERTEX_INPUT_RATE_VERTEX);
-			VkVertexInputAttributeDescription.Buffer attributes = VkVertexInputAttributeDescription.calloc(6, stack);
-			attributes.get(0).location(0).binding(0).format(VK_FORMAT_R32G32B32_SFLOAT).offset(offset(format, "Position"));
-			attributes.get(1).location(1).binding(0).format(VK_FORMAT_R8G8B8A8_UNORM).offset(offset(format, "Color"));
-			attributes.get(2).location(2).binding(0).format(VK_FORMAT_R32G32_SFLOAT).offset(offset(format, "UV0"));
-			attributes.get(4).location(4).binding(0).format(VK_FORMAT_R16G16_SINT).offset(offset(format, "UV2"));
-			if (kind.blockFormat) {
-				attributes.get(3).location(3).binding(1).format(VK_FORMAT_R16G16_SINT).offset(0);
-				attributes.get(5).location(5).binding(1).format(VK_FORMAT_R8G8B8A8_SNORM).offset(4);
-			} else {
-				attributes.get(3).location(3).binding(0).format(VK_FORMAT_R16G16_SINT).offset(offset(format, "UV1"));
-				attributes.get(5).location(5).binding(0).format(VK_FORMAT_R8G8B8A8_SNORM).offset(offset(format, "Normal"));
-			}
-			VkPipelineVertexInputStateCreateInfo vertexInput = VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default()
-				.pVertexBindingDescriptions(bindings)
-				.pVertexAttributeDescriptions(attributes);
+			VkPipelineVertexInputStateCreateInfo vertexInput = vertexInput(stack, kind);
 			VkPipelineViewportStateCreateInfo viewport = VkPipelineViewportStateCreateInfo.calloc(stack).sType$Default().viewportCount(1).scissorCount(1);
 			VkPipelineRasterizationStateCreateInfo raster = VkPipelineRasterizationStateCreateInfo.calloc(stack).sType$Default()
 				.polygonMode(VK_POLYGON_MODE_FILL)
@@ -233,6 +336,9 @@ final class EntityDraw {
 		vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, this.pipelineLayout, 0, stack.longs(frameSet, inputSet), null);
 		int boundKind = -1;
 		for (EntityCapture.Draw draw : draws) {
+			if (this.pipelines[draw.kind().ordinal()] == 0L) {
+				continue;
+			}
 			try (MemoryStack frame = stack.push()) {
 				if (draw.kind().ordinal() != boundKind) {
 					boundKind = draw.kind().ordinal();

@@ -382,6 +382,11 @@ public final class Bench implements ClientModInitializer {
 		boolean moving = scene.fly() != null && (this.state == State.WARMUP || this.state == State.MEASURE || this.state == State.MOVING);
 		mc.player.setDeltaMovement(moving ? new Vec3(scene.fly().get(0), scene.fly().get(1), scene.fly().get(2)) : Vec3.ZERO);
 		boolean looking = this.state == State.LOOK;
+		net.minecraft.client.CameraType camera = Boolean.TRUE.equals(scene.thirdPerson()) && !looking
+			? net.minecraft.client.CameraType.THIRD_PERSON_BACK : net.minecraft.client.CameraType.FIRST_PERSON;
+		if (mc.options.getCameraType() != camera) {
+			mc.options.setCameraType(camera);
+		}
 		mc.player.setYRot(looking ? LOOKS[this.look][0] : scene.yaw());
 		mc.player.setXRot(looking ? LOOKS[this.look][1] : scene.pitch());
 	}

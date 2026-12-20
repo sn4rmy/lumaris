@@ -23,10 +23,10 @@ record Scenario(double warmupSeconds, double measureSeconds, List<Integer> chunk
 
 	/**
 	 * {@code fly}: blocks per tick the camera moves while warming up and measuring, from the scene's place. {@code only}: the names of
-	 * the packs measured here, null for all.
+	 * the packs measured here, null for all. {@code third_person}: the camera behind the player (F5), who is then in the picture.
 	 */
 	record Scene(String name, double x, double y, double z, float yaw, float pitch, int time, @Nullable List<String> commands, @Nullable List<Double> fly,
-		@Nullable List<String> only) {}
+		@Nullable List<String> only, @Nullable Boolean thirdPerson) {}
 
 	/** {@code name}: how results and pictures call it. */
 	record Pack(@Nullable String id, String name, @Nullable JsonObject options) {}

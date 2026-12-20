@@ -113,6 +113,8 @@ public final class PackRuntime {
 	/** Programs of the translucent pass (docs/FORMAT.md §4.8). */
 	private @Nullable TerrainDraw translucentTerrain;
 	private @Nullable EntityDraw translucentEntities;
+	/** The depth of translucent models in the terrain pass, when the translucent pass draws them (EntityDraw.Mode.DEPTH). */
+	private @Nullable EntityDraw modelDepth;
 	private @Nullable HandDraw translucentHand;
 	private @Nullable PassObjects translucentObjects;
 	/** The sky pass's program and the translucent pass's particle, weather and cloud programs (docs/FORMAT.md §4.9). */
@@ -529,6 +531,12 @@ public final class PackRuntime {
 					}
 				}
 				compiler.storageFormats(Map.of());
+			}
+			if (this.terrainObjects != null && this.translucentEntities != null) {
+				PassObjects objects = this.terrainObjects;
+				this.modelDepth = new EntityDraw(device, this.staticDestroyers, EntityDraw.Mode.DEPTH, this.frameSetLayout, objects.inputSetLayout, 0L);
+				this.modelDepth.createDepthPipelines(objects.renderPass, objects.def.outputs().size(),
+					pipeline -> this.staticDestroyers.add(() -> vkDestroyPipeline(this.vk, pipeline, null)));
 			}
 			createIndirect(device);
 			this.descriptorPool = createDescriptorPool(setCount, samplerCount, storageCount, bufferCount);
@@ -2202,6 +2210,10 @@ public final class PackRuntime {
 				this.entitiesDrawn = true;
 			}
 			drawGenerated(cmd, stack, p, this.terrain, b.inputSet[parity], 0);
+			if (this.modelDepth != null) {
+				this.modelDepth.draw(cmd, stack, this.translucentDraws, this.frameSet, b.inputSet[parity], this.terrain.uniformBuffer, TerrainDraw.UNIFORM_SIZE,
+					this.samplerLinear, this.samplerNearest);
+			}
 		} else if (skyPass) {
 			if (this.sky != null) {
 				this.sky.draw(cmd, stack, GameCapture.draws(GameCategory.SKY), this.frameSet, b.inputSet[parity], this.samplerLinear, this.samplerNearest);
