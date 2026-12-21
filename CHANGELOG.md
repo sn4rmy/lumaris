@@ -5,6 +5,11 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 
 ## [Unreleased]
 
+## [0.1.0-rc.1] - 2026-12-21
+
+Release candidate for testing, not published. Packs still use format version 0; the v1 draft is frozen after shader authors have
+looked at it, and the first release follows that.
+
 ### Added
 - `"colour": true` in `world_voxels`: every voxel also carries the block's colour, the average of its textures with grass, leaves and water tinted by the biome, and how opaque it is (`worldVoxelColour`). Reflections, bounced light and particles can look like the block they come from without a shadow pass. Like `enabled`, it takes a condition on the pack's options, so the colours cost nothing while the effects that use them are off.
 - `min_lumaris` in `pack.json`: the oldest Lumaris a pack needs. An older one refuses the pack and says to update, and an unknown field mentions that the pack may need a newer Lumaris.
