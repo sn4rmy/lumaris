@@ -88,6 +88,8 @@ differs in red. The limits are at the top of `BenchShots` in `bench.gradle`.
 
 For the picture everything that moves by itself is held: clouds, animated textures, the time in the pack's shaders and the place
 in the TAA jitter sequence; particles are removed. Two runs of the same code then differ by up to 4 of 255, and in at most 0.005% of the pixels by more.
+Pictures without a pack are the exception: the game's own clouds and torch flames are not held, and two runs of the same code can
+differ there in up to 2% of the pixels by up to 13 of 255. Run again before looking for a cause.
 Pictures with and without Sodium are not the same, also without a pack (it stores texture coordinates differently), so each has its own
 reference.
 
