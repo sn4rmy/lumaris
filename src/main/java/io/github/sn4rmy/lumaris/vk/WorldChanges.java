@@ -5,7 +5,7 @@ import java.nio.ByteOrder;
 import org.lwjgl.vulkan.VkCommandBuffer;
 
 /**
- * The {@code world_changes} buffer (docs/FORMAT.md §3.6): a ring of what changed inside {@code world_voxels}, so a pack can update its
+ * The {@code world_changes} buffer (docs/FORMAT.md §3.5, What changed in the world): a ring of what changed inside {@code world_voxels}, so a pack can update its
  * own data where the world changed instead of rebuilding it. Records are numbered from the start; a shader keeps the number it read up
  * to and finds out from the head whether the ring overwrote records it has not read.
  */

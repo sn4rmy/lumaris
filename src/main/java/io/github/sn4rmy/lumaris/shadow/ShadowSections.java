@@ -22,8 +22,10 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * The opaque terrain sections inside the shadow frustum, as draw commands for the game's own chunk buffers. Same data the game
- * builds for its camera view (LevelRenderer.extractSectionDrawGroups), but for another set of sections: everything loaded that
- * the shadow box touches, including sections behind the camera that cast shadows into view.
+ * builds for its camera view (LevelRenderer.extractSectionDrawGroups), but for another set of sections: every section with a built mesh
+ * that the shadow box touches, including sections behind the camera that cast shadows into view. Without Sodium the game builds meshes
+ * only for sections the camera has seen, so after a rebuild (F6, options, F3+A, teleport) what is behind the player casts no shadow
+ * until it has been in view (AUDIT SHD-04).
  */
 public final class ShadowSections {
 	/** Per section instance: ivec3 render origin, float visibility, ivec2 texel offsets (the game's ChunkSectionInfo). */
@@ -77,7 +79,7 @@ public final class ShadowSections {
 		CHANGED.add(section);
 	}
 
-	/** Once per frame, with or without a pack: brings the list up to date and lets go of sections the game dropped. */
+	/** Once per frame while a world is rendered, with or without a pack: brings the list up to date and lets go of sections the game dropped. */
 	public static void applyChanges() {
 		SectionRenderDispatcher.RenderSection section;
 		// taken out before looking at the mesh: a later change puts the section in again

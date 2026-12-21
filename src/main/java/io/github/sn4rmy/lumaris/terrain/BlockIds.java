@@ -14,12 +14,14 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.Property;
 import org.jspecify.annotations.Nullable;
+import org.lwjgl.system.MemoryUtil;
 
 /**
  * The block id written into every terrain face (docs/FORMAT.md, block_groups). Chunk meshes are built on worker threads: the mesh
  * builder sets the block being tesselated with {@link #begin}, and the face writer reads it with {@link #current}.
  */
 public final class BlockIds {
+	private static final int FACE_ID_OFFSET = 24;
 	/** Blocks of one entry: a block or a tag, with the values some of its properties must have. */
 	private record Rule(@Nullable Block block, @Nullable TagKey<Block> tag, Map<String, String> properties) {
 		boolean matches(BlockState state) {
@@ -144,5 +146,13 @@ public final class BlockIds {
 
 	public static int current() {
 		return CURRENT.get()[0];
+	}
+
+	/** Bytes 24..27 of a 32-byte terrain face: the id of the block being meshed. Returns {@code face}. */
+	public static long writeInto(long face, int faceSize) {
+		if (faceSize >= FACE_ID_OFFSET + 4) {
+			MemoryUtil.memPutInt(face + FACE_ID_OFFSET, current());
+		}
+		return face;
 	}
 }

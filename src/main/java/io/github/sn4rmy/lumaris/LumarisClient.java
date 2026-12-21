@@ -1,12 +1,14 @@
 package io.github.sn4rmy.lumaris;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import com.mojang.blaze3d.vertex.SectionBufferBuilder;
 import io.github.sn4rmy.lumaris.compat.sodium.SodiumSupport;
 import io.github.sn4rmy.lumaris.compat.sodium.SodiumTerrain;
 import io.github.sn4rmy.lumaris.pack.PackParser;
 import io.github.sn4rmy.lumaris.perf.GpuProfiler;
 import io.github.sn4rmy.lumaris.perf.ProfilerOverlay;
 import io.github.sn4rmy.lumaris.terrain.BlockIds;
+import io.github.sn4rmy.lumaris.terrain.TerrainSupport;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -63,9 +65,13 @@ public class LumarisClient implements ClientModInitializer {
 	private static void initCompat() {
 		if (SodiumSupport.supported()) {
 			SodiumTerrain.init();
-		} else if (SodiumSupport.installedVersion().isPresent()) {
-			LOGGER.warn("Sodium {} is not a version Lumaris supports ({}): terrain and shadow passes stay empty",
-				SodiumSupport.installedVersion().get(), SodiumSupport.supportedVersions());
+		}
+		SodiumSupport.problem().ifPresent(TerrainSupport::unavailable);
+		// loads the class, so that the mixin plugin has checked the block id hooks before the first pack loads
+		LOGGER.debug("Block ids are written by {}", SectionBufferBuilder.class.getName());
+		String problem = TerrainSupport.problem();
+		if (problem != null) {
+			LOGGER.warn("{}: packs with terrain, translucent or shadow passes will not load", problem);
 		}
 	}
 }

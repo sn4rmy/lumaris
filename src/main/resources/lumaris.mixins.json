@@ -1,6 +1,7 @@
 {
 	"required": true,
 	"package": "io.github.sn4rmy.lumaris.mixin",
+	"plugin": "io.github.sn4rmy.lumaris.LumarisMixinPlugin",
 	"compatibilityLevel": "JAVA_25",
 	"client": [
 		"BlockEntityRenderDispatcherMixin",
@@ -14,6 +15,7 @@
 		"GameRendererAccessor",
 		"GameRendererMixin",
 		"HudMixin",
+		"IndigoSectionBufferBuilderMixin",
 		"LevelExtractorMixin",
 		"LevelRendererAccessor",
 		"LevelRendererMixin",

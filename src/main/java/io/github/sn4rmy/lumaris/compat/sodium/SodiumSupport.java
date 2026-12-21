@@ -27,4 +27,10 @@ public final class SodiumSupport {
 	public static String supportedVersions() {
 		return String.join(", ", SUPPORTED);
 	}
+
+	/** What to tell the player when Sodium is installed in a version the Sodium path does not know. */
+	public static Optional<String> problem() {
+		return installedVersion().filter(v -> !supported())
+			.map(v -> "Sodium " + v + " is not supported (Lumaris works with Sodium " + supportedVersions() + ")");
+	}
 }

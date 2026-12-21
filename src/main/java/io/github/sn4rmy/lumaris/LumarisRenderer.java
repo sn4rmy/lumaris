@@ -31,6 +31,7 @@ import io.github.sn4rmy.lumaris.shadow.ShadowSections;
 import io.github.sn4rmy.lumaris.terrain.BlockIds;
 import io.github.sn4rmy.lumaris.terrain.ExternalTerrain;
 import io.github.sn4rmy.lumaris.terrain.TerrainCapture;
+import io.github.sn4rmy.lumaris.terrain.TerrainSupport;
 import io.github.sn4rmy.lumaris.vk.FrameData;
 import io.github.sn4rmy.lumaris.vk.GpuFeatures;
 import io.github.sn4rmy.lumaris.vk.PackRuntime;
@@ -412,6 +413,11 @@ public final class LumarisRenderer {
 			PackSource source = PackSource.open(location);
 			List<String> features = GpuFeatures.enabled(device).stream().map(GpuFeatures.Feature::id).toList();
 			PackDefinition pack = PackParser.parse(source, new PackParser.Environment(options -> config.optionValues(id, options), dimensionId(), features));
+			String terrainProblem = TerrainSupport.problem();
+			if (terrainProblem != null && (pack.hasTerrain() || pack.translucentPass() != null || pack.scheduled(PackDefinition.PassType.SHADOW) != null)) {
+				throw new PackError(null, terrainProblem + ". This pack draws the world itself (terrain, translucent or shadow passes) and "
+					+ "cannot run; packs that only work on the finished picture still do.");
+			}
 			List<Object> optionValues = config.optionValues(pack);
 			ShaderCompiler compiler = new ShaderCompiler(source, pack, PackRuntime.terrainHeader(), features, optionValues);
 			pack = view.apply(pack, compiler);
@@ -423,7 +429,7 @@ public final class LumarisRenderer {
 			havePrevious = false;
 			frameDataReady = false;
 			LumarisClient.LOGGER.info("Loaded pack '{}' ({}) from {} in {} ms", id, pack.name(), location, (System.nanoTime() - start) / 1_000_000);
-			installMeshData(pack.hasTerrain() || loaded.voxels() != null ? pack.blockGroups() : List.of(), pack.hasTerrain() || pack.scheduled(PackDefinition.PassType.SHADOW) != null,
+			installMeshData(pack.hasTerrain() || loaded.voxels() != null || pack.scheduled(PackDefinition.PassType.SHADOW) != null ? pack.blockGroups() : List.of(), pack.hasTerrain() || pack.scheduled(PackDefinition.PassType.SHADOW) != null,
 				!pack.hasTerrain() || pack.directionalShade());
 			PackDefinition.Pass translucent = pack.translucentPass();
 			EntityMotion.install(pack.drawsEntities() && pack.reads(PackDefinition.MOTION));

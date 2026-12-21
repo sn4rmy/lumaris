@@ -322,7 +322,7 @@ public final class ShaderCompiler {
 	public static final String GAME_HEADER_NAME = "lumaris_game.glsl";
 	public static final String SHADOW_HEADER_NAME = "lumaris_shadow.glsl";
 
-	/** {@code <lumaris_shadow.glsl>}: finding a point in the shadow cascades (docs/FORMAT.md §4.4). Sampling stays with the pack. */
+	/** {@code <lumaris_shadow.glsl>}: finding a point in the shadow cascades (docs/FORMAT.md §4, `shadow`, Cascades). Sampling stays with the pack. */
 	public static final String SHADOW_HEADER = """
 		#ifndef LUMARIS_SHADOW_GLSL
 		#define LUMARIS_SHADOW_GLSL
@@ -682,7 +682,8 @@ public final class ShaderCompiler {
 
 			#ifdef LUMARIS_FRAGMENT_SHADER
 			// The block atlas as the game shows it: each texel flat, only the border between two texels blended over about one
-			// screen pixel, mipmaps when minified. The atlas sampler filters linearly, so plain texture() blurs magnified blocks.
+			// screen pixel, mipmaps when minified. Without Sodium the atlas sampler filters linearly, so plain texture() blurs magnified
+			// blocks (Sodium reads it with its own filter, nearest by default).
 			vec4 terrainSampleAtlas(vec2 uv) {
 			    vec2 texel = uv * vec2(textureSize(terrainAtlas, 0));
 			    vec2 texelsPerPixel = min(fwidth(texel), vec2(1.0));

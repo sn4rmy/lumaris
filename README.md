@@ -9,12 +9,12 @@ Packs are written for Lumaris: GLSL 460 (Vulkan dialect) compiled to SPIR-V, des
 
 ## Requirements
 
-- Minecraft Java Edition 26.4
+- Minecraft Java Edition 26.4 exactly: Lumaris hooks parts of the renderer that are not an API, so each game version is checked before it is allowed
 - Fabric Loader 0.20.1+ and Fabric API
 - Vulkan renderer (the default in 26.4). On the OpenGL fallback Lumaris stays inactive.
 - Client only
 
-Sodium 0.9.4: supported. Terrain and shadow passes draw from Sodium's chunk meshes; packs look the same with and without it.
+Sodium 0.9.4: supported. Terrain and shadow passes draw from Sodium's chunk meshes; packs look the same with and without it. With another Sodium version, packs that draw the world do not load and say why; post-processing packs still work.
 
 Iris: cannot be installed together with Lumaris; the loader says so at start.
 

@@ -495,7 +495,7 @@ public record PackDefinition(
 	/**
 	 * Shadow pass settings: map size in texels, how far from the camera (in blocks) shadows reach, and the step (in degrees) in which
 	 * the light direction moves. {@code cascades} is null when the pass has no {@code cascades} field: then shadow_depth is a plain
-	 * 2D image, otherwise a 2D array with one layer per cascade (docs/FORMAT.md §4.4). {@code entityDistance}: how far entities outside
+	 * 2D image, otherwise a 2D array with one layer per cascade (docs/FORMAT.md §4, `shadow`, Cascades). {@code entityDistance}: how far entities outside
 	 * the camera's view are added; null is as far as the map reaches.
 	 * {@code cascadeIntervals}: every how many frames each cascade is drawn, 1 for cascades it does not list.
 	 */
@@ -736,7 +736,7 @@ public record PackDefinition(
 
 	/**
 	 * World mode: the pack draws the opaque world itself, before the game's main pass, and the game draws everything else on a
-	 * transparent {@code scene_color} (docs/FORMAT.md §4.5).
+	 * transparent {@code scene_color} (docs/FORMAT.md §4.3).
 	 */
 	public boolean worldMode() {
 		return hasTerrain();

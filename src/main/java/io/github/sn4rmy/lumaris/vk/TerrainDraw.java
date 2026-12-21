@@ -24,6 +24,7 @@ import io.github.sn4rmy.lumaris.shadow.ShadowSections;
 import io.github.sn4rmy.lumaris.shadow.ShadowVolume;
 import io.github.sn4rmy.lumaris.terrain.ExternalTerrain;
 import io.github.sn4rmy.lumaris.terrain.TerrainCapture;
+import io.github.sn4rmy.lumaris.terrain.TerrainSupport;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
@@ -32,7 +33,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
-import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
 import net.minecraft.client.renderer.chunk.ChunkSectionsToRender;
@@ -434,8 +434,8 @@ final class TerrainDraw {
 			if (!warnedNoCapture) {
 				warnedNoCapture = true;
 				String reason;
-				if (FabricLoader.getInstance().isModLoaded("sodium")) {
-					reason = "Sodium draws terrain with its own renderer";
+				if (TerrainSupport.problem() != null) {
+					reason = TerrainSupport.problem();
 				} else if (captured != null) {
 					reason = "the game draws terrain without multi-draw indirect";
 				} else {
@@ -705,11 +705,11 @@ final class TerrainDraw {
 	/** Shadow pass, before the render pass begins: the sections inside the shadow frustum and their draw commands. */
 	@Nullable PreparedShadow prepareShadow(ShadowVolume volume, FrameData frame) {
 		ShadowSections sections = this.shadowSections;
-		if (FabricLoader.getInstance().isModLoaded("sodium")) {
-			// a Sodium version without the Sodium path: the game's chunk storage is empty
+		if (TerrainSupport.problem() != null) {
+			// e.g. a renderer mod in a version without its path: the game's chunk storage is empty
 			if (!warnedNoShadowTerrain) {
 				warnedNoShadowTerrain = true;
-				LumarisClient.LOGGER.warn("Shadow pass has no terrain to draw (Sodium draws terrain with its own renderer): shadow_depth stays clear");
+				LumarisClient.LOGGER.warn("Shadow pass has no terrain to draw ({}): shadow_depth stays clear", TerrainSupport.problem());
 			}
 			return null;
 		}

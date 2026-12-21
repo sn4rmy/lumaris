@@ -50,7 +50,7 @@ public final class EntityPipelines {
 	private EntityPipelines() {
 	}
 
-	/** What a pack takes from a feature frame (docs/FORMAT.md §4.6–4.8). */
+	/** What a pack takes from a feature frame (docs/FORMAT.md §4.5–4.8). */
 	public record Takes(boolean opaque, boolean skins, boolean translucent) {
 		public static final Takes NONE = new Takes(false, false, false);
 

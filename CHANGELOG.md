@@ -95,6 +95,8 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - Benchmark for development: `./gradlew bench` and `benchFull`, with a baseline and reference pictures to compare with (`bench/README.md`). Not part of the jar.
 
 ### Changed
+- Lumaris names the exact Minecraft version it runs on (26.4): it reads parts of the renderer that are not an API, so a later 26.4.x has to be checked first.
+- With a Sodium version Lumaris does not know, a pack that draws the world says so and does not load, instead of loading and showing the world without its terrain. Packs that only change the finished picture still work.
 - The mod is called Lumaris now, it was Refract. The mod id is `lumaris`, packs go in `.minecraft/lumarispacks/` and settings in `config/lumaris.json`. Packs need the new names too: `<lumaris.glsl>` and the other headers, `LUMARIS_` macros.
 - `world_voxels` can stand anywhere in a pass's `storage`, like the other world buffers, instead of first. Its header gives `worldVoxelOrigin()` and `worldVoxelSize()`; the `lumarisWorld` block is gone.
 - The shadow pass takes less CPU time with Sodium: chunk sections are looked through once per frame instead of once per cascade and layer.
@@ -110,6 +112,8 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - The game's "improved transparency" is off while a pack with a terrain pass is active.
 
 ### Fixed
+- Shadow passes of packs without a terrain pass saw block id 0 everywhere: block groups now reach the shadow pass too.
+- Without Sodium, block ids come from two hooks, one in the game and one in Fabric API's renderer. If a Fabric API update changed its renderer, blocks would silently get random ids; now packs that need block ids refuse to load with a message.
 - In third person the block outline, particles and name tags behind the player no longer show through the player: translucent models (player skins) now leave their depth before the game draws those.
 - The list of light sources no longer fills up with buried blocks and the inside of lava lakes. It can also leave out weak emitters (`min_emission`) and whole block groups (`exclude`).
 - Entity velocity in `world_entities` comes from interpolated positions: other players were always standing still, and mobs moved differently from what was drawn.

@@ -736,9 +736,11 @@ The ids are written into the chunk meshes when they are built. Loading a pack wi
 
 With an `entities` program in the terrain pass, the pack also draws the opaque models of the frame: mobs, players, armour, armour stands, minecarts, block entities (chests, signs, beds, banners, heads...), items in item frames and on the ground, held items of mobs, blocks carried by entities. The game then skips them; they write the gbuffer and the game's depth like the terrain, so everything the game still draws is occluded by them.
 
-What stays with the game (drawn into the overlay, lit by the game): anything with blending (translucent parts, slime outer layer, armour trims and decals; with an `entities` program in the translucent pass (§4.8) the translucent parts and the slime's outer layer move there), enchantment glint, glowing parts (spider and enderman eyes), animated textures (charged creeper, wither armour), dissolving models, particles, text, name tags, leashes, the block outline, and items with glint. A pack can recognise game-drawn things in the overlay only by colour, so keep this list in mind.
+What stays with the game (drawn into the overlay, lit by the game): anything with blending (translucent parts, slime outer layer (in the shadow pass it casts a solid shadow, like the inner body), armour trims and decals; with an `entities` program in the translucent pass (§4.8) the translucent parts and the slime's outer layer move there), enchantment glint, glowing parts (spider and enderman eyes), animated textures (charged creeper, wither armour), dissolving models, particles, text, name tags, leashes, the block outline, and items with glint. A pack can recognise game-drawn things in the overlay only by colour, so keep this list in mind.
 
-The entity program runs inside the terrain pass's render pass, with the same outputs, inputs (set 1) and depth. Its shaders use `<lumaris_entity.glsl>` (§6.3). Models carry the id of their entity or block entity type (§4.6); held and worn items get the id of the mob that holds them.
+The entity program runs inside the terrain pass's render pass, with the same outputs, inputs (set 1) and depth. Its shaders use `<lumaris_entity.glsl>` (§6.3). Models carry the id of their entity or block entity type (§4.6); held and worn items get the id of the mob that holds them. Blocks that the game draws as block models get id 0 and a zero normal (§6.3), whoever carries them: falling blocks, blocks moved by pistons, the contents of minecarts, primed TNT, the block an enderman holds, a snow golem's pumpkin, item frames, `block_display` entities. Tell them apart by the texture or by the zero normal.
+
+The shadow pass gets entity ids only for models the terrain pass takes: a pack with an `entities` program in the shadow pass but none in the terrain pass sees id 0 on every model there.
 
 Requires world mode (a terrain pass). In the shadow pass, an `entities` program draws the same models into `shadow_depth`, and more: models outside the camera's view and the player in first person (§4, `shadow`).
 
@@ -1494,7 +1496,8 @@ When Sodium is installed, it builds and draws the chunks instead of the game. Lu
 - `LUMARIS_SODIUM` is defined, for the rare case where a pack wants to know.
 - While a pack with a terrain or shadow pass is active, Sodium's chunk vertices are 32 bytes instead of 20 (normal, tint, shade and block id are added for the pack), so chunk meshes take about 60% more video memory. Loading or unloading such a pack rebuilds all chunks once; until the rebuild has happened (usually the next frame), the terrain targets stay 0.
 - Sides of blocks that cannot matter are left out, as in Sodium itself: in the terrain pass the opaque sides the camera cannot see, in the shadow pass the sides of solid blocks (not of leaves and plants) that face away from the light. A vertex shader that moves terrain far, for example for a curved world, can turn such sides into view. **Use Block Face Culling** in Sodium's settings turns this off for both passes.
-- Sodium versions are checked at startup: Lumaris reads Sodium internals that are not an API. With a version it does not know, terrain and shadow passes draw nothing and a warning is logged, as with any other chunk renderer.
+- Some looks come from Sodium itself and are the same with any pack: the block atlas is read with Sodium's texture filter (**Pixel filtering**, nearest by default; without Sodium the atlas filters linearly, so `terrainSampleAtlas` smooths texel edges only there), Sodium's own smooth lighting next to water and other fluids differs slightly from the game's, and so does its fog and the sky colour seen under water.
+- Sodium versions are checked at startup: Lumaris reads Sodium internals that are not an API. With a version it does not know, a pack with terrain, translucent or shadow passes does not load and says so in the chat and in the pack list (packs that only work on the finished picture still do); the log says which versions are known.
 
 ### 6.3 Entity shaders
 
@@ -1661,7 +1664,7 @@ layout(set = 0, binding = 0, std140) uniform LumarisFrame {
     mat4  shadowProjectionMatrix;  // shadow view -> shadow clip: orthographic, z in [0, 1], 0 nearest to the light
     vec4  shadowLightDirection;    // xyz: unit vector towards the light that casts shadows: the sun, or the moon while the sun is below the horizon; moves in steps of light_step (§4, shadow)
     vec4  shadowMapSize;           // resolution, resolution, 1/resolution, 1/resolution; 0 without a shadow pass
-    float shadowDistance;          // how far from the camera the shadow map reaches, blocks; without cascades also half the side of its square
+    float shadowDistance;          // how far from the camera the shadow map reaches, blocks; without cascades also half the side of its square (with cascades, each has its own size: <lumaris_shadow.glsl>)
     float thunder;                 // 0 = no thunderstorm, 1 = full thunderstorm
     int   moonPhase;               // 0 = full moon ... 4 = new moon ... 7, as the game counts
     float starBrightness;          // 0..1, as the game draws the stars

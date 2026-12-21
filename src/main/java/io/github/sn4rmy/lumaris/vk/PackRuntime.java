@@ -131,6 +131,9 @@ public final class PackRuntime {
 	private List<EntityCapture.Draw> handTranslucentDraws = List.of();
 	private final int depthFormat;
 	private long sceneDepthImage;
+	/** Views of the game-side hand depth and sky images, bound for a frame. */
+	private long handDepthView;
+	private long skyView;
 	private boolean entitiesDrawn;
 	/** Shadow map size in texels and reach in blocks, resolved from the pass and the options; 0 without a shadow pass. */
 	private int shadowResolution;
@@ -557,7 +560,7 @@ public final class PackRuntime {
 		return this.shadowLightStep;
 	}
 
-	/** World mode: the pack draws the opaque world before the game's main pass (docs/FORMAT.md §4.5). */
+	/** World mode: the pack draws the opaque world before the game's main pass (docs/FORMAT.md §4.3). */
 	public boolean worldMode() {
 		return this.pack.worldMode();
 	}
@@ -1637,9 +1640,6 @@ public final class PackRuntime {
 		this.needsInit = true;
 		this.parity = 0;
 	}
-
-	private long handDepthView;
-	private long skyView;
 
 	/** The image a pass sees under {@code name} in a frame of the given parity ({@code prev:x} is the other image of x's pair). */
 	private GpuImage image(String name, int parity) {

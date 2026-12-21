@@ -36,7 +36,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** The world slot of a pack and the changes to the game's main pass in world mode (docs/FORMAT.md §4.5). */
+/** The world slot of a pack and the changes to the game's main pass in world mode (docs/FORMAT.md §4.3). */
 @Mixin(LevelRenderer.class)
 abstract class LevelRendererMixin {
 	@Unique

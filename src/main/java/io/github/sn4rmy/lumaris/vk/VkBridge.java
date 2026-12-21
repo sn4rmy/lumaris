@@ -6,17 +6,23 @@ import com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder;
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
 import com.mojang.renderpearl.frontend.FrontendGpuDevice;
 import io.github.sn4rmy.lumaris.mixin.FrontendGpuDeviceAccessor;
-import java.nio.IntBuffer;
 import java.nio.LongBuffer;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.system.MemoryStack;
+import org.lwjgl.vulkan.VK11;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.lwjgl.vulkan.VkDevice;
+import org.lwjgl.vulkan.VkFormatProperties;
+import org.lwjgl.vulkan.VkPhysicalDeviceProperties2;
+import org.lwjgl.vulkan.VkPhysicalDeviceSubgroupProperties;
+import org.lwjgl.vulkan.VkSamplerCreateInfo;
 
 import static org.lwjgl.vulkan.VK10.*;
 
 /**
- * The only place that reaches into Mojang's Vulkan backend. Keep everything version-specific here.
+ * The device, command encoder and descriptor plumbing taken from Mojang's Vulkan backend. Other classes read handles of the backend's
+ * images, buffers, samplers and queries through accessor mixins, and the mixins hook fixed places of the renderer: none of this is an
+ * API, so fabric.mod.json names the one game version all of it was checked against.
  */
 public final class VkBridge {
 	private VkBridge() {
@@ -81,7 +87,7 @@ public final class VkBridge {
 	public static long createSampler(VkDevice device, boolean nearest, int addressMode, float maxLod) {
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			int filter = nearest ? VK_FILTER_NEAREST : VK_FILTER_LINEAR;
-			var info = org.lwjgl.vulkan.VkSamplerCreateInfo.calloc(stack).sType$Default()
+			var info = VkSamplerCreateInfo.calloc(stack).sType$Default()
 				.magFilter(filter)
 				.minFilter(filter)
 				.mipmapMode(nearest ? VK_SAMPLER_MIPMAP_MODE_NEAREST : VK_SAMPLER_MIPMAP_MODE_LINEAR)
@@ -102,7 +108,7 @@ public final class VkBridge {
 	public static long createShadowSampler(VkDevice device, boolean nearest) {
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			int filter = nearest ? VK_FILTER_NEAREST : VK_FILTER_LINEAR;
-			var info = org.lwjgl.vulkan.VkSamplerCreateInfo.calloc(stack).sType$Default()
+			var info = VkSamplerCreateInfo.calloc(stack).sType$Default()
 				.magFilter(filter)
 				.minFilter(filter)
 				.mipmapMode(VK_SAMPLER_MIPMAP_MODE_NEAREST)
@@ -121,7 +127,7 @@ public final class VkBridge {
 
 	public static boolean hasFormatFeatures(VkDevice device, int format, int features) {
 		try (MemoryStack stack = MemoryStack.stackPush()) {
-			var props = org.lwjgl.vulkan.VkFormatProperties.malloc(stack);
+			var props = VkFormatProperties.malloc(stack);
 			vkGetPhysicalDeviceFormatProperties(device.getPhysicalDevice(), format, props);
 			return (props.optimalTilingFeatures() & features) == features;
 		}
@@ -130,15 +136,11 @@ public final class VkBridge {
 	/** VkSubgroupFeatureFlagBits the GPU supports in all of these shader stages. */
 	static int subgroupOperations(VkDevice device, int stages) {
 		try (MemoryStack stack = MemoryStack.stackPush()) {
-			var subgroup = org.lwjgl.vulkan.VkPhysicalDeviceSubgroupProperties.calloc(stack).sType$Default();
-			var props = org.lwjgl.vulkan.VkPhysicalDeviceProperties2.calloc(stack).sType$Default().pNext(subgroup);
-			org.lwjgl.vulkan.VK11.vkGetPhysicalDeviceProperties2(device.getPhysicalDevice(), props);
+			var subgroup = VkPhysicalDeviceSubgroupProperties.calloc(stack).sType$Default();
+			var props = VkPhysicalDeviceProperties2.calloc(stack).sType$Default().pNext(subgroup);
+			VK11.vkGetPhysicalDeviceProperties2(device.getPhysicalDevice(), props);
 			return (subgroup.supportedStages() & stages) == stages ? subgroup.supportedOperations() : 0;
 		}
-	}
-
-	static IntBuffer ints(MemoryStack stack, int... values) {
-		return stack.ints(values);
 	}
 
 	public static final class VulkanException extends RuntimeException {
