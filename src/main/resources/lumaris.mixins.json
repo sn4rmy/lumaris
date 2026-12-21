@@ -27,6 +27,7 @@
 		"RenderTypeAccessor",
 		"VideoSettingsScreenMixin",
 		"SkyRendererMixin",
+		"SpriteContentsAccessor",
 		"ScreenEffectRendererMixin",
 		"SectionBufferBuilderMixin",
 		"SectionCompilerMixin",

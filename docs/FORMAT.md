@@ -297,6 +297,22 @@ Outside the volume, unloaded columns and pending sections return all zeros. The 
 `worldVoxelOrigin()` is the lowest block of the volume and `worldVoxelSize()` its extent in blocks.
 Sections update incrementally, nearest first, up to eight per frame. Allow time for the volume to fill after a teleport.
 
+**Block colours.** `"colour": true` in `world_voxels` adds a colour to every voxel, for reflections, bounced light or particles that
+should look like the block they come from:
+
+```glsl
+vec4 c = worldVoxelColour(hit.block);   // defined only with "colour": true (LUMARIS_VOXEL_COLOUR)
+vec3 albedo = pow(c.rgb, vec3(2.2));    // decode it like a texel of the block atlas
+```
+
+`rgb` is the block's average colour in the encoding of the block atlas (decode it as the pack decodes `terrainSampleAtlas`): the
+textures of its model's faces averaged by area and opacity, the faces the game tints multiplied by the tint at that place (grass,
+leaves, vines and water follow the biome, spruce and birch leaves their fixed colours). Blocks the game draws without a model use
+their fluid's texture (water, lava) or the particle texture (chests, signs, beds). `a` is how opaque the block's faces are on
+average: 1 for stone, about 0.6–0.8 for leaves, low for glass. Air and voxels outside the volume give all zeros. Colours follow
+resource pack reloads. The colour doubles the volume's memory (the example above takes about 8 MiB) and adds the colour work to each
+section update on the CPU, so leave it off unless the pack reads it.
+
 #### Light sources
 
 Add `"lights": 256` inside `world_voxels` to list emitting blocks in the same pages. The limit is 0–8192, default 0 (off).

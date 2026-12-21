@@ -135,7 +135,7 @@ public final class PackParser {
 		List<Json.Value> lightExclude = List.of();
 		if (obj.fields().containsKey(PackDefinition.WORLD_VOXELS)) {
 			Json.Obj world = object(obj.fields().get(PackDefinition.WORLD_VOXELS), "world_voxels");
-			allowFields(world, "radius", "lights");
+			allowFields(world, "radius", "lights", "colour");
 			List<Json.Value> radius = array(required(world, "radius"), "radius").items();
 			if (radius.size() != 3) {
 				throw err(world, "world_voxels.radius needs three half extents in blocks");
@@ -163,7 +163,9 @@ public final class PackParser {
 			if (lights < 0 || lights > 8192) {
 				throw err(limit, "world_voxels.lights must be between 0 and 8192");
 			}
-			voxels = new PackDefinition.VoxelVolume(radius(radius.get(0)), radius(radius.get(1)), radius(radius.get(2)), lights, lightMin, List.of());
+			Json.Value colour = world.fields().get("colour");
+			voxels = new PackDefinition.VoxelVolume(radius(radius.get(0)), radius(radius.get(1)), radius(radius.get(2)), lights, lightMin, List.of(),
+				colour != null && bool(colour, "world_voxels.colour"));
 			buffers.add(new PackDefinition.Buffer(PackDefinition.WORLD_VOXELS, new PackDefinition.Setting(voxels.bytes(), null), false, world.line()));
 		}
 		Json.Value entities = obj.fields().get(PackDefinition.WORLD_ENTITIES);

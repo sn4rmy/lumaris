@@ -6,6 +6,7 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 ## [Unreleased]
 
 ### Added
+- `"colour": true` in `world_voxels`: every voxel also carries the block's colour, the average of its textures with grass, leaves and water tinted by the biome, and how opaque it is (`worldVoxelColour`). Reflections, bounced light and particles can look like the block they come from without a shadow pass.
 - `min_lumaris` in `pack.json`: the oldest Lumaris a pack needs. An older one refuses the pack and says to update, and an unknown field mentions that the pack may need a newer Lumaris.
 - Number options can list the only values they take, `"pixel_size": { "values": [1, 2, 3, 4, 6, 8] }`, like `// [1 2 3 4 6 8]` in OptiFine; the options screen cycles through them.
 - Number fields in `pack.json` take calculations with options, `"scale": "1 / pixel_size"`, and a resource's `scale` can follow an option.

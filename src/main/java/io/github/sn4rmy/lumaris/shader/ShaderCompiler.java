@@ -43,7 +43,8 @@ public final class ShaderCompiler {
 		ivec3 worldVoxelSize() { return world_voxels.size.xyz; }
 		const uint VOXEL_LOADED = 1u, VOXEL_BLOCK = 2u, VOXEL_OCCLUDER = 4u, VOXEL_FLUID = 8u;
 		struct WorldVoxel { uint groupId, blockLight, skyLight, emission, flags; };
-		WorldVoxel worldVoxel(ivec3 blockPos) {
+		// plane 0: the voxel word; plane 1: its colour, with "colour": true
+		uint lumarisVoxelWord(ivec3 blockPos, uint plane) {
 		    ivec3 p = blockPos - world_voxels.origin.xyz;
 		    ivec3 n = world_voxels.size.xyz;
 		    uint v = 0u;
@@ -51,10 +52,19 @@ public final class ShaderCompiler {
 		        ivec3 s = p >> 4;
 		        uint page = world_voxels.data[s.x + (n.x >> 4) * (s.z + (n.z >> 4) * s.y)];
 		        ivec3 q = p & 15;
-		        if (page != 0u) v = world_voxels.data[page + uint(q.x + 16 * q.z + 256 * q.y)];
+		        if (page != 0u) v = world_voxels.data[page + 4096u * plane + uint(q.x + 16 * q.z + 256 * q.y)];
 		    }
+		    return v;
+		}
+		WorldVoxel worldVoxel(ivec3 blockPos) {
+		    uint v = lumarisVoxelWord(blockPos, 0u);
 		    return WorldVoxel(v & 65535u, (v >> 16) & 15u, (v >> 20) & 15u, (v >> 24) & 15u, v >> 28);
 		}
+		#ifdef LUMARIS_VOXEL_COLOUR
+		// The block's average colour in the atlas's encoding (a texel of the block atlas), biome tint included; a: how opaque its faces are
+		// on average (leaves about 0.7, glass low). All zero for air and outside the volume.
+		vec4 worldVoxelColour(ivec3 blockPos) { return unpackUnorm4x8(lumarisVoxelWord(blockPos, 1u)); }
+		#endif
 		int worldLightCount() { return world_voxels.origin.w; }
 		int worldLightTotal() { return world_voxels.size.w; }
 		ivec3 worldLightBlock(int index) {
@@ -860,7 +870,8 @@ public final class ShaderCompiler {
 		this.source = source;
 		this.optionPreamble = buildFeaturePreamble(features) + buildOptionPreamble(pack.options(), optionValues) + buildBlockGroupPreamble(pack.blockGroups())
 			+ buildEntityGroupPreamble(pack.entityGroups()) + buildBiomeGroupPreamble(pack.biomeGroups()) + buildDimensionPreamble(pack) + materialPreamble(pack)
-			+ (pack.reads(PackDefinition.MOTION) && pack.drawsEntities() ? "#define LUMARIS_ENTITY_MOTION 1\n" : "") + buildAgePreamble(pack.agedPasses());
+			+ (pack.reads(PackDefinition.MOTION) && pack.drawsEntities() ? "#define LUMARIS_ENTITY_MOTION 1\n" : "") + buildAgePreamble(pack.agedPasses())
+			+ (pack.voxels() != null && pack.voxels().colour() ? "#define LUMARIS_VOXEL_COLOUR 1\n" : "");
 		if (pack.reads(PackDefinition.MOTION)) {
 			MotionShaders.install(this);
 		}

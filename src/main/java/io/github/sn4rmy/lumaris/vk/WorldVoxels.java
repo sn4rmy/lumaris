@@ -1,6 +1,7 @@
 package io.github.sn4rmy.lumaris.vk;
 
 import io.github.sn4rmy.lumaris.pack.PackDefinition.VoxelVolume;
+import io.github.sn4rmy.lumaris.terrain.BlockColours;
 import io.github.sn4rmy.lumaris.terrain.BlockIds;
 import java.lang.ref.WeakReference;
 import java.nio.ByteBuffer;
@@ -39,7 +40,12 @@ public final class WorldVoxels {
 	private @Nullable WorldChanges changes;
 	/** Blocks changed in each slot since its upload, 4 bits per coordinate (min x, y, z, max x, y, z), or -1. */
 	private final int[] box;
-	private final ByteBuffer page = ByteBuffer.allocateDirect(4096 * 4).order(ByteOrder.nativeOrder());
+	/** Words per section: 4096 voxels, then with "colour" 4096 colours. */
+	private final int pageWords;
+	private final boolean colour;
+	private int colourGeneration;
+	private final BlockPos.MutableBlockPos colourPos = new BlockPos.MutableBlockPos();
+	private final ByteBuffer page;
 	private WeakReference<ClientLevel> lastLevel = new WeakReference<>(null);
 	private int x, y, z;
 	private boolean pending;
@@ -52,6 +58,9 @@ public final class WorldVoxels {
 
 	WorldVoxels(VoxelVolume volume, long buffer) {
 		this.buffer = buffer;
+		this.pageWords = volume.pageWords();
+		this.colour = volume.colour();
+		this.page = ByteBuffer.allocateDirect(pageWords * 4).order(ByteOrder.nativeOrder());
 		this.nx = volume.x() / 8;
 		this.ny = volume.y() / 8;
 		this.nz = volume.z() / 8;
@@ -156,6 +165,11 @@ public final class WorldVoxels {
 			}
 			invalidate();
 		}
+		if (colour && BlockColours.generation() != colourGeneration) {
+			// new models (a resource reload): every colour is worked out again
+			colourGeneration = BlockColours.generation();
+			invalidate();
+		}
 		int ox = ((frame.cameraBlock.x + 8) >> 4) - nx / 2;
 		int oy = ((frame.cameraBlock.y + 8) >> 4) - ny / 2;
 		int oz = ((frame.cameraBlock.z + 8) >> 4) - nz / 2;
@@ -195,7 +209,7 @@ public final class WorldVoxels {
 			int sx = x + nx / 2 + d.x, sy = y + ny / 2 + d.y, sz = z + nz / 2 + d.z;
 			int slot = slot(sx, sy, sz);
 			int entry = 32 + 4 * (sx - x + nx * (sz - z + nz * (sy - y)));
-			int offset = pages + 4096 * slot;
+			int offset = pages + pageWords * slot;
 			long section = SectionPos.asLong(sx, sy, sz);
 			if (dirty[slot]) {
 				if (budget == 0) {
@@ -440,6 +454,12 @@ public final class WorldVoxels {
 			int block = blockLight != null ? blockLight.get(bx, by, bz) : 0;
 			int sky = skyColumns != null ? skyColumns[i & 255] : skyLight.get(bx, by, bz);
 			page.putInt(lastBits | (block << 16) | (sky << 20));
+		}
+		if (colour) {
+			for (int i = 0; i < 4096; i++) {
+				BlockState state = section.getBlockState(i & 15, i >> 8, (i >> 4) & 15);
+				page.putInt(state.isAir() ? 0 : BlockColours.packed(state, level, colourPos.set(16 * sx + (i & 15), 16 * sy + (i >> 8), 16 * sz + ((i >> 4) & 15))));
+			}
 		}
 		page.flip();
 	}
