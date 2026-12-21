@@ -130,7 +130,8 @@ public final class Bench implements ClientModInitializer {
 		switch (this.state) {
 			case TITLE -> {
 				if (mc.gui.screen() instanceof TitleScreen && mc.gui.overlay() == null) {
-					if (!LumarisRenderer.isVulkan()) {
+					// on OpenGL only runs without a Lumaris pack (Iris for comparison), and without GPU times
+					if (!LumarisRenderer.isVulkan() && this.steps.stream().anyMatch(st -> st.pack().id() != null)) {
 						fail(mc, "not running on Vulkan");
 						return;
 					}
@@ -312,7 +313,7 @@ public final class Bench implements ClientModInitializer {
 
 	/** The F7 overlay changes all the time: on for the measurement, off for the picture. */
 	private static void profiler(boolean on) {
-		if (GpuProfiler.enabled() != on) {
+		if (LumarisRenderer.isVulkan() && GpuProfiler.enabled() != on) {
 			GpuProfiler.toggle();
 		}
 	}
@@ -434,7 +435,7 @@ public final class Bench implements ClientModInitializer {
 			return false;
 		}
 		double[] sorted = this.frames.toDoubleArray();
-		if (sorted.length < 100 || this.gpu.isEmpty()) {
+		if (sorted.length < 100 || this.gpu.isEmpty() && LumarisRenderer.isVulkan()) {
 			fail(mc, "only " + sorted.length + " frames and " + this.gpu.size() + " GPU timings");
 			return false;
 		}
