@@ -62,7 +62,7 @@ public final class LumarisMixinPlugin implements IMixinConfigPlugin {
 		}
 	}
 
-	/** Whether Indigo's quad method calls the hook, under whatever name Mixin gave the merged handler. */
+	/** Whether Indigo's quad method calls the hook, under whatever name Mixin gave the merged handler (a redirect is in place by now). */
 	private static boolean hooked(ClassNode target) {
 		for (MethodNode method : target.methods) {
 			if (!method.name.equals(INDIGO_QUAD) || !method.desc.startsWith("(" + INDIGO_QUAD_VIEW)) {
