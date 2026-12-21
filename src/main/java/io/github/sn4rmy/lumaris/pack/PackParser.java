@@ -165,7 +165,7 @@ public final class PackParser {
 			}
 			Json.Value colour = world.fields().get("colour");
 			voxels = new PackDefinition.VoxelVolume(radius(radius.get(0)), radius(radius.get(1)), radius(radius.get(2)), lights, lightMin, List.of(),
-				colour != null && bool(colour, "world_voxels.colour"));
+				colour != null && conditions.test(colour));
 			buffers.add(new PackDefinition.Buffer(PackDefinition.WORLD_VOXELS, new PackDefinition.Setting(voxels.bytes(), null), false, world.line()));
 		}
 		Json.Value entities = obj.fields().get(PackDefinition.WORLD_ENTITIES);

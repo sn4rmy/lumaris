@@ -298,11 +298,16 @@ Outside the volume, unloaded columns and pending sections return all zeros. The 
 Sections update incrementally, nearest first, up to eight per frame. Allow time for the volume to fill after a teleport.
 
 **Block colours.** `"colour": true` in `world_voxels` adds a colour to every voxel, for reflections, bounced light or particles that
-should look like the block they come from:
+should look like the block they come from. Like `enabled` (§4.11) it also takes a condition, so the colours cost nothing while the
+effects that read them are off: `"colour": "falling_leaves || reflections == world"`. Shaders then test `LUMARIS_VOXEL_COLOUR`:
 
 ```glsl
-vec4 c = worldVoxelColour(hit.block);   // defined only with "colour": true (LUMARIS_VOXEL_COLOUR)
+#ifdef LUMARIS_VOXEL_COLOUR
+vec4 c = worldVoxelColour(hit.block);   // only with colours on
 vec3 albedo = pow(c.rgb, vec3(2.2));    // decode it like a texel of the block atlas
+#else
+vec3 albedo = vec3(0.2);                // a colour of the pack's own, by group for example
+#endif
 ```
 
 `rgb` is the block's average colour in the encoding of the block atlas (decode it as the pack decodes `terrainSampleAtlas`): the
@@ -311,7 +316,8 @@ leaves, vines and water follow the biome, spruce and birch leaves their fixed co
 their fluid's texture (water, lava) or the particle texture (chests, signs, beds). `a` is how opaque the block's faces are on
 average: 1 for stone, about 0.6–0.8 for leaves, low for glass. Air and voxels outside the volume give all zeros. Colours follow
 resource pack reloads. The colour doubles the volume's memory (the example above takes about 8 MiB) and adds the colour work to each
-section update on the CPU, so leave it off unless the pack reads it.
+section update on the CPU (about 40 µs a section on a desktop CPU, besides about 50 µs for the rest of the voxel; at most eight
+sections a frame, and only while they change), so leave it off unless the pack reads it.
 
 #### Light sources
 

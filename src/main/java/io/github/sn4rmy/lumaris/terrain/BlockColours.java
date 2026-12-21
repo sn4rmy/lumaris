@@ -61,24 +61,56 @@ public final class BlockColours {
 		return generation;
 	}
 
-	/** RGBA8 with red in the lowest byte, 0 for air. */
-	public static int packed(BlockState state, BlockAndTintGetter level, BlockPos pos) {
-		if (state.isAir()) {
-			return 0;
+	/**
+	 * The colours of one chunk section, filled block by block in the order of {@code index} (x + 16 z + 256 y). Keeps the last block's
+	 * colour and the tints of 4 x 4 x 4 cells, the resolution of biomes: grass, leaves and water ask the level once per cell.
+	 */
+	public static final class Section {
+		private final Map<BlockTintSource, int[]> tints = new IdentityHashMap<>();
+		private @Nullable BlockState last;
+		private Base lastBase = EMPTY;
+		private @Nullable BlockTintSource lastSource;
+		/** The tint depends on the place only (biome), not on the block's properties (redstone power, stem age). */
+		private boolean placeOnly;
+		private int lastColour;
+
+		/** RGBA8 with red in the lowest byte, 0 for air. {@code pos} is the block's position, {@code index} its place in the section. */
+		public int colour(BlockState state, BlockAndTintGetter level, BlockPos pos, int index) {
+			if (state != last) {
+				// runs of the same block are the rule: look it up once per run
+				last = state;
+				lastBase = state.isAir() ? EMPTY : STATES.computeIfAbsent(state, BlockColours::base);
+				lastSource = lastBase.fluidTint;
+				if (lastSource == null && lastBase.tintIndex >= 0) {
+					lastSource = Minecraft.getInstance().getBlockColors().getTintSource(state, lastBase.tintIndex);
+				}
+				placeOnly = lastSource != null && lastSource.relevantProperties().isEmpty();
+				lastColour = lastBase.alpha <= 0 ? 0 : pack(lastBase, -1);
+			}
+			BlockTintSource source = lastSource;
+			if (source == null || lastColour == 0) {
+				return lastColour;
+			}
+			int tint;
+			if (placeOnly) {
+				int[] cells = tints.computeIfAbsent(source, s -> new int[64]);
+				int cell = ((index & 15) >> 2) | (((index >> 4) & 15) >> 2) << 2 | ((index >> 8) >> 2) << 4;
+				tint = cells[cell];
+				if (tint == 0) {
+					tint = source.colorInWorld(state, level, pos) | 0xFF000000;
+					cells[cell] = tint;
+				}
+			} else {
+				tint = source.colorInWorld(state, level, pos);
+			}
+			return pack(lastBase, tint);
 		}
-		Base base = STATES.computeIfAbsent(state, BlockColours::base);
-		if (base.alpha <= 0) {
-			return 0;
-		}
-		float r = base.r, g = base.g, b = base.b;
-		BlockTintSource source = base.fluidTint;
-		if (source == null && base.tintIndex >= 0) {
-			source = Minecraft.getInstance().getBlockColors().getTintSource(state, base.tintIndex);
-		}
-		int tint = source != null ? source.colorInWorld(state, level, pos) : -1;
-		r += base.tr * ((tint >> 16) & 255) / 255f;
-		g += base.tg * ((tint >> 8) & 255) / 255f;
-		b += base.tb * (tint & 255) / 255f;
+	}
+
+	private static int pack(Base base, int tint) {
+		float r = base.r + base.tr * ((tint >> 16) & 255) / 255f;
+		float g = base.g + base.tg * ((tint >> 8) & 255) / 255f;
+		float b = base.b + base.tb * (tint & 255) / 255f;
 		return unorm(r) | unorm(g) << 8 | unorm(b) << 16 | unorm(base.alpha) << 24;
 	}
 

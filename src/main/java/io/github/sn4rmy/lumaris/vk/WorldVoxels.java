@@ -440,6 +440,7 @@ public final class WorldVoxels {
 		DataLayer skyLight = level.getLightEngine().getLayerListener(LightLayer.SKY).getDataLayerData(sectionPos);
 		// without sky data of its own every block has the light of the section above, the same all the way down
 		int[] skyColumns = skyLight == null ? skyColumns(level, sx, sy, sz) : null;
+		BlockColours.Section colours = colour ? new BlockColours.Section() : null;
 		page.clear();
 		BlockState last = null;
 		int lastBits = 0;
@@ -453,15 +454,12 @@ public final class WorldVoxels {
 			}
 			int block = blockLight != null ? blockLight.get(bx, by, bz) : 0;
 			int sky = skyColumns != null ? skyColumns[i & 255] : skyLight.get(bx, by, bz);
-			page.putInt(lastBits | (block << 16) | (sky << 20));
-		}
-		if (colour) {
-			for (int i = 0; i < 4096; i++) {
-				BlockState state = section.getBlockState(i & 15, i >> 8, (i >> 4) & 15);
-				page.putInt(state.isAir() ? 0 : BlockColours.packed(state, level, colourPos.set(16 * sx + (i & 15), 16 * sy + (i >> 8), 16 * sz + ((i >> 4) & 15))));
+			page.putInt(4 * i, lastBits | (block << 16) | (sky << 20));
+			if (colours != null) {
+				page.putInt(4 * (4096 + i), colours.colour(state, level, colourPos.set(16 * sx + bx, 16 * sy + by, 16 * sz + bz), i));
 			}
 		}
-		page.flip();
+		page.position(4 * pageWords).flip();
 	}
 
 	private static int[] skyColumns(ClientLevel level, int sx, int sy, int sz) {
