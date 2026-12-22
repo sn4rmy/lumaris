@@ -77,6 +77,8 @@ public final class LumarisRenderer {
 	private static @Nullable String lastError;
 	/** The pack named by the running-pack marker on disk (LumarisConfig.writeRunning), or null when there is none. */
 	private static @Nullable String markedRunning;
+	/** The pack that was running when the last session ended without cleaning up: a second time in a row turns it off. */
+	private static @Nullable String crashedPack;
 
 	private static final FrameData frame = new FrameData();
 	private static final Matrix4f capturedProjection = new Matrix4f();
@@ -136,23 +138,31 @@ public final class LumarisRenderer {
 	}
 
 	/**
-	 * If the game stopped without cleaning up while the selected pack was loading or drawing a world (a driver crash, a GPU hang), the
-	 * pack would take it down again on the next world: deselect it and say why. Returns the message for the pack screen, or null.
+	 * Looks at how the last session ended. If the game stopped without cleaning up while the selected pack was loading or drawing a world,
+	 * the pack may be the cause (a driver crash, a GPU hang) and take it down again in the next world; but a crash of another mod and a game
+	 * closed in the task manager look the same. So once is only noted, and twice in a row with the same pack deselects it. Returns the
+	 * message for the pack screen, or null.
 	 */
 	private static @Nullable String turnOffCrashedPack() {
-		String crashed = LumarisConfig.readRunning();
+		LumarisConfig.Running crashed = LumarisConfig.readRunning();
 		if (crashed == null) {
 			return null;
 		}
 		LumarisConfig.writeRunning(null);
 		LumarisConfig config = LumarisConfig.load();
-		if (!crashed.equals(config.pack())) {
+		String id = crashed.pack();
+		if (!id.equals(config.pack())) {
+			return null;
+		}
+		if (!crashed.again()) {
+			crashedPack = id;
+			LumarisClient.LOGGER.warn("The game closed unexpectedly while pack '{}' was running. If that happens again, the pack will be turned off.", id);
 			return null;
 		}
 		config.setPack(null);
 		config.save();
-		Notify.warn("Lumaris: pack '" + crashed + "' turned off", "The game closed unexpectedly while it was running. Select it again if it was not the cause.");
-		return "Pack '" + crashed + "' was turned off: the game closed unexpectedly while it was running.";
+		Notify.warn("Lumaris: pack '" + id + "' turned off", "The game closed unexpectedly twice in a row while it was running. Select it again if it was not the cause.");
+		return "Pack '" + id + "' was turned off: the game closed unexpectedly twice in a row while it was running.";
 	}
 
 	/** Keeps the running-pack marker on disk while a pack is loaded and draws a world. Called every tick; a crash stops the ticks. */
@@ -188,7 +198,7 @@ public final class LumarisRenderer {
 
 	private static void markRunning(@Nullable String id) {
 		if (!Objects.equals(id, markedRunning)) {
-			LumarisConfig.writeRunning(id);
+			LumarisConfig.writeRunning(id == null ? null : new LumarisConfig.Running(id, id.equals(crashedPack)));
 			markedRunning = id;
 		}
 	}

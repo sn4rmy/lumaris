@@ -56,17 +56,25 @@ public final class LumarisConfig {
 		}
 	}
 
-	/** config/lumaris.running: the id of the pack that is loading or drawing a world, so a crash in that time can be traced to it. */
+	/** What the running-pack marker says. {@code again}: the session before that one ended the same way, with the same pack. */
+	public record Running(String pack, boolean again) {}
+
+	private static final String AGAIN = "again";
+
+	/**
+	 * config/lumaris.running: the pack that is loading or drawing a world, so a crash in that time can be traced to it. The first line is
+	 * its id, the second {@link #AGAIN} or missing.
+	 */
 	private static Path runningPath() {
 		return FabricLoader.getInstance().getConfigDir().resolve("lumaris.running");
 	}
 
 	/** The pack that was loading or drawing a world when the game last stopped without cleaning up, or null. */
-	public static @Nullable String readRunning() {
+	public static @Nullable Running readRunning() {
 		try {
 			Path path = runningPath();
-			String id = Files.exists(path) ? Files.readString(path, StandardCharsets.UTF_8).strip() : "";
-			return id.isEmpty() ? null : id;
+			List<String> lines = Files.exists(path) ? Files.readString(path, StandardCharsets.UTF_8).strip().lines().toList() : List.of();
+			return lines.isEmpty() ? null : new Running(lines.getFirst().strip(), lines.size() > 1 && lines.get(1).strip().equals(AGAIN));
 		} catch (IOException e) {
 			LumarisClient.LOGGER.warn("Cannot read {}: {}", runningPath(), e.getMessage());
 			return null;
@@ -74,13 +82,13 @@ public final class LumarisConfig {
 	}
 
 	/** Writes (or with null removes) the running-pack marker. */
-	public static void writeRunning(@Nullable String id) {
+	public static void writeRunning(@Nullable Running running) {
 		try {
-			if (id == null) {
+			if (running == null) {
 				Files.deleteIfExists(runningPath());
 			} else {
 				Files.createDirectories(runningPath().getParent());
-				Files.writeString(runningPath(), id, StandardCharsets.UTF_8);
+				Files.writeString(runningPath(), running.pack() + (running.again() ? "\n" + AGAIN : ""), StandardCharsets.UTF_8);
 			}
 		} catch (IOException e) {
 			LumarisClient.LOGGER.warn("Cannot write {}: {}", runningPath(), e.getMessage());
