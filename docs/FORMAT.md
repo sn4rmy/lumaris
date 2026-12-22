@@ -4,7 +4,7 @@
 
 A Lumaris pack is a set of GLSL shaders plus a `pack.json` that describes the textures the pack needs and the passes that run every frame. Packs run on the Vulkan backend only.
 
-Start with [your first pack](GUIDE.md), then [a pack that draws the world](GUIDE_WORLD.md), or copy [`starter/`](../starter). To move an existing pack, see [porting from OptiFine](PORTING.md). Use the following sections for field definitions and shader interfaces.
+Start with [your first pack](GUIDE.md), then [a pack that draws the world](GUIDE_WORLD.md), or copy [`starter/`](../starter), which is free to use. To move an existing pack, see [porting from OptiFine](PORTING.md). Use the following sections for field definitions and shader interfaces.
 
 | Task | Reference |
 |---|---|
@@ -13,6 +13,7 @@ Start with [your first pack](GUIDE.md), then [a pack that draws the world](GUIDE
 | Find lights, obstacles and moving objects | [Light sources](#light-sources), [tracing blocks](#tracing-blocks), [nearby entities](#nearby-entities), [what changed in the world](#what-changed-in-the-world) |
 | Draw grass or particles | [Drawing geometry from compute buffers](#415-drawing-geometry-from-compute-buffers-v1-draft), [generated geometry in the world passes](#generated-geometry-in-the-world-passes) |
 | Spend less GPU time | [Passes that do not run every frame](#417-passes-that-do-not-run-every-frame-v1-draft), [counts from the GPU](#416-counts-from-the-gpu-v1-draft) |
+| Know what an update can change | [Changes within version 1](#22-changes-within-version-1) |
 | Schedule rendering | [Passes](#4-passes), [execution order](#41-execution-order), [blending](#410-what-a-program-writes-and-blending), [conditions and dimensions](#411-passes-that-depend-on-options-and-dimensions) |
 | Build a bloom pyramid or run an iterative filter | [Repeating a pass and selecting mip levels](#414-repeating-a-pass-and-selecting-mip-levels-v1-draft) |
 | Write Vulkan GLSL | [Shaders](#6-shaders), [declarations by name](#names), [terrain](#61-terrain-shaders), [entities](#63-entity-shaders), [game elements](#64-game-shaders), [device features](#65-gpu-features) |
@@ -69,7 +70,7 @@ This complete manifest expects a fragment shader at `shaders/grade.frag`. The [g
 | Field | Type | Required | Meaning |
 |---|---|---|---|
 | `format_version` | int | yes | Must be `0`. |
-| `min_lumaris` | string | no | The oldest Lumaris that has everything the pack uses, like `"0.6"` or `"1.2.0"`. An older Lumaris refuses the pack with "this pack needs Lumaris 0.6 or newer, this is 0.5: update Lumaris" instead of an error about something it does not know. Set it when the pack uses something added after the version it was first written for (CHANGELOG.md says when each thing came). |
+| `min_lumaris` | string | no | The oldest Lumaris that has everything the pack uses, like `"0.6"` or `"1.2.0"`. An older Lumaris refuses the pack with "this pack needs Lumaris 0.6 or newer, this is 0.5: update Lumaris" instead of an error about something it does not know. Set it when the pack uses something added after the version it was first written for (CHANGELOG.md says when each thing came). It also turns on names that newer versions add to the headers, §2.2. |
 | `name` | string | yes | Display name. |
 | `description` | string | no | Free text. |
 | `options` | object | no | User options, §5. |
@@ -118,6 +119,35 @@ Sections of named things are objects: the key is the name (or the `id` of an opt
 - A pass without `type` is `compute` if it has a `compute` shader (or there is a file `shaders/<name>.comp`), else `fullscreen`.
 - A pass without any shader path uses `shaders/<name>.frag`, and `shaders/<name>.vert` if there is one, or `shaders/<name>.comp`.
 - `options`, `profiles`, `pages`, `block_groups`, `entity_groups` and `biome_groups` may be the path of a JSON file in the pack that holds the section: `"options": "options.json"`. Errors name that file and its line.
+
+### 2.2 Changes within version 1
+
+`format_version` counts changes that break packs. These rules start when version 1 is frozen; until then the format may still change, and
+CHANGELOG.md says how.
+
+A pack that follows this reference keeps working with every later Lumaris that reads version 1:
+
+- Fields, names, defaults, units, value ranges, image formats and the conventions for coordinates and depth keep their meaning.
+- New things are optional. A pack that does not use a new field gets what it got before.
+- A change that cannot keep to this gets a new `format_version`. Lumaris then still reads version 1 or says that the pack needs an update.
+
+New versions add names, and a pack may already have used one of them for something of its own:
+
+| What is new | A pack that has the name already |
+|---|---|
+| A built-in resource, a word in conditions or calculations | keeps its own resource or option and does not see the new thing. Only the names built in today are refused (§3). |
+| A member of `frame`, `feature`, `terrain` or a struct | cannot clash with it: it is only reached through its owner, as in `frame.time`. |
+| A function, variable, constant, type or macro in a header of today | cannot clash with it either: the name starts with `lumaris`, or only packs see it whose `min_lumaris` is at least the version that added it. |
+| A header | sees it only after including it. Its file name starts with `lumaris`. |
+
+What a pack does in return:
+
+- Names that start with `lumaris`, in capitals or not, belong to Lumaris. `pack.json` refuses them for options, resources and names in
+  shaders, and `#include` for paths; keep them out of your functions and macros too.
+- Include the headers instead of copying them. Members can move inside the frame block and the world buffers, and the headers move along.
+
+What may change at any time: the game's own picture and models, which follow Minecraft; speed; messages, logs and the F7 and F8 screens;
+and what this reference forbids or does not mention. A mistake that happens to work today can become an error.
 
 ## 3. Resources
 
@@ -1192,7 +1222,7 @@ An option is a value, a list (§2.1) or an object with these fields:
 | `name`, `description` | Label and tooltip (below). |
 | `dynamic`, `preprocessor` | How shaders get the value (below). |
 
-- Each `id` must be unique and match `[a-z][a-z0-9_]*`. It names a GLSL constant or dynamic field. Avoid GLSL keywords, reserved words (`filter`, `sample`, `input`, `output`, `common`, `half`), names used by Lumaris (`frame`, `terrain`, `uv`, `texture`, `mix`, `min`, `max`, `clamp`, `length`, `normalize`) and the prefixes `gl_` and `lumaris_`. Also avoid collisions with constants for enum values (`<id>_<value>`), block groups (`block_<name>`) and entity groups (`entity_<name>`).
+- Each `id` must be unique and match `[a-z][a-z0-9_]*`. It names a GLSL constant or dynamic field. Avoid GLSL keywords, reserved words (`filter`, `sample`, `input`, `output`, `common`, `half`), names used by Lumaris (`frame`, `terrain`, `uv`, `texture`, `mix`, `min`, `max`, `clamp`, `length`, `normalize`) and names that start with `gl_` or `lumaris` (§2.2). Also avoid collisions with constants for enum values (`<id>_<value>`), block groups (`block_<name>`) and entity groups (`entity_<name>`).
 - `min`/`max` are optional for `int` and `float`; values outside are clamped. With a list of numbers in `values` (instead of `min` and `max`) the option takes only those, like `#define PIXEL_SIZE 4 // [1 2 3 4 6 8]` in OptiFine: a value from the config that is not in the list moves to the closest one. The type is `int` when every number is whole.
 - `name` (optional): the label on the options screen; without it the `id` in words, "Bloom Strength" for `bloom_strength`. `description` (optional): its tooltip. A language file (§5.2) can hold both.
 - Values come from `config/lumaris.json` (`options.<pack id>.<option id>`), falling back to `default`.

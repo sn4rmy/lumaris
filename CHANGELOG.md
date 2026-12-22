@@ -5,6 +5,13 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 
 ## [Unreleased]
 
+### Added
+- The format reference says what an update may change once version 1 is frozen, and what happens when a new built-in name is one a pack already uses.
+- The code in `starter/` and in the guides is free to use in your own packs (CC0).
+
+### Changed
+- Names that start with `lumaris` belong to Lumaris: options, resources, names in shaders and included files cannot use them. Before, only `lumaris_` was refused, and not everywhere.
+
 ### Fixed
 - Items in the first-person hand no longer disappear with a pack that draws entities but has no `hand` program, and the totem of undying animation shows with packs that draw the hand.
 - Another mod's own feature renderer no longer turns off a pack that draws entities.

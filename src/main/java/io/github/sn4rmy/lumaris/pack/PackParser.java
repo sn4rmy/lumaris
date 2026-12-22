@@ -841,6 +841,10 @@ public final class PackParser {
 			Json.Value nameValue = required(o, "name");
 			String name = string(nameValue, "name");
 			checkName(nameValue, name, "resource name");
+			if (reservedForLumaris(name)) {
+				throw err(nameValue, "resource '" + name + "' cannot have this name: names that start with 'lumaris' are kept for Lumaris");
+			}
+			// the built-in resources of format version 1; one added later gives way to a pack's resource of the same name (FORMAT.md §2.2)
 			if (PackDefinition.isGameResource(name) || PackDefinition.isWorldBuffer(name) || name.equals(PackDefinition.MOTION) || name.equals(PackDefinition.SHADOW_DEPTH) || name.equals(PackDefinition.SHADOW_DEPTH_TRANSLUCENT)
 				|| name.equals(PackDefinition.TRANSLUCENT_DEPTH)) {
 				throw err(nameValue, "'" + name + "' is a built-in resource and cannot be declared");
@@ -1673,7 +1677,7 @@ public final class PackParser {
 		if (type != PassType.FULLSCREEN && type != PassType.COMPUTE) {
 			throw err(value, "pass '" + pass + "': only fullscreen and compute passes can have 'update'");
 		}
-		if (!SHADER_NAME.matcher(pass).matches() || GLSL_RESERVED.contains(pass) || pass.startsWith("gl_") || pass.startsWith("lumaris_")) {
+		if (!SHADER_NAME.matcher(pass).matches() || GLSL_RESERVED.contains(pass) || pass.startsWith("gl_") || reservedForLumaris(pass)) {
 			throw err(value, "pass '" + pass + "': a pass with 'update' needs a name shaders can use (letters, digits and _), its age is frame.age." + pass);
 		}
 		if (value instanceof Json.Str s) {
@@ -1879,7 +1883,7 @@ public final class PackParser {
 		if (value instanceof Json.Obj o) {
 			for (Map.Entry<String, Json.Value> entry : o.fields().entrySet()) {
 				String name = entry.getKey();
-				if (!SHADER_NAME.matcher(name).matches() || name.startsWith("gl_") || name.startsWith("lumaris_")) {
+				if (!SHADER_NAME.matcher(name).matches() || name.startsWith("gl_") || reservedForLumaris(name)) {
 					throw err(entry.getValue(), "'" + what + "' names '" + name + "', which cannot be the name of a variable in a shader");
 				}
 				out.add(new Named(name, entry.getValue()));
@@ -2046,13 +2050,18 @@ public final class PackParser {
 
 	/** Registers the name something gets in shaders, so that a clash is an error in pack.json and not a puzzling one in a shader. */
 	private static void declare(Map<String, String> constants, Json.Value at, String constant, String what) throws PackError {
-		if (GLSL_RESERVED.contains(constant) || constant.startsWith("gl_") || constant.startsWith("lumaris_")) {
+		if (GLSL_RESERVED.contains(constant) || constant.startsWith("gl_") || reservedForLumaris(constant)) {
 			throw err(at, what + " cannot have this name: '" + constant + "' is reserved by GLSL or used by Lumaris's shader code");
 		}
 		String other = constants.putIfAbsent(constant, what);
 		if (other != null) {
 			throw err(at, what + " clashes with " + other + ": both would be '" + constant + "' in shaders");
 		}
+	}
+
+	/** What Lumaris adds to shaders after version 1 of the format is named like this, so packs keep off it (FORMAT.md §2.2). */
+	public static boolean reservedForLumaris(String name) {
+		return name.regionMatches(true, 0, "lumaris", 0, "lumaris".length());
 	}
 
 	private static void checkName(Json.Value value, String name, String what) throws PackError {

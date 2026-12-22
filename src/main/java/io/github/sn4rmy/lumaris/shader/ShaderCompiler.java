@@ -5,6 +5,7 @@ import io.github.sn4rmy.lumaris.api.LumarisMaterials;
 import io.github.sn4rmy.lumaris.pack.PackDefinition;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.Option;
 import io.github.sn4rmy.lumaris.pack.PackError;
+import io.github.sn4rmy.lumaris.pack.PackParser;
 import io.github.sn4rmy.lumaris.pack.PackSource;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
@@ -1177,6 +1178,10 @@ public final class ShaderCompiler {
 					text = GAME_HEADER;
 				}
 				default -> {
+					if (PackParser.reservedForLumaris(requested)) {
+						throw new PackError(null, "cannot include '" + requested + "': this Lumaris has no such header, and files of a pack cannot "
+							+ "have names that start with 'lumaris' (if the header is new, set min_lumaris to the version that has it)");
+					}
 					try {
 						name = PackSource.normalize(requested);
 						text = ShaderCompiler.this.source.read(name);
