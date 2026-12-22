@@ -30,4 +30,9 @@ abstract class PreparedFrameMixin {
 	private void lumaris$endTranslucent(RenderPass renderPass, CallbackInfo ci) {
 		EntityCapture.endPhase();
 	}
+
+	@Inject(method = "close", at = @At("HEAD"))
+	private void lumaris$close(CallbackInfo ci) {
+		EntityCapture.closeFrame((FeatureRenderDispatcher.PreparedFrame) (Object) this);
+	}
 }

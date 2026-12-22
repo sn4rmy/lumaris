@@ -54,7 +54,7 @@ public final class EntityCapture {
 	/** What is taken while recording, or skipped while the game executes a phase; NONE otherwise. */
 	private static Takes takes = Takes.NONE;
 	private static boolean translucentPhase;
-	/** Feature frames whose models the pack draws this frame (the level's, the hand's), and what it takes from them. */
+	/** Feature frames in use whose models the pack draws (the level's, the hand's), and what it takes from them. */
 	private static final Map<FeatureRenderDispatcher.PreparedFrame, Takes> DRAWN = new IdentityHashMap<>();
 	private static List<Draw> draws = new ArrayList<>();
 
@@ -102,6 +102,11 @@ public final class EntityCapture {
 	/** The pack draws (or drew) {@link #record}'s draws of this feature frame: the game must skip them. */
 	public static void markDrawn(FeatureRenderDispatcher.PreparedFrame frame, Takes what) {
 		DRAWN.put(frame, what);
+	}
+
+	/** The game is done with this frame. It uses the same object again for the hand and the screen effects, where the mark must not apply. */
+	public static void closeFrame(FeatureRenderDispatcher.PreparedFrame frame) {
+		DRAWN.remove(frame);
 	}
 
 	public static boolean recording() {

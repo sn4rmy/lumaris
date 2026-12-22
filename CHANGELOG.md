@@ -5,6 +5,9 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 
 ## [Unreleased]
 
+### Fixed
+- Items in the first-person hand no longer disappear with a pack that draws entities but has no `hand` program, and the totem of undying animation shows with packs that draw the hand.
+
 ## [0.1.0-rc.1] - 2026-12-21
 
 Release candidate for testing, not published. Packs still use format version 0; the v1 draft is frozen after shader authors have
