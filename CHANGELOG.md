@@ -14,6 +14,7 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - Names that start with `lumaris` belong to Lumaris: options, resources, names in shaders and included files cannot use them. Before, only `lumaris_` was refused, and not everywhere.
 
 ### Fixed
+- `frame.cameraFract` is always below 1. With the camera a hair before the next block it rounded up to 1, and a pack that keeps light in a volume around the camera read it one block off every frame.
 - The list of light sources keeps lamps covered by a carpet, a slab, stairs or a fence; before, only blocks the game lets light through completely counted as open.
 - Items in the first-person hand no longer disappear with a pack that draws entities but has no `hand` program, and the totem of undying animation shows with packs that draw the hand.
 - Another mod's own feature renderer no longer turns off a pack that draws entities.

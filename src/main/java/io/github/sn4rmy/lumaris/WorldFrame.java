@@ -76,6 +76,11 @@ final class WorldFrame {
 		biomeGroups = matchers;
 	}
 
+	/** Always below 1: a camera a hair before the next block would round up to it, and packs would take that for a step of a whole block. */
+	private static float fraction(double position, int block) {
+		return Math.min((float) (position - block), Math.nextDown(1.0F));
+	}
+
 	/** {@code snap}: the view has jumped (a teleport, another world): smoothed values start at their targets. */
 	static void update(FrameData frame, Minecraft mc, LevelRenderState state, boolean snap) {
 		ClientLevel level = mc.level;
@@ -92,7 +97,7 @@ final class WorldFrame {
 		frame.cameraView = camera.isFirstPerson ? 0 : 1;
 		BlockPos pos = BlockPos.containing(camera.pos);
 		frame.cameraBlock.set(pos.getX(), pos.getY(), pos.getZ(), 0);
-		frame.cameraFract.set((float) (camera.pos.x - pos.getX()), (float) (camera.pos.y - pos.getY()), (float) (camera.pos.z - pos.getZ()), 0.0F);
+		frame.cameraFract.set(fraction(camera.pos.x, pos.getX()), fraction(camera.pos.y, pos.getY()), fraction(camera.pos.z, pos.getZ()), 0.0F);
 		frame.cloudHeight = state.cloudHeight;
 		frame.gamma = mc.options.gamma().get().floatValue();
 		frame.wetness = smooth(frame.wetness, frame.rain, wetnessTime[frame.rain > frame.wetness ? 0 : 1], frame.deltaTime, snap);

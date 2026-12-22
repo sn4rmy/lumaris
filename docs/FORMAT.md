@@ -1789,7 +1789,7 @@ layout(set = 0, binding = 0, std140) uniform LumarisFrame {
     int   worldDay;                // days the world's clock has counted
     float worldTime;               // ticks of the day, 0 (sunrise) to 24000, with the fraction of the current tick
     ivec4 cameraBlock;             // xyz: the block the camera is in
-    vec4  cameraFract;             // xyz: where in that block, 0..1
+    vec4  cameraFract;             // xyz: where in that block, from 0, always below 1
     vec4  cameraLight;             // x, y: block and sky light at the camera, 0..1; z, w: the same, smoothed over about a second
     vec4  climate;                 // biome at the camera: x: temperature, y: downfall, z: 1 where it can rain, w: 1 where it snows instead;
                                    // smoothed over about 5 seconds
