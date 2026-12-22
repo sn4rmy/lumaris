@@ -92,6 +92,13 @@ public final class PackRuntime {
 	public @Nullable WorldVoxels voxels() {
 		return this.voxels;
 	}
+
+	/** The game shows no world: nothing here may keep the last one in memory. */
+	public void leaveWorld() {
+		if (this.worldEntities != null) {
+			this.worldEntities.forget();
+		}
+	}
 	/** Set 2 of passes that have nothing there but bind storage in set 3. */
 	private long emptySetLayout;
 	/** Resources loaded from the pack's files, uploaded once when the pack loads. */

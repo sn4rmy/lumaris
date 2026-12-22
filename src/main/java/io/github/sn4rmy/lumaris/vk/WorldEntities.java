@@ -110,6 +110,12 @@ final class WorldEntities {
 		current.clear();
 	}
 
+	/** The maps hold entities, and those hold their world with all its chunks. */
+	void forget() {
+		previous.clear();
+		current.clear();
+	}
+
 	private static BlockState heldBlock(ItemStack stack) {
 		return stack.getItem() instanceof BlockItem item ? item.getBlock().defaultBlockState() : null;
 	}

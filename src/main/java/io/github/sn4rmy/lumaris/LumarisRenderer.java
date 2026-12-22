@@ -179,7 +179,11 @@ public final class LumarisRenderer {
 	/** Called every tick: the pack has other passes or shaders for the dimension the player has just entered, so it is loaded for it. */
 	public static void updateDimension() {
 		PackRuntime active = runtime;
-		if (active == null || Minecraft.getInstance().level == null) {
+		if (active == null) {
+			return;
+		}
+		if (Minecraft.getInstance().level == null) {
+			active.leaveWorld();
 			return;
 		}
 		if (active.atlasChanged()) {
