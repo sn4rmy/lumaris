@@ -8,6 +8,7 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 ### Fixed
 - Items in the first-person hand no longer disappear with a pack that draws entities but has no `hand` program, and the totem of undying animation shows with packs that draw the hand.
 - Another mod's own feature renderer no longer turns off a pack that draws entities.
+- Temporal anti-aliasing smooths terrain with Sodium also for packs that leave the terrain to the game: Sodium now draws it with the pack's jitter.
 
 ## [0.1.0-rc.1] - 2026-12-21
 

@@ -4,7 +4,6 @@ import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
-import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import io.github.sn4rmy.lumaris.LumarisRenderer;
 import com.mojang.blaze3d.vertex.PoseStack;
 import io.github.sn4rmy.lumaris.entity.EntityTags;
@@ -17,8 +16,6 @@ import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
 import net.minecraft.client.renderer.state.level.FirstPersonHandsAndItemsRenderState;
 import net.minecraft.client.renderer.state.level.PlayerRenderState;
 import net.minecraft.client.renderer.GameRenderer;
-import net.minecraft.client.renderer.ProjectionMatrixBuffer;
-import org.joml.Matrix4f;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -29,15 +26,6 @@ abstract class GameRendererMixin {
 	@Inject(method = "renderLevel", at = @At("HEAD"))
 	private void lumaris$beginLevel(CallbackInfo ci) {
 		LumarisRenderer.beginLevel();
-	}
-
-	/** Captures the level projection as actually used (with view bobbing and nausea applied) and applies the pack's jitter, if any. */
-	@WrapOperation(
-		method = "renderLevel",
-		at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/ProjectionMatrixBuffer;getBuffer(Lorg/joml/Matrix4f;)Lcom/mojang/renderpearl/api/buffers/GpuBufferSlice;")
-	)
-	private GpuBufferSlice lumaris$captureProjection(ProjectionMatrixBuffer buffer, Matrix4f projection, Operation<GpuBufferSlice> original) {
-		return original.call(buffer, LumarisRenderer.captureProjection(projection));
 	}
 
 	/**

@@ -17,6 +17,7 @@
 		"HudMixin",
 		"IndigoSectionBufferBuilderMixin",
 		"LevelExtractorMixin",
+		"LevelProjectionMixin",
 		"LevelRendererAccessor",
 		"LevelRendererMixin",
 		"PreparedFrameMixin",
