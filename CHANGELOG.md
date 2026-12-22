@@ -17,6 +17,7 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - `frame.cameraFract` is always below 1. With the camera a hair before the next block it rounded up to 1, and a pack that keeps light in a volume around the camera read it one block off every frame.
 - The list of light sources keeps lamps covered by a carpet, a slab, stairs or a fence; before, only blocks the game lets light through completely counted as open.
 - One unexpected end of the game no longer turns the selected pack off: another mod may have crashed, or the game was closed in the task manager. The pack is turned off when it happens twice in a row.
+- Block groups and the voxel volume are updated once, on the render thread, when a data pack reload changes block tags in singleplayer; the integrated server's thread no longer touches them.
 - Items in the first-person hand no longer disappear with a pack that draws entities but has no `hand` program, and the totem of undying animation shows with packs that draw the hand.
 - Another mod's own feature renderer no longer turns off a pack that draws entities.
 - Temporal anti-aliasing smooths terrain with Sodium also for packs that leave the terrain to the game: Sodium now draws it with the pack's jitter.

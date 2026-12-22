@@ -39,6 +39,10 @@ public class LumarisClient implements ClientModInitializer {
 		ClientLifecycleEvents.CLIENT_STARTED.register(client -> LumarisRenderer.onClientStarted());
 		ClientLifecycleEvents.CLIENT_STOPPING.register(client -> LumarisRenderer.shutdown());
 		CommonLifecycleEvents.TAGS_LOADED.register((registries, client) -> {
+			if (!client) {
+				// the integrated server, on its own thread; the client gets the same tags right after, on the render thread
+				return;
+			}
 			BlockIds.tagsChanged();
 			var world = LumarisRenderer.voxels();
 			if (world != null) {
