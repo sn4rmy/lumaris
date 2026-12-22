@@ -151,7 +151,7 @@ Select **Starter** and look around. Every block has its plain texture colour, da
 
 ## 2. Light
 
-Light adds up in linear colour, so this pass decodes the textures, lights them and keeps the result in a floating-point image. Add a pass, two resources' worth of inputs, and an option.
+Light adds up in linear colour, so this pass decodes the textures, lights them and keeps the result in a floating-point image. Add the pass `light`, the resource `lit` it writes, and an option for the strength of the sun.
 
 **`pack.json`**
 
@@ -163,7 +163,7 @@ Light adds up in linear colour, so this pass decodes the textures, lights them a
 	"directional_shade": false,
 
 	"options": {
-		// [default, smallest, largest]: a slider
+		// a slider from min to max; dynamic: a change shows at once, the pack does not reload
 		"sun_strength": { "default": 2.2, "min": 0.0, "max": 5.0, "dynamic": true }
 	},
 

@@ -130,7 +130,7 @@ Sections of named things are objects: the key is the name (or the `id` of an opt
 | `name` | string | — | `[a-z][a-z0-9_]*`. Must not clash with built-in names. |
 | `format` | string | — | See the table below. |
 | `scale` | number or string | `1.0` | Size relative to the screen, `0 < scale ≤ 4`. Width and height are `max(1, floor(screen * scale))`. Resources are recreated when the window size changes. The id of an `int` or `float` option or a calculation with options (§5.4), such as `"1 / pixel_size"` or `"cloud_scale"`, works too; the value is clamped to 0.01–4. |
-| `size` | array or string | — | A size that does not follow the screen, instead of `scale`. `[width, height]`: a fixed 2D size (lookup tables, a small image for auto exposure). `[width, height, depth]`: a **3D** resource (volumes: voxels, light propagation, fog), read as `sampler3D` and written as `image3D` by compute passes only. Each entry is a number from 1 to 16384 the id of an `int` option (§5) or a calculation (§5.4). `"shadow"`: the shadow map's size (§4, `shadow`, "Shadow colour"): `resolution`², and a 2D **array** with one layer per cascade when the shadow pass has `cascades`; written only by the shadow pass, compute passes, and fullscreen passes when the shadow pass has no `cascades` (a fullscreen pass draws one layer); not with `clear`, `history` or `mipmaps`. |
+| `size` | array or string | — | A size that does not follow the screen, instead of `scale`. `[width, height]`: a fixed 2D size (lookup tables, a small image for auto exposure). `[width, height, depth]`: a **3D** resource (volumes: voxels, light propagation, fog), read as `sampler3D` and written as `image3D` by compute passes only. Each entry is a number from 1 to 16384, the id of an `int` option (§5) or a calculation (§5.4). `"shadow"`: the shadow map's size (§4, `shadow`, "Shadow colour"): `resolution`², and a 2D **array** with one layer per cascade when the shadow pass has `cascades`; written only by the shadow pass, compute passes, and fullscreen passes when the shadow pass has no `cascades` (a fullscreen pass draws one layer); not with `clear`, `history` or `mipmaps`. |
 | `clear` | bool or array | `false` | Clear at the start of every frame: `true` to zero, or a value per channel, `[r, g, b, a]` (missing channels are 0, alpha 1 for float formats; whole numbers for integer formats). |
 | `history` | bool | `false` | Keep the previous frame's contents, readable as `prev:<name>` (§3.1). |
 | `file` | string | — | Load the resource from a texture file of the pack (§3.3). Such a resource is read-only. |
@@ -543,7 +543,7 @@ Draws the world's opaque terrain (the solid and cutout layers: everything except
 - It sees the chunks the game is about to draw this frame, with the same culling and the same (jittered) projection.
 - `inputs` are allowed (set 1, as usual), with the limits of §4.1: no `scene_color`, `scene_depth`, `hand_depth` or results of passes that run after the game's frame.
 
-The terrain pass works with the game's own terrain renderer and with Sodium (§6.2). With any other chunk renderer, or with a Sodium version Lumaris does not support, the pass draws nothing: its outputs stay 0, the game draws its own terrain into `scene_color` as without a pack, and a warning is logged once.
+The terrain pass works with the game's own terrain renderer and with Sodium (§6.2). With a Sodium version Lumaris does not support, the pack does not load, and a message says why. With any other chunk renderer the pass draws nothing: its outputs stay 0, the game draws its own terrain into `scene_color` as without a pack, and a warning is logged once.
 
 ### `shadow`
 
@@ -580,7 +580,7 @@ How the map is built:
 - **Entities:** with an `entities` program, the models of §4.5 are drawn: those the camera sees, entities and block entities outside its view (mobs up to `entity_distance`, block entities up to 128 blocks and never past the game's own view distance for them, usually 64), and **the player in first person** (body, armour, held items). Models the game draws only for the camera's sake (name tags, the hand) are not. Player skins, which the game blends, are drawn as cutout (`entityAlphaCutout` 0.1). Player skins the camera sees carry their entity id (§4.6) only if the translucent pass has an `entities` program; everything else always carries it. `entity_distance: 0` leaves the models the camera sees and the player.
 - The translucent layer is drawn only with a `translucent` program. Particles cast no shadow.
 - Without Sodium, the game builds a chunk section the first time the camera sees it: a section that was never in view (just after joining, behind the camera) casts no shadow yet.
-- It works with the game's chunk renderer and with Sodium (§6.2). With any other chunk renderer, or a Sodium version Lumaris does not support, the map stays clear (everything lit) and a warning is logged once.
+- It works with the game's chunk renderer and with Sodium (§6.2). With a Sodium version Lumaris does not support, the pack does not load, and a message says why. With any other chunk renderer the map stays clear (everything lit) and a warning is logged once.
 
 Looking up the map (without `cascades`). `frame.shadowViewMatrix` and `frame.shadowProjectionMatrix` take a camera-relative position (the `relative` of §7) to the shadow clip space; x and y map to the texture like screen positions (`uv = clip.xy * 0.5 + 0.5`), z is the depth to compare. With a comparison input, `texture()` on a `sampler2DShadow` returns 1 where the given depth is `<=` the stored one (lit) and 0 otherwise. With linear filtering, which is the default, the GPU blends the four nearest comparisons (2×2 PCF). Outside the map the sampler returns 1 (lit).
 
@@ -1088,7 +1088,8 @@ relative to the camera; `gl_Position = terrainClipPosition(position)` gives the 
 When it draws: in the terrain pass after terrain and entities; in the translucent pass after translucent terrain and before
 translucent particles, blending like the pass (`over` unless `blend` says otherwise); in the shadow pass after the opaque terrain
 and entities of each cascade. The geometry is produced by the pack, so Sodium and the game's own culling do not see it: cull it in
-the compute pass that fills the buffer, for example against `frame.view` and the shadow cascades, and count what is left. Iris has
+the compute pass that fills the buffer, for example against `frame.projectionMatrix * frame.viewMatrix` for the camera and
+`frame.shadowCascadeViewProjection` for the shadow cascades (both take camera-relative positions), and count what is left. Iris has
 no equivalent; packs there make grass out of the terrain's own vertices in geometry shaders, so it grows only where blocks are.
 
 ### 4.16 Counts from the GPU (v1 draft)

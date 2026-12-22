@@ -83,7 +83,7 @@ For an unjittered history buffer, sample at `uv + velocity` where `velocity` is 
 | A slider used in ordinary arithmetic | `dynamic: true` and `frame.options.<id>`. |
 | A constant loop bound | An integer option, read as a specialization constant. |
 | Conditional declarations and includes | `preprocessor: true` and the uppercase option macro, or `option_macros: true` for all options. A false boolean is undefined. |
-| `#define NAME 1.0 // [0.5 1.0 2.0]` | `"name": [1.0, 0.5, 2.0]` in `options`: default, smallest, largest. |
+| `#define NAME 1.0 // [0.5 1.0 2.0]` | `"name": { "values": [0.5, 1.0, 2.0], "default": 1.0 }` in `options`: only these values. If anything in between works too, `"name": [1.0, 0.5, 2.0]` is a slider: default, smallest, largest. |
 | `screen`, `screen.NAME` | `main` and the other [pages](FORMAT.md#53-pages), with `[name]` for a link as before. |
 | Program conditions | `enabled` and, for optional filters, `bypass`. The bypass target must be an input of that pass. |
 | Profiles and language files | `profiles` and `lang/<locale>.json`. Translate `option.<id>` and `value.<id>.<value>`. |
