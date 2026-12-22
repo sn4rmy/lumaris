@@ -389,9 +389,10 @@ block as a whole cell, so a pack needs no second version of its code. Without `"
 
 Add `"lights": 256` inside `world_voxels` to list emitting blocks in the same pages. The limit is 0–8192, default 0 (off).
 Each source occupies four extra bytes on the GPU. A block with nonzero emission appears once, even when outside the view.
-Light received from neighbours does not count. A source needs at least one open face: a neighbour that is neither an
-occluder nor an emitter at least as bright. Buried blocks, the inside of a glowstone cluster and the inside of a lava lake
-stay out; the surface of a lava lake still counts. A neighbour in a chunk that is not loaded counts as open.
+Light received from neighbours does not count. A source needs at least one open face: a neighbour that neither fills its cell
+(stone, but not a carpet, slab, stair or fence) nor is an emitter at least as bright. Buried blocks, the inside of a glowstone
+cluster and the inside of a lava lake stay out; the surface of a lava lake still counts, and so does glowstone hidden under a carpet.
+A neighbour in a chunk that is not loaded counts as open.
 
 The list follows section upload priority, then block order within a section, so the nearest sections win when it is full.
 Indices can change. When enabled, `worldLightTotal()` counts sources before truncation. Only index up to

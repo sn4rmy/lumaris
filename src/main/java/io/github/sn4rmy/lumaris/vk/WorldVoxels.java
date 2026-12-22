@@ -50,6 +50,8 @@ public final class WorldVoxels {
 	private final int shapePlane;
 	private final BlockPos.MutableBlockPos colourPos = new BlockPos.MutableBlockPos();
 	private final ByteBuffer page;
+	/** Which blocks of {@link #page} fill their cell, for the light list. */
+	private final BitSet closed = new BitSet(4096);
 	private WeakReference<ClientLevel> lastLevel = new WeakReference<>(null);
 	private int x, y, z;
 	private boolean pending;
@@ -242,7 +244,7 @@ public final class WorldVoxels {
 					if (chunk != null) {
 						fill(level, chunk.getSection(sy - level.getMinSectionY()), sx, sy, sz);
 						if (lights != null) {
-							lights.scan(slot, page, new Neighbours(level, sx, sy, sz));
+							lights.scan(slot, page, closed, new Neighbours(level, sx, sy, sz));
 						}
 						if (shapes != null) {
 							newShapes += shapes.upload(cmd);
@@ -319,7 +321,7 @@ public final class WorldVoxels {
 		return generation;
 	}
 
-	/** Blocks next to a section, packed like page entries (only emission and the occluder flag are read). */
+	/** Blocks next to a section: {@link #CLOSED} for one that fills its cell, and the emission in bits 24-27. */
 	interface Border {
 		/** One coordinate is -1 or 16, the others are inside the section. */
 		int at(int x, int y, int z);
@@ -359,15 +361,23 @@ public final class WorldVoxels {
 				return 0;
 			}
 			BlockState state = section.getBlockState(x & 15, y & 15, z & 15);
-			return (state.getLightEmission() << 24) | (state.canOcclude() ? OCCLUDER : 0);
+			return (state.getLightEmission() << 24) | (closed(state) ? CLOSED : 0);
 		}
 	}
 
-	private static final int OCCLUDER = 4 << 28;
+	private static final int CLOSED = 1 << 31;
+
+	/**
+	 * No light gets past the block on any side. Not {@code canOcclude}: that is also true for carpets, slabs, stairs and fences. Tinted
+	 * glass stops light without being opaque.
+	 */
+	private static boolean closed(BlockState state) {
+		return state.isSolidRender() || state.getLightDampening() >= 15;
+	}
 
 	/**
 	 * Keep the same local indices as the uploaded pages, including while a replacement is pending. A source needs an open face: a
-	 * neighbour that neither occludes nor emits at least as much light, so buried blocks and the inside of a lava lake stay out.
+	 * neighbour that neither fills its cell nor emits at least as much light, so buried blocks and the inside of a lava lake stay out.
 	 */
 	static final class Lights {
 		/** Per slot: block index in the section, emission << 12 and group << 16 of the first {@link #limit} sources. */
@@ -385,14 +395,15 @@ public final class WorldVoxels {
 			excluded.forEach(this.excluded::set);
 		}
 
-		void scan(int slot, ByteBuffer page, Border border) {
+		/** @param closed the blocks of the page that fill their cell, by index */
+		void scan(int slot, ByteBuffer page, BitSet closed, Border border) {
 			int count = 0;
 			// a new array: the old one is still compared with in WorldVoxels#diffLights
 			int[] found = null;
 			for (int i = 0; i < 4096; i++) {
 				int bits = page.getInt(4 * i);
 				int emission = (bits >>> 24) & 15;
-				if (emission < min || excluded.get(bits & 0xffff) || !open(page, border, i, emission)) {
+				if (emission < min || excluded.get(bits & 0xffff) || !open(page, closed, border, i, emission)) {
 					continue;
 				}
 				if (count < limit) {
@@ -409,18 +420,22 @@ public final class WorldVoxels {
 			counts[slot] = count;
 		}
 
-		private static boolean open(ByteBuffer page, Border border, int i, int emission) {
+		private static boolean open(ByteBuffer page, BitSet closed, Border border, int i, int emission) {
 			int x = i & 15, y = i >> 8, z = (i >> 4) & 15;
-			return open(x > 0 ? page.getInt(4 * (i - 1)) : border.at(-1, y, z), emission)
-				|| open(x < 15 ? page.getInt(4 * (i + 1)) : border.at(16, y, z), emission)
-				|| open(y > 0 ? page.getInt(4 * (i - 256)) : border.at(x, -1, z), emission)
-				|| open(y < 15 ? page.getInt(4 * (i + 256)) : border.at(x, 16, z), emission)
-				|| open(z > 0 ? page.getInt(4 * (i - 16)) : border.at(x, y, -1), emission)
-				|| open(z < 15 ? page.getInt(4 * (i + 16)) : border.at(x, y, 16), emission);
+			return open(x > 0 ? at(page, closed, i - 1) : border.at(-1, y, z), emission)
+				|| open(x < 15 ? at(page, closed, i + 1) : border.at(16, y, z), emission)
+				|| open(y > 0 ? at(page, closed, i - 256) : border.at(x, -1, z), emission)
+				|| open(y < 15 ? at(page, closed, i + 256) : border.at(x, 16, z), emission)
+				|| open(z > 0 ? at(page, closed, i - 16) : border.at(x, y, -1), emission)
+				|| open(z < 15 ? at(page, closed, i + 16) : border.at(x, y, 16), emission);
+		}
+
+		private static int at(ByteBuffer page, BitSet closed, int i) {
+			return page.getInt(4 * i) & 0x0f000000 | (closed.get(i) ? CLOSED : 0);
 		}
 
 		private static boolean open(int neighbour, int emission) {
-			return (neighbour & OCCLUDER) == 0 && ((neighbour >>> 24) & 15) < emission;
+			return (neighbour & CLOSED) == 0 && ((neighbour >>> 24) & 15) < emission;
 		}
 
 		int append(int slot, int x, int y, int z, ByteBuffer table) {
@@ -458,8 +473,10 @@ public final class WorldVoxels {
 		int[] skyColumns = skyLight == null ? skyColumns(level, sx, sy, sz) : null;
 		BlockColours.Section colours = colour ? new BlockColours.Section() : null;
 		page.clear();
+		closed.clear();
 		BlockState last = null;
 		int lastBits = 0, lastShape = 0;
+		boolean lastClosed = false;
 		for (int i = 0; i < 4096; i++) {
 			int bx = i & 15, by = i >> 8, bz = (i >> 4) & 15;
 			BlockState state = section.getBlockState(bx, by, bz);
@@ -468,6 +485,10 @@ public final class WorldVoxels {
 				int flags = 1 | (state.isAir() ? 0 : 2) | (state.canOcclude() ? 4 : 0) | (state.getFluidState().isEmpty() ? 0 : 8);
 				lastBits = BlockIds.idOf(state) | (state.getLightEmission() << 24) | (flags << 28);
 				lastShape = shapes != null ? shapes.of(state) : 0;
+				lastClosed = closed(state);
+			}
+			if (lastClosed) {
+				closed.set(i);
 			}
 			int block = blockLight != null ? blockLight.get(bx, by, bz) : 0;
 			int sky = skyColumns != null ? skyColumns[i & 255] : skyLight.get(bx, by, bz);

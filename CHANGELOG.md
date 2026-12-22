@@ -14,6 +14,7 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - Names that start with `lumaris` belong to Lumaris: options, resources, names in shaders and included files cannot use them. Before, only `lumaris_` was refused, and not everywhere.
 
 ### Fixed
+- The list of light sources keeps lamps covered by a carpet, a slab, stairs or a fence; before, only blocks the game lets light through completely counted as open.
 - Items in the first-person hand no longer disappear with a pack that draws entities but has no `hand` program, and the totem of undying animation shows with packs that draw the hand.
 - Another mod's own feature renderer no longer turns off a pack that draws entities.
 - Temporal anti-aliasing smooths terrain with Sodium also for packs that leave the terrain to the game: Sodium now draws it with the pack's jitter.
