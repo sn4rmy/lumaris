@@ -4,6 +4,8 @@ import com.mojang.blaze3d.vertex.PoseStack;
 import io.github.sn4rmy.lumaris.entity.EntityCapture;
 import io.github.sn4rmy.lumaris.entity.EntityPipelines.Takes;
 import io.github.sn4rmy.lumaris.entity.EntityTags;
+import io.github.sn4rmy.lumaris.mixin.FeatureRenderDispatcherAccessor;
+import io.github.sn4rmy.lumaris.mixin.StagedVertexBufferAccessor;
 import io.github.sn4rmy.lumaris.vk.FrameData;
 import java.util.Collections;
 import java.util.IdentityHashMap;
@@ -41,7 +43,7 @@ public final class ShadowEntities {
 	/** Block entities are looked for this far away at most; nearly all renderers stop at 64 blocks. */
 	private static final float BLOCK_ENTITY_DISTANCE = 128.0F;
 
-	private static final SubmitNodeStorage STORAGE = new SubmitNodeStorage();
+	private static SubmitNodeStorage storage = new SubmitNodeStorage();
 	/** Entities and block entities the game extracted for the camera this frame. */
 	private static final Set<Object> EXTRACTED = Collections.newSetFromMap(new IdentityHashMap<>());
 	private static boolean collecting;
@@ -81,14 +83,46 @@ public final class ShadowEntities {
 		try {
 			any = submitEntities(mc, level, levelRenderer.entityRenderDispatcher(), state, frame, distance);
 			any |= submitBlockEntities(level, levelRenderer.blockEntityRenderDispatcher(), state, frame, Math.min(distance, BLOCK_ENTITY_DISTANCE));
+		} catch (Throwable e) {
+			// what was submitted before must not turn up in the first frame of the next pack
+			storage = new SubmitNodeStorage();
+			throw e;
 		} finally {
 			collecting = false;
 		}
 		if (!any) {
 			return List.of();
 		}
-		try (FeatureRenderDispatcher.PreparedFrame prepared = features.prepareFrame(STORAGE)) {
+		FeatureRenderDispatcher.PreparedFrame prepared;
+		try {
+			prepared = features.prepareFrame(storage);
+		} catch (Throwable e) {
+			storage = new SubmitNodeStorage();
+			abandon(features, e);
+			throw e;
+		}
+		try (prepared) {
 			return EntityCapture.record(prepared, TAKES);
+		}
+	}
+
+	/**
+	 * A model failed while the dispatcher was preparing it. The game shares the dispatcher and its vertex buffer and never expects that:
+	 * its own next prepareFrame would find the frame in use, the next vertex would be added to a half-written one, and vertex data that is
+	 * not freed would make the buffer grow with every frame. So everything is put back as after a finished frame.
+	 */
+	private static void abandon(FeatureRenderDispatcher features, Throwable failure) {
+		FeatureRenderDispatcherAccessor dispatcher = (FeatureRenderDispatcherAccessor) features;
+		StagedVertexBufferAccessor vertices = (StagedVertexBufferAccessor) dispatcher.lumaris$stagedVertexBuffer();
+		try {
+			vertices.lumaris$setLastVertexBuilder(null);
+			vertices.lumaris$setLastBuildingDraw(null);
+			// the vertices of the mesh that was being written count as a result too, so that discard drops them with the others
+			vertices.lumaris$stagingBuffer().build();
+			vertices.lumaris$stagingBuffer().discard();
+			dispatcher.lumaris$preparedFrame().close();
+		} catch (RuntimeException e) {
+			failure.addSuppressed(e);
 		}
 	}
 
@@ -118,7 +152,7 @@ public final class ShadowEntities {
 			EntityTags.beginEntity(entityState.entityType, TAKES);
 			try {
 				dispatcher.submit(entityState, state.cameraRenderState, entityState.x - cameraPos.x, entityState.y - cameraPos.y, entityState.z - cameraPos.z,
-					poseStack, STORAGE);
+					poseStack, storage);
 			} finally {
 				EntityTags.end();
 			}
@@ -158,7 +192,7 @@ public final class ShadowEntities {
 					poseStack.translate(pos.getX() - cameraPos.x, pos.getY() - cameraPos.y, pos.getZ() - cameraPos.z);
 					EntityTags.beginBlockEntity(blockState.blockEntityType, TAKES);
 					try {
-						dispatcher.submit(blockState, poseStack, STORAGE, state.cameraRenderState);
+						dispatcher.submit(blockState, poseStack, storage, state.cameraRenderState);
 					} finally {
 						EntityTags.end();
 					}
