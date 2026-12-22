@@ -27,6 +27,8 @@ Packs live in `.minecraft/lumarispacks/`. A pack is either
 - a folder `lumarispacks/<id>/` with `pack.json` at its root, or
 - a zip `lumarispacks/<id>.zip` with `pack.json` at the root of the archive.
 
+One folder around the pack does no harm: when there is no `pack.json` at the root and exactly one folder directly inside has one, that folder is the pack root. "Download ZIP" on GitHub makes such archives. `<id>` is still the name of the outer folder or zip.
+
 Limits: text files up to 4 MB each, zips up to 10000 files, `pack.json` up to 64 levels of nesting and 1000 entries in each of `options`, `profiles`, `resources` and `passes`. Files the pack does not use are never read, whatever their size.
 
 `<id>` (the folder or file name without `.zip`) identifies the pack. All paths inside `pack.json` and in `#include` are relative to the pack root, use `/`, and may not leave the pack (`..` is rejected). Names may contain spaces, but not at their start or end, and none of `< > : " | ? *`: Windows does not allow them, and a pack should work the same on every system.
@@ -1399,7 +1401,7 @@ The result is used like a number in that place: rounded where the field takes wh
 
 ## 6. Shaders
 
-- GLSL **460**, Vulkan dialect. Every shader starts with `#version 460`.
+- GLSL **460**, Vulkan dialect. Every shader starts with `#version 460`; only comments and empty lines may come before it.
 - Compiled to SPIR-V (Vulkan 1.2) by shaderc when the pack loads. Errors are reported as `file:line: message`.
 - `#include "path/to/file.glsl"` is resolved relative to the pack root (quotes or angle brackets).
 - A file that includes itself, directly or through other files, needs an include guard (`#ifndef` / `#define` / `#endif`); without one the pack is refused with the cycle in the message. Includes can be nested 32 deep, and one shader can include 4096 files and 16 MB of text, counting a file every time it is included.

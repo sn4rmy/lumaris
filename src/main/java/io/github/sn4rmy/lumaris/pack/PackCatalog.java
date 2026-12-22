@@ -2,6 +2,7 @@ package io.github.sn4rmy.lumaris.pack;
 
 import io.github.sn4rmy.lumaris.LumarisClient;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -62,28 +63,43 @@ public final class PackCatalog {
 			if (Files.isRegularFile(zip)) {
 				return zip;
 			}
+			// the extension in other letters (.ZIP), where the file system tells them apart
+			for (Path child : children(dir)) {
+				if (id.equals(PackSource.zipId(child.getFileName().toString())) && Files.isRegularFile(child)) {
+					return child;
+				}
+			}
 		}
 		throw new PackError(null, "pack '" + id + "' not found in " + dirs);
+	}
+
+	/** What is directly in a search folder, sorted by name; nothing if it does not exist. */
+	private static List<Path> children(Path dir) {
+		if (!Files.isDirectory(dir)) {
+			return List.of();
+		}
+		try (Stream<Path> children = Files.list(dir)) {
+			return children.sorted().toList();
+		} catch (IOException | UncheckedIOException e) {
+			LumarisClient.LOGGER.warn("Cannot list {}: {}", dir, e.getMessage());
+			return List.of();
+		}
 	}
 
 	/** Every pack on disk, sorted by id, each parsed (shaders are not compiled here). */
 	public static List<Entry> scan() {
 		Map<String, Path> found = new LinkedHashMap<>();
 		for (Path dir : searchDirs()) {
-			if (!Files.isDirectory(dir)) {
-				continue;
-			}
-			try (Stream<Path> children = Files.list(dir)) {
-				for (Path child : (Iterable<Path>) children.sorted()::iterator) {
-					String name = child.getFileName().toString();
-					if (Files.isRegularFile(child.resolve(PackParser.PACK_JSON))) {
+			for (Path child : children(dir)) {
+				String name = child.getFileName().toString();
+				String zipId = PackSource.zipId(name);
+				if (Files.isDirectory(child)) {
+					if (PackSource.isPackFolder(child)) {
 						found.putIfAbsent(name, child);
-					} else if (Files.isRegularFile(child) && name.endsWith(".zip")) {
-						found.putIfAbsent(name.substring(0, name.length() - 4), child);
 					}
+				} else if (zipId != null && Files.isRegularFile(child)) {
+					found.putIfAbsent(zipId, child);
 				}
-			} catch (IOException e) {
-				LumarisClient.LOGGER.warn("Cannot list {}: {}", dir, e.getMessage());
 			}
 		}
 		List<Entry> entries = new ArrayList<>();

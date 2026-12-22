@@ -107,7 +107,7 @@ This pass reads what the first one wrote. The built-in header declares `frame.op
 
 | Symptom | Check |
 |---|---|
-| No entry in the list | Clear the search field. Put `pack.json` directly in `daylight/` or at the root of `daylight.zip`. Check for a hidden `.txt` suffix. |
+| No entry in the list | Clear the search field. Put `pack.json` directly in `daylight/` or at the root of `daylight.zip`; one folder in between also works, two do not. Check for a hidden `.txt` suffix. |
 | The pack turns off | Read the first file and line in chat or `logs/latest.log`. Fix it, save the file and press F6. JSON uses double quotes, and a comma between entries. |
 | The slider has no effect | Close the screen with Done. Check that the field after `frame.options.` matches the dynamic option ID. |
 | The image is too dark | Exit the resource viewer and check that `final` names `display`. Decode once and encode once. |

@@ -2,12 +2,16 @@ package io.github.sn4rmy.lumaris.pack;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import org.jspecify.annotations.Nullable;
@@ -43,7 +47,9 @@ public abstract class PackSource {
 		if (bytes.length > MAX_FILE_BYTES) {
 			throw new PackError(normalized, "file is larger than " + (MAX_FILE_BYTES >> 20) + " MB");
 		}
-		return new String(bytes, StandardCharsets.UTF_8);
+		String text = new String(bytes, StandardCharsets.UTF_8);
+		// some Windows editors start a file with a byte order mark
+		return text.startsWith("\uFEFF") ? text.substring(1) : text;
 	}
 
 	/** Reads a binary file (a texture) of at most {@code limit} bytes. */
@@ -111,12 +117,57 @@ public abstract class PackSource {
 	public static PackSource open(Path location) throws PackError {
 		String name = location.getFileName().toString();
 		if (Files.isDirectory(location)) {
-			return new Folder(name, location);
+			return new Folder(name, packRoot(location));
 		}
-		if (name.endsWith(".zip") && Files.isRegularFile(location)) {
-			return Zip.load(name.substring(0, name.length() - 4), location);
+		String zipId = zipId(name);
+		if (zipId != null && Files.isRegularFile(location)) {
+			return Zip.load(zipId, location);
 		}
 		throw new PackError(null, "not a pack folder or zip: " + location);
+	}
+
+	/** The pack id of a zip with this file name, or null if it is not a zip. */
+	static @Nullable String zipId(String fileName) {
+		return fileName.toLowerCase(Locale.ROOT).endsWith(".zip") ? fileName.substring(0, fileName.length() - 4) : null;
+	}
+
+	static boolean isPackFolder(Path folder) {
+		return Files.isRegularFile(packRoot(folder).resolve(PackParser.PACK_JSON));
+	}
+
+	/**
+	 * Where the pack.json of a pack folder is: in the folder, or in the only folder directly inside that has one. "Download ZIP" on GitHub
+	 * puts everything into such a folder, and unpacking a zip often adds one.
+	 */
+	private static Path packRoot(Path folder) {
+		if (Files.isRegularFile(folder.resolve(PackParser.PACK_JSON))) {
+			return folder;
+		}
+		try (Stream<Path> children = Files.list(folder)) {
+			List<Path> inner = children.filter(child -> Files.isRegularFile(child.resolve(PackParser.PACK_JSON))).toList();
+			return inner.size() == 1 ? inner.getFirst() : folder;
+		} catch (IOException | UncheckedIOException e) {
+			return folder;
+		}
+	}
+
+	/** The same for a zip: its files by their path from the pack root. */
+	private static Map<String, String> packRoot(Map<String, String> names) {
+		if (names.containsKey(PackParser.PACK_JSON)) {
+			return names;
+		}
+		List<String> inner = names.keySet().stream().filter(name -> name.indexOf('/') > 0 && name.substring(name.indexOf('/') + 1).equals(PackParser.PACK_JSON)).toList();
+		if (inner.size() != 1) {
+			return names;
+		}
+		String prefix = inner.getFirst().substring(0, inner.getFirst().indexOf('/') + 1);
+		Map<String, String> inside = new HashMap<>();
+		names.forEach((name, entry) -> {
+			if (name.startsWith(prefix)) {
+				inside.put(name.substring(prefix.length()), entry);
+			}
+		});
+		return inside;
 	}
 
 	private static final class Folder extends PackSource {
@@ -146,7 +197,7 @@ public abstract class PackSource {
 
 	private static final class Zip extends PackSource {
 		private final Path file;
-		/** Path with '/' to the entry's own name: some tools write '\\'. */
+		/** Path from the pack root with '/' to the entry's own name: some tools write '\\'. */
 		private final Map<String, String> entries;
 
 		private Zip(String id, Path file, Map<String, String> entries) {
@@ -171,7 +222,7 @@ public abstract class PackSource {
 			} catch (IOException e) {
 				throw new PackError(path.getFileName().toString(), "cannot read zip: " + e.getMessage());
 			}
-			return new Zip(id, path, names);
+			return new Zip(id, path, packRoot(names));
 		}
 
 		@Override

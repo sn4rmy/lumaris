@@ -1066,37 +1066,47 @@ public final class ShaderCompiler {
 	}
 
 	private String injectPreamble(String path, String text, Stage stage, boolean repeated, boolean generated) throws PackError {
-		String[] lines = text.split("\n", -1);
-		for (int i = 0; i < lines.length; i++) {
-			String trimmed = lines[i].trim();
-			if (trimmed.isEmpty() || trimmed.startsWith("//")) {
+		int start = firstStatement(text);
+		if (start == text.length()) {
+			throw new PackError(path, 1, "empty shader, expected '#version 460'");
+		}
+		int line = 1 + (int) text.substring(0, start).chars().filter(c -> c == '\n').count();
+		if (!text.startsWith("#version", start)) {
+			throw new PackError(path, line, "the first statement must be '#version 460'");
+		}
+		int newline = text.indexOf('\n', start);
+		int end = newline < 0 ? text.length() : newline;
+		StringBuilder out = new StringBuilder();
+		out.append(text, 0, end).append('\n');
+		out.append("#define LUMARIS_").append(stage.name()).append("_SHADER\n");
+		if (generated) {
+			out.append("#define LUMARIS_GENERATED 1\n");
+		}
+		out.append(this.optionPreamble);
+		if (repeated) {
+			out.append("layout(push_constant) uniform LumarisRepeat { int lumaris_iteration; int lumaris_repeat; };\n");
+		}
+		out.append("#line ").append(line + 1).append('\n');
+		out.append(text, Math.min(end + 1, text.length()), text.length());
+		return out.toString();
+	}
+
+	/** Where the first thing that is not a space or a comment starts; the length of the text if there is none. */
+	private static int firstStatement(String text) {
+		int i = 0;
+		while (i < text.length()) {
+			if (text.charAt(i) <= ' ') {
+				i++;
 				continue;
 			}
-			if (!trimmed.startsWith("#version")) {
-				throw new PackError(path, i + 1, "the first statement must be '#version 460'");
+			String close = text.startsWith("//", i) ? "\n" : text.startsWith("/*", i) ? "*/" : null;
+			if (close == null) {
+				return i;
 			}
-			StringBuilder out = new StringBuilder();
-			for (int j = 0; j <= i; j++) {
-				out.append(lines[j]).append('\n');
-			}
-			out.append("#define LUMARIS_").append(stage.name()).append("_SHADER\n");
-			if (generated) {
-				out.append("#define LUMARIS_GENERATED 1\n");
-			}
-			out.append(this.optionPreamble);
-			if (repeated) {
-				out.append("layout(push_constant) uniform LumarisRepeat { int lumaris_iteration; int lumaris_repeat; };\n");
-			}
-			out.append("#line ").append(i + 2).append('\n');
-			for (int j = i + 1; j < lines.length; j++) {
-				out.append(lines[j]);
-				if (j < lines.length - 1) {
-					out.append('\n');
-				}
-			}
-			return out.toString();
+			int closed = text.indexOf(close, i + 2);
+			i = closed < 0 ? text.length() : closed + close.length();
 		}
-		throw new PackError(path, 1, "empty shader, expected '#version 460'");
+		return i;
 	}
 
 	/** The declarations of a shader that compiled, to say where a problem found later is. */
