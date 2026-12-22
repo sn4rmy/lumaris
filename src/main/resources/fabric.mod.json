@@ -7,9 +7,6 @@
 	"authors": [
 		"sn4rmy"
 	],
-	"contact": {
-		"sources": "https://github.com/sn4rmy/refract"
-	},
 	"icon": "assets/lumaris/icon.png",
 	"environment": "client",
 	"entrypoints": {
