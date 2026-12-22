@@ -4,6 +4,8 @@ Build a two-pass colour filter for Minecraft Java Edition 26.4. One pass convert
 
 Use a client with Fabric, Fabric API and Lumaris. Select Vulkan in the video settings. Close the game before changing the installed mods. Lumaris and Iris require separate installations.
 
+The code in this guide is free to use in your own packs, without credit ([CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)).
+
 ## 1. Make a folder
 
 Inside the game directory create `lumarispacks/daylight/`. Save the following three files as UTF-8 text. The file names are case sensitive in an archive.

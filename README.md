@@ -41,3 +41,5 @@ Requires JDK 25.
 - [Pack format reference](docs/FORMAT.md)
 - [Port an OptiFine shader pack by hand](docs/PORTING.md)
 - [Register block and entity materials from another mod](docs/MOD_API.md)
+
+The code in [`starter/`](starter) and in the guides (GUIDE, GUIDE_WORLD and PORTING) is free to use in your own packs, without credit: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). This does not cover the mod itself.

@@ -2,6 +2,8 @@
 
 The [first guide](GUIDE.md) changes the finished picture. Here the pack draws the world itself: terrain, mobs and the hand, sunlight, shadows and water. It takes four steps, and each one runs. The result is the pack in [`starter/`](../starter), so you can also copy that folder and read along.
 
+The code in this guide and in [`starter/`](../starter) is free to use: copy it, change it and publish it in your own packs, without credit ([CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)).
+
 Every file below is complete. Where a later step changes a file, replace the whole file. After each step press **F6** in the world.
 
 ## How the frame is put together
