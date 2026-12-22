@@ -18,6 +18,7 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - The list of light sources keeps lamps covered by a carpet, a slab, stairs or a fence; before, only blocks the game lets light through completely counted as open.
 - One unexpected end of the game no longer turns the selected pack off: another mod may have crashed, or the game was closed in the task manager. The pack is turned off when it happens twice in a row.
 - Block groups and the voxel volume are updated once, on the render thread, when a data pack reload changes block tags in singleplayer; the integrated server's thread no longer touches them.
+- `"clear": [4294967295]` clears unsigned formats to that value; before, everything above 2147483647 silently became 2147483647. A value the format cannot hold, also `-1` for an unsigned one, is an error with a line now.
 - A typo in `config/lumaris.json` no longer costs the settings of every pack: a file that cannot be read is kept as `lumaris.json.bad` when Lumaris writes a new one. The file is also replaced in one step, so a crash cannot leave half of it.
 - With a pack that uses `world_entities`, the world you left no longer stays in memory while you are in the menu.
 - Items in the first-person hand no longer disappear with a pack that draws entities but has no `hand` program, and the totem of undying animation shows with packs that draw the hand.

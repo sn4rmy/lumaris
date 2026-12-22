@@ -161,7 +161,7 @@ and what this reference forbids or does not mention. A mistake that happens to w
 | `format` | string | — | See the table below. |
 | `scale` | number or string | `1.0` | Size relative to the screen, `0 < scale ≤ 4`. Width and height are `max(1, floor(screen * scale))`. Resources are recreated when the window size changes. The id of an `int` or `float` option or a calculation with options (§5.4), such as `"1 / pixel_size"` or `"cloud_scale"`, works too; the value is clamped to 0.01–4. |
 | `size` | array or string | — | A size that does not follow the screen, instead of `scale`. `[width, height]`: a fixed 2D size (lookup tables, a small image for auto exposure). `[width, height, depth]`: a **3D** resource (volumes: voxels, light propagation, fog), read as `sampler3D` and written as `image3D` by compute passes only. Each entry is a number from 1 to 16384, the id of an `int` option (§5) or a calculation (§5.4). `"shadow"`: the shadow map's size (§4, `shadow`, "Shadow colour"): `resolution`², and a 2D **array** with one layer per cascade when the shadow pass has `cascades`; written only by the shadow pass, compute passes, and fullscreen passes when the shadow pass has no `cascades` (a fullscreen pass draws one layer); not with `clear`, `history` or `mipmaps`. |
-| `clear` | bool or array | `false` | Clear at the start of every frame: `true` to zero, or a value per channel, `[r, g, b, a]` (missing channels are 0, alpha 1 for float formats; whole numbers for integer formats). |
+| `clear` | bool or array | `false` | Clear at the start of every frame: `true` to zero, or a value per channel, `[r, g, b, a]` (missing channels are 0, alpha 1 for float formats). Integer formats take whole numbers their channels can hold: 0 to 255 for `rgba8ui`, 0 to 4294967295 for `r32ui`, -2147483648 to 2147483647 for `r32i`; anything else is an error. |
 | `history` | bool | `false` | Keep the previous frame's contents, readable as `prev:<name>` (§3.1). |
 | `file` | string | — | Load the resource from a texture file of the pack (§3.3). Such a resource is read-only. |
 | `atlas` | string | — | Read-only block material layer, `"normal"` or `"specular"` (§3.3). Only `name` and `mipmaps` can accompany it. |
@@ -203,7 +203,7 @@ Integer formats (`...ui`, `...i`):
 
 - are read as `usampler2D` or `isampler2D` (`texelFetch` or `texture`, always with nearest filtering: GPUs do not filter integers) and written as `uimage2D` or `iimage2D` and fragment outputs of type `uint`/`uvec*` or `int`/`ivec*`;
 - are never blended: a program of a translucent or sky pass that writes one needs `"blend": { "<output>": "off" }` (§4.10). They cannot be `final`;
-- are cleared to 0 by `clear`.
+- are cleared to 0 by `"clear": true`, or to whole numbers in the range of the format (see `clear` above).
 
 **Formats the GPU cannot use.** Not every GPU supports every format for everything: Vulkan guarantees `rgba8`, `rgba16f`, `rgba32f`, `r32f`, `rg32f`, `r32ui`, `rg32ui`, `rgba8ui`, `rgba16ui`, `rgba32ui`, `r32i` and `rgba32i` for sampling, rendering and compute writes, and `rgba8` and `rgba16f` also for blending and linear filtering. When the GPU cannot use a resource's format for what the pack does with it (sampling, rendering, blending in the translucent pass, compute writes, the copy of `final` to the screen), Lumaris uses a format with at least the same channels and precision instead and says so in the log:
 

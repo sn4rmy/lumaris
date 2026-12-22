@@ -1006,7 +1006,10 @@ public final class PackParser {
 		}
 	}
 
-	/** {@code "clear"}: true (zero) or a value per channel ([r, g, b, a], missing channels 0, alpha 1 for float formats); null if absent or false. */
+	/**
+	 * {@code "clear"}: true (zero) or a value per channel ([r, g, b, a], missing channels 0, alpha 1 for float formats); null if absent or
+	 * false. Values an integer format cannot hold are an error: the GPU would keep some of their bits.
+	 */
 	private static @Nullable List<Double> parseClear(Json.@Nullable Value value, TextureFormat format) throws PackError {
 		if (value == null) {
 			return null;
@@ -1019,7 +1022,12 @@ public final class PackParser {
 		}
 		List<Double> out = new ArrayList<>(List.of(0.0, 0.0, 0.0, format.integer() ? 0.0 : 1.0));
 		for (int i = 0; i < list.items().size(); i++) {
-			out.set(i, format.integer() ? integer(list.items().get(i), "clear") : number(list.items().get(i), "clear"));
+			Json.Value item = list.items().get(i);
+			double number = number(item, "clear");
+			if (format.integer() && !(item instanceof Json.Num n && n.integral() && number >= format.minInteger() && number <= format.maxInteger())) {
+				throw err(item, "'clear' of a resource with the format " + format.id() + " takes whole numbers from " + format.minInteger() + " to " + format.maxInteger());
+			}
+			out.set(i, number);
 		}
 		return List.copyOf(out);
 	}

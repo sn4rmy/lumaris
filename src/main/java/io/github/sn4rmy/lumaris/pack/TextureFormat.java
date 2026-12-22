@@ -87,6 +87,17 @@ public enum TextureFormat {
 		return this.numbers != Numbers.FLOAT;
 	}
 
+	/** The smallest value a channel of an integer format holds. */
+	public long minInteger() {
+		return this.numbers == Numbers.INT ? -maxInteger() - 1 : 0;
+	}
+
+	/** The largest value a channel of an integer format holds. All channels have the same size. */
+	public long maxInteger() {
+		int bits = this.texelBytes * 8 / this.components;
+		return (1L << (this.numbers == Numbers.INT ? bits - 1 : bits)) - 1;
+	}
+
 	public int components() {
 		return this.components;
 	}
