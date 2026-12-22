@@ -1850,6 +1850,15 @@ vec4 prevClip = frame.prevProjectionMatrix * (frame.prevViewMatrix * vec4(prevRe
 vec2 prevUv = prevClip.xy / prevClip.w * 0.5 + 0.5;
 ```
 
+For clouds, fog and anything else drawn along the view rays above, use a direction (`w` = 0) instead of a point, with the distance along the ray:
+
+```glsl
+vec3 prevRelative = ray * distance + frame.cameraMotion.xyz;
+vec4 prevClip = frame.prevProjectionMatrix * vec4(mat3(frame.prevViewMatrix) * prevRelative, 0.0);
+```
+
+These rays leave out the small sideways step of the view bobbing, so last frame's position has to leave it out as well. With `w` = 1 the history slips a little every frame, and while the player walks the clouds lag behind the land and leave trails. Do not blend the distance of a cloud with the 0 of the empty sky next to it either (linear filtering does): take the nearest one, for example with `textureGather`.
+
 ### Orientation
 
 Minecraft keeps OpenGL conventions on Vulkan: the projection has clip-space y pointing **up**, images are stored **bottom-up** (texel row 0 is the bottom of the screen) and the game flips the image when it presents it. For packs this means:
