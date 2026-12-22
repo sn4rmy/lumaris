@@ -12,6 +12,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 import net.fabricmc.loader.api.FabricLoader;
@@ -23,6 +24,8 @@ public final class LumarisConfig {
 
 	private @Nullable String pack;
 	private final JsonObject options;
+	/** The file on disk could not be read, and this config is empty because of it: {@link #save} puts the file aside first. */
+	private boolean unreadable;
 
 	private LumarisConfig(@Nullable String pack, JsonObject options) {
 		this.pack = pack;
@@ -33,7 +36,10 @@ public final class LumarisConfig {
 		return FabricLoader.getInstance().getConfigDir().resolve("lumaris.json");
 	}
 
-	/** Loads the config, writing a default one (no pack) if there is none. Invalid files fall back to "no pack". */
+	/**
+	 * Loads the config, writing a default one (no pack) if there is none. Invalid files fall back to "no pack" and stay as they are until
+	 * the next {@link #save}.
+	 */
 	public static LumarisConfig load() {
 		Path path = path();
 		if (!Files.exists(path)) {
@@ -52,7 +58,9 @@ public final class LumarisConfig {
 			return new LumarisConfig(pack == null || pack.isBlank() ? null : pack, options);
 		} catch (Exception e) {
 			LumarisClient.LOGGER.error("Cannot read {}: {}. Using no pack.", path, e.getMessage());
-			return new LumarisConfig(null, new JsonObject());
+			LumarisConfig config = new LumarisConfig(null, new JsonObject());
+			config.unreadable = true;
+			return config;
 		}
 	}
 
@@ -95,6 +103,7 @@ public final class LumarisConfig {
 		}
 	}
 
+	/** A file that could not be read is kept as {@code lumaris.json.bad}: it may hold the settings of every pack behind one typo. */
 	public void save() {
 		JsonObject root = new JsonObject();
 		if (this.pack == null) {
@@ -104,8 +113,24 @@ public final class LumarisConfig {
 		}
 		root.add("options", this.options);
 		try {
-			Files.createDirectories(path().getParent());
-			Files.writeString(path(), GSON.toJson(root), StandardCharsets.UTF_8);
+			Path path = path();
+			Files.createDirectories(path.getParent());
+			if (this.unreadable) {
+				Path bad = path.resolveSibling(path.getFileName() + ".bad");
+				Files.move(path, bad, StandardCopyOption.REPLACE_EXISTING);
+				this.unreadable = false;
+				LumarisClient.LOGGER.warn("Kept the config that could not be read as {}", bad);
+			}
+			// written next to it and renamed, so a crash in between cannot leave half a file
+			Path written = path.resolveSibling(path.getFileName() + ".tmp");
+			Files.writeString(written, GSON.toJson(root), StandardCharsets.UTF_8);
+			try {
+				Files.move(written, path, StandardCopyOption.ATOMIC_MOVE);
+			} catch (IOException e) {
+				// Windows does not rename over a file another program has open, but may still let us write to it
+				Files.writeString(path, GSON.toJson(root), StandardCharsets.UTF_8);
+				Files.deleteIfExists(written);
+			}
 		} catch (IOException e) {
 			LumarisClient.LOGGER.warn("Cannot write {}: {}", path(), e.getMessage());
 		}
