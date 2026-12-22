@@ -1,6 +1,6 @@
 # Your first Lumaris pack
 
-Build a two-pass colour filter for Minecraft Java Edition 26.4. One pass converts the game image to linear light. The other warms the highlights and cools the shadows. A slider lets you fade between the original and the graded image without reloading the pack.
+Build a two-pass colour filter for Minecraft Java Edition 26.4 or 26.4.1. One pass converts the game image to linear light. The other warms the highlights and cools the shadows. A slider lets you fade between the original and the graded image without reloading the pack.
 
 Use a client with Fabric, Fabric API and Lumaris. Select Vulkan in the video settings. Close the game before changing the installed mods. Lumaris and Iris require separate installations.
 
