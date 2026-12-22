@@ -9,7 +9,7 @@ Packs are written for Lumaris: GLSL 460 (Vulkan dialect) compiled to SPIR-V, des
 
 ## Requirements
 
-- Minecraft Java Edition 26.4 exactly: Lumaris hooks parts of the renderer that are not an API, so each game version is checked before it is allowed
+- Minecraft Java Edition 26.4 or 26.4.1: Lumaris hooks parts of the renderer that are not an API, so each game version is checked before it is allowed
 - Fabric Loader 0.20.1+ and Fabric API
 - Vulkan renderer (the default in 26.4). On the OpenGL fallback Lumaris stays inactive.
 - Client only

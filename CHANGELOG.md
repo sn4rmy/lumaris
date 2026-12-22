@@ -11,6 +11,7 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - The code in `starter/` and in the guides is free to use in your own packs (CC0).
 
 ### Changed
+- Lumaris runs on Minecraft 26.4.1 too, the same jar works on both versions.
 - Names that start with `lumaris` belong to Lumaris: options, resources, names in shaders and included files cannot use them. Before, only `lumaris_` was refused, and not everywhere.
 
 ### Fixed
