@@ -16,6 +16,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.RenderPassLayouts;
 import net.minecraft.client.renderer.StagedVertexBuffer;
 import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
 import net.minecraft.client.renderer.rendertype.PreparedRenderType;
@@ -40,13 +41,14 @@ public final class EntityCapture {
 
 	private static final RenderPass RECORDING_PASS = (RenderPass) Proxy.newProxyInstance(EntityCapture.class.getClassLoader(),
 		new Class<?>[]{RenderPass.class}, (proxy, method, args) -> {
-			if (method.getName().equals("equals")) {
-				return proxy == args[0];
-			}
-			if (method.getName().equals("hashCode")) {
-				return System.identityHashCode(proxy);
-			}
-			return null;
+			return switch (method.getName()) {
+				case "equals" -> proxy == args[0];
+				case "hashCode" -> System.identityHashCode(proxy);
+				// feature renderers of other mods choose their pipeline by these before they draw
+				case "layout" -> RenderPassLayouts.COLOR_DEPTH;
+				case "activeSubpass" -> RenderPassLayouts.COLOR_DEPTH.subpass(0);
+				default -> null;
+			};
 		});
 
 	private static FeatureRenderDispatcher.@Nullable PreparedFrame featureFrame;
