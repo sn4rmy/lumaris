@@ -11,7 +11,6 @@ import com.mojang.renderpearl.api.pipeline.DepthStencilState;
 import com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder;
 import com.mojang.renderpearl.backend.vulkan.VulkanConst;
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
-import io.github.sn4rmy.lumaris.LumarisClient;
 import io.github.sn4rmy.lumaris.game.GameCapture;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.Blend;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.Pass;
@@ -163,26 +162,28 @@ final class GameDraw {
 		// the pipelines are made lazily but destroyed with the pack
 		this.destroyers.add(() -> {
 			for (long pipeline : this.pipelines.values()) {
-				if (pipeline != 0L) {
-					vkDestroyPipeline(this.vk, pipeline, null);
-				}
+				vkDestroyPipeline(this.vk, pipeline, null);
 			}
 			this.pipelines.clear();
 		});
 	}
 
-
-	/** The pipeline for draws of a game pipeline, made on first use; 0 if it cannot be made (the draws are then skipped, logged once). */
+	/**
+	 * The pipeline for draws of a game pipeline, made on first use. One that cannot be made turns the pack off like any other error:
+	 * skipping the draws would leave out particles or clouds without a word.
+	 */
 	private long pipeline(RenderPipeline source) {
 		Long known = this.pipelines.get(source);
 		if (known != null) {
 			return known;
 		}
-		long pipeline = 0L;
+		long pipeline;
 		try {
 			pipeline = createPipeline(source);
 		} catch (RuntimeException e) {
-			LumarisClient.LOGGER.warn("Lumaris: cannot draw the game's {} with the pack's {} program: {}", source.getLocation(), this.what, e.getMessage());
+			PackError error = new PackError(this.program.fragment(), "pass '" + this.pass.name() + "', " + this.what + ": cannot draw the game's "
+				+ source.getLocation() + ": " + e.getMessage());
+			throw new IllegalStateException(error.getMessage(), error);
 		}
 		this.pipelines.put(source, pipeline);
 		return pipeline;
@@ -351,9 +352,6 @@ final class GameDraw {
 		RenderPipeline bound = null;
 		for (GameCapture.Draw draw : draws) {
 			long pipeline = pipeline(draw.pipeline());
-			if (pipeline == 0L) {
-				continue;
-			}
 			try (MemoryStack frame = stack.push()) {
 				if (draw.pipeline() != bound) {
 					bound = draw.pipeline();
