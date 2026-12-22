@@ -291,19 +291,43 @@ public record PackDefinition(
 	/**
 	 * Half extents in blocks. A header, page table and optional light list precede the 16 cubed sections. The list takes emitters of at
 	 * least {@code lightMin} that are not in the block groups {@code lightExclude} (ids). With {@code colour} every section also holds a
-	 * colour per block, after its 4096 voxel words.
+	 * colour per block, after its 4096 voxel words, and with {@code shape} then 16 bits per block, its shape in the table that follows
+	 * the sections. {@code shape} is null when the pack does not mention it.
 	 */
-	public record VoxelVolume(int x, int y, int z, int lights, int lightMin, List<Integer> lightExclude, boolean colour) {
-		public int pageWords() {
+	public record VoxelVolume(int x, int y, int z, int lights, int lightMin, List<Integer> lightExclude, boolean colour, @Nullable Boolean shape) {
+		/** Entries in the table of shapes, the first two (empty and whole) included. */
+		public static final int SHAPES = 4096;
+		/** A shape is 16 x 16 x 16 bits. */
+		public static final int SHAPE_WORDS = 128;
+
+		public boolean shapes() {
+			return shape != null && shape;
+		}
+
+		public int sections() {
+			return (x / 8) * (y / 8) * (z / 8);
+		}
+
+		/** Where a section's shapes start, in words. */
+		public int shapePlane() {
 			return colour ? 2 * 4096 : 4096;
 		}
 
+		public int pageWords() {
+			return shapePlane() + (shapes() ? 4096 / 2 : 0);
+		}
+
+		/** Where the table of shapes starts, in words after the header. */
+		public int shapeTable() {
+			return lights + sections() * (1 + pageWords());
+		}
+
 		public int bytes() {
-			return 32 + lights * 4 + (x / 8) * (y / 8) * (z / 8) * (4 + pageWords() * 4);
+			return 32 + 4 * (shapeTable() + (shapes() ? SHAPES * SHAPE_WORDS : 0));
 		}
 
 		public VoxelVolume excluding(List<Integer> groups) {
-			return new VoxelVolume(x, y, z, lights, lightMin, groups, colour);
+			return new VoxelVolume(x, y, z, lights, lightMin, groups, colour, shape);
 		}
 	}
 

@@ -589,6 +589,7 @@ Stand at a shore. Deep water hides the ground, shallow water shows it, and the s
 | Particles, rain and clouds in the pack's light | `particles`, `weather` and `clouds` of the translucent pass, [§4.9](FORMAT.md#49-the-games-sky-particles-weather-and-clouds) |
 | Waving leaves | a `vertex` shader of your own for `world` and `shadow`, [§6.1](FORMAT.md#61-terrain-shaders) |
 | Light from lanterns in its own colour | [world voxels](FORMAT.md#35-world-voxels-v1-draft) |
+| Shadows from torches and lanterns | [light sources](FORMAT.md#light-sources), [block shapes](FORMAT.md#block-shapes) and `traceWorldShapes` |
 | Anti-aliasing over time | [history](FORMAT.md#31-history), [jitter](FORMAT.md#42-jitter) and [motion vectors](FORMAT.md#37-motion-vectors-v1-draft) |
 | Other light in the Nether and the End | [dimensions](FORMAT.md#411-passes-that-depend-on-options-and-dimensions) |
 

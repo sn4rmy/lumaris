@@ -27,6 +27,8 @@ import org.lwjgl.vulkan.VkCommandBuffer;
 /** A toroidal cache of chunk sections. Only the page table moves when the camera crosses a section boundary. */
 public final class WorldVoxels {
 	private static final int UPLOADS_PER_FRAME = 8;
+	/** A frame that met this many blocks of unknown shape leaves the other sections to the next ones. */
+	private static final int SHAPES_PER_FRAME = 12;
 	/** No section: its y is far outside of any world. */
 	private static final long NONE = SectionPos.asLong(0, -1 << 19, 0);
 	private final long buffer;
@@ -40,10 +42,12 @@ public final class WorldVoxels {
 	private @Nullable WorldChanges changes;
 	/** Blocks changed in each slot since its upload, 4 bits per coordinate (min x, y, z, max x, y, z), or -1. */
 	private final int[] box;
-	/** Words per section: 4096 voxels, then with "colour" 4096 colours. */
+	/** Words per section: 4096 voxels, then with "colour" 4096 colours, then with "shape" 4096 shapes of 16 bits. */
 	private final int pageWords;
 	private final boolean colour;
 	private int colourGeneration;
+	private final @Nullable VoxelShapes shapes;
+	private final int shapePlane;
 	private final BlockPos.MutableBlockPos colourPos = new BlockPos.MutableBlockPos();
 	private final ByteBuffer page;
 	private WeakReference<ClientLevel> lastLevel = new WeakReference<>(null);
@@ -60,6 +64,8 @@ public final class WorldVoxels {
 		this.buffer = buffer;
 		this.pageWords = volume.pageWords();
 		this.colour = volume.colour();
+		this.shapes = volume.shapes() ? new VoxelShapes(buffer, 32L + 4L * volume.shapeTable()) : null;
+		this.shapePlane = volume.shapePlane();
 		this.page = ByteBuffer.allocateDirect(pageWords * 4).order(ByteOrder.nativeOrder());
 		this.nx = volume.x() / 8;
 		this.ny = volume.y() / 8;
@@ -163,11 +169,17 @@ public final class WorldVoxels {
 			if (changes != null) {
 				changes.lose();
 			}
+			if (shapes != null) {
+				shapes.clear();
+			}
 			invalidate();
 		}
 		if (colour && BlockColours.generation() != colourGeneration) {
 			// new models (a resource reload): every colour is worked out again
 			colourGeneration = BlockColours.generation();
+			invalidate();
+		}
+		if (shapes != null && shapes.changed()) {
 			invalidate();
 		}
 		int ox = ((frame.cameraBlock.x + 8) >> 4) - nx / 2;
@@ -205,6 +217,7 @@ public final class WorldVoxels {
 		table.clear().position(32 + 4 * order.length);
 		int totalLights = 0;
 		int budget = UPLOADS_PER_FRAME;
+		int newShapes = 0;
 		for (Offset d : order) {
 			int sx = x + nx / 2 + d.x, sy = y + ny / 2 + d.y, sz = z + nz / 2 + d.z;
 			int slot = slot(sx, sy, sz);
@@ -231,9 +244,12 @@ public final class WorldVoxels {
 						if (lights != null) {
 							lights.scan(slot, page, new Neighbours(level, sx, sy, sz));
 						}
+						if (shapes != null) {
+							newShapes += shapes.upload(cmd);
+						}
 						VkBridge.updateBuffer(cmd, buffer, 32L + 4L * offset, page);
 						held[slot] = section;
-						budget--;
+						budget = newShapes < SHAPES_PER_FRAME ? budget - 1 : 0;
 						generation++;
 						if (changes != null) {
 							if (old != section || changed != -1) {
@@ -443,7 +459,7 @@ public final class WorldVoxels {
 		BlockColours.Section colours = colour ? new BlockColours.Section() : null;
 		page.clear();
 		BlockState last = null;
-		int lastBits = 0;
+		int lastBits = 0, lastShape = 0;
 		for (int i = 0; i < 4096; i++) {
 			int bx = i & 15, by = i >> 8, bz = (i >> 4) & 15;
 			BlockState state = section.getBlockState(bx, by, bz);
@@ -451,12 +467,16 @@ public final class WorldVoxels {
 				last = state;
 				int flags = 1 | (state.isAir() ? 0 : 2) | (state.canOcclude() ? 4 : 0) | (state.getFluidState().isEmpty() ? 0 : 8);
 				lastBits = BlockIds.idOf(state) | (state.getLightEmission() << 24) | (flags << 28);
+				lastShape = shapes != null ? shapes.of(state) : 0;
 			}
 			int block = blockLight != null ? blockLight.get(bx, by, bz) : 0;
 			int sky = skyColumns != null ? skyColumns[i & 255] : skyLight.get(bx, by, bz);
 			page.putInt(4 * i, lastBits | (block << 16) | (sky << 20));
 			if (colours != null) {
 				page.putInt(4 * (4096 + i), colours.colour(state, level, colourPos.set(16 * sx + bx, 16 * sy + by, 16 * sz + bz), i));
+			}
+			if (shapes != null) {
+				page.putShort(4 * shapePlane + 2 * i, (short) lastShape);
 			}
 		}
 		page.position(4 * pageWords).flip();

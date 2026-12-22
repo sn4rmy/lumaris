@@ -114,6 +114,8 @@ When an effect needs block data near the camera, try [world voxels](FORMAT.md#35
 If the old pack collects sources from terrain vertices, try the [light list](FORMAT.md#light-sources).
 It includes invisible light blocks and skips duplicate faces. Use [block traversal](FORMAT.md#tracing-blocks)
 for line of sight. Allow for the emitting block itself when tracing to a solid light source.
+A table of box sizes by material id, which some packs keep for fences, slabs and stairs, is not needed:
+[`"shape": true`](FORMAT.md#block-shapes) gives the shape of every block, those of mods included.
 
 For effects that follow a mob, [world_entities](FORMAT.md#nearby-entities) supplies an instance ID alongside
 the group, even outside the view. Use the group for the material and the instance ID for tracking.

@@ -6,6 +6,7 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 ## [Unreleased]
 
 ### Added
+- `"shape": true` in `world_voxels`: the real shape of every block, to 1/16 of a block, taken from its model. `traceWorldShapes` traces rays through it, so light passes between the rails of a fence, over a slab and through the gaps in leaves; before, every block was a full cube for a ray. `worldVoxelShape` and `voxelShapeSolid` tell whether a point is inside something solid. Like `"colour"`, it takes a condition on the pack's options and costs nothing while it is off.
 - The format reference says what an update may change once version 1 is frozen, and what happens when a new built-in name is one a pack already uses.
 - The code in `starter/` and in the guides is free to use in your own packs (CC0).
 

@@ -10,7 +10,7 @@ Start with [your first pack](GUIDE.md), then [a pack that draws the world](GUIDE
 |---|---|
 | Install and configure a pack | [Layout](#1-location-and-layout), [manifest](#2-packjson), [short forms](#21-short-forms), [options](#5-options), [translations](#52-translations), [pages](#53-pages) |
 | Allocate and inspect data | [Resources](#3-resources), [images and material maps](#33-texture-files), [buffers](#34-storage-buffers), [world voxels](#35-world-voxels-v1-draft), [F8](#36-inspecting-resources) |
-| Find lights, obstacles and moving objects | [Light sources](#light-sources), [tracing blocks](#tracing-blocks), [nearby entities](#nearby-entities), [what changed in the world](#what-changed-in-the-world) |
+| Find lights, obstacles and moving objects | [Light sources](#light-sources), [block shapes](#block-shapes), [tracing blocks](#tracing-blocks), [nearby entities](#nearby-entities), [what changed in the world](#what-changed-in-the-world) |
 | Draw grass or particles | [Drawing geometry from compute buffers](#415-drawing-geometry-from-compute-buffers-v1-draft), [generated geometry in the world passes](#generated-geometry-in-the-world-passes) |
 | Spend less GPU time | [Passes that do not run every frame](#417-passes-that-do-not-run-every-frame-v1-draft), [counts from the GPU](#416-counts-from-the-gpu-v1-draft) |
 | Know what an update can change | [Changes within version 1](#22-changes-within-version-1) |
@@ -327,7 +327,9 @@ Outside the volume, unloaded columns and pending sections return all zeros. The 
 `worldVoxelOrigin()` is the lowest block of the volume and `worldVoxelSize()` its extent in blocks.
 Sections update incrementally, nearest first, up to eight per frame. Allow time for the volume to fill after a teleport.
 
-**Block colours.** `"colour": true` in `world_voxels` adds a colour to every voxel, for reflections, bounced light or particles that
+#### Block colours
+
+`"colour": true` in `world_voxels` adds a colour to every voxel, for reflections, bounced light or particles that
 should look like the block they come from. Like `enabled` (§4.11) it also takes a condition, so the colours cost nothing while the
 effects that read them are off: `"colour": "falling_leaves || reflections == world"`. Shaders then test `LUMARIS_VOXEL_COLOUR`:
 
@@ -348,6 +350,40 @@ average: 1 for stone, about 0.6–0.8 for leaves, low for glass. Air and voxels 
 resource pack reloads. The colour doubles the volume's memory (the example above takes about 8 MiB) and adds the colour work to each
 section update on the CPU (about 40 µs a section on a desktop CPU, besides about 50 µs for the rest of the voxel; at most eight
 sections a frame, and only while they change), so leave it off unless the pack reads it.
+
+#### Block shapes
+
+A voxel is a whole cell: for `traceWorld` a fence, a slab and a snow layer are full cubes. `"shape": true` in
+`world_voxels` adds the real shape of every block, 16 × 16 × 16 cells of 1/16 block, so shadows, reflections and particles can tell
+them apart. Like `"colour"` it takes a condition, for example `"shape": "lamp_shadows"`, and costs nothing while that is false.
+`traceWorldShapes` (below) follows the shapes; to look at them directly:
+
+```glsl
+// Is this point (camera-relative, like the origin of a ray) inside something solid?
+bool solidAt(vec3 position) {
+    ivec3 p = ivec3(floor((position + frame.cameraFract.xyz) * 16.0));   // in sixteenths
+    uint shape = worldVoxelShape(frame.cameraBlock.xyz + (p >> 4));
+    return voxelShapeSolid(shape, p & 15);
+}
+```
+
+`worldVoxelShape(block)` gives `SHAPE_EMPTY` (nothing solid), `SHAPE_WHOLE` (the full cell) or another number to pass to
+`voxelShapeSolid(shape, p)`, with `p` from 0 to 15 on each axis, from the block's lowest corner. Blocks of the same shape have the same
+number, but the numbers change from session to session. Air and voxels outside the volume are empty.
+
+The shape comes from the block's model, wherever the game draws it opaque, so it follows the resource pack:
+
+- Texels that are cut out are empty: the gaps in leaves, the window of a door, the space between blades of grass. With the game's
+  see-through leaves turned off, leaves are whole.
+- What the game blends (stained glass, ice, slime) and fluids are empty: light passes. Tinted glass is whole, because it stops light in
+  the game too.
+- Blocks drawn without a model (chests, banners, heads) have the outline the game shows when the player looks at them. Parts that a
+  model leaves to the game's animation, such as the body of a bell, are missing.
+- Parts of a model outside of the block's own cell are left out, and so is the small random offset of flowers and grass.
+
+Shapes add half of the volume's plain size and 2 MiB (4 MiB more for the example above, which is about 8 MiB then). Shaders test
+`LUMARIS_VOXEL_SHAPE`, which is defined while shapes are on. While the condition is false the same functions still work and treat every
+block as a whole cell, so a pack needs no second version of its code. Without `"shape"` in `pack.json` they do not exist.
 
 #### Light sources
 
@@ -387,6 +423,8 @@ bool seesLight(vec3 surface, int i) {
 }
 ```
 
+With block shapes on, `traceWorldShapes` in its place lets the light through a fence and over a slab.
+
 Use `worldVoxel(block).emission` for strength and `.groupId` to choose a colour. For many lights, filter the list in compute
 before shading pixels.
 
@@ -402,6 +440,17 @@ On success `WorldHit` contains the absolute `ivec3 block`, its `WorldVoxel voxel
 pointing back across the entry face. A ray starting inside a cell has a zero normal there. At an exact edge or corner the
 ray steps along all tied axes, with one nonzero component per crossed face. On a miss the function returns false and
 `hit` is undefined. This is block traversal only. It needs neither a shadow pass nor hardware ray tracing.
+
+`traceWorldShapes(origin, direction, reach, mask, hit)` takes the same arguments and stops where a block's shape is solid
+(`"shape"` above). `distance` and `normal` are those of the 1/16 cell it hits, so a slab is hit at half height. Use it with
+
+- `VOXEL_OCCLUDER` for fences, stairs, slabs, walls and full blocks;
+- `VOXEL_BLOCK` for everything that is solid, with leaves, grass, doors, glass frames, torches and lanterns as well;
+- `VOXEL_FLUID` added to either if fluids should stop the ray: they fill their whole cell. Without it a waterlogged slab is only a slab.
+
+A ray that starts inside a partial block does not hit the solid it starts in, only what comes after it. A surface that lies between two
+sixteenths therefore does not shadow itself. A lamp has a shape too: a ray towards it can end at its own block, as in `seesLight`
+above. The two functions cost about the same in the open; where a ray crosses partial blocks, each of them adds some steps.
 
 #### Nearby entities
 

@@ -44,27 +44,63 @@ public final class ShaderCompiler {
 		ivec3 worldVoxelSize() { return world_voxels.size.xyz; }
 		const uint VOXEL_LOADED = 1u, VOXEL_BLOCK = 2u, VOXEL_OCCLUDER = 4u, VOXEL_FLUID = 8u;
 		struct WorldVoxel { uint groupId, blockLight, skyLight, emission, flags; };
-		// plane 0: the voxel word; plane 1: its colour, with "colour": true
-		uint lumarisVoxelWord(ivec3 blockPos, uint plane) {
+		// where the block's section starts in data, 0 for none; index: the block's place in the section
+		uint lumarisVoxelPage(ivec3 blockPos, out uint index) {
 		    ivec3 p = blockPos - world_voxels.origin.xyz;
 		    ivec3 n = world_voxels.size.xyz;
-		    uint v = 0u;
-		    if (all(greaterThanEqual(p, ivec3(0))) && all(lessThan(p, n))) {
-		        ivec3 s = p >> 4;
-		        uint page = world_voxels.data[s.x + (n.x >> 4) * (s.z + (n.z >> 4) * s.y)];
-		        ivec3 q = p & 15;
-		        if (page != 0u) v = world_voxels.data[page + 4096u * plane + uint(q.x + 16 * q.z + 256 * q.y)];
-		    }
-		    return v;
+		    index = 0u;
+		    if (any(lessThan(p, ivec3(0))) || any(greaterThanEqual(p, n))) return 0u;
+		    ivec3 s = p >> 4;
+		    ivec3 q = p & 15;
+		    index = uint(q.x + 16 * q.z + 256 * q.y);
+		    return world_voxels.data[s.x + (n.x >> 4) * (s.z + (n.z >> 4) * s.y)];
 		}
 		WorldVoxel worldVoxel(ivec3 blockPos) {
-		    uint v = lumarisVoxelWord(blockPos, 0u);
+		    uint index;
+		    uint page = lumarisVoxelPage(blockPos, index);
+		    uint v = page != 0u ? world_voxels.data[page + index] : 0u;
 		    return WorldVoxel(v & 65535u, (v >> 16) & 15u, (v >> 20) & 15u, (v >> 24) & 15u, v >> 28);
 		}
 		#ifdef LUMARIS_VOXEL_COLOUR
 		// The block's average colour in the atlas's encoding (a texel of the block atlas), biome tint included; a: how opaque its faces are
 		// on average (leaves about 0.7, glass low). All zero for air and outside the volume.
-		vec4 worldVoxelColour(ivec3 blockPos) { return unpackUnorm4x8(lumarisVoxelWord(blockPos, 1u)); }
+		vec4 worldVoxelColour(ivec3 blockPos) {
+		    uint index;
+		    uint page = lumarisVoxelPage(blockPos, index);
+		    return unpackUnorm4x8(page != 0u ? world_voxels.data[page + 4096u + index] : 0u);
+		}
+		#endif
+		#if defined(LUMARIS_VOXEL_SHAPE) || defined(LUMARIS_VOXEL_SHAPE_OFF)
+		const uint SHAPE_EMPTY = 0u, SHAPE_WHOLE = 1u;
+		#endif
+		#ifdef LUMARIS_VOXEL_SHAPE
+		// The block's shape: SHAPE_EMPTY, SHAPE_WHOLE, or a number for voxelShapeSolid.
+		uint worldVoxelShape(ivec3 blockPos) {
+		    uint index;
+		    uint page = lumarisVoxelPage(blockPos, index);
+		    return page != 0u ? (world_voxels.data[page + LUMARIS_VOXEL_SHAPE_PLANE + (index >> 1)] >> (16u * (index & 1u))) & 65535u : SHAPE_EMPTY;
+		}
+		// 4 x 4 x 4 sixteenths of a shape, those around p (0..15)
+		uvec2 lumarisShapeBrick(uint shape, ivec3 p) {
+		    ivec3 b = p >> 2;
+		    uint at = LUMARIS_VOXEL_SHAPE_TABLE + 128u * shape + 2u * uint(b.x + 4 * b.z + 16 * b.y);
+		    return uvec2(world_voxels.data[at], world_voxels.data[at + 1u]);
+		}
+		bool lumarisBrickSolid(uvec2 brick, ivec3 p) {
+		    int bit = (p.x & 3) + 4 * (p.z & 3) + 16 * (p.y & 3);
+		    return ((brick[bit >> 5] >> (bit & 31)) & 1u) != 0u;
+		}
+		// Is this sixteenth of the block solid? p: 0..15 from the block's lowest corner.
+		bool voxelShapeSolid(uint shape, ivec3 p) {
+		    return shape == SHAPE_WHOLE || (shape != SHAPE_EMPTY && lumarisBrickSolid(lumarisShapeBrick(shape, p), p));
+		}
+		#elif defined(LUMARIS_VOXEL_SHAPE_OFF)
+		// "shape" is off for now: every block fills its cell, as for traceWorld
+		uint worldVoxelShape(ivec3 blockPos) { return (worldVoxel(blockPos).flags & VOXEL_BLOCK) != 0u ? SHAPE_WHOLE : SHAPE_EMPTY; }
+		bool voxelShapeSolid(uint shape, ivec3 p) { return shape != SHAPE_EMPTY; }
+		#else
+		// the error for using it names what is missing
+		#define worldVoxelShape worldVoxelShape_needs_shape_in_world_voxels
 		#endif
 		int worldLightCount() { return world_voxels.origin.w; }
 		int worldLightTotal() { return world_voxels.size.w; }
@@ -160,30 +196,38 @@ public final class ShaderCompiler {
 		    float distance;
 		    WorldVoxel voxel;
 		};
-		bool traceWorld(vec3 origin, vec3 direction, float reach, uint mask, out WorldHit hit) {
-		    if (!(reach > 0.0) || dot(direction, direction) == 0.0) return false;
-		    vec3 d = normalize(direction);
-		    ivec3 stepDir = ivec3(sign(d));
-		    bvec3 parallel = equal(stepDir, ivec3(0));
+		// Clips a ray in cells from the volume's corner to its size: the part [t, endT), the cell it starts in and the face it came through.
+		bool lumarisEnter(vec3 p, vec3 d, float reach, ivec3 size, out float t, out float endT, out ivec3 cell, out vec3 normal) {
+		    vec3 stepDir = sign(d);
+		    bvec3 parallel = equal(stepDir, vec3(0));
 		    vec3 delta = 1.0 / max(abs(d), vec3(1e-30));
-		    ivec3 size = world_voxels.size.xyz;
-		    vec3 p = vec3(frame.cameraBlock.xyz - world_voxels.origin.xyz) + (frame.cameraFract.xyz + origin);
+		    vec3 nearT = -p * stepDir * delta;
+		    vec3 farT = (vec3(size) - p) * stepDir * delta;
+		    vec3 entry = mix(min(nearT, farT), vec3(-1e30), parallel);
+		    vec3 exitT = mix(max(nearT, farT), vec3(1e30), parallel);
+		    t = max(0.0, max(entry.x, max(entry.y, entry.z)));
+		    endT = min(reach, min(exitT.x, min(exitT.y, exitT.z)));
+		    vec3 q = p + d * t;
+		    cell = clamp(ivec3(mix(floor(q), ceil(q) - 1.0, lessThan(d, vec3(0)))), ivec3(0), size - 1);
+		    normal = -stepDir * vec3(equal(entry, vec3(t)));
 		    for (int axis = 0; axis < 3; ++axis) {
 		        if (parallel[axis] && (p[axis] < 0.0 || p[axis] >= size[axis])) return false;
 		    }
-		    vec3 nearT = -p * vec3(stepDir) * delta;
-		    vec3 farT = (vec3(size) - p) * vec3(stepDir) * delta;
-		    vec3 entry = mix(min(nearT, farT), vec3(-1e30), parallel);
-		    vec3 exitT = mix(max(nearT, farT), vec3(1e30), parallel);
-		    float t = max(0.0, max(entry.x, max(entry.y, entry.z)));
-		    float endT = min(reach, min(exitT.x, min(exitT.y, exitT.z)));
-		    if (t >= endT) return false;
-		    vec3 q = p + d * t;
-		    ivec3 cell = ivec3(mix(floor(q), ceil(q) - 1.0, lessThan(d, vec3(0))));
-		    cell = clamp(cell, ivec3(0), size - 1);
+		    return t < endT;
+		}
+		bool traceWorld(vec3 origin, vec3 direction, float reach, uint mask, out WorldHit hit) {
+		    if (!(reach > 0.0) || dot(direction, direction) == 0.0) return false;
+		    vec3 d = normalize(direction);
+		    vec3 p = vec3(frame.cameraBlock.xyz - world_voxels.origin.xyz) + (frame.cameraFract.xyz + origin);
+		    ivec3 size = world_voxels.size.xyz;
+		    float t, endT;
+		    ivec3 cell;
+		    vec3 normal;
+		    if (!lumarisEnter(p, d, reach, size, t, endT, cell, normal)) return false;
+		    ivec3 stepDir = ivec3(sign(d));
+		    vec3 delta = 1.0 / max(abs(d), vec3(1e-30));
 		    vec3 boundary = vec3(cell) + max(vec3(stepDir), vec3(0));
-		    vec3 nextT = mix(abs(boundary - p) * delta, vec3(1e30), parallel);
-		    vec3 normal = -vec3(stepDir) * vec3(equal(entry, vec3(t)));
+		    vec3 nextT = mix(abs(boundary - p) * delta, vec3(1e30), equal(stepDir, ivec3(0)));
 		    for (int i = 0; i < size.x + size.y + size.z; ++i) {
 		        ivec3 block = world_voxels.origin.xyz + cell;
 		        WorldVoxel v = worldVoxel(block);
@@ -200,6 +244,87 @@ public final class ShaderCompiler {
 		    }
 		    return false;
 		}
+		#ifdef LUMARIS_VOXEL_SHAPE
+		// One block of traceWorldShapes. p: the ray's start in sixteenths from the block's corner; t: where the ray is, in blocks, then where
+		// it hits; from: the face it came through, then the one it hits; leaving: the ray starts in this block.
+		bool lumarisHitShape(uint shape, vec3 p, vec3 d, bool leaving, inout float t, inout vec3 from) {
+		    ivec3 stepDir = ivec3(sign(d));
+		    bvec3 parallel = equal(stepDir, ivec3(0));
+		    vec3 inverse = vec3(stepDir) / max(abs(d), vec3(1e-30));
+		    float at = 16.0 * t;
+		    vec3 q = p + d * at;
+		    ivec3 cell = clamp(ivec3(mix(floor(q), ceil(q) - 1.0, lessThan(d, vec3(0)))), ivec3(0), ivec3(15));
+		    vec3 normal = from;
+		    for (int i = 0; i < 48; ++i) {
+		        // empty bricks of 4 sixteenths are crossed at once
+		        uvec2 brick = lumarisShapeBrick(shape, cell);
+		        bool some = (brick.x | brick.y) != 0u;
+		        bool solid = some && lumarisBrickSolid(brick, cell);
+		        // the solid a ray starts in does not count: a surface between two sixteenths must not hit itself
+		        leaving = leaving && solid;
+		        if (solid && !leaving) {
+		            t = at / 16.0;
+		            from = normal;
+		            return true;
+		        }
+		        int box = some ? 1 : 4;
+		        ivec3 low = cell & ~(box - 1);
+		        vec3 nextT = mix((vec3(low + box * max(stepDir, ivec3(0))) - p) * inverse, vec3(1e30), parallel);
+		        at = min(nextT.x, min(nextT.y, nextT.z));
+		        bvec3 axes = equal(nextT, vec3(at));
+		        // along the other axes the ray is still in the box, whatever rounding says
+		        ivec3 inside = clamp(ivec3(floor(p + d * at)), low, low + box - 1);
+		        cell = mix(inside, low + mix(ivec3(-1), ivec3(box), greaterThan(stepDir, ivec3(0))), axes);
+		        normal = -vec3(stepDir) * vec3(axes);
+		        if (any(notEqual(cell & 15, cell))) return false;
+		    }
+		    return false;
+		}
+		// Like traceWorld, but a block is hit where its shape is solid, to 1/16 block.
+		bool traceWorldShapes(vec3 origin, vec3 direction, float reach, uint mask, out WorldHit hit) {
+		    if (!(reach > 0.0) || dot(direction, direction) == 0.0) return false;
+		    vec3 d = normalize(direction);
+		    vec3 p = vec3(frame.cameraBlock.xyz - world_voxels.origin.xyz) + (frame.cameraFract.xyz + origin);
+		    ivec3 size = world_voxels.size.xyz;
+		    float t, endT;
+		    ivec3 cell;
+		    vec3 normal;
+		    if (!lumarisEnter(p, d, reach, size, t, endT, cell, normal)) return false;
+		    ivec3 stepDir = ivec3(sign(d));
+		    vec3 delta = 1.0 / max(abs(d), vec3(1e-30));
+		    vec3 boundary = vec3(cell) + max(vec3(stepDir), vec3(0));
+		    vec3 nextT = mix(abs(boundary - p) * delta, vec3(1e30), equal(stepDir, ivec3(0)));
+		    for (int i = 0; i < size.x + size.y + size.z; ++i) {
+		        ivec3 block = world_voxels.origin.xyz + cell;
+		        WorldVoxel v = worldVoxel(block);
+		        uint found = v.flags & mask;
+		        if (found != 0u) {
+		            // a fluid fills its cell
+		            uint shape = (found & VOXEL_FLUID) != 0u ? SHAPE_WHOLE : worldVoxelShape(block);
+		            float at = t;
+		            vec3 face = normal;
+		            if (shape == SHAPE_WHOLE || (shape != SHAPE_EMPTY && lumarisHitShape(shape, 16.0 * (p - vec3(cell)), d, i == 0, at, face))) {
+		                if (at >= endT) return false;
+		                hit = WorldHit(block, face, at, v);
+		                return true;
+		            }
+		        }
+		        t = min(nextT.x, min(nextT.y, nextT.z));
+		        if (t >= endT) break;
+		        ivec3 axes = ivec3(equal(nextT, vec3(t)));
+		        cell += axes * stepDir;
+		        normal = -vec3(axes * stepDir);
+		        nextT += vec3(axes) * delta;
+		    }
+		    return false;
+		}
+		#elif defined(LUMARIS_VOXEL_SHAPE_OFF)
+		bool traceWorldShapes(vec3 origin, vec3 direction, float reach, uint mask, out WorldHit hit) {
+		    return traceWorld(origin, direction, reach, mask, hit);
+		}
+		#else
+		#define traceWorldShapes traceWorldShapes_needs_shape_in_world_voxels
+		#endif
 		#endif
 		""";
 
@@ -872,7 +997,7 @@ public final class ShaderCompiler {
 		this.optionPreamble = buildFeaturePreamble(features) + buildOptionPreamble(pack.options(), optionValues) + buildBlockGroupPreamble(pack.blockGroups())
 			+ buildEntityGroupPreamble(pack.entityGroups()) + buildBiomeGroupPreamble(pack.biomeGroups()) + buildDimensionPreamble(pack) + materialPreamble(pack)
 			+ (pack.reads(PackDefinition.MOTION) && pack.drawsEntities() ? "#define LUMARIS_ENTITY_MOTION 1\n" : "") + buildAgePreamble(pack.agedPasses())
-			+ (pack.voxels() != null && pack.voxels().colour() ? "#define LUMARIS_VOXEL_COLOUR 1\n" : "");
+			+ voxelPreamble(pack.voxels());
 		if (pack.reads(PackDefinition.MOTION)) {
 			MotionShaders.install(this);
 		}
@@ -1287,6 +1412,25 @@ public final class ShaderCompiler {
 		}
 		sb.append("const int dimension = ").append(names.indexOf(pack.dimension())).append(";\n");
 		sb.append("#define LUMARIS_DIMENSION_").append(pack.dimension().toUpperCase(Locale.ROOT)).append(" 1\n");
+		return sb.toString();
+	}
+
+	/** What world_voxels carries besides the voxels, and where. */
+	private static String voxelPreamble(PackDefinition.@Nullable VoxelVolume voxels) {
+		if (voxels == null) {
+			return "";
+		}
+		StringBuilder sb = new StringBuilder();
+		if (voxels.colour()) {
+			sb.append("#define LUMARIS_VOXEL_COLOUR 1\n");
+		}
+		if (voxels.shapes()) {
+			sb.append("#define LUMARIS_VOXEL_SHAPE 1\n");
+			sb.append("#define LUMARIS_VOXEL_SHAPE_PLANE ").append(voxels.shapePlane()).append("u\n");
+			sb.append("#define LUMARIS_VOXEL_SHAPE_TABLE ").append(voxels.shapeTable()).append("u\n");
+		} else if (voxels.shape() != null) {
+			sb.append("#define LUMARIS_VOXEL_SHAPE_OFF 1\n");
+		}
 		return sb.toString();
 	}
 
