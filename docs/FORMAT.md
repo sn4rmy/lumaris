@@ -1834,6 +1834,14 @@ vec3 world = relative + frame.cameraPosition.xyz;
 
 With jitter on, subtract it from `uv` first: `uv - frame.jitter.xy * frame.screenSize.zw`.
 
+For a view ray without a depth (sky, fog, clouds) go through the far plane, depth 0:
+
+```glsl
+vec3 ray = normalize(mat3(frame.viewMatrixInverse) * (frame.projectionMatrixInverse * vec4(uv * 2.0 - 1.0, 0.0, 1.0)).xyz);
+```
+
+Never through the near plane (depth 1): `projectionMatrix` is the one the game draws with and holds the view bobbing, which moves the camera by up to a tenth of a block, twice as far as the near plane is away. Such rays look right while the player stands or flies and swing by tens of degrees at every step.
+
 To find where a surface was on the screen last frame (reprojection), use `cameraMotion` rather than subtracting the two camera positions: far from the world origin the difference of two large floats loses precision.
 
 ```glsl
