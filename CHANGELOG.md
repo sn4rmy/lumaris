@@ -18,6 +18,7 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - The list of light sources keeps lamps covered by a carpet, a slab, stairs or a fence; before, only blocks the game lets light through completely counted as open.
 - One unexpected end of the game no longer turns the selected pack off: another mod may have crashed, or the game was closed in the task manager. The pack is turned off when it happens twice in a row.
 - Block groups and the voxel volume are updated once, on the render thread, when a data pack reload changes block tags in singleplayer; the integrated server's thread no longer touches them.
+- A pack that repeats a pass over mip levels is no longer turned off when the window gets too small for the smallest of them: repetitions without a level to write are skipped.
 - When the GPU driver refuses the pipeline for the game's particles, sky, clouds or weather, the pack is turned off with a message. Before, they silently disappeared and only the log said why.
 - A model of another mod that fails while it is drawn only into the shadow map no longer crashes the game; the pack is turned off with the cause, as for other errors.
 - Small things that kept a pack from loading: a file that starts with a byte order mark, a `/* */` comment before `#version`, a folder or zip with one more folder around the pack ("Download ZIP" on GitHub), and `.ZIP` in capitals.

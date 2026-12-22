@@ -82,6 +82,8 @@ public final class PackRuntime {
 	private final Map<String, int[]> fixedSizes = new HashMap<>();
 	private final Map<String, Float> scales = new HashMap<>();
 	private final Map<String, Integer> highestMip = new HashMap<>();
+	/** Passes whose skipped repetitions have been logged. */
+	private final Set<String> loggedLevels = new HashSet<>();
 	/** Storage buffers of the pack by name (docs/FORMAT.md §3.4). */
 	private final Map<String, StorageBuffer> buffers = new LinkedHashMap<>();
 	private @Nullable WorldVoxels voxels;
@@ -267,6 +269,10 @@ public final class PackRuntime {
 			this.bindings = new Bindings[def.varyingMips() ? def.iterations() : 1];
 			Arrays.setAll(this.bindings, i -> new Bindings());
 		}
+
+		Bindings bindings(int iteration) {
+			return this.bindings[this.bindings.length == 1 ? 0 : iteration];
+		}
 	}
 
 	/** Fixed for the window size. Repetitions share these unless a mip changes, and always share their pipeline. */
@@ -279,6 +285,8 @@ public final class PackRuntime {
 		int width;
 		int height;
 		int depth;
+		/** This repetition would write a mip level the resource does not have at this window size: it does not run. */
+		boolean skipped;
 	}
 
 	/** A storage buffer of the pack, allocated once when the pack loads. */
@@ -1029,6 +1037,7 @@ public final class PackRuntime {
 		}
 	}
 
+	/** Only for sizes that do not follow the window: a small window has fewer levels, which is no fault of the pack ({@link #missesLevel}). */
 	private void checkLevels(Resource r, int w, int h, int d) throws PackError {
 		int level = this.highestMip.getOrDefault(r.name(), 0);
 		int levels = GpuImage.fullMipChain(w, h, d);
@@ -1046,7 +1055,9 @@ public final class PackRuntime {
 			int[] fixed = this.fixedSizes.get(r.name());
 			int[] size = fixed != null ? fixed : new int[] {scaled(screenWidth, scale(r)), scaled(screenHeight, scale(r))};
 			this.limits.checkSize(r, size);
-			checkLevels(r, size[0], size[1], size.length > 2 ? size[2] : 1);
+			if (fixed != null) {
+				checkLevels(r, size[0], size[1], size.length > 2 ? size[2] : 1);
+			}
 		}
 	}
 
@@ -1600,6 +1611,14 @@ public final class PackRuntime {
 		for (PassObjects p : this.passes) {
 			for (int i = 0; i < p.bindings.length; i++) {
 				Bindings b = p.bindings[i];
+				b.skipped = missesLevel(p.def, i);
+				if (b.skipped) {
+					if (this.loggedLevels.add(p.def.name())) {
+						LumarisClient.LOGGER.info("Pack '{}': pass '{}' uses mip levels that its resources do not have at {}x{}, those repetitions are skipped",
+							this.pack.id(), p.def.name(), w, h);
+					}
+					continue;
+				}
 				if (p.invocations != null) {
 					b.width = p.invocations[0];
 					b.height = p.invocations[1];
@@ -1646,6 +1665,36 @@ public final class PackRuntime {
 		this.boundSky = sky;
 		this.needsInit = true;
 		this.parity = 0;
+	}
+
+	/**
+	 * True if this repetition cannot run at the current window size: it writes a level that does not exist, or it reads one that does not
+	 * exist and would get the level it writes instead (reads stop at the smallest level, see {@link GpuImage#view}).
+	 */
+	private boolean missesLevel(Pass pass, int iteration) {
+		Map<String, Integer> written = new HashMap<>();
+		for (String out : pass.outputs()) {
+			if (this.images.containsKey(out)) {
+				written.put(out, pass.outputMip(out).at(iteration));
+			}
+		}
+		for (PackDefinition.Storage storage : pass.storage()) {
+			if (storage.write() && this.images.containsKey(storage.resource())) {
+				written.put(storage.resource(), storage.mip().at(iteration));
+			}
+		}
+		for (Map.Entry<String, Integer> write : written.entrySet()) {
+			if (write.getValue() >= image(write.getKey(), 0).mipLevels) {
+				return true;
+			}
+		}
+		for (Input input : pass.inputs()) {
+			Integer level = written.get(input.resource());
+			if (level != null && input.mip().at(iteration) > level && level == image(input.resource(), 0).mipLevels - 1) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/** The image a pass sees under {@code name} in a frame of the given parity ({@code prev:x} is the other image of x's pair). */
@@ -2019,6 +2068,9 @@ public final class PackRuntime {
 			ranCached(p.cache, frame);
 		}
 		for (int i = 0; i < p.def.iterations(); i++) {
+			if (p.bindings(i).skipped) {
+				continue;
+			}
 			try (MemoryStack iteration = stack.push()) {
 				runIteration(cmd, iteration, p, i, frame);
 			}
@@ -2080,7 +2132,7 @@ public final class PackRuntime {
 		if (p.def.repeat() != null) {
 			vkCmdPushConstants(cmd, p.pipelineLayout, repeatStages(p.def), 0, stack.ints(iteration, p.def.iterations()));
 		}
-		Bindings b = p.bindings[p.bindings.length == 1 ? 0 : iteration];
+		Bindings b = p.bindings(iteration);
 		recordPass(cmd, stack, p, b, parity, frame);
 		if (translucentPass && this.translucentHand != null && !this.handTranslucentDraws.isEmpty()) {
 			this.barriers.read(this.handDepthSync, VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,

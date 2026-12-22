@@ -74,7 +74,7 @@ public final class GpuImage {
 	}
 
 	Barriers.State sync(int level) {
-		return this.levelSync.length == 1 ? this.sync : this.levelSync[level];
+		return this.levelSync.length == 1 ? this.sync : this.levelSync[Math.min(level, this.levelSync.length - 1)];
 	}
 
 	void read(Barriers barriers, int level, int stages) {
@@ -87,11 +87,15 @@ public final class GpuImage {
 		}
 	}
 
-	/** Created once at binding time. A negative level is the ordinary sampler view of the whole chain. */
-	long view(VulkanDevice device, MemoryStack stack, int level) {
-		if (level < 0) {
+	/**
+	 * Created once at binding time. A negative level is the ordinary sampler view of the whole chain; one beyond the last, which a small
+	 * window does not have, is the smallest there is.
+	 */
+	long view(VulkanDevice device, MemoryStack stack, int chosen) {
+		if (chosen < 0) {
 			return this.view;
 		}
+		int level = Math.min(chosen, this.mipLevels - 1);
 		if (this.mipViews[level] == 0L) {
 			this.mipViews[level] = createView(device, stack, this.image, this.volume ? VK_IMAGE_VIEW_TYPE_3D : VK_IMAGE_VIEW_TYPE_2D,
 				this.format, this.aspect, level, 1, 0, 1);
