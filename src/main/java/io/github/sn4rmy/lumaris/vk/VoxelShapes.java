@@ -28,7 +28,8 @@ final class VoxelShapes {
 	/** Entries that are not on the GPU yet, the last ones of the table. */
 	private final List<int[]> added = new ArrayList<>();
 	private final ByteBuffer entry = ByteBuffer.allocateDirect(4 * VoxelVolume.SHAPE_WORDS).order(ByteOrder.nativeOrder());
-	private int generation = BlockShapes.generation();
+	/** -1 until the first frame in a world: a pack chosen before the game starts loads before the game has its models. */
+	private int generation = -1;
 	private int worked;
 	private boolean warned;
 
@@ -51,12 +52,14 @@ final class VoxelShapes {
 
 	/** True once after the game's models changed: every section needs its shapes again. */
 	boolean changed() {
-		if (BlockShapes.generation() == this.generation) {
+		int current = BlockShapes.generation();
+		if (current == this.generation) {
 			return false;
 		}
-		this.generation = BlockShapes.generation();
+		boolean first = this.generation < 0;
+		this.generation = current;
 		this.states.clear();
-		return true;
+		return !first;
 	}
 
 	/** The block's place in the table. */
