@@ -11,7 +11,7 @@
 		"homepage": "https://github.com/sn4rmy/lumaris",
 		"issues": "https://github.com/sn4rmy/lumaris/issues"
 	},
-	"license": "All-Rights-Reserved",
+	"license": "LGPL-3.0-only",
 	"icon": "assets/lumaris/icon.png",
 	"environment": "client",
 	"entrypoints": {

@@ -1,0 +1,48 @@
+#version 460
+#include <lumaris_trace.glsl>
+#include <lumaris_entities.glsl>
+// Embers rising from light sources (the light list of world_voxels) and from burning or glowing entities (world_entities), hidden
+// where the voxels block the view from the camera. The visible ones are packed at the front of `sparks`, and their number becomes the
+// instance count of the fireflies draw: no slots drawn off screen, nothing read back.
+layout(local_size_x = 32) in;
+struct Spark { vec4 position; vec4 tint; };
+buffer sparks { Spark points[]; };
+layout(std430) buffer spark_draw { uint vertexCount; uint instanceCount; };
+
+void main() {
+    int i = int(gl_GlobalInvocationID.x);
+    if (i == 0) vertexCount = 6u;
+    if (i >= 320) return;
+    vec3 p;
+    float phase;
+    vec3 tint = vec3(3.2, 1.05, 0.23);
+    if (i < 256) {
+        if (i >= worldLightCount()) return;
+        ivec3 b = worldLightBlock(i);
+        WorldVoxel v = worldVoxel(b);
+        if (v.emission < 7u) return;
+        if (int(v.groupId) == block_azure) tint = vec3(0.18, 1.8, 3.1);
+        p = vec3(b - frame.cameraBlock.xyz) + 0.5 - frame.cameraFract.xyz;
+        phase = dot(vec3(b & 255), vec3(0.1543, 0.421, 0.681));
+    } else {
+        if (i - 256 >= worldEntityCount) return;
+        WorldEntity e = worldEntities[i - 256];
+        if ((e.flags & ENTITY_CAMERA) != 0u) return;
+        if ((e.flags & (ENTITY_ON_FIRE | ENTITY_GLOWING)) == 0u && int(e.groupId) != entity_glowing) return;
+        p = (e.boundsMin + e.boundsMax) * 0.5 - e.velocity * 0.6;
+        p.y = e.boundsMax.y;
+        phase = fract(float(e.id) * 0.345);
+    }
+    float t = fract(phase + frame.time * 0.46);
+    p += vec3(0.27 * sin(phase + 6.0 * t), 0.48 + t * 1.4, 0.18 * cos(phase + 7.0 * t));
+    float dist = length(p);
+    if (dist < 0.4 || dist > 32.0) return;
+    // behind the camera: not drawn anyway
+    if ((frame.viewMatrix * vec4(p, 1.0)).z > 0.5) return;
+    WorldHit hit;
+    if (traceWorldShapes(vec3(0), p, dist, VOXEL_OCCLUDER, hit)) return;
+    uint slot = atomicAdd(instanceCount, 1u);
+    if (slot < uint(points.length())) {
+        points[slot] = Spark(vec4(p, 0.045 + 0.003 * dist), vec4(tint, sin(3.14159 * t) * (1.0 - smoothstep(18.0, 32.0, dist))));
+    }
+}

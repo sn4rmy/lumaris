@@ -1,0 +1,48 @@
+#version 460
+#include <lumaris.glsl>
+#include "shaders/cloud_field.glsl"
+// The light volume of the clouds (cloud_field.glsl, OPTICS_NEAR): one cell per 32 x 32 blocks of one repeat of the layer and per
+// slice of its height. x: the cloud between OPTICS_NEAR blocks towards the light and where that ray leaves the layer, y: the cloud
+// above the cell. The march then needs a close sample or two towards the light and one lookup here, instead of a light march at every
+// step; and the light now comes through hundreds of blocks of cloud, so a tower shades the clouds behind it.
+// After Guerrilla's voxel clouds (Nubis 2023), where a stored sum of density towards the sun cut the render time by 40 %.
+// The pass runs when the light moves or the weather map changes (update in pack.json); the layer stands still in cloud space.
+layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
+uniform writeonly image3D cloud_optics;
+
+void main() {
+    ivec3 i = ivec3(gl_GlobalInvocationID);
+    ivec3 size = imageSize(cloud_optics);
+    if (any(greaterThanEqual(i, size))) return;
+    vec3 cell = (vec3(i) + 0.5) / vec3(size);
+    vec3 p = vec3(cell.x * 2048.0, mix(floorY, ceilingY, cell.z), cell.y * 2048.0);
+    vec3 light = cloudLightDir();
+    float exitT = light.y > 1e-3 ? (ceilingY - p.y) / light.y : light.y < -1e-3 ? (floorY - p.y) / light.y : 320.0;
+    exitT = min(exitT, 320.0);
+    float towards = 0.0;
+    if (exitT > OPTICS_NEAR) {
+        // segments that grow towards the far end, where the light has already lost most of what it will lose
+        const int STEPS = 8;
+        float span = exitT - OPTICS_NEAR;
+        float last = OPTICS_NEAR;
+        for (int s = 1; s <= STEPS; ++s) {
+            float f = float(s) / float(STEPS);
+            float t = OPTICS_NEAR + span * f * f;
+            towards += densityAt(p + light * (0.5 * (last + t)), false, 0.0) * (t - last);
+            last = t;
+        }
+    }
+    float above = 0.0;
+    float rise = ceilingY - p.y;
+    if (rise > 3.0) {
+        const int UP = 4;
+        float last = 3.0;
+        for (int s = 1; s <= UP; ++s) {
+            float f = float(s) / float(UP);
+            float t = 3.0 + (rise - 3.0) * f * f;
+            above += densityAt(p + vec3(0.0, 0.5 * (last + t), 0.0), false, 0.0) * (t - last);
+            last = t;
+        }
+    }
+    imageStore(cloud_optics, i, vec4(towards, above, 0.0, 0.0));
+}

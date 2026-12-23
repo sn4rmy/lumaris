@@ -1,0 +1,80 @@
+#version 460
+#include <lumaris.glsl>
+// The noise the clouds (and the fog's clumps and wisps) are built from: a 64^3 volume that tiles in every direction, made once.
+// After the published recipe of Guerrilla's clouds (Horizon Zero Dawn 2015, Nubis 2017 and 2022), written here from the description:
+//   r: Perlin-Worley: smooth gradient noise with the round lumps of cellular noise in it. The body of a cloud.
+//   g: cellular billows, three octaves from 8 cells across: the bulges of the body, and wisps where it is inverted.
+//   b: the same three octaves from 16 cells across: the small billows that erode the edges.
+//   a: smooth gradient noise, three octaves from 4 cells: weather, warping, soft variation.
+layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
+uniform writeonly image3D cloud_noise;
+
+uvec3 hashCell(ivec3 cell, int n) {
+    uvec3 h = uvec3(cell & (n - 1)) + uvec3(n * 7, n * 13, n * 29);
+    h = h * 1664525u + 1013904223u;
+    h.x += h.y * h.z; h.y += h.z * h.x; h.z += h.x * h.y;
+    h ^= h >> 16u;
+    h.x += h.y * h.z; h.y += h.z * h.x; h.z += h.x * h.y;
+    return h;
+}
+
+vec3 random3(ivec3 cell, int n) {
+    return vec3(hashCell(cell, n) & 0xffffu) / 65535.0;
+}
+
+// Cellular noise, n cells across the unit cube, tiling: 1 at the feature points, 0 far from them.
+float cells(vec3 p, int n) {
+    vec3 q = p * float(n);
+    ivec3 base = ivec3(floor(q));
+    vec3 f = q - vec3(base);
+    float d2 = 9.0;
+    for (int z = -1; z <= 1; z++)
+    for (int y = -1; y <= 1; y++)
+    for (int x = -1; x <= 1; x++) {
+        ivec3 o = ivec3(x, y, z);
+        vec3 delta = vec3(o) + random3(base + o, n) - f;
+        d2 = min(d2, dot(delta, delta));
+    }
+    return clamp(1.0 - sqrt(d2), 0.0, 1.0);
+}
+
+// Gradient (Perlin) noise, n cells across, tiling; about -0.7..0.7.
+float gradient(vec3 p, int n) {
+    vec3 q = p * float(n);
+    ivec3 base = ivec3(floor(q));
+    vec3 f = q - vec3(base);
+    vec3 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    float corners[8];
+    for (int i = 0; i < 8; ++i) {
+        ivec3 o = (ivec3(i) >> ivec3(0, 1, 2)) & 1;
+        vec3 g = normalize(random3(base + o, n) * 2.0 - 1.0 + 1e-4);
+        corners[i] = dot(g, f - vec3(o));
+    }
+    float x00 = mix(corners[0], corners[1], u.x), x10 = mix(corners[2], corners[3], u.x);
+    float x01 = mix(corners[4], corners[5], u.x), x11 = mix(corners[6], corners[7], u.x);
+    return mix(mix(x00, x10, u.y), mix(x01, x11, u.y), u.z);
+}
+
+float cellsFbm(vec3 p, int n) {
+    return 0.625 * cells(p, n) + 0.25 * cells(p, n * 2) + 0.125 * cells(p, n * 4);
+}
+
+float gradientFbm(vec3 p, int n) {
+    return 0.5 + 0.9 * (gradient(p, n) + 0.5 * gradient(p, n * 2) + 0.25 * gradient(p, n * 4)) / 1.75;
+}
+
+void main() {
+    ivec3 i = ivec3(gl_GlobalInvocationID);
+    ivec3 size = imageSize(cloud_noise);
+    if (any(greaterThanEqual(i, size))) return;
+    vec3 p = (vec3(i) + 0.5) / vec3(size);
+    float smooth4 = clamp(gradientFbm(p, 4), 0.0, 1.0);
+    float billows4 = cellsFbm(p, 4);
+    // Perlin-Worley: the gradient noise joins the lumps of the cells into connected bodies with round bulges
+    float perlinWorley = clamp(0.5 * smooth4 + 0.6 * billows4 - 0.05, 0.0, 1.0);
+    // stretched to the full range: three octaves of cells average out to 0.2-0.75, too flat to erode an edge
+    float billows8 = clamp((cellsFbm(p, 8) - 0.2) / 0.55, 0.0, 1.0);
+    float billows16 = clamp((cellsFbm(p, 16) - 0.2) / 0.55, 0.0, 1.0);
+    float soft = clamp(gradientFbm(p + 0.37, 4), 0.0, 1.0);
+    imageStore(cloud_noise, i, vec4(perlinWorley, billows8, billows16, soft));
+}

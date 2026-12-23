@@ -1,0 +1,25 @@
+#version 460
+#include <lumaris.glsl>
+#include <lumaris_entities.glsl>
+// Where lightning struck: the nearest lightning bolt among the entities around the camera (entity group `lightning`), so that while
+// the sky flashes the clouds above the strike light up from inside (shading.glsl, cloudsAt). xyz: the strike relative to the camera,
+// w: 1 when it struck, fading over half a second after the bolt is gone; the place stays where it was in the world meanwhile.
+layout(local_size_x = 1) in;
+layout(std430) buffer bolt { vec4 boltAt; };
+
+void main() {
+    vec4 found = vec4(0.0);
+    float nearest = 1e12;
+    for (int i = 0; i < worldEntityCount; ++i) {
+        WorldEntity e = worldEntities[i];
+        if (int(e.groupId) != entity_lightning) continue;
+        vec3 c = (e.boundsMin + e.boundsMax) * 0.5;
+        float d = dot(c.xz, c.xz);
+        if (d < nearest) {
+            nearest = d;
+            found = vec4(c, 1.0);
+        }
+    }
+    vec4 last = boltAt;
+    boltAt = found.w > 0.0 ? found : vec4(last.xyz - frame.cameraMotion.xyz, max(last.w - 2.0 * frame.deltaTime, 0.0));
+}

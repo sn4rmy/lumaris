@@ -1,0 +1,37 @@
+#version 460
+#include <lumaris.glsl>
+#include "shaders/lamps.glsl"
+// Which lamps reach each 4-block cell of the voxel volume: the numbers of the 32 brightest there, a byte each, brightest first, 255 for
+// none. One invocation per cell; runs when the world changes.
+layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
+layout(std430) readonly buffer lamps { int lampCount; int lampPad[3]; vec4 lampAt[LAMPS]; ivec4 lampBlock[LAMPS]; uint lampSide[6 * LAMPS]; };
+layout(std430) buffer lamp_cells { uvec4 lampCell[]; };  // two for each cell
+
+void main() {
+    ivec3 size = worldVoxelSize() / LAMP_CELL;
+    ivec3 cell = ivec3(gl_GlobalInvocationID);
+    if (any(greaterThanEqual(cell, size))) return;
+    vec3 low = vec3(cell * LAMP_CELL);
+    float best[CELL_LAMPS];
+    uint number[CELL_LAMPS];
+    int n = 0;
+    for (int i = 0; i < lampCount; i++) {
+        vec4 lamp = lampAt[i];
+        vec3 d = lamp.xyz - clamp(lamp.xyz, low, low + float(LAMP_CELL));
+        float w = lampFalloff(lamp.w, dot(d, d));
+        if (w <= 0.0 || (n == CELL_LAMPS && w <= best[CELL_LAMPS - 1])) continue;
+        int k = n < CELL_LAMPS ? n++ : CELL_LAMPS - 1;
+        for (; k > 0 && best[k - 1] < w; k--) {
+            best[k] = best[k - 1];
+            number[k] = number[k - 1];
+        }
+        best[k] = w;
+        number[k] = uint(i);
+    }
+    uint words[CELL_LAMPS / 4];
+    for (int i = 0; i < CELL_LAMPS / 4; i++) words[i] = 0xffffffffu;
+    for (int k = 0; k < n; k++) words[k >> 2] = bitfieldInsert(words[k >> 2], number[k], 8 * (k & 3), 8);
+    int at = 2 * (cell.x + size.x * (cell.z + size.z * cell.y));
+    lampCell[at] = uvec4(words[0], words[1], words[2], words[3]);
+    lampCell[at + 1] = uvec4(words[4], words[5], words[6], words[7]);
+}

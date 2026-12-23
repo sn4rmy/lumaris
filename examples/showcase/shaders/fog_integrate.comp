@@ -1,0 +1,30 @@
+#version 460
+#include <lumaris.glsl>
+#include "shaders/atmosphere.glsl"
+
+// Adds the fog grid up along every column, front to back (Hillaire 2015: the light of each slice integrated over its length, so thick
+// cells do not gain energy). Per slice: the light gathered from the camera to the slice's far end (rgb) and how much of what lies
+// behind it still shows through (a).
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+uniform sampler3D scatter;  // fog_scatter
+uniform writeonly image3D fog_volume;
+
+void main() {
+    ivec2 column = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(column, FOG_GRID.xy))) return;
+    // blocks along the ray per block of view depth
+    float stretch = length(fogViewRay((vec2(column) + 0.5) / vec2(FOG_GRID.xy)));
+    vec3 gathered = vec3(0.0);
+    float through = 1.0;
+    float near = 0.0;
+    for (int s = 0; s < FOG_GRID.z; s++) {
+        float far = fogSliceDepth(float(s + 1));
+        vec4 c = texelFetch(scatter, ivec3(column, s), 0);
+        float t = exp(-c.a * (far - near) * stretch);
+        gathered += through * c.rgb * (1.0 - t);
+        through *= t;
+        imageStore(fog_volume, ivec3(column, s), vec4(gathered, through));
+        near = far;
+    }
+}

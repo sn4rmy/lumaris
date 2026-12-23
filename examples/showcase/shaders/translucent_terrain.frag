@@ -1,0 +1,29 @@
+#version 460
+#define AMBER_WATER
+#include <lumaris.glsl>
+#include <lumaris_terrain.glsl>
+#include "shaders/translucent.glsl"
+
+in vec2 uv;
+in vec3 tint;
+in vec3 normal;
+in vec2 light;
+in vec3 position;
+flat in int blockId;
+
+void main() {
+    vec4 albedo = terrainSampleAtlas(uv);
+    if (albedo.a < terrainAlphaCutout) {
+        discard;
+    }
+    vec3 n = normalize(normal);
+    vec3 base = srgbToLinear(albedo.rgb * tint);
+    outMask = vec4(0.0);
+    // back faces are culled, so a surface facing down is seen from below: the camera is in the water (the game draws the top of
+    // water twice, facing up and facing down)
+    if (blockId == block_water) {
+        outColor = waterOutput(shadeWater(base, n, position, light, n.y < -0.5));
+    } else {
+        outColor = shadeTranslucent(base, albedo.a, n, position, light);
+    }
+}

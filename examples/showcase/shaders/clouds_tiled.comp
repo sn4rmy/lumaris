@@ -1,0 +1,24 @@
+#version 460
+#include <lumaris.glsl>
+#include "shaders/cloud_march.glsl"
+// One workgroup per 8x8 tile of cloud_trace that cloud_tiles listed; the other tiles keep what cloud_tiles wrote (not traced).
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(std430) readonly buffer cloud_tiles { uint tileCount; uint tiles[]; };
+uniform writeonly image2D cloud_trace;
+uniform writeonly image2D cloud_trace_range;
+
+void main() {
+    if (gl_WorkGroupID.x >= tileCount) return;
+    uint tile = tiles[gl_WorkGroupID.x];
+    ivec2 texel = ivec2(tile & 0xffffu, tile >> 16) * 8 + ivec2(gl_LocalInvocationID.xy);
+    if (any(greaterThanEqual(texel, imageSize(cloud_trace)))) return;
+    ivec2 pixel = cloudTracePixel(texel);
+    ivec2 size = cloudLightSize();
+    vec4 light = vec4(0.0);
+    vec2 range = vec2(0.0, -1.0);
+    if (all(lessThan(pixel, size))) {
+        marchClouds(cloudViewRay((vec2(pixel) + 0.5) / vec2(size)), cloudJitter(pixel), light, range);
+    }
+    imageStore(cloud_trace, texel, light);
+    imageStore(cloud_trace_range, texel, vec4(range, 0.0, 0.0));
+}

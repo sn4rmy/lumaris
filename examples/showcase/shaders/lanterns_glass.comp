@@ -1,0 +1,3 @@
+#version 460
+#define AMBER_GLASS
+#include "shaders/lanterns.glsl"

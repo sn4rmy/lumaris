@@ -1,0 +1,92 @@
+#ifndef AMBER_LAMPS_GLSL
+#define AMBER_LAMPS_GLSL
+#include <lumaris_trace.glsl>
+// Lamps that cast shadows. `lamps` picks the lamps out of the light list of world_voxels and finds where in its block each one shines
+// from, `lamp_cells` notes for every 4-block cell of the volume which lamps reach it (both only when the world changes),
+// `lamp_casters` adds the lights entities carry and the bodies that stand in the light (every frame). `lamp_rays` then sends one ray
+// per pixel to a lamp picked by how much it gives there, lamp_resolve and lamp_filter average the answers, and the lighting pass
+// multiplies the light the lamps would give without shadows (lamp_light.glsl) by the part that arrives.
+//
+// All of that has three channels. With glass_light they are the red, green and blue of the light, so between a lamp behind red glass and
+// one behind blue a post has a blue and a red shadow. With it off they are the warm lamps and the cool ones, the third is empty.
+//
+// Positions of lamps are in blocks from worldVoxelOrigin(), so what is worked out once stays right while the camera moves.
+
+//
+// A lamp is two vectors. The first is all that is needed to work out its light: xyz the middle of the light, w its level, negative for
+// the cool light of soul fire, and half a level more when there is stained glass beside it (lampSide has its colours then). The second is for the ray: xyz the block it is in, w half its size in 1/256 block (how soft its shadows
+// are) and, for a lamp that fills its block (glowstone), LAMP_WHOLE and its open sides from bit 16 on.
+const int LAMP_WHOLE = 0x8000;
+const int LAMPS = 255;        // placed lamps; 255 in lamp_cells means "none"
+const int CARRIED = 8;        // lamps carried by entities, numbers LAMPS and up
+const int CASTERS = 32;       // entities that cast shadows
+const int LAMP_CELL = 4;
+const int CELL_LAMPS = 32;    // lamps a cell remembers
+// What stands in the light, by the size of its box: a boat or a falling block fills it, an animal is about as wide from every side, and
+// what is tall and thin has shoulders and a head: players, zombies, villagers.
+const float BODY_BOX = 0.0, BODY_ROUND = 1.0, BODY_PERSON = 2.0;
+
+const vec3 LAMP_WARM = vec3(1.0, 0.52, 0.22);
+const vec3 LAMP_COLD = vec3(0.16, 0.72, 1.0);
+// How strong coloured lamplight is, as one number: 1 for both colours above, and about 1 for that of a pane made as bright as they are.
+const vec3 LAMP_STRENGTH = vec3(0.6, 0.556, 0.504);
+
+const int LAMP_CHANNELS = glass_light == glass_light_off ? 2 : 3;
+
+float mean3(vec3 c) {
+    return (c.r + c.g + c.b) / 3.0;
+}
+
+// How much light a pane of this colour (as in the atlas) lets through: all of it from a medium brightness on, two thirds in brown
+// glass, a third in gray, a fifth in black (the least). The square makes the light look about as dark on the screen as the glass does.
+float glassPasses(vec3 glass) {
+    float bright = min(2.0 * max(glass.r, max(glass.g, glass.b)), 1.0);
+    return max(bright * bright, 0.2);
+}
+
+// The colour of the light on one side of a lamp in 32 bits; a: 0 on a side that is closed.
+uint packSide(vec4 c) {
+    return packUnorm4x8(vec4(sqrt(0.5 * c.rgb), c.a));
+}
+
+vec4 unpackSide(uint side) {
+    vec4 c = unpackUnorm4x8(side);
+    return vec4(2.0 * c.rgb * c.rgb, c.a);
+}
+
+// The sides of a block, in this order: -x +x -y +y -z +z.
+const ivec3 SIDE[6] = ivec3[](ivec3(-1, 0, 0), ivec3(1, 0, 0), ivec3(0, -1, 0), ivec3(0, 1, 0), ivec3(0, 0, -1), ivec3(0, 0, 1));
+
+// Does a block of this shape stop light on side s? Its shape has to close the whole side and be thicker than a carpet, a door or a
+// trapdoor: those let light through in the game, and people hide lamps under them. Half a slab does stop it.
+bool sideClosed(uint shape, int s) {
+    if (shape == SHAPE_EMPTY) return false;
+    if (shape == SHAPE_WHOLE) return true;
+    const ivec2 spots[5] = ivec2[](ivec2(8, 8), ivec2(2, 2), ivec2(13, 13), ivec2(2, 13), ivec2(13, 2));
+    int axis = s >> 1;
+    for (int i = 0; i < 5; i++) {
+        ivec3 p;
+        p[axis] = (s & 1) == 0 ? 5 : 10;
+        p[(axis + 1) % 3] = spots[i].x;
+        p[(axis + 2) % 3] = spots[i].y;
+        if (!voxelShapeSolid(shape, p)) return false;
+    }
+    return true;
+}
+
+// The camera, in blocks from worldVoxelOrigin().
+vec3 cameraInVolume() {
+    return vec3(frame.cameraBlock.xyz - worldVoxelOrigin()) + frame.cameraFract.xyz;
+}
+
+// How bright a lamp is at the squared distance r2, without its colour: soft near the flame, and gone a little before the game's light
+// ends, which fades there anyway.
+float lampFalloff(float level, float r2) {
+    level = floor(abs(level));
+    float x = r2 / (0.72 * level * level);
+    if (x >= 1.0) return 0.0;
+    float window = 1.0 - x * x;
+    float power = level / 15.0;
+    return power * power * window * window / (1.0 + 0.12 * r2);
+}
+#endif

@@ -1,0 +1,54 @@
+#version 460
+#include <lumaris.glsl>
+// What noise is left in the averaged answers, smoothed over the neighbours on the same surface that say about the same. How different
+// they may be follows from the number of frames in the average: where the answer is certain, in light or in full shadow, the edge
+// between the two stays sharp.
+layout(local_size_x = 8, local_size_y = 8) in;
+uniform sampler2D seen;   // lamp_history
+uniform sampler2D guide;  // lamp_guide
+uniform writeonly image2D lamp_shadow;
+
+// The surface point of a cell in view space.
+vec3 at(ivec2 cell, float dist, vec2 size) {
+    vec2 st = (vec2(cell) + 0.5) / size * 2.0 - 1.0;
+    return normalize(vec3(st * vec2(frame.projectionMatrixInverse[0][0], frame.projectionMatrixInverse[1][1]), -1.0)) * dist;
+}
+
+void main() {
+    ivec2 cell = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(lamp_shadow);
+    if (any(greaterThanEqual(cell, size))) return;
+    vec4 centre = texelFetch(seen, cell, 0);
+    vec4 g = texelFetch(guide, cell, 0);
+    if (g.w == 0.0) {
+        imageStore(lamp_shadow, cell, vec4(1.0));
+        return;
+    }
+    bvec3 silent = lessThan(centre.rgb, vec3(0.0));  // no lamp to ask about
+    centre.rgb = max(centre.rgb, vec3(0.0));
+    if (all(silent) || centre.a > 6.0 && all(greaterThan(abs(centre.rgb - 0.5), vec3(0.498)))) {
+        // every ray so far said the same
+        imageStore(lamp_shadow, cell, vec4(centre.rgb, 0.0));
+        return;
+    }
+    vec3 guess = (centre.rgb * centre.a + 1.0) / (centre.a + 2.0);
+    vec3 noise = sqrt(guess * (1.0 - guess) / (centre.a + 1.0));
+    vec3 n = mat3(frame.viewMatrix) * g.xyz;
+    vec3 here = at(cell, g.w, vec2(size));
+    vec3 sum = centre.rgb, total = vec3(1.0);
+    for (int y = -2; y <= 2; y++) {
+        for (int x = -2; x <= 2; x++) {
+            if (x == 0 && y == 0 || abs(x) + abs(y) > 2) continue;
+            ivec2 q = cell + ivec2(x, y);
+            if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, size))) continue;
+            vec4 h = texelFetch(guide, q, 0);
+            if (h.w == 0.0 || dot(h.xyz, g.xyz) < 0.9) continue;
+            if (abs(dot(n, at(q, h.w, vec2(size)) - here)) > 0.02 + 0.004 * g.w) continue;
+            vec4 s = texelFetch(seen, q, 0);
+            vec3 w = exp(-abs(s.rgb - centre.rgb) / (2.0 * noise)) * exp(-0.18 * float(x * x + y * y)) * vec3(greaterThanEqual(s.rgb, vec3(0.0)));
+            sum += s.rgb * w;
+            total += w;
+        }
+    }
+    imageStore(lamp_shadow, cell, vec4(sum / total, 0.0));
+}

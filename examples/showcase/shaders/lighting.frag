@@ -1,0 +1,240 @@
+#version 460
+#include <lumaris.glsl>
+#include "shaders/common.glsl"
+
+// Deferred lighting of the gbuffer (terrain, entities, the hand), over the sky pass's sky. The pack has a terrain pass, so it is in
+// world mode: what the game still draws (particles, glint...) is an overlay in scene_color, put on top by the taa pass after the
+// translucent layer.
+
+uniform sampler2D sceneDepth;
+uniform sampler2D gbufferAlbedo;
+uniform sampler2D gbufferNormal;
+uniform sampler2D gbufferMaterial;
+uniform sampler2DArrayShadow shadowMap;  // shadow_depth
+uniform sampler2DArrayShadow shadowMapTranslucent;  // shadow_depth_translucent (stained glass)
+uniform sampler2DArray shadowColor;
+uniform readonly image2D skyImage;  // sky
+uniform sampler2D sunDisc;
+uniform sampler2D handDepth;
+
+uniform sampler3D glow;
+uniform sampler3D glowGlass;  // glow_glass: what glass does to the game's block light
+uniform sampler2D mist;
+#include "shaders/shading.glsl"
+#include <lumaris_voxels.glsl>
+#include "shaders/waves.glsl"
+#include "shaders/lamp_light.glsl"
+
+uniform readonly image2D lampShadow;  // lamp_shadow: how much of the light of the lamps arrives, in each of the channels of lamps.glsl
+uniform readonly image2D lampSum;     // lamp_sum: their light without shadows
+uniform readonly image2D lampGuide;   // lamp_guide: normal and distance of the pixels these were made for
+
+const float LAMP_POWER = 3.4;
+const float LAMP_LIMIT = 2.4;  // many lamps together come near this, so a hall full of torches does not burn out
+const float LAMP_BOUNCE = 0.35;  // what the walls and the air pass on: the part of the old, shadowless lamplight that stays
+
+// Light of the lamps with their shadows (rgb) and how much of the game's block light here comes from them (a); the rest is from lamps
+// this pack does not follow: lava, lamps beyond the volume or past the length of the list.
+vec4 lampLight(ivec2 pixel, vec3 relative, vec3 n, bool thin, float blockLight) {
+    float dist = length(relative);
+    vec4 sum;  // rgb: the channels, a: how much of the block light they explain
+    vec3 arrives;
+    if (lamp_shadow_step == 1) {
+        sum = imageLoad(lampSum, pixel);
+        arrives = imageLoad(lampShadow, pixel).rgb;
+    } else {
+        // from the texels around that lie on the same surface
+        ivec2 size = imageSize(lampShadow);
+        vec2 q = (vec2(pixel) - float(lamp_shadow_step / 2)) / float(lamp_shadow_step);
+        ivec2 b = ivec2(floor(q));
+        vec2 f = q - vec2(b);
+        sum = vec4(0.0);
+        arrives = vec3(0.0);
+        float total = 0.0, fit = 0.0;
+        for (int i = 0; i < 4; i++) {
+            ivec2 o = ivec2(i & 1, i >> 1);
+            ivec2 at = clamp(b + o, ivec2(0), size - 1);
+            vec4 g = imageLoad(lampGuide, at);
+            float w = (o.x == 1 ? f.x : 1.0 - f.x) * (o.y == 1 ? f.y : 1.0 - f.y) + 1e-3;
+            float same = g.w > 0.0 && dot(g.xyz, n) > 0.95 ? exp(-abs(g.w - dist) / (0.02 * dist + 0.02)) : 0.0;
+            fit = max(fit, same);
+            w *= same + 1e-5;
+            vec4 s = imageLoad(lampSum, at) * w;
+            sum += s;
+            arrives += imageLoad(lampShadow, at).rgb * s.rgb;  // a texel no lamp shines on has no answer
+            total += w;
+        }
+        arrives = mix(vec3(0.5), arrives / max(sum.rgb, vec3(1e-12)), greaterThan(sum.rgb, vec3(1e-12)));
+        sum /= total;
+        if (fit < 0.1) {
+            // an edge or a thin rail that none of them hit: work out its light here and keep only their shadows
+            vec3 camera = cameraInVolume();
+            vec3 p = relative + camera + n * (0.02 + 0.001 * dist);
+            int near = lampsNear(p);
+            sum = vec4(0.0);
+            for (int k = 0, i; (i = nextLamp(near, k)) >= 0;) {
+                vec4 lamp = lampOf(i);
+                float w = lampOn(lamp, p, n, thin, camera);
+                if (w > 0.0) sum.rgb += w * lampChannels(i, lamp, p);
+                sum.a = max(sum.a, lampExplains(lamp, p, blockLight, camera));
+            }
+        }
+    }
+    float all_ = LAMP_POWER * lampStrength(sum.rgb);
+    if (all_ <= 1e-4) return vec4(0.0, 0.0, 0.0, sum.a);
+    vec3 lit = sum.rgb * arrives * (LAMP_POWER * LAMP_LIMIT * (1.0 - exp(-all_ / LAMP_LIMIT)) / all_);
+    return vec4(lampColour(lit) * frame.options.block_light_strength, sum.a);
+}
+
+// The game's block light, which knows nothing of glass, in the colour that the voxel light has from the glass on its way.
+vec3 glassTorchLight(float blockLight, vec4 glass, float fade) {
+    vec3 torch = torchLight(blockLight);
+    return glass.a > 0.0 ? mix(torch, glass.rgb * (mean3(torch) / glass.a), fade) : torch;
+}
+
+// How deep a surface lies under water (0: not under water), from the voxels: the water block in front of it and those above.
+float depthUnderWater(vec3 relative, vec3 n) {
+    vec3 p = relative + frame.cameraFract.xyz + n * 0.02;
+    if (any(greaterThan(abs(p), vec3(40.0)))) return 0.0;  // the voxels reach 48 blocks, from a centre on a section boundary
+    ivec3 block = frame.cameraBlock.xyz + ivec3(floor(p));
+    WorldVoxel v = worldVoxel(block);
+    if ((v.flags & VOXEL_FLUID) == 0u || v.emission != 0u) return 0.0;  // lava gives light
+    float depth = float(block.y + 1) - (float(frame.cameraBlock.y) + p.y);
+    for (int i = 1; i <= 12; i++) {
+        if ((worldVoxel(block + ivec3(0, i, 0)).flags & VOXEL_FLUID) == 0u) break;
+        depth += 1.0;
+    }
+    return max(depth - 0.11, 0.0);
+}
+
+// A net of bright lines like those on the floor of a pool: where a sum of three bent, drifting waves comes near zero.
+float causticNet(vec2 p, float t) {
+    vec2 q = p + 0.45 * vec2(sin(p.y * 1.7 + t * 0.9), sin(p.x * 1.9 - t * 0.8));
+    float f = sin(q.x * 4.1 + t * 0.7) + sin(q.y * 4.6 - t * 0.6) + sin((q.x - q.y) * 3.3 + t * 0.9);
+    return exp(-4.0 * f * f);
+}
+
+// Sunlight focused by the waves onto the ground below: broad patches where the big waves curve like a lens, and the fine net of the
+// small ones, sharpest a block or two down. Both blur out in deep water; the net also fades with distance, where it would shimmer.
+float caustics(vec3 relative, float depth) {
+    vec3 light = frame.shadowLightDirection.xyz;
+    vec2 p = wavePoint(relative) + light.xz / max(light.y, 0.2) * depth;  // where the sun ray crossed the surface
+    float dist = length(relative);
+    float focus = 1.0 - 0.9 * depth * waveCurvature(p, dist);
+    float broad = mix(1.0, 0.86 / max(focus, 0.22), exp(-depth / 7.0));
+    float strength = smoothstep(0.2, 1.5, depth) * exp(-depth / 9.0) * (1.0 - smoothstep(10.0, 28.0, dist)) * (1.0 - 0.6 * frame.rain);
+    // the net averages to about 0.28, so the light stays the same on the whole
+    return broad * mix(1.0, 0.5 + 1.8 * causticNet(p, frame.time), strength);
+}
+
+in vec2 uv;
+out vec4 outColor;  // linear colour
+
+void main() {
+    ivec2 pixel = ivec2(gl_FragCoord.xy);
+    vec3 clearSky = packSky(imageLoad(skyImage, pixel));
+    vec4 clouds = cloudsAt(uv);
+    vec4 albedo = texelFetch(gbufferAlbedo, pixel, 0);
+    if (albedo.a == 0.0 || debug_view == debug_view_scene) {
+        vec3 sky = skyBehindClouds(clearSky, texelFetch(sunDisc, pixel, 0).rgb, clouds);
+        vec4 fogNear = fogInFront(vec3(0.0), uv, true);
+        outColor = vec4(sky * fogNear.a + fogNear.rgb, 1.0);
+        return;
+    }
+    vec3 n = normalize(texelFetch(gbufferNormal, pixel, 0).xyz);
+    vec4 material = texelFetch(gbufferMaterial, pixel, 0);
+    float blockLight = material.r;
+    float skyLight = material.g;
+    float ao = material.b;
+    int blockId = int(material.a * 65535.0 + 0.5);
+
+    if (debug_view == debug_view_albedo) { outColor = vec4(srgbToLinear(albedo.rgb), 1.0); return; }
+    if (debug_view == debug_view_normal) { outColor = vec4(srgbToLinear(n * 0.5 + 0.5), 1.0); return; }
+    if (debug_view == debug_view_light) { outColor = vec4(srgbToLinear(vec3(blockLight, skyLight, ao)), 1.0); return; }
+    if (debug_view == debug_view_block_id) {
+        vec3 c = blockId == 0 ? vec3(0.2) : fract(vec3(0.62, 0.38, 0.77) * float(blockId) * 3.1);
+        outColor = vec4(srgbToLinear(c), 1.0);
+        return;
+    }
+
+    vec3 base = srgbToLinear(albedo.rgb);
+    vec3 lightDir = frame.shadowLightDirection.xyz;
+    float hand = texelFetch(handDepth, pixel, 0).r;
+    vec3 relative = hand > 0.0 ? handRelativePosition(uv, hand) : viewRelativePosition(uv, texelFetch(sceneDepth, pixel, 0).r);
+
+    float ndl = max(dot(n, lightDir), 0.0);
+    if (blockId == block_foliage || blockId == block_leaves) {
+        // thin leaves and grass let light through: soften the falloff
+        ndl = mix(ndl, 0.5 + 0.5 * abs(dot(n, lightDir)), 0.7);
+    }
+    // a face turned away from the light gets none of it: no shadow lookups there
+    vec3 visibility = ndl > 0.0 || debug_view == debug_view_cascades ? sunVisibility(relative, n, skyLight) : vec3(0.0);
+    if (debug_view == debug_view_shadow) {
+        outColor = vec4(vec3(visibility * ndl), 1.0);
+        return;
+    }
+    if (debug_view == debug_view_cascades) {
+        // which cascade each point takes its shadow from: red, green, blue, yellow; grey outside the maps
+        const vec3 colors[4] = vec3[](vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), vec3(1.0, 1.0, 0.0));
+        int cascade = shadowCascadeFor(relative, shadowMargin());
+        vec3 tint = cascade < 0 ? vec3(0.3) : colors[cascade];
+        outColor = vec4(tint * (0.35 + 0.65 * visibility.g), 1.0);
+        return;
+    }
+
+    if (water_caustics && hand == 0.0 && dot(visibility, vec3(1.0)) > 0.0) {
+        // under water the sun loses red first on its way down, and the waves focus it into moving lines
+        float depth = depthUnderWater(relative, n);
+        if (depth > 0.0) {
+            visibility *= exp(-depth / max(lightDir.y, 0.25) * vec3(0.18, 0.042, 0.03)) * caustics(relative, depth);
+        }
+    }
+    // light from the voxels around, up to 31 blocks from the camera
+    vec3 near = vec3(0.0);
+    vec4 nearGlass = vec4(0.0);
+    float nearFade = 0.0;
+    if (local_light) {
+        vec3 p = relative + frame.cameraFract.xyz + 0.48 * n;
+        float reach = max(max(abs(p.x), abs(p.y)), abs(p.z));
+        nearFade = 1.0 - smoothstep(24.0, 31.0, reach);
+        if (nearFade > 0.0) {
+            near = textureLod(glow, p / 64.0 + 0.5, 0.0).rgb;
+            if (glass_light != glass_light_off) nearGlass = textureLod(glowGlass, p / 64.0 + 0.5, 0.0);
+        }
+    }
+    vec3 lit = base * incomingLight(ndl, visibility, n, blockLight, skyLight, ao);
+    vec3 torch = torchLight(blockLight);  // is in there already
+    vec3 torchHere = glassTorchLight(blockLight, nearGlass, nearFade);
+    float spread = 1.0;  // how much of the shadowless lamplight stays
+    if (local_light && lamp_shadows && hand == 0.0) {
+        vec4 lamps_ = lampLight(pixel, relative, n, blockId == block_foliage || blockId == block_leaves, blockLight);
+        // the lamps themselves stay as bright as they are
+        spread = blockId == block_emissive || blockId == block_azure ? 1.0 : mix(1.0, LAMP_BOUNCE, lamps_.a);
+        lit += base * lamps_.rgb * mix(1.0, ao, 0.6);
+    }
+    lit += base * ao * (torchHere * spread - torch);
+    LumarisMaterial surface = blockMaterial(blockId);
+    lit += base * surface.emission;
+    if (blockId == block_emissive || blockId == block_azure) {
+        lit += base * 1.5;
+    }
+    vec3 surfaceColor;
+    if (hand == 0.0) {
+        float dist = length(relative);
+        vec3 dir = relative / max(dist, 0.001);
+        lit += near * (base + 0.07) * frame.options.lantern_glow * nearFade * spread;
+        float glint = pow(max(0.0, dot(reflect(dir, n), lightDir)), 48.0);
+        lit += surface.reflectivity * glint * visibility * sunColor();
+        surfaceColor = applyHaze(lit, relative, smoothstep(0.0, 0.6, skyLight));
+        if (shafts && shadows && fog != fog_volumetric) {
+            surfaceColor += vec3(1.0, 0.72, 0.38) * textureLod(mist, uv, 0.0).r * frame.options.mist_strength;
+        }
+        surfaceColor = applyFog(surfaceColor, relative, clearSky);
+        surfaceColor = mix(surfaceColor, behindClouds(surfaceColor, clouds), cloudCover(relative, uv));
+        vec4 fogNear = fogInFront(relative, uv, false);
+        surfaceColor = surfaceColor * fogNear.a + fogNear.rgb;
+    } else {
+        surfaceColor = applyFog(lit, relative, clearSky);
+    }
+    outColor = vec4(surfaceColor, 1.0);
+}

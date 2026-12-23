@@ -19,7 +19,7 @@ Leave the machine alone while it runs. The window opens in 1920x1080 and closes 
 The world, the packs and the pictures are not in the repository:
 
 - `bench/world/`: the world itself (`level.dat` is right in this folder). Every run plays on a fresh copy, so it never changes.
-- `examples/basic/`: the pack that is measured.
+- `examples/basic/`: the pack that is measured. It is not published; put any pack there, or change the name in the scenario.
 - `bench/shots/`, `bench/reference/`, `bench/diff/`: pictures, see below.
 
 To make the world again: create a normal world in creative mode, with cheats, with the seed `1305059646`, fly to the scenes in

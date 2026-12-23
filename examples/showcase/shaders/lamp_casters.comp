@@ -1,0 +1,108 @@
+#version 460
+#include <lumaris.glsl>
+#include <lumaris_entities.glsl>
+#include "shaders/lamps.glsl"
+// Every frame: the lights entities carry, as lamps, the entities that stand in lamplight, as boxes, and for each lamp which of those
+// boxes its light can meet, one bit each. One workgroup.
+layout(local_size_x = 128) in;
+layout(std430) readonly buffer lamps { int lampCount; int lampPad[3]; vec4 lampAt[LAMPS]; ivec4 lampBlock[LAMPS]; uint lampSide[6 * LAMPS]; };
+layout(std430) buffer lamp_casters {
+    int carriedCount;
+    int casterCount;
+    int casterPad[2];
+    vec4 carriedAt[CARRIED];
+    ivec4 carriedBlock[CARRIED];
+    vec4 casterBox[2 * CASTERS];  // lowest corner relative to the camera and what it is (BODY_), highest corner and where it looks
+    uint casterMask[];
+};
+const int ENTITIES = 96;
+shared bool casts[ENTITIES];
+shared bool shines[ENTITIES];
+shared int casterEntity[CASTERS];
+shared int carriedEntity[CARRIED];
+shared vec4 carriedLight[CARRIED];  // where, level
+shared int casterTotal;
+shared int carriedTotal;
+
+// Mobs, players, boats, falling blocks; not items, arrows or sparks.
+bool castsShadow(WorldEntity e) {
+    vec3 size = e.boundsMax - e.boundsMin;
+    return (e.flags & ENTITY_ITEM) == 0u && ((e.flags & ENTITY_LIVING) != 0u || min(size.x, min(size.y, size.z)) > 0.5);
+}
+
+// Where the light an entity carries is: in its hand, unless that is inside a wall; a burning one shines from its middle.
+vec3 lightOf(WorldEntity e) {
+    vec3 centre = (e.boundsMin + e.boundsMax) * 0.5;
+    if ((e.flags & (ENTITY_ITEM | ENTITY_ON_FIRE)) != 0u) return centre;
+    vec3 eye = vec3(centre.x, e.boundsMin.y + e.eyeHeight, centre.z);
+    vec2 ahead = e.look.xz / max(length(e.look.xz), 1e-3);
+    float side = entityMainHandLight(e) >= entityOffHandLight(e) ? 1.0 : -1.0;
+    vec3 hand = vec3(0.45 * ahead.x - 0.35 * side * ahead.y, -0.3, 0.45 * ahead.y + 0.35 * side * ahead.x);
+    WorldHit hit;
+    return traceWorldShapes(eye, hand, length(hand) + 0.1, VOXEL_BLOCK, hit) ? eye - vec3(0.0, 0.2, 0.0) : eye + hand;
+}
+
+void main() {
+    int id = int(gl_LocalInvocationIndex);
+    int entities = min(worldEntityCount, ENTITIES);
+    if (id < ENTITIES) {
+        casts[id] = id < entities && castsShadow(worldEntities[id]);
+        shines[id] = id < entities && entityLight(worldEntities[id]) > 3u;
+    }
+    if (id == 0) {
+        casterTotal = 0;
+        carriedTotal = 0;
+    }
+    barrier();
+    if (id < entities) {
+        // the entities come nearest first; a fixed order keeps the same ones from frame to frame when there are too many
+        int caster = 0, lamp = 0;
+        for (int i = 0; i < id; i++) {
+            caster += int(casts[i]);
+            lamp += int(shines[i]);
+        }
+        WorldEntity e = worldEntities[id];
+        if (casts[id] && caster < CASTERS) {
+            casterEntity[caster] = id;
+            vec3 size = e.boundsMax - e.boundsMin;
+            float body = (e.flags & ENTITY_LIVING) == 0u ? BODY_BOX : size.y > 2.9 * size.x ? BODY_PERSON : BODY_ROUND;
+            casterBox[2 * caster] = vec4(e.boundsMin, body);
+            casterBox[2 * caster + 1] = vec4(e.boundsMax, atan(e.look.z, e.look.x));
+            atomicAdd(casterTotal, 1);
+        }
+        if (shines[id] && lamp < CARRIED) {
+            carriedEntity[lamp] = id;
+            bool burning = (e.flags & ENTITY_ON_FIRE) != 0u;
+            uint group = entityMainHandLight(e) >= entityOffHandLight(e) ? e.mainHand : e.offHand;
+            bool cool = !burning && int(group) == block_azure;
+            vec3 at = lightOf(e) + cameraInVolume();
+            float level = float(entityLight(e));
+            carriedLight[lamp] = vec4(at, cool ? -level : level);
+            carriedAt[lamp] = carriedLight[lamp];
+            carriedBlock[lamp] = ivec4(floor(at), burning ? 77 : 26);
+            atomicAdd(carriedTotal, 1);
+        }
+    }
+    barrier();
+    if (id == 0) {
+        casterCount = casterTotal;
+        carriedCount = carriedTotal;
+    }
+    vec3 camera = cameraInVolume();
+    for (int i = id; i < LAMPS + CARRIED; i += 128) {
+        bool isCarried = i >= LAMPS;
+        if (i >= (isCarried ? LAMPS + carriedTotal : lampCount)) continue;
+        uint mask = 0u;
+        for (int k = 0; k < casterTotal; k++) {
+            if (isCarried && carriedEntity[i - LAMPS] == casterEntity[k]) continue;
+            WorldEntity e = worldEntities[casterEntity[k]];
+            vec4 lamp = isCarried ? carriedLight[i - LAMPS] : lampAt[i];
+            vec3 at = lamp.xyz - camera;
+            vec3 d = at - clamp(at, e.boundsMin, e.boundsMax);
+            // a lamp inside the box shines out of it
+            float r2 = dot(d, d);
+            if (r2 > 0.0 && lampFalloff(lamp.w, r2) > 0.0) mask |= 1u << k;
+        }
+        casterMask[i] = mask;
+    }
+}

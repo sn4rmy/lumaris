@@ -1,0 +1,34 @@
+#version 460
+#include <lumaris.glsl>
+#include <lumaris_voxels.glsl>
+
+// The top of the ground in every column of the voxel volume, for the ground mist: the highest block that is not air, leaves or a
+// plant, so the mist lies on the forest floor under the canopy. x: its top (world y), -1000 where the column is not loaded yet;
+// y: 1 where that block is water. Runs again only when blocks change or the volume moves with the camera ("update": "world").
+// fog_ground has the size of the volume's footprint (world_voxels radius x 2).
+
+layout(local_size_x = 8, local_size_y = 8) in;
+uniform writeonly image2D fog_ground;
+
+void main() {
+    ivec2 column = ivec2(gl_GlobalInvocationID.xy);
+    ivec3 size = worldVoxelSize();
+    if (any(greaterThanEqual(column, min(size.xz, imageSize(fog_ground))))) return;
+    ivec3 origin = worldVoxelOrigin();
+    float top = -1000.0;
+    float water = 0.0;
+    bool loaded = false;
+    for (int y = size.y - 1; y >= 0; y--) {
+        WorldVoxel v = worldVoxel(origin + ivec3(column.x, y, column.y));
+        if ((v.flags & VOXEL_LOADED) == 0u) continue;  // above the world's top, or not loaded yet
+        loaded = true;
+        if ((v.flags & VOXEL_BLOCK) == 0u) continue;
+        int group = int(v.groupId);
+        if (group == block_leaves || group == block_foliage) continue;
+        top = float(origin.y + y + 1);
+        water = (v.flags & VOXEL_FLUID) != 0u && v.emission == 0u ? 1.0 : 0.0;
+        break;
+    }
+    if (loaded && top < -999.0) top = float(origin.y);  // open to the bottom of the volume: a cliff or a deep pit
+    imageStore(fog_ground, column, vec4(top, water, 0.0, 0.0));
+}

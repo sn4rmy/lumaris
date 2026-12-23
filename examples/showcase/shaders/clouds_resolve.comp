@@ -1,0 +1,154 @@
+#version 460
+#include <lumaris.glsl>
+#define CLOUD_LAYER_ONLY
+#include "shaders/cloud_field.glsl"
+// Puts the clouds together at half resolution. cloud_trace marched one pixel of every cloud_cycle x cloud_cycle block this frame;
+// every other pixel takes last frame's clouds, moved to where they are now: along its view ray at the clouds' distance, shifted by
+// the camera and the wind, projected with last frame's matrices. A freshly marched pixel is averaged into its history over a few
+// cycles, which also smooths the noise of the march. Where there is no history (first frame, an edge of the screen turned into
+// view, a pixel that was hidden), the marched samples nearby are stretched over the block until the cycle reaches it.
+//
+// cloud_range: x first and y mean distance of the clouds, z how many samples the pixel holds (0: unknown, the value is a guess).
+layout(local_size_x = 8, local_size_y = 8) in;
+uniform sampler2D trace;         // cloud_trace
+uniform sampler2D traceRange;    // cloud_trace_range: y -1 where nothing was marched
+uniform sampler2D history;       // prev:cloud_light
+uniform sampler2D historyRange;  // prev:cloud_range
+uniform writeonly image2D cloud_light;
+uniform writeonly image2D cloud_range;
+shared uint reachable;
+
+float rayUp(vec2 uv) {
+    return (mat3(frame.viewMatrixInverse) * (frame.projectionMatrixInverse * vec4(uv * 2.0 - 1.0, 0.0, 1.0)).xyz).y;
+}
+
+// Catmull-Rom filtering of the history from five bilinear lookups (the four corner taps of the 4x4 kernel are left out, their
+// weights are tiny): keeps the clouds sharp while they are resampled frame after frame.
+vec4 historyAt(vec2 uv) {
+    vec2 size = vec2(textureSize(history, 0));
+    vec2 at = uv * size;
+    vec2 p1 = floor(at - 0.5) + 0.5;
+    vec2 f = at - p1;
+    vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
+    vec2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
+    vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));
+    vec2 w3 = f * f * (-0.5 + 0.5 * f);
+    vec2 w12 = w1 + w2;
+    vec2 p0 = (p1 - 1.0) / size;
+    vec2 p3 = (p1 + 2.0) / size;
+    vec2 p12 = (p1 + w2 / w12) / size;
+    vec4 sum = textureLod(history, vec2(p12.x, p0.y), 0.0) * (w12.x * w0.y)
+             + textureLod(history, vec2(p0.x, p12.y), 0.0) * (w0.x * w12.y)
+             + textureLod(history, p12, 0.0) * (w12.x * w12.y)
+             + textureLod(history, vec2(p3.x, p12.y), 0.0) * (w3.x * w12.y)
+             + textureLod(history, vec2(p12.x, p3.y), 0.0) * (w12.x * w3.y);
+    float weight = w12.x * w0.y + w0.x * w12.y + w12.x * w12.y + w3.x * w12.y + w12.x * w3.y;
+    vec4 c = sum / weight;
+    c.a = clamp(c.a, 0.0, 1.0);
+    return vec4(max(c.rgb, vec3(0.0)), c.a);
+}
+
+// The history's range at the nearest texel: distances are never blended (nearestCloud).
+vec4 rangeAt(vec2 uv) {
+    ivec2 size = textureSize(historyRange, 0);
+    return texelFetch(historyRange, clamp(ivec2(uv * vec2(size)), ivec2(0), size - 1), 0);
+}
+
+// Where a cloud at `distance` along the view ray through uv was on the screen last frame (0 for no cloud: far away, only the
+// camera's turn counts). w <= 0: behind the previous camera.
+vec3 previousUv(vec3 ray, float distance) {
+    vec3 point = ray * (distance > 0.0 ? distance : 20000.0) + frame.cameraMotion.xyz;
+    if (distance > 0.0) point.xz -= CLOUD_WIND * frame.deltaTime;  // the clouds moved with the wind since then
+    return previousCloudUv(point);
+}
+
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(cloud_light);
+    // a tile from which no view ray reaches a cloud has none: no history needed
+    if (gl_LocalInvocationIndex == 0u) {
+        reachable = 1u;
+        if ((frame.dimensionFlags & DIMENSION_SUN) == 0 || frame.cameraFluid != FLUID_NONE) {
+            reachable = 0u;
+        } else {
+            vec2 lo = (vec2(gl_WorkGroupID.xy * 8u) - 1.0) / vec2(size);
+            vec2 hi = (vec2(gl_WorkGroupID.xy * 8u) + 9.0) / vec2(size);
+            float a = rayUp(lo), b = rayUp(vec2(hi.x, lo.y)), c = rayUp(vec2(lo.x, hi.y)), d = rayUp(hi);
+            reachable = uint(cloudsReachable(max(max(a, b), max(c, d)), min(min(a, b), min(c, d))));
+        }
+    }
+    barrier();
+    if (any(greaterThanEqual(p, size))) return;
+    if (reachable == 0u) {
+        imageStore(cloud_light, p, vec4(0.0));
+        imageStore(cloud_range, p, vec4(0.0));
+        return;
+    }
+
+    int n = cloud_cycle;
+    ivec2 offset = cloudCycleOffset(frame.frameIndex);
+    ivec2 block = p / n;
+    ivec2 traceSize = textureSize(trace, 0);
+    ivec2 texel = min(block, traceSize - 1);
+    bool fresh = all(equal(p - block * n, offset)) && all(equal(texel, block));
+    vec4 sampled = texelFetch(trace, texel, 0);
+    vec2 sampledRange = texelFetch(traceRange, texel, 0).rg;
+    bool traced = sampledRange.y >= 0.0;
+
+    vec2 uv = (vec2(p) + 0.5) / vec2(size);
+    vec4 view = frame.projectionMatrixInverse * vec4(uv * 2.0 - 1.0, 0.0, 1.0);
+    vec3 ray = normalize(mat3(frame.viewMatrixInverse) * view.xyz);
+
+    // the marched samples around, at the spots they were taken
+    vec2 st = (vec2(p - offset) / float(n) + 0.5) / vec2(traceSize);
+    // reproject with the distance of the clouds nearby, then once more with the distance the history holds there. Clear sky next to a
+    // cloud moves with the cloud: otherwise it would find the cloud's edge where it was and keep it as a thin trail
+    float distance = traced && sampledRange.y > 0.0 ? sampledRange.y : nearestCloud(textureGather(traceRange, st, 1));
+    if (distance <= 0.0) distance = nearestCloud(textureGather(historyRange, uv, 1));
+    vec3 prev = previousUv(ray, distance);
+    bool valid = frame.historyValid != 0 && prev.z > 0.0 && all(greaterThanEqual(prev.xy, vec2(0.0))) && all(lessThanEqual(prev.xy, vec2(1.0)));
+    vec4 oldRange = vec4(0.0);
+    if (valid) {
+        oldRange = rangeAt(prev.xy);
+        if (oldRange.g > 0.0 && abs(oldRange.g - distance) > 0.05 * distance + 4.0) {
+            prev = previousUv(ray, oldRange.g);
+            valid = prev.z > 0.0 && all(greaterThanEqual(prev.xy, vec2(0.0))) && all(lessThanEqual(prev.xy, vec2(1.0)));
+            if (valid) oldRange = rangeAt(prev.xy);
+        }
+    }
+    bool known = valid && oldRange.b >= 0.5;
+    vec4 old = known ? historyAt(prev.xy) : vec4(0.0);
+
+    // how many samples to average: fewer while flying fast through or close to the layer, where one distance per pixel does not
+    // describe the cloud and old samples would trail
+    float gap = max(max(floorY - frame.cameraPosition.y, frame.cameraPosition.y - ceilingY), 0.0);
+    float flight = (1.0 - smoothstep(20.0, 80.0, gap)) * smoothstep(0.05, 0.5, length(frame.cameraMotion.xyz));
+    float most = mix(n == 4 ? 4.0 : n == 2 ? 8.0 : 12.0, 1.0, flight);
+
+    vec4 light;
+    vec3 range;
+    if (fresh) {
+        if (!traced) {
+            light = vec4(0.0);
+            range = vec3(0.0);
+        } else {
+            float count = known ? min(floor(oldRange.b + 0.5) + 1.0, most) : 1.0;
+            float w = 1.0 / count;
+            light = mix(old, sampled, w);
+            bool both = known && oldRange.g > 0.0 && sampledRange.y > 0.0;
+            range = vec3(both ? mix(oldRange.rg, sampledRange, w) : sampledRange.y > 0.0 || light.a < 0.01 ? sampledRange : oldRange.rg, count);
+        }
+    } else {
+        vec4 stretched = textureLod(trace, st, 0.0);
+        if (known) {
+            light = old;
+            range = vec3(oldRange.rg, oldRange.b);
+            if (traced && flight > 0.0) light = mix(old, stretched, 0.5 * flight);
+        } else {
+            light = stretched;
+            range = vec3(nearestCloud(textureGather(traceRange, st, 0)), nearestCloud(textureGather(traceRange, st, 1)), 0.0);
+        }
+    }
+    imageStore(cloud_light, p, light);
+    imageStore(cloud_range, p, vec4(range, 0.0));
+}

@@ -1,0 +1,31 @@
+#version 460
+#include <lumaris.glsl>
+
+// The level the ground mist rises from in every column: the ground around it, averaged over about 12 blocks. In a valley or a hollow
+// the land around is higher than the floor, so the mist there is deeper; on a hilltop or a ridge it is lower, and the top stays clear.
+// x: that level (world y), y: how much of the land around is water (mist gathers over lakes and rivers). Runs with fog_ground.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+uniform sampler2D ground;  // fog_ground
+uniform writeonly image2D fog_floor;
+
+void main() {
+    ivec2 column = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(fog_floor);
+    if (any(greaterThanEqual(column, size))) return;
+    float sum = 0.0;
+    float water = 0.0;
+    float weight = 0.0;
+    for (int y = -4; y <= 4; y++) {
+        for (int x = -4; x <= 4; x++) {
+            vec2 g = texelFetch(ground, clamp(column + 3 * ivec2(x, y), ivec2(0), size - 1), 0).xy;
+            if (g.x < -999.0) continue;
+            float w = exp(-float(x * x + y * y) / 8.0);
+            sum += g.x * w;
+            water += g.y * w;
+            weight += w;
+        }
+    }
+    vec2 level = weight > 0.0 ? vec2(sum, water) / weight : vec2(float(frame.worldBounds.z) + 1.0, 0.0);
+    imageStore(fog_floor, column, vec4(level, 0.0, 0.0));
+}

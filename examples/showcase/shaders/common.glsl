@@ -1,0 +1,71 @@
+#ifndef AMBER_COMMON_GLSL
+#define AMBER_COMMON_GLSL
+
+vec3 srgbToLinear(vec3 c) {
+    return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(0.04045, c));
+}
+
+vec3 linearToSrgb(vec3 c) {
+    c = max(c, vec3(0.0));
+    return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
+}
+
+const vec3 TORCH_COLOUR = vec3(1.0, 0.72, 0.45);  // of the game's block light
+
+float luminance(vec3 c) {
+    return dot(c, vec3(0.2126, 0.7152, 0.0722));
+}
+
+// Narkowicz 2015 fit of the ACES filmic curve
+float acesCurve(float x) {
+    return (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14);
+}
+
+// x >= 0 with acesCurve(x) = m, for m below the curve's limit (about 1.03)
+float acesCurveInverse(float m) {
+    float a = 2.51 - 2.43 * m;
+    float b = 0.03 - 0.59 * m;
+    return (-b + sqrt(max(b * b + 0.56 * a * m, 0.0))) / (2.0 * a);
+}
+
+// Extended Reinhard with white point w
+float reinhardCurve(float x, float w) {
+    return x * (1.0 + x / (w * w)) / (1.0 + x);
+}
+
+float reinhardCurveInverse(float m, float w) {
+    float b = 1.0 - m;
+    return (-b + sqrt(b * b + 4.0 * m / (w * w))) * (w * w) / 2.0;
+}
+
+const float ACES_SCALE = 0.6;
+const float REINHARD_SCALE = 1.5;
+
+// The vanilla scene is already display-referred (0..1), so the curves are normalised to keep white at 1 and are applied to
+// luminance only, which keeps hue and saturation. The effect is an S-curve: deeper shadows, brighter highlights.
+vec3 applyTonemap(vec3 color) {
+    float lum = luminance(color);
+    float mapped = lum;
+    if (tonemap == tonemap_aces) {
+        mapped = acesCurve(lum * ACES_SCALE) / acesCurve(ACES_SCALE);
+    } else if (tonemap == tonemap_reinhard) {
+        mapped = reinhardCurve(lum * REINHARD_SCALE, REINHARD_SCALE);
+    }
+    return color * (mapped / max(lum, 1e-4));
+}
+
+// The linear scene colour that the composite pass (frame.options.exposure and tonemap, without bloom and frame.options.vignette) shows as this display (sRGB)
+// colour. For colours the game means for the screen, such as the fog colour: through the tonemap's toe a dark fog would turn black.
+vec3 displayToScene(vec3 display) {
+    vec3 color = srgbToLinear(display);
+    float mapped = luminance(color);
+    float lum = mapped;
+    if (tonemap == tonemap_aces) {
+        lum = acesCurveInverse(min(mapped, 1.0) * acesCurve(ACES_SCALE)) / ACES_SCALE;
+    } else if (tonemap == tonemap_reinhard) {
+        lum = reinhardCurveInverse(min(mapped, 1.0), REINHARD_SCALE) / REINHARD_SCALE;
+    }
+    return color * (lum / max(mapped, 1e-4)) / frame.options.exposure;
+}
+
+#endif

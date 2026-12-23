@@ -1,0 +1,93 @@
+#version 460
+#include <lumaris.glsl>
+// The answers of lamp_rays averaged over frames: last frame's average at the same surface, up to 24 frames deep. What this frame's
+// rays around the pixel say limits it, so a shadow follows a mob that walks and a block that is placed.
+layout(local_size_x = 8, local_size_y = 8) in;
+uniform sampler2D rays;       // lamp_rays
+uniform sampler2D guide;      // lamp_guide: normal, distance
+uniform sampler2D history;    // prev:lamp_history
+uniform sampler2D lastGuide;  // prev:lamp_guide
+uniform sampler2D velocity;   // motion_vectors
+uniform sampler2D sceneDepth;
+uniform writeonly image2D lamp_history;  // rgb: how much lamplight arrives (-1: no lamp to ask about), a: frames in the average
+
+const int W = 12;
+shared vec3 ray[W * W];
+shared float far[W * W];
+
+void main() {
+    ivec2 size = imageSize(lamp_history);
+    ivec2 corner = ivec2(gl_WorkGroupID.xy) * 8 - 2;
+    for (int i = int(gl_LocalInvocationIndex); i < W * W; i += 64) {
+        ivec2 p = clamp(corner + ivec2(i % W, i / W), ivec2(0), size - 1);
+        ray[i] = texelFetch(rays, p, 0).rgb;
+        far[i] = texelFetch(guide, p, 0).w;
+    }
+    barrier();
+    ivec2 cell = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(cell, size))) return;
+    ivec2 local = ivec2(gl_LocalInvocationID.xy) + 2;
+    int centre = local.y * W + local.x;
+    float dist = far[centre];
+    if (dist == 0.0) {
+        imageStore(lamp_history, cell, vec4(vec3(1.0), 0.0));
+        return;
+    }
+    vec3 mean = vec3(0.0), n = vec3(0.0);
+    for (int y = -2; y <= 2; y++) {
+        for (int x = -2; x <= 2; x++) {
+            int i = centre + y * W + x;
+            if (abs(far[i] - dist) > 0.05 * dist + 0.1) continue;
+            vec3 says = vec3(greaterThan(abs(ray[i] - 0.5), vec3(0.25)));
+            mean += ray[i] * says;
+            n += says;
+        }
+    }
+    mean /= max(n, vec3(1.0));
+    vec3 spread = sqrt(mean * (1.0 - mean));  // of answers that are 0 or 1
+
+    ivec2 pixel = min(cell * lamp_shadow_step + lamp_shadow_step / 2, ivec2(frame.screenSize.xy) - 1);
+    vec2 st = (vec2(pixel) + 0.5) * frame.screenSize.zw;
+    vec4 view = frame.projectionMatrixInverse * vec4((st - frame.jitter.xy * frame.screenSize.zw) * 2.0 - 1.0, texelFetch(sceneDepth, pixel, 0).r, 1.0);
+    vec3 relative = mat3(frame.viewMatrixInverse) * (view.xyz / view.w);
+    float before = length(relative + frame.cameraMotion.xyz);
+    vec3 normal = texelFetch(guide, cell, 0).xyz;
+    vec2 back = st + texelFetch(velocity, pixel, 0).xy;
+
+    vec3 old = vec3(0.0), known = vec3(0.0);
+    float frames = 0.0, weight = 0.0;
+    if (frame.historyValid != 0 && all(greaterThan(back, vec2(0.0))) && all(lessThan(back, vec2(1.0)))) {
+        // a texel stands for one pixel of its 2x2, not for their middle: a still camera has to find exactly the same texel again
+        vec2 q = (back * frame.screenSize.xy - 0.5 - float(lamp_shadow_step / 2)) / float(lamp_shadow_step);
+        ivec2 b = ivec2(floor(q));
+        vec2 f = q - vec2(b);
+        for (int i = 0; i < 4; i++) {
+            ivec2 o = ivec2(i & 1, i >> 1);
+            ivec2 at = clamp(b + o, ivec2(0), size - 1);
+            vec4 g = texelFetch(lastGuide, at, 0);
+            if (abs(g.w - before) > 0.04 * before + 0.08 || dot(g.xyz, normal) < 0.8) continue;
+            vec4 h = texelFetch(history, at, 0);
+            float w = (o.x == 1 ? f.x : 1.0 - f.x) * (o.y == 1 ? f.y : 1.0 - f.y) + 1e-4;
+            vec3 says = vec3(greaterThanEqual(h.rgb, vec3(0.0)));
+            if (says.x + says.y + says.z == 0.0) continue;
+            old += h.rgb * w * says;
+            known += w * says;
+            frames += h.a * w;
+            weight += w;
+        }
+    }
+    vec3 result = ray[centre];
+    float count = 1.0;
+    if (weight > 0.01) {
+        old = mix(mean, old / max(known, vec3(1e-6)), greaterThan(known, vec3(0.0)));
+        frames /= weight;
+        vec3 limited = clamp(old, mean - spread * 1.2 - 0.04, mean + spread * 1.2 + 0.04);
+        // history that had to be pulled far is worth less
+        vec3 pulled = abs(limited - old);
+        frames *= 1.0 - 0.7 * smoothstep(0.1, 0.5, max(pulled.x, max(pulled.y, pulled.z)));
+        count = min(frames + 1.0, 24.0);
+        result = mix(limited, result, 1.0 / count);
+    }
+    result = mix(result, vec3(-1.0), lessThan(abs(ray[centre] - 0.5), vec3(0.25)));
+    imageStore(lamp_history, cell, vec4(result, count));
+}

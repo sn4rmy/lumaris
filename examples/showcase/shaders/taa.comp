@@ -1,0 +1,149 @@
+#version 460
+#include <lumaris.glsl>
+#include "shaders/common.glsl"
+#define CLOUD_LAYER_ONLY
+#include "shaders/cloud_field.glsl"
+
+// Temporal anti-aliasing: the world is drawn with a different sub-pixel jitter every frame ("jitter" in pack.json); this pass
+// reprojects last frame's result onto the current frame and blends, which averages the jittered samples.
+//
+// It also puts each pixel's colour together: the lit world, the translucent layer over it and on top what the game still drew
+// itself (scene_color in world mode: the block outline, glint, text..., premultiplied, coverage in alpha). Every 16x8 workgroup
+// builds those colours once for its pixels and a one-pixel border in shared memory, so the 3x3 neighbourhoods read from there:
+// a separate combine pass and nine reads of its image per pixel are gone.
+
+layout(local_size_x = 16, local_size_y = 8) in;
+uniform sampler2D litColor;
+uniform sampler2D translucentLayer;
+uniform sampler2D sceneColor;      // the game's overlay
+uniform sampler2D sceneDepth;      // translucent_depth: reprojects water surfaces with the water
+uniform sampler2D history;         // prev:taa; a: 1 = world, 0 = hand (see below)
+uniform sampler2D handDepth;       // > 0 where the first-person hand is
+uniform sampler2D translucentMask; // r: 1 on translucent parts of the hand
+uniform sampler2D velocity;
+uniform sampler2D cloudRange;
+uniform sampler2D opaqueDepth;
+uniform writeonly image2D result;  // taa (the option of the same name is a constant)
+
+const int TILE_W = 18;
+const int TILE_H = 10;
+shared vec3 tileColor[TILE_W * TILE_H];  // YCoCg
+shared float tileDepth[TILE_W * TILE_H];
+shared bool tileHand[TILE_W * TILE_H];
+
+vec3 rgbToYCoCg(vec3 c) {
+    return vec3(0.25 * c.r + 0.5 * c.g + 0.25 * c.b, 0.5 * c.r - 0.5 * c.b, -0.25 * c.r + 0.5 * c.g - 0.25 * c.b);
+}
+
+vec3 yCoCgToRgb(vec3 c) {
+    return vec3(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z);
+}
+
+// The overlay is premultiplied in the sRGB-encoded values the game blends; take it to linear colour, still premultiplied.
+vec4 overlayLinear(vec4 o) {
+    return o.a > 0.0 ? vec4(srgbToLinear(o.rgb / o.a) * o.a, o.a) : vec4(0.0);
+}
+
+// The frame's linear colour at a pixel.
+vec3 frameColor(ivec2 p) {
+    vec3 color = texelFetch(litColor, p, 0).rgb;
+    if (debug_view == debug_view_off) {
+        vec4 layer = texelFetch(translucentLayer, p, 0);
+        color = color * (1.0 - layer.a) + layer.rgb;
+    }
+    vec4 overlay = overlayLinear(texelFetch(sceneColor, p, 0));
+    return color * (1.0 - overlay.a) + overlay.rgb;
+}
+
+void main() {
+    ivec2 size = ivec2(frame.screenSize.xy);
+    ivec2 corner = ivec2(gl_WorkGroupID.xy) * ivec2(16, 8) - 1;
+    for (int i = int(gl_LocalInvocationIndex); i < TILE_W * TILE_H; i += 128) {
+        ivec2 p = clamp(corner + ivec2(i % TILE_W, i / TILE_W), ivec2(0), size - 1);
+        tileColor[i] = rgbToYCoCg(frameColor(p));
+        tileDepth[i] = texelFetch(sceneDepth, p, 0).r;
+        tileHand[i] = texelFetch(handDepth, p, 0).r > 0.0 || texelFetch(translucentMask, p, 0).r > 0.5;
+    }
+    barrier();
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(pixel, size))) return;
+    ivec2 local = ivec2(gl_LocalInvocationID.xy) + 1;
+    int center = local.y * TILE_W + local.x;
+    vec3 current = yCoCgToRgb(tileColor[center]);
+    // The hand moves with the camera, not with the world, and is not jittered: it never takes history. Its pixels are marked
+    // with alpha 0 so that next frame the world around it does not pull the hand's colour out of the history either.
+    if (tileHand[center]) {
+        imageStore(result, pixel, vec4(current, 0.0));
+        return;
+    }
+    if (!taa) {
+        imageStore(result, pixel, vec4(current, 1.0));
+        return;
+    }
+
+    // colour range of the 3x3 neighbourhood, and the closest depth in it (reverse-Z: larger is closer),
+    // so that edges of foreground objects reproject with the object rather than with the background
+    // (hand pixels are left out: their colour does not belong to the world, and their depth is in the hand's own projection)
+    vec3 m1 = vec3(0.0);
+    vec3 m2 = vec3(0.0);
+    float samples = 0.0;
+    float closestDepth = 0.0;
+    ivec2 closest = ivec2(0);
+    for (int y = -1; y <= 1; y++) {
+        for (int x = -1; x <= 1; x++) {
+            int i = (local.y + y) * TILE_W + local.x + x;
+            if (tileHand[i]) {
+                continue;
+            }
+            vec3 c = tileColor[i];
+            m1 += c;
+            m2 += c * c;
+            samples += 1.0;
+            if (tileDepth[i] > closestDepth) {
+                closestDepth = tileDepth[i];
+                closest = ivec2(x, y);
+            }
+        }
+    }
+    vec3 mean = m1 / samples;
+    vec3 sigma = sqrt(max(m2 / samples - mean * mean, 0.0));
+    vec3 minColor = mean - taa_clamp * sigma;
+    vec3 maxColor = mean + taa_clamp * sigma;
+    ivec2 closestPixel = clamp(pixel + closest, ivec2(0), size - 1);
+
+    // where was this surface last frame? The matrices are unjittered, so remove this frame's jitter first.
+    vec2 uv = (vec2(pixel) + 0.5) * frame.screenSize.zw;
+    vec2 depthUv = (vec2(closestPixel) + 0.5) * frame.screenSize.zw - frame.jitter.xy * frame.screenSize.zw;
+    vec4 view = frame.projectionMatrixInverse * vec4(depthUv * 2.0 - 1.0, closestDepth, 1.0);
+    vec3 relative = mat3(frame.viewMatrixInverse) * (view.xyz / max(view.w, 1e-7));
+    bool sky = closestDepth == 0.0 && cloud_quality != cloud_quality_off;
+    float cloudDistance = sky ? nearestCloud(textureGather(cloudRange, uv, 1)) : 0.0;
+    if (sky) relative = normalize(relative) * (cloudDistance > 0.0 ? cloudDistance : 100000.0);
+    vec3 prevRelative = relative + frame.cameraMotion.xyz;
+    if (cloudDistance > 0.0) prevRelative.xz -= CLOUD_WIND * frame.deltaTime;
+    vec4 prevClip = frame.prevProjectionMatrix * (frame.prevViewMatrix * vec4(prevRelative, 1.0));
+    vec2 prevUv = prevClip.xy / prevClip.w * 0.5 + 0.5;
+    if (sky) prevUv = previousCloudUv(prevRelative).xy;
+    // Keep the surface depth for water. Opaque models use the runtime's entity motion.
+    vec2 historyUv = uv + texelFetch(velocity, closestPixel, 0).xy;
+    if (sky || abs(texelFetch(opaqueDepth, closestPixel, 0).r - closestDepth) > 1e-6) {
+        historyUv = uv + (prevUv - depthUv);
+    }
+
+    float blend = taa_blend;
+    if (sky) {
+        float flight = 1.0 - smoothstep(0.5 * (ceilingY - floorY), 0.5 * (ceilingY - floorY) + 43.0, abs(frame.cameraPosition.y - 0.5 * (floorY + ceilingY)));
+        blend = max(blend, 0.11 + flight * (0.10 + 0.64 * smoothstep(0.05, 0.65, length(frame.cameraMotion.xyz))));
+    }
+    bool offscreen = any(lessThan(historyUv, vec2(0.0))) || any(greaterThan(historyUv, vec2(1.0)));
+    if (frame.historyValid == 0 || offscreen || prevClip.w <= 0.0) {
+        blend = 1.0;
+    }
+
+    vec4 historySample = textureLod(history, historyUv, 0.0);
+    // where the hand was last frame the history holds the hand: use the current frame there
+    blend = mix(1.0, blend, historySample.a);
+    vec3 previous = clamp(rgbToYCoCg(historySample.rgb), minColor, maxColor);
+    vec3 blended = mix(previous, tileColor[center], blend);
+    imageStore(result, pixel, vec4(max(yCoCgToRgb(blended), 0.0), 1.0));
+}

@@ -1,0 +1,185 @@
+#version 460
+#include <lumaris.glsl>
+#include "shaders/lamp_light.glsl"
+// Does the light of the lamps arrive? For every pixel (or one in 2x2) a lamp is picked at random for each channel (lamps.glsl), as often
+// as its share of that channel's light there, and a ray through the shapes of the blocks tells whether it is seen. The channels share
+// one random number, so mostly they pick the same lamp and one ray does for all. Averaged, the answers are the part of the lamplight
+// that arrives: 0 or 1 here, 0.5 in a channel no lamp gives the surface any light in. The ray ends somewhere on the flame, so shadows
+// get softer with distance. lamp_guide keeps the normal and distance the filters compare.
+layout(local_size_x = 8, local_size_y = 8) in;
+uniform sampler2D sceneDepth;
+uniform sampler2D gbufferAlbedo;
+uniform sampler2D gbufferNormal;    // w: 1 on entities
+uniform sampler2D gbufferMaterial;
+uniform sampler2D handDepth;
+uniform writeonly image2D lamp_rays;
+uniform writeonly image2D lamp_guide;
+uniform writeonly image2D lamp_sum;  // rgb: what the lamps would give without shadows; a: how much of the game's light they explain
+
+float gradientNoise(vec2 p) {
+    return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
+}
+
+// A point of the lamp to look at from p. The light of a full block comes out of its open sides: the point is a little in front of one
+// of them, past a carpet or in the gap under a raised slab.
+vec3 pointOn(vec3 at, ivec4 block, vec3 p, vec2 u) {
+    if ((block.w & LAMP_WHOLE) == 0) {
+        vec3 to = normalize(p - at);
+        vec3 a = normalize(abs(to.y) < 0.9 ? vec3(to.z, 0.0, -to.x) : vec3(0.0, to.z, -to.y));
+        vec3 b = cross(to, a);
+        float r = float(block.w) / 256.0 * sqrt(u.x), t = 6.2831853 * u.y;
+        return at + a * (r * cos(t)) + b * (r * sin(t));
+    }
+    vec3 centre = vec3(block.xyz) + 0.5;
+    vec3 to = normalize(p - centre);
+    int best = 0;
+    float sum = 0.0;
+    for (int s = 0; s < 6; s++) {
+        if ((block.w & (0x10000 << s)) == 0) continue;
+        float w = max(dot(vec3(SIDE[s]), to), 0.0) + 0.01;
+        sum += w;
+        float share = w / sum;
+        if (u.x < share) {
+            best = s;
+            u.x /= share;
+        } else {
+            u.x = (u.x - share) / max(1.0 - share, 1e-4);
+        }
+    }
+    vec3 side = vec3(SIDE[best]);
+    vec3 a = side.yzx, b = side.zxy;
+    return centre + side * 0.8 + (a * (u.x - 0.5) + b * (u.y - 0.5)) * 0.9;
+}
+
+bool boxHit(vec3 o, vec3 d, float reach, vec3 low, vec3 high) {
+    vec3 inverse = 1.0 / mix(d, vec3(1e-6), lessThan(abs(d), vec3(1e-6)));
+    vec3 a = (low - o) * inverse, b = (high - o) * inverse;
+    vec3 near = min(a, b), far = max(a, b);
+    float t0 = max(near.x, max(near.y, near.z)), t1 = min(far.x, min(far.y, far.z));
+    return t1 > max(t0, 0.0) && t0 < reach;
+}
+
+// An upright cylinder of height 0..1 and radius 1 around the origin.
+bool cylinderHit(vec3 o, vec3 d, float reach) {
+    float a = max(dot(d.xz, d.xz), 1e-8), b = dot(o.xz, d.xz), c = dot(o.xz, o.xz) - 1.0;
+    float root = b * b - a * c;
+    if (root <= 0.0) return false;
+    root = sqrt(root);
+    float y = abs(d.y) < 1e-6 ? 1e-6 : d.y;
+    float t0 = max((-b - root) / a, min(-o.y / y, (1.0 - o.y) / y));
+    float t1 = min((-b + root) / a, max(-o.y / y, (1.0 - o.y) / y));
+    return t1 > max(t0, 0.0) && t0 < reach;
+}
+
+// Does the ray meet the body k of lamp_casters? o relative to the camera.
+bool bodyHit(int k, vec3 o, vec3 d, float reach) {
+    vec4 low = casterBox[2 * k], high = casterBox[2 * k + 1];
+    vec3 size = high.xyz - low.xyz;
+    float r = 0.5 * size.x;
+    // arms reach out of the box
+    vec3 more = low.w == BODY_PERSON ? vec3(r, 0.0, r) : vec3(0.0);
+    if (!boxHit(o, d, reach, low.xyz - more, high.xyz + more)) return false;
+    if (low.w == BODY_BOX) return true;
+    // x along the way it looks, y in heights, z across
+    vec2 look = vec2(cos(high.w), sin(high.w));
+    vec3 p = o - vec3(low.x + r, low.y, low.z + r);
+    p = vec3(dot(p.xz, look), p.y / size.y, dot(p.xz, vec2(-look.y, look.x)));
+    d = vec3(dot(d.xz, look), d.y / size.y, dot(d.xz, vec2(-look.y, look.x)));
+    if (low.w == BODY_ROUND) return cylinderHit(p / vec3(r, 1.0, r), d / vec3(r, 1.0, r), reach);
+    const vec4 parts[3] = vec4[](vec4(0.45, 0.85, 0.0, 0.4), vec4(0.45, 1.6, 0.4, 0.34), vec4(0.85, 0.85, 0.74, 0.26));  // legs, body with arms, head
+    for (int i = 0; i < 3; i++) {
+        vec3 scale = vec3(parts[i].x * r, parts[i].w, parts[i].y * r);
+        if (cylinderHit((p - vec3(0.0, parts[i].z, 0.0)) / scale, d / scale, reach)) return true;
+    }
+    return false;
+}
+
+// 1 when the light of lamp i arrives at p (in blocks from worldVoxelOrigin()).
+float sees(int i, vec3 p, vec3 n, bool thin, bool onEntity, vec2 u) {
+    ivec4 block = i < LAMPS ? lampBlock[i] : carriedBlock[i - LAMPS];
+    vec3 camera = cameraInVolume();
+    vec3 start = p;
+    vec3 target = pointOn(lampOf(i).xyz, block, p, u);
+    vec3 d = target - start;
+    float reach = length(d);
+    d /= max(reach, 1e-4);
+    vec3 o = start - camera;
+    float open = reach;  // the ray for the blocks ends in front of the lamp's own block: a torch does not shade itself
+    if ((block.w & LAMP_WHOLE) == 0) {
+        vec3 inverse = 1.0 / mix(d, vec3(1e-6), lessThan(abs(d), vec3(1e-6)));
+        vec3 a = (vec3(block.xyz) - p) * inverse;
+        vec3 nearest = min(a, a + inverse);
+        open = max(nearest.x, max(nearest.y, nearest.z)) - 0.002;
+    }
+    for (uint m = casterMask[i]; m != 0u; m &= m - 1u) {
+        int k = findLSB(m);
+        vec3 low = casterBox[2 * k].xyz, high = casterBox[2 * k + 1].xyz;
+        // parts of a model reach out of its box: an entity does not shade itself
+        if (onEntity && all(greaterThan(o, low - 0.4)) && all(lessThan(o, high + 0.4))) continue;
+        if (bodyHit(k, o, d, reach)) return 0.0;
+    }
+    if (thin) {
+        // plants stand a little off the middle of their block, their shape does not: start where the ray leaves the block
+        vec3 f = fract(start);
+        vec3 out_ = (mix(vec3(0.0), vec3(1.0), greaterThan(d, vec3(0.0))) - f) / mix(d, vec3(1e-6), lessThan(abs(d), vec3(1e-6)));
+        float skip = min(out_.x, min(out_.y, out_.z)) + 0.001;
+        o += d * skip;
+        open -= skip;
+    }
+    if (open <= 0.0) return 1.0;
+    WorldHit hit;
+    if (!traceWorldShapes(o, d, open, VOXEL_BLOCK, hit)) return 1.0;
+    return all(equal(hit.block, block.xyz + worldVoxelOrigin())) ? 1.0 : 0.0;
+}
+
+void main() {
+    ivec2 cell = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(lamp_rays);
+    if (any(greaterThanEqual(cell, size))) return;
+    ivec2 pixel = min(cell * lamp_shadow_step + lamp_shadow_step / 2, ivec2(frame.screenSize.xy) - 1);
+    vec3 seen = vec3(0.5);
+    vec4 guide = vec4(0.0);
+    vec3 sum = vec3(0.0);
+    float known = 0.0;
+    if (texelFetch(gbufferAlbedo, pixel, 0).a > 0.0 && texelFetch(handDepth, pixel, 0).r == 0.0) {
+        vec2 st = (vec2(pixel) + 0.5 - frame.jitter.xy) * frame.screenSize.zw;
+        vec4 view = frame.projectionMatrixInverse * vec4(st * 2.0 - 1.0, texelFetch(sceneDepth, pixel, 0).r, 1.0);
+        vec3 relative = mat3(frame.viewMatrixInverse) * (view.xyz / view.w);
+        vec4 normal = texelFetch(gbufferNormal, pixel, 0);
+        vec3 n = normalize(normal.xyz);
+        float dist = length(relative);
+        guide = vec4(n, dist);
+        vec3 camera = cameraInVolume();
+        vec3 p = relative + camera + n * (0.02 + 0.001 * dist);
+        vec4 material = texelFetch(gbufferMaterial, pixel, 0);
+        int id = int(material.a * 65535.0 + 0.5);
+        bool thin = id == block_foliage;
+        vec2 at = vec2(cell);
+        vec3 u = vec3(gradientNoise(at), gradientNoise(at + vec2(47.0, 17.0)), gradientNoise(at + vec2(113.0, 59.0)));
+        u = fract(u + float(frame.frameIndex & 1023) * vec3(0.8191725, 0.6710436, 0.6180340));
+        vec3 choice = vec3(u.z);
+        int near = lampsNear(p);
+        ivec3 pick = ivec3(-1);
+        for (int k = 0, i; (i = nextLamp(near, k)) >= 0;) {
+            vec4 lamp = lampOf(i);
+            if (known < 1.0) known = max(known, lampExplains(lamp, p, material.r, camera));
+            float w = lampOn(lamp, p, n, thin || id == block_leaves, camera);
+            if (w <= 0.0) continue;
+            vec3 light = w * lampChannels(i, lamp, p);
+            sum += light;
+            vec3 share = light / max(sum, vec3(1e-12));
+            bvec3 taken = lessThan(choice, share);
+            pick = mix(pick, ivec3(i), taken);
+            choice = mix((choice - share) / max(1.0 - share, vec3(1e-4)), choice / max(share, vec3(1e-12)), taken);
+        }
+        for (int c = 0; c < LAMP_CHANNELS; c++) {
+            if (pick[c] < 0 || sum[c] <= 0.0005) continue;
+            if (c > 0 && pick[c] == pick[0] && sum[0] > 0.0005) seen[c] = seen[0];
+            else if (c > 1 && pick[c] == pick[1] && sum[1] > 0.0005) seen[c] = seen[1];
+            else seen[c] = sees(pick[c], p, n, thin, normal.w > 0.5, u.xy);
+        }
+    }
+    imageStore(lamp_rays, cell, vec4(seen, 0.0));
+    imageStore(lamp_guide, cell, guide);
+    imageStore(lamp_sum, cell, vec4(sum, known));
+}

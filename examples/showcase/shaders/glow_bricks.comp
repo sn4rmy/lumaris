@@ -1,0 +1,53 @@
+#version 460
+#include <lumaris.glsl>
+#include <lumaris_voxels.glsl>
+#include "shaders/entity_light.glsl"
+// Which bricks of the light volume `glow` (64 blocks around the camera, 2048 bricks of 8x4x4) lanterns has to update this frame:
+// those that light from a source can reach (a block of the light list of world_voxels, or an entity carrying light), and each for
+// 40 more frames while that light fades out. The last two of those frames write zeros, into both images of the history, so a brick
+// left alone holds nothing. The list becomes lanterns' dispatch (workgroups from the GPU): away from light the volume costs almost
+// nothing.
+layout(local_size_x = 64) in;
+layout(std430) buffer glow_list { uint brickCount; uint bricks[]; };  // cleared every frame
+layout(std430) buffer glow_age { uint framesLeft[]; };                // kept from frame to frame
+shared ivec4 sources[320];  // cell, level
+shared int carried;
+
+void main() {
+    int lights = min(worldLightCount(), 256);
+    if (gl_LocalInvocationIndex == 0u) carried = 0;
+    for (int i = int(gl_LocalInvocationIndex); i < lights; i += 64) {
+        ivec3 block = worldLightBlock(i);
+        sources[i] = ivec4(block - frame.cameraBlock.xyz + 32, int(worldVoxel(block).emission));
+    }
+    barrier();
+    for (int i = int(gl_LocalInvocationIndex); i < min(worldEntityCount, 64); i += 64) {
+        ivec4 cell = entityLightCell(worldEntities[i]);
+        if (cell.w > 0) sources[lights + atomicAdd(carried, 1)] = ivec4(cell.xyz, cell.w & 15);
+    }
+    barrier();
+    int count = lights + carried;
+    int b = int(gl_GlobalInvocationID.x);
+    if (b >= 2048) return;
+    ivec3 lo = ivec3(b & 7, (b >> 3) & 15, b >> 7) * ivec3(8, 4, 4);
+    ivec3 hi = lo + ivec3(7, 3, 3);
+    bool near = false;
+    for (int i = 0; i < count && !near; i++) {
+        // light spreads from neighbour to neighbour, losing a good third each block: count blocks the same way
+        ivec3 d = max(max(lo - sources[i].xyz, sources[i].xyz - hi), ivec3(0));
+        near = d.x + d.y + d.z <= 3 + sources[i].w;
+    }
+    uint left = framesLeft[b];
+    if (near) {
+        left = 40u;
+    } else if (frame.historyValid == 0) {
+        left = 2u;  // after a reset (teleport, resize) clear the whole volume once in both images
+    } else if (left > 0u) {
+        left--;
+    }
+    framesLeft[b] = left;
+    if (left > 0u) {
+        uint at = atomicAdd(brickCount, 1u);
+        bricks[at] = uint(b) | (left <= 2u ? 0x10000u : 0u);
+    }
+}

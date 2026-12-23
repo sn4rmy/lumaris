@@ -38,6 +38,12 @@ dependencies {
 	compileOnly "maven.modrinth:sodium:${project.sodium_version}"
 }
 
+// Amber Hour comes with the mod: a folder under lumarispacks/ in the jar is a built-in pack (PackCatalog)
+jar {
+	from('examples/showcase') { into 'lumarispacks/amber-hour' }
+	from(['LICENSE', 'GPL-3.0.txt']) { into 'META-INF/licenses/lumaris' }
+}
+
 processResources {
 	def version = project.version
 	inputs.property "version", version

@@ -1,0 +1,106 @@
+#version 460
+#include <lumaris.glsl>
+#include <lumaris_voxels.glsl>
+#include "shaders/leaves.glsl"
+// Moves the falling leaves and starts new ones under the canopy: a free slot picks a random block near the camera now and then, and if
+// it is a leaf block (group `leaves`) with air below, a leaf starts falling from there. A leaf sinks slowly, sways and drifts with the
+// wind, comes to rest on the first block or water it meets, and fades a few seconds later. Nothing here is read back.
+layout(local_size_x = 64) in;
+// block: xyz the block the leaf is in, w seed (bits 0-15), landed (bit 16), colour of its tree (bits 17-31, RGB 5:5:5);
+// offset: xyz position inside the block, w age in seconds (0: free)
+struct Leaf { ivec4 block; vec4 offset; };
+layout(std430) buffer leaves { Leaf leafSlots[]; };
+layout(std430) buffer leaf_draw { uint vertexCount; uint instanceCount; };
+layout(std430) buffer leaf_list { LeafInstance leafInstances[]; };
+
+uint hash(uint x) {
+    x ^= x >> 16; x *= 0x7feb352du;
+    x ^= x >> 15; x *= 0x846ca68bu;
+    x ^= x >> 16;
+    return x;
+}
+
+float random(inout uint state) {
+    state = hash(state);
+    return float(state >> 8) / 16777216.0;
+}
+
+const uint LANDED = 0x10000u;
+
+// the leaf block's colour from the voxels, a little lighter or darker per leaf
+uint treeColour(ivec3 block, inout uint state) {
+#ifdef LUMARIS_VOXEL_COLOUR
+    vec3 c = worldVoxelColour(block).rgb;
+#else
+    vec3 c = vec3(0.0);
+#endif
+    if (c == vec3(0.0)) return 0u;
+    c = clamp(c * (0.85 + 0.3 * random(state)), 0.0, 1.0);
+    uvec3 q = uvec3(c * 31.0 + 0.5);
+    return max(q.x | (q.y << 5) | (q.z << 10), 1u);
+}
+
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    if (i == 0u) vertexCount = 6u;
+    if (i >= uint(LEAF_SLOTS)) return;
+    Leaf leaf = leafSlots[i];
+    float dt = frame.deltaTime;
+    bool alive = leaf.offset.w > 0.0;
+    vec3 relative = vec3(leaf.block.xyz - frame.cameraBlock.xyz) + leaf.offset.xyz - frame.cameraFract.xyz;
+    bool landed = (uint(leaf.block.w) & LANDED) != 0u;
+    if (alive && (any(greaterThan(abs(relative), vec3(36.0))) || leaf.offset.w > (landed ? 6.0 : 24.0))) alive = false;
+    if (!alive) {
+        leafSlots[i].offset.w = 0.0;
+        uint state = hash(i * 9781u + uint(frame.frameIndex) * 6271u + 17u);
+        // on average one try per free slot and second
+        if (random(state) > dt) return;
+        ivec3 pick = frame.cameraBlock.xyz + ivec3(floor(vec3(random(state), random(state), random(state)) * vec3(48.0, 24.0, 48.0) - vec3(24.0, 6.0, 24.0)));
+        if (int(worldVoxel(pick).groupId) != block_leaves) return;
+        if ((worldVoxel(pick - ivec3(0, 1, 0)).flags & (VOXEL_BLOCK | VOXEL_LOADED)) != VOXEL_LOADED) return;
+        uint colour = treeColour(pick, state);
+        leaf.block = ivec4(pick - ivec3(0, 1, 0), int((hash(state) & 0xffffu) | (colour << 17)));
+        leaf.offset = vec4(random(state), 0.92, random(state), 0.001);
+        landed = false;
+        alive = true;
+    } else {
+        leaf.offset.w += dt;
+        if (!landed) {
+            float age = leaf.offset.w;
+            float seed = float(uint(leaf.block.w) & 0xffffu) / 65535.0;
+            float gust = 0.6 + 1.4 * max(frame.rain, frame.thunder);
+            vec3 velocity = vec3(0.35 * gust, -0.75 - 0.25 * seed, 0.18 * gust)
+                          + vec3(0.55 * sin(age * 2.3 + seed * 6.28), 0.30 * sin(age * 4.6 + seed * 3.1), 0.55 * cos(age * 1.9 + seed * 5.3));
+            leaf.offset.xyz += velocity * dt;
+            ivec3 move = ivec3(floor(leaf.offset.xyz));
+            leaf.block.xyz += move;
+            leaf.offset.xyz -= vec3(move);
+            WorldVoxel v = worldVoxel(leaf.block.xyz);
+            if ((v.flags & VOXEL_LOADED) == 0u) {
+                alive = false;
+            } else if ((v.flags & (VOXEL_OCCLUDER | VOXEL_FLUID)) != 0u) {
+                // rest on top of what it fell into
+                leaf.block.y += 1;
+                leaf.offset.y = (v.flags & VOXEL_FLUID) != 0u ? -0.12 : 0.02;
+                leaf.block.w = int(uint(leaf.block.w) | LANDED);
+                leaf.offset.w = 0.001;
+                landed = true;
+            }
+        }
+    }
+    if (!alive) {
+        leafSlots[i].offset.w = 0.0;
+        return;
+    }
+    leafSlots[i] = leaf;
+    float seed = float(uint(leaf.block.w) & 0xffffu) / 65535.0;
+    float age = leaf.offset.w;
+    float fade = landed ? 1.0 - smoothstep(4.5, 6.0, age) : smoothstep(0.0, 0.4, age);
+    WorldVoxel air = worldVoxel(leaf.block.xyz);
+    float yaw = seed * 6.2831853 + (landed ? 0.0 : age * (0.8 + seed));
+    float tilt = landed ? 0.0 : 0.6 * sin(age * 3.1 + seed * 9.0) + 0.9;  // 0: lying flat
+    relative = vec3(leaf.block.xyz - frame.cameraBlock.xyz) + leaf.offset.xyz - frame.cameraFract.xyz;
+    uint slot = atomicAdd(instanceCount, 1u);
+    leafInstances[slot] = LeafInstance(vec4(relative, float(air.skyLight) / 15.0),
+                                       vec3(yaw, tilt, 0.17 * fade * (0.8 + 0.4 * fract(seed * 7.3))), (uint(leaf.block.w) >> 17) & 0x7fffu);
+}

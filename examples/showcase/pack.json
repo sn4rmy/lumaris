@@ -1,0 +1,384 @@
+{
+	"format_version": 0,
+	"name": "Amber Hour",
+	"description": "Warm sun shafts, volumetric clouds, lantern light spreading through the blocks, water that reflects the world and, if you turn it on, fog that gathers in the valleys at dawn. A tour of what a Vulkan-native pack can do.",
+	"jitter": "taa",
+	"options": "options.json",
+	"profiles": {
+		"low": { "shadow_cascades": 1, "shadow_resolution": 1024, "shadow_distance": 96, "bloom": false, "shafts": false, "local_light": false, "cloud_quality": "low", "cloud_cycle": 4, "water_reflections": "sky", "water_caustics": false },
+		"medium": { "shadow_cascades": 3, "shadow_resolution": 1024, "shadow_distance": 160, "lamp_shadows": false, "cloud_quality": "low", "water_reflections": "screen" },
+		"high": {},
+		"ultra": { "inherits": "high", "shadow_resolution": 4096, "shadow_distance": 384, "cloud_quality": "high", "lamp_shadow_step": 1 }
+	},
+	// first what players change most, then a page per subject; what is only for tuning has a page of its own at the end
+	"pages": {
+		"main": "palette exposure [light] [shadows] [sky] [air] [water] [particles] [camera] [advanced]",
+		"light": "sun_strength ambient_strength block_light_strength lantern_glow local_light glass_light",
+		"shadows": "shadows shadow_softness shadow_resolution shadow_distance shadow_cascades shadow_cascade_fit lamp_shadows lamp_shadow_step",
+		"sky": "cloud_quality cloud_weather cloud_cycle sky_sun_brightness",
+		"air": "fog shafts mist_strength ground_fog fog_glow",
+		"water": "water_reflections water_caustics",
+		"particles": "falling_leaves embers",
+		"camera": "tonemap taa bloom bloom_strength vignette vignette_strength",
+		"advanced": "cloud_tiling bloom_threshold taa_blend taa_clamp debug_view"
+	},
+	"block_groups": {
+		"leaves": "#leaves",
+		"foliage": "#flowers short_grass tall_grass fern large_fern vine",
+		"water": "water",
+		"emissive": "glowstone torch wall_torch lantern jack_o_lantern shroomlight lava",
+		"azure": "soul_torch soul_wall_torch soul_lantern sea_lantern soul_fire soul_campfire",
+		// colours the light of lamps (glass_light)
+		"stained_glass": [
+			"white_stained_glass light_gray_stained_glass gray_stained_glass black_stained_glass brown_stained_glass red_stained_glass",
+			"orange_stained_glass yellow_stained_glass lime_stained_glass green_stained_glass cyan_stained_glass light_blue_stained_glass",
+			"blue_stained_glass purple_stained_glass magenta_stained_glass pink_stained_glass",
+			"white_stained_glass_pane light_gray_stained_glass_pane gray_stained_glass_pane black_stained_glass_pane",
+			"brown_stained_glass_pane red_stained_glass_pane orange_stained_glass_pane yellow_stained_glass_pane",
+			"lime_stained_glass_pane green_stained_glass_pane cyan_stained_glass_pane light_blue_stained_glass_pane",
+			"blue_stained_glass_pane purple_stained_glass_pane magenta_stained_glass_pane pink_stained_glass_pane"
+		]
+	},
+	// ground mist at any hour in swamps, hardly any in dry land
+	"biome_groups": {
+		"misty": "swamp mangrove_swamp",
+		"arid": "desert #is_badlands #is_savanna"
+	},
+	"entity_groups": {
+		"glowing": "blaze magma_cube",
+		"lightning": "lightning_bolt"
+	},
+	"hide": ["entity_shadows", "clouds"],
+	"resources": {
+		"gbuffer_albedo": "rgba8",
+		"gbuffer_normal": "rgba16f",
+		"gbuffer_material": "rgba16",
+		"sky": "rgba16f",
+		// the sun alone, as the sky pass adds it: clouds hide it much more than the sky around it
+		"sun_disc": "r11g11b10f",
+		"lit": "rgba16f",
+		"translucent": "rgba16f",
+		"translucent_mask": "rgba8",
+		"taa": { "format": "rgba16f", "history": true },
+		"bloom_chain": { "format": "rgba16f", "scale": 0.5, "mipmaps": "manual" },
+		"sparks": { "buffer": 10240 },
+		"spark_draw": { "buffer": 8, "clear": true },
+		"cloud_noise": { "format": "rgba8", "size": [64, 64, 64] },
+		"weather_map": { "format": "rgba8", "size": [512, 512] },
+		"cloud_shadow": { "format": "r16f", "size": [192, 192] },
+		// how much cloud lies towards the light and above, per 32 x 32 blocks of one repeat of the layer and 24 slices of its height
+		"cloud_optics": { "format": "rg16f", "size": [64, 64, 24] },
+		// where lightning struck: the nearest bolt, for the clouds above it to glow
+		"bolt": { "buffer": 16 },
+		// one texel per cloud_cycle x cloud_cycle block of cloud_light, a little more so that odd sizes are covered
+		"cloud_trace": { "format": "rgba16f", "scale": "0.5 / cloud_cycle + 0.004" },
+		"cloud_trace_range": { "format": "rg16f", "scale": "0.5 / cloud_cycle + 0.004" },
+		"cloud_light": { "format": "rgba16f", "scale": 0.5, "history": true },
+		"cloud_range": { "format": "rgba16f", "scale": 0.5, "history": true },
+		"cloud_tiles": { "buffer": 131076, "clear": true },
+		"composite": "rgba8",
+		"shadow_color": { "format": "rgba8", "size": "shadow" },
+		"glow": { "format": "r11g11b10f", "size": [64, 64, 64], "history": true },
+		// with glass_light: what stained glass does to the game's block light (lanterns.glsl)
+		"glow_glass": { "format": "rgba16f", "size": [64, 64, 64], "history": true },
+		"glow_list": { "buffer": 8196, "clear": true },
+		"leaves": { "buffer": 32768 },
+		"leaf_draw": { "buffer": 8, "clear": true },
+		"leaf_list": { "buffer": 32768 },
+		"glow_age": { "buffer": 8192 },
+		// shadows of lamps (lamps.glsl): the lamps, 32 bytes for each 4-block cell of the voxel volume, carried lights and the bodies in the way
+		"lamps": { "buffer": 14296 },
+		"lamp_cells": { "buffer": 442368 },
+		"lamp_casters": { "buffer": 2348 },
+		"lamp_rays": { "format": "rgba8", "scale": "1 / lamp_shadow_step" },
+		"lamp_sum": { "format": "rgba16f", "scale": "1 / lamp_shadow_step" },
+		"lamp_guide": { "format": "rgba16f", "scale": "1 / lamp_shadow_step", "history": true },
+		"lamp_history": { "format": "rgba16f", "scale": "1 / lamp_shadow_step", "history": true },
+		"lamp_shadow": { "format": "rgba8", "scale": "1 / lamp_shadow_step" },
+		"mist": ["r16f", 0.5],
+		// volumetric fog (atmosphere.glsl): the grid's cells (light per density, density), averaged over frames, and the grid added up
+		// along each column (light gathered, what shows through); the ground under the voxel volume and the level mist rises from
+		"fog_scatter": { "format": "rgba16f", "size": [160, 90, 64], "history": true },
+		"fog_volume": { "format": "rgba16f", "size": [160, 90, 64] },
+		"fog_ground": { "format": "rg16f", "size": [96, 96] },
+		"fog_floor": { "format": "rg16f", "size": [96, 96] }
+	},
+	"passes": {
+		"cloud_noise": { "enabled": "cloud_quality != off || fog == volumetric", "outputs": ["cloud_noise"], "update": "once" },
+		"weather_map": {
+			"enabled": "cloud_quality != off",
+			"inputs": { "field": { "resource": "cloud_noise", "wrap": "repeat" } },
+			"outputs": ["weather_map"],
+			"update": { "weather": 0.004 }
+		},
+		// the light volume of the clouds: only when the light moves or the weather map changes, the layer stands still in cloud space
+		"cloud_optics": {
+			"enabled": "cloud_quality != off",
+			"inputs": { "field": { "resource": "cloud_noise", "wrap": "repeat" }, "weatherMap": { "resource": "weather_map", "wrap": "repeat" } },
+			"outputs": ["cloud_optics"],
+			"update": { "sun": 0.25 }
+		},
+		"lightning": {
+			"enabled": "cloud_quality != off",
+			"invocations": [1],
+			"storage": [{ "resource": "world_entities", "access": "read" }, "bolt"]
+		},
+		"cloud_shadow": {
+			"enabled": "cloud_quality != off",
+			"inputs": { "field": { "resource": "cloud_noise", "wrap": "repeat" }, "weatherMap": { "resource": "weather_map", "wrap": "repeat" } },
+			"outputs": ["cloud_shadow"],
+			"update": { "every": 4, "moved": 4, "sun": 0.5 }
+		},
+		// clouds: one pixel in every cloud_cycle x cloud_cycle block is marched per frame, clouds_resolve rebuilds the rest from history
+		"clouds": {
+			"enabled": "cloud_quality != off && !cloud_tiling",
+			"inputs": {
+				"field": { "resource": "cloud_noise", "wrap": "repeat" },
+				"weatherMap": { "resource": "weather_map", "wrap": "repeat" },
+				"optics": { "resource": "cloud_optics", "wrap": "repeat" }
+			},
+			"outputs": ["cloud_trace", "cloud_trace_range"]
+		},
+		"cloud_tiles": {
+			"enabled": "cloud_quality != off && cloud_tiling",
+			"inputs": { "depth": { "resource": "scene_depth", "filter": "nearest" } },
+			"outputs": ["cloud_trace", "cloud_trace_range"],
+			"storage": ["cloud_tiles"]
+		},
+		"clouds_tiled": {
+			"enabled": "cloud_quality != off && cloud_tiling",
+			"compute": "shaders/clouds_tiled.comp",
+			"inputs": {
+				"field": { "resource": "cloud_noise", "wrap": "repeat" },
+				"weatherMap": { "resource": "weather_map", "wrap": "repeat" },
+				"optics": { "resource": "cloud_optics", "wrap": "repeat" }
+			},
+			"storage": [{ "resource": "cloud_tiles", "access": "read" }],
+			"outputs": ["cloud_trace", "cloud_trace_range"],
+			"workgroups": { "buffer": "cloud_tiles", "max": [32768] }
+		},
+		"clouds_resolve": {
+			"enabled": "cloud_quality != off",
+			"inputs": {
+				"trace": "cloud_trace",
+				"traceRange": { "resource": "cloud_trace_range", "filter": "nearest" },
+				"history": "prev:cloud_light",
+				"historyRange": "prev:cloud_range"
+			},
+			"outputs": ["cloud_light", "cloud_range"]
+		},
+		// voxel light, from placed blocks and from entities carrying light: only the bricks of the volume that a light source can reach
+		"glow_bricks": {
+			"enabled": "local_light",
+			"invocations": [2048],
+			"storage": [{ "resource": "world_voxels", "access": "read" }, { "resource": "world_entities", "access": "read" }, "glow_list", "glow_age"]
+		},
+		"lanterns": {
+			"enabled": "local_light && glass_light == off",
+			"inputs": { "lastLight": { "resource": "prev:glow", "filter": "nearest" } },
+			"storage": [{ "resource": "world_voxels", "access": "read" }, { "resource": "world_entities", "access": "read" }, { "resource": "glow_list", "access": "read" }],
+			"outputs": ["glow"],
+			"workgroups": { "buffer": "glow_list", "max": [2048] }
+		},
+		"lanterns_glass": {
+			"enabled": "local_light && glass_light != off",
+			"inputs": { "lastLight": { "resource": "prev:glow", "filter": "nearest" }, "lastGlass": { "resource": "prev:glow_glass", "filter": "nearest" } },
+			"storage": [{ "resource": "world_voxels", "access": "read" }, { "resource": "world_entities", "access": "read" }, { "resource": "glow_list", "access": "read" }],
+			"outputs": ["glow", "glow_glass"],
+			"workgroups": { "buffer": "glow_list", "max": [2048] }
+		},
+		// shadows of lamps: where the lamps are and what they reach only when blocks change, then every frame the lights and bodies of
+		// entities, a ray per pixel to one lamp, and two filters
+		"lamps": {
+			"enabled": "local_light && lamp_shadows",
+			"workgroups": [1],
+			"storage": [{ "resource": "world_voxels", "access": "read" }, "lamps"],
+			"update": { "world": true }
+		},
+		"lamp_cells": {
+			"enabled": "local_light && lamp_shadows",
+			"invocations": [24, 24, 24],
+			"storage": [{ "resource": "world_voxels", "access": "read" }, { "resource": "lamps", "access": "read" }, "lamp_cells"],
+			"update": { "world": true }
+		},
+		"lamp_casters": {
+			"enabled": "local_light && lamp_shadows",
+			"workgroups": [1],
+			"storage": [{ "resource": "world_voxels", "access": "read" }, { "resource": "world_entities", "access": "read" }, { "resource": "lamps", "access": "read" }, "lamp_casters"]
+		},
+		"lamp_rays": {
+			"enabled": "local_light && lamp_shadows",
+			"inputs": {
+				"sceneDepth": "scene_depth",
+				"handDepth": "hand_depth",
+				"gbufferAlbedo": { "resource": "gbuffer_albedo", "filter": "nearest" },
+				"gbufferNormal": { "resource": "gbuffer_normal", "filter": "nearest" },
+				"gbufferMaterial": { "resource": "gbuffer_material", "filter": "nearest" }
+			},
+			"storage": [{ "resource": "world_voxels", "access": "read" }, { "resource": "lamps", "access": "read" }, { "resource": "lamp_cells", "access": "read" }, { "resource": "lamp_casters", "access": "read" }],
+			"outputs": ["lamp_rays", "lamp_guide", "lamp_sum"]
+		},
+		"lamp_resolve": {
+			"enabled": "local_light && lamp_shadows",
+			"inputs": { "rays": "lamp_rays", "guide": "lamp_guide", "history": "prev:lamp_history", "lastGuide": "prev:lamp_guide", "velocity": "motion_vectors", "sceneDepth": "scene_depth" },
+			"outputs": ["lamp_history"]
+		},
+		"lamp_filter": {
+			"enabled": "local_light && lamp_shadows",
+			"inputs": { "seen": "lamp_history", "guide": "lamp_guide" },
+			"outputs": ["lamp_shadow"]
+		},
+		// falling leaves: compute moves them and starts new ones under leaf blocks it finds in the voxels; the terrain and shadow passes
+		// draw the live ones with their `generated` programs, as many as the compute pass counted
+		"leaf_fall": {
+			"enabled": "falling_leaves",
+			"invocations": [1024],
+			"storage": [{ "resource": "world_voxels", "access": "read" }, "leaves", "leaf_draw", "leaf_list"]
+		},
+		// volumetric fog: the ground and the level of the land around only when blocks change or the voxel volume moves; then every frame
+		// the light and density of each cell of the grid, and the grid added up along the view
+		"fog_ground": {
+			"enabled": "fog == volumetric",
+			"storage": [{ "resource": "world_voxels", "access": "read" }],
+			"outputs": ["fog_ground"],
+			"update": { "world": true }
+		},
+		"fog_floor": {
+			"enabled": "fog == volumetric",
+			"inputs": { "ground": { "resource": "fog_ground", "filter": "nearest" } },
+			"outputs": ["fog_floor"],
+			"update": { "world": true }
+		},
+		"fog_light": {
+			"enabled": "fog == volumetric",
+			"inputs": {
+				"history": "prev:fog_scatter",
+				"sunDepth": { "resource": "shadow_depth", "compare": true },
+				"sunDepthTranslucent": { "resource": "shadow_depth_translucent", "compare": true },
+				"glassColor": "shadow_color",
+				"glow": "glow",
+				"mistFloor": "fog_floor",
+				"field": { "resource": "cloud_noise", "wrap": "repeat" },
+				"cloudShadow": "cloud_shadow"
+			},
+			"storage": [{ "resource": "world_voxels", "access": "read" }],
+			"outputs": ["fog_scatter"]
+		},
+		"fog_integrate": {
+			"enabled": "fog == volumetric",
+			"inputs": { "scatter": { "resource": "fog_scatter", "filter": "nearest" } },
+			"outputs": ["fog_volume"],
+			"invocations": [160, 90]
+		},
+		"scattering": {
+			"enabled": "shadows && shafts && fog != volumetric",
+			"inputs": { "depth": "scene_depth", "sunDepth": { "resource": "shadow_depth", "compare": true }, "cloudShadow": "cloud_shadow" },
+			"outputs": ["mist"]
+		},
+		"shadow": {
+			"type": "shadow",
+			"entities": true,
+			"outputs": ["shadow_depth_translucent", "shadow_depth", "shadow_color"],
+			"resolution": "shadow_resolution",
+			"distance": "shadow_distance",
+			"cascades": "shadow_cascades",
+			"cascade_fit": "shadow_cascade_fit",
+			"cascade_intervals": [1, 1, 2, 4],
+			"translucent": { "vertex": "shaders/shadow_translucent.vert", "fragment": "shaders/shadow_translucent.frag", "blend": "multiply" },
+			"storage": [{ "resource": "leaf_list", "access": "read" }],
+			"generated": { "enabled": "falling_leaves", "vertex": "shaders/leaf.vert", "draw": { "buffer": "leaf_draw", "max": [6, 1024] } }
+		},
+		"sky": { "type": "sky", "outputs": { "outSky": "sky", "outSun": "sun_disc" } },
+		"gbuffer": {
+			"type": "terrain",
+			"vertex": "shaders/gbuffer_terrain.vert",
+			"fragment": "shaders/gbuffer_terrain.frag",
+			"entities": "shaders/gbuffer_entity.frag",
+			"hand": "shaders/gbuffer_entity.frag",
+			"storage": [{ "resource": "leaf_list", "access": "read" }],
+			"generated": { "enabled": "falling_leaves", "vertex": "shaders/leaf.vert", "fragment": "shaders/leaf.frag", "draw": { "buffer": "leaf_draw", "max": [6, 1024] } },
+			"outputs": { "outAlbedo": "gbuffer_albedo", "outNormal": "gbuffer_normal", "outMaterial": "gbuffer_material" }
+		},
+		"lighting": {
+			"storage": [
+				{ "resource": "world_voxels", "access": "read" }, { "resource": "bolt", "access": "read" },
+				{ "resource": "lamps", "access": "read" }, { "resource": "lamp_cells", "access": "read" }, { "resource": "lamp_casters", "access": "read" },
+				// as images, not as inputs: some GPUs (macOS) allow only 16 inputs, and these are read texel by texel anyway
+				{ "resource": "lamp_shadow", "access": "read", "as": "lampShadow" }, { "resource": "lamp_sum", "access": "read", "as": "lampSum" },
+				{ "resource": "lamp_guide", "access": "read", "as": "lampGuide" }, { "resource": "sky", "access": "read", "as": "skyImage" }
+			],
+			"inputs": {
+				"sceneDepth": "scene_depth",
+				"gbufferAlbedo": { "resource": "gbuffer_albedo", "filter": "nearest" },
+				"gbufferNormal": { "resource": "gbuffer_normal", "filter": "nearest" },
+				"gbufferMaterial": { "resource": "gbuffer_material", "filter": "nearest" },
+				"shadowMap": { "resource": "shadow_depth", "compare": true },
+				"sunDisc": "sun_disc",
+				"handDepth": "hand_depth",
+				"shadowMapTranslucent": { "resource": "shadow_depth_translucent", "compare": true },
+				"shadowColor": "shadow_color",
+				"glow": "glow",
+				"glowGlass": "glow_glass",
+				"mist": "mist",
+				"cloudLayer": "cloud_light",
+				"cloudRange": "cloud_range",
+				"cloudShadow": "cloud_shadow",
+				"fogVolume": "fog_volume"
+			},
+			"outputs": ["lit"]
+		},
+		"translucent": {
+			"type": "translucent",
+			"fragment": "shaders/translucent_terrain.frag",
+			"entities": "shaders/translucent_entity.frag",
+			"hand": "shaders/translucent_hand.frag",
+			"particles": "shaders/game_translucent.frag",
+			"weather": "shaders/game_translucent.frag",
+			"storage": [{ "resource": "world_voxels", "access": "read" }, { "resource": "bolt", "access": "read" }],
+			"inputs": {
+				"cloudLayer": "cloud_light",
+				"cloudRange": "cloud_range",
+				"cloudShadow": "cloud_shadow",
+				"litColor": "lit",
+				"sceneDepth": "scene_depth",
+				"shadowMap": { "resource": "shadow_depth", "compare": true },
+				"skyColor": "sky",
+				"sunDisc": "sun_disc",
+				"shadowMapTranslucent": { "resource": "shadow_depth_translucent", "compare": true },
+				"shadowColor": "shadow_color",
+				"fogVolume": "fog_volume"
+			},
+			"outputs": { "outColor": "translucent", "outMask": "translucent_mask", "translucent_depth": "translucent_depth" }
+		},
+		// embers: a compute pass packs the visible ones and counts them, the draw takes its instance count from that buffer
+		"embers": { "enabled": "local_light && embers", "invocations": [320], "storage": ["world_voxels", "world_entities", "sparks", "spark_draw"] },
+		"fireflies": {
+			"enabled": "local_light && embers", "draw": { "buffer": "spark_draw", "max": [6, 320] },
+			"storage": [{ "resource": "sparks", "access": "read" }],
+			"inputs": ["translucent_depth", "hand_depth"], "outputs": ["translucent"], "blend": "add"
+		},
+		"taa": {
+			"inputs": {
+				"litColor": "lit",
+				"translucentLayer": "translucent",
+				"sceneColor": "scene_color",
+				"sceneDepth": "translucent_depth",
+				"history": "prev:taa",
+				"handDepth": "hand_depth",
+				"translucentMask": "translucent_mask",
+				"velocity": "motion_vectors",
+				"cloudRange": "cloud_range",
+				"opaqueDepth": "scene_depth"
+			},
+			"outputs": { "result": "taa" }
+		},
+		"bloom_prefilter": { "inputs": { "sceneColor": "taa" }, "outputs": ["bloom_chain"], "enabled": "bloom" },
+		"bloom_down": { "repeat": 3, "inputs": { "src": "bloom_chain[i]" }, "outputs": { "dst": "bloom_chain[i+1]" }, "enabled": "bloom" },
+		"bloom_up": { "repeat": 3, "inputs": { "lower": "bloom_chain[r+1]" }, "outputs": ["bloom_chain[r]"], "blend": "add", "enabled": "bloom" },
+		"composite": { "inputs": { "sceneColor": "taa", "bloomTexture": "bloom_chain[0]" }, "outputs": ["composite"] }
+	},
+	"final": "composite",
+	"world_voxels": { "radius": [48, 48, 48], "lights": 1024, "colour": "falling_leaves || water_reflections == world || (local_light && glass_light != off)", "shape": "local_light || fog == volumetric" },
+	"world_entities": 96,
+	"mod_materials": true
+}

@@ -73,14 +73,14 @@ While you work, **F6** reloads the pack, **F7** shows what every pass costs on t
 
 The format is still a **draft** (`format_version` 0) and can change between versions. That also means it is a good time to tell me what is missing.
 
-To see how Amber Hour does something, open the mod's jar as a zip and copy `lumarispacks/amber-hour` into `.minecraft/lumarispacks/`. The game then uses your copy, and you can take it apart.
+To see how Amber Hour does something, look into [`examples/showcase`](examples/showcase). To change it, copy that folder into `.minecraft/lumarispacks/` as `amber-hour`: the game then uses your copy instead of the built-in one, and you can take it apart.
 
 ## Building
 
 Requires JDK 25.
 
 ```
-./gradlew build        # jar in build/libs/
+./gradlew build        # jar in build/libs/, with Amber Hour inside
 ./gradlew runClient    # start a development client
 ```
 
@@ -94,6 +94,8 @@ Requires JDK 25.
 
 ## Licence
 
-The code in [`starter/`](starter) and in the guides (GUIDE, GUIDE_WORLD and PORTING) is [CC0](https://creativecommons.org/publicdomain/zero/1.0/): use it in your own packs however you like, no credit needed. The mod itself and Amber Hour are all rights reserved.
+Lumaris and Amber Hour are [LGPL-3.0](LICENSE), like Iris: use them, change them, share them, and if you publish a changed version, keep it open too.
+
+The code in [`starter/`](starter) and in the guides (GUIDE, GUIDE_WORLD and PORTING) is [CC0](https://creativecommons.org/publicdomain/zero/1.0/): use it in your own packs however you like, no credit needed.
 
 NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.
