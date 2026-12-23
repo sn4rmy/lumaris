@@ -37,12 +37,14 @@ public final class ShaderCompiler {
 		layout(std430) readonly buffer LumarisWorld {
 		    ivec4 origin;
 		    ivec4 size;
+		    ivec4 previousOrigin;
 		    uint data[];
 		} world_voxels;
-		// the lowest block of the volume, and its extent in blocks
+		// the lowest block of the volume, now and in the last frame, and its extent in blocks
 		ivec3 worldVoxelOrigin() { return world_voxels.origin.xyz; }
+		ivec3 worldVoxelOriginPrevious() { return world_voxels.previousOrigin.xyz; }
 		ivec3 worldVoxelSize() { return world_voxels.size.xyz; }
-		const uint VOXEL_LOADED = 1u, VOXEL_BLOCK = 2u, VOXEL_OCCLUDER = 4u, VOXEL_FLUID = 8u;
+		const uint VOXEL_LOADED = 1u, VOXEL_BLOCK = 2u, VOXEL_OCCLUDER = 4u, VOXEL_FLUID = 8u, VOXEL_TRANSLUCENT = 16u;
 		struct WorldVoxel { uint groupId, blockLight, skyLight, emission, flags; };
 		// where the block's section starts in data, 0 for none; index: the block's place in the section
 		uint lumarisVoxelPage(ivec3 blockPos, out uint index) {
@@ -59,7 +61,10 @@ public final class ShaderCompiler {
 		    uint index;
 		    uint page = lumarisVoxelPage(blockPos, index);
 		    uint v = page != 0u ? world_voxels.data[page + index] : 0u;
-		    return WorldVoxel(v & 65535u, (v >> 16) & 15u, (v >> 20) & 15u, (v >> 24) & 15u, v >> 28);
+		    // four bits for five flags: a block is always loaded, so there the lowest bit says whether light shines through it
+		    uint flags = v >> 28;
+		    if ((flags & VOXEL_BLOCK) != 0u) flags = flags | VOXEL_LOADED | (flags & 1u) << 4;
+		    return WorldVoxel(v & 65535u, (v >> 16) & 15u, (v >> 20) & 15u, (v >> 24) & 15u, flags);
 		}
 		#ifdef LUMARIS_VOXEL_COLOUR
 		// The block's average colour in the atlas's encoding (a texel of the block atlas), biome tint included; a: how opaque its faces are
@@ -299,8 +304,8 @@ public final class ShaderCompiler {
 		        WorldVoxel v = worldVoxel(block);
 		        uint found = v.flags & mask;
 		        if (found != 0u) {
-		            // a fluid fills its cell
-		            uint shape = (found & VOXEL_FLUID) != 0u ? SHAPE_WHOLE : worldVoxelShape(block);
+		            // fluids and stained glass fill their cell
+		            uint shape = (found & (VOXEL_FLUID | VOXEL_TRANSLUCENT)) != 0u ? SHAPE_WHOLE : worldVoxelShape(block);
 		            float at = t;
 		            vec3 face = normal;
 		            if (shape == SHAPE_WHOLE || (shape != SHAPE_EMPTY && lumarisHitShape(shape, 16.0 * (p - vec3(cell)), d, i == 0, at, face))) {

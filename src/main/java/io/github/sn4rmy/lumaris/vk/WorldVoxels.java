@@ -3,6 +3,7 @@ package io.github.sn4rmy.lumaris.vk;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.VoxelVolume;
 import io.github.sn4rmy.lumaris.terrain.BlockColours;
 import io.github.sn4rmy.lumaris.terrain.BlockIds;
+import io.github.sn4rmy.lumaris.terrain.BlockShapes;
 import java.lang.ref.WeakReference;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -27,6 +28,9 @@ import org.lwjgl.vulkan.VkCommandBuffer;
 /** A toroidal cache of chunk sections. Only the page table moves when the camera crosses a section boundary. */
 public final class WorldVoxels {
 	private static final int UPLOADS_PER_FRAME = 8;
+	private static final int HEADER = VoxelVolume.HEADER_BYTES;
+	/** Where the origin of the last frame is in the header. */
+	private static final int PREVIOUS = 32;
 	/** A frame that met this many blocks of unknown shape leaves the other sections to the next ones. */
 	private static final int SHAPES_PER_FRAME = 12;
 	/** No section: its y is far outside of any world. */
@@ -54,6 +58,10 @@ public final class WorldVoxels {
 	private final BitSet closed = new BitSet(4096);
 	private WeakReference<ClientLevel> lastLevel = new WeakReference<>(null);
 	private int x, y, z;
+	/** The buffer still says that the volume was somewhere else in the last frame. */
+	private boolean moved;
+	private final ByteBuffer previous = ByteBuffer.allocateDirect(12).order(ByteOrder.nativeOrder());
+	private int modelGeneration;
 	private boolean pending;
 
 	private record Offset(int x, int y, int z) {
@@ -66,7 +74,7 @@ public final class WorldVoxels {
 		this.buffer = buffer;
 		this.pageWords = volume.pageWords();
 		this.colour = volume.colour();
-		this.shapes = volume.shapes() ? new VoxelShapes(buffer, 32L + 4L * volume.shapeTable()) : null;
+		this.shapes = volume.shapes() ? new VoxelShapes(buffer, HEADER + 4L * volume.shapeTable()) : null;
 		this.shapePlane = volume.shapePlane();
 		this.page = ByteBuffer.allocateDirect(pageWords * 4).order(ByteOrder.nativeOrder());
 		this.nx = volume.x() / 8;
@@ -80,7 +88,7 @@ public final class WorldVoxels {
 		this.box = new int[count];
 		Arrays.fill(this.box, -1);
 		this.lights = volume.lights() == 0 ? null : new Lights(count, volume.lights(), volume.lightMin(), volume.lightExclude());
-		this.table = ByteBuffer.allocateDirect(32 + 4 * (count + volume.lights())).order(ByteOrder.nativeOrder());
+		this.table = ByteBuffer.allocateDirect(HEADER + 4 * (count + volume.lights())).order(ByteOrder.nativeOrder());
 		table.putInt(16, nx * 16).putInt(20, ny * 16).putInt(24, nz * 16);
 		for (int i = 0; i < count; i++) {
 			order[i] = new Offset(i % nx - nx / 2, i / (nx * nz) - ny / 2, i / nx % nz - nz / 2);
@@ -162,7 +170,8 @@ public final class WorldVoxels {
 
 	void update(VkCommandBuffer cmd, FrameData frame) {
 		ClientLevel level = Minecraft.getInstance().level;
-		if (level == null || lastLevel.get() != level) {
+		boolean entered = level == null || lastLevel.get() != level;
+		if (entered) {
 			lastLevel = new WeakReference<>(level);
 			Arrays.fill(held, NONE);
 			if (lights != null) {
@@ -184,9 +193,16 @@ public final class WorldVoxels {
 		if (shapes != null && shapes.changed()) {
 			invalidate();
 		}
+		if (BlockShapes.generation() != modelGeneration) {
+			modelGeneration = BlockShapes.generation();
+			invalidate();
+		}
 		int ox = ((frame.cameraBlock.x + 8) >> 4) - nx / 2;
 		int oy = ((frame.cameraBlock.y + 8) >> 4) - ny / 2;
 		int oz = ((frame.cameraBlock.z + 8) >> 4) - nz / 2;
+		int px = entered ? ox : x, py = entered ? oy : y, pz = entered ? oz : z;
+		previous.putInt(0, px * 16).putInt(4, py * 16).putInt(8, pz * 16);
+		boolean moves = px != ox || py != oy || pz != oz;
 		if (ox != x || oy != y || oz != z) {
 			generation++;
 			for (Offset d : order) {
@@ -208,22 +224,28 @@ public final class WorldVoxels {
 			pending = true;
 		}
 		if (!pending) {
+			if (moved) {
+				moved = false;
+				VkBridge.updateBuffer(cmd, buffer, PREVIOUS, previous);
+			}
 			if (changes != null) {
 				changes.upload(cmd, x * 16, y * 16, z * 16);
 			}
 			return;
 		}
 		pending = false;
+		moved = moves;
 		table.putInt(0, x * 16).putInt(4, y * 16).putInt(8, z * 16);
-		int pages = (table.capacity() - 32) / 4;
-		table.clear().position(32 + 4 * order.length);
+		table.putInt(PREVIOUS, px * 16).putInt(PREVIOUS + 4, py * 16).putInt(PREVIOUS + 8, pz * 16);
+		int pages = (table.capacity() - HEADER) / 4;
+		table.clear().position(HEADER + 4 * order.length);
 		int totalLights = 0;
 		int budget = UPLOADS_PER_FRAME;
 		int newShapes = 0;
 		for (Offset d : order) {
 			int sx = x + nx / 2 + d.x, sy = y + ny / 2 + d.y, sz = z + nz / 2 + d.z;
 			int slot = slot(sx, sy, sz);
-			int entry = 32 + 4 * (sx - x + nx * (sz - z + nz * (sy - y)));
+			int entry = HEADER + 4 * (sx - x + nx * (sz - z + nz * (sy - y)));
 			int offset = pages + pageWords * slot;
 			long section = SectionPos.asLong(sx, sy, sz);
 			if (dirty[slot]) {
@@ -249,7 +271,7 @@ public final class WorldVoxels {
 						if (shapes != null) {
 							newShapes += shapes.upload(cmd);
 						}
-						VkBridge.updateBuffer(cmd, buffer, 32L + 4L * offset, page);
+						VkBridge.updateBuffer(cmd, buffer, HEADER + 4L * offset, page);
 						held[slot] = section;
 						budget = newShapes < SHAPES_PER_FRAME ? budget - 1 : 0;
 						generation++;
@@ -273,7 +295,7 @@ public final class WorldVoxels {
 				totalLights += lights.append(slot, sx - x, sy - y, sz - z, table);
 			}
 		}
-		table.putInt(12, (table.position() - 32) / 4 - order.length).putInt(28, totalLights);
+		table.putInt(12, (table.position() - HEADER) / 4 - order.length).putInt(28, totalLights);
 		VkBridge.updateBuffer(cmd, buffer, 0, table.flip());
 		if (changes != null) {
 			changes.upload(cmd, x * 16, y * 16, z * 16);
@@ -482,7 +504,9 @@ public final class WorldVoxels {
 			BlockState state = section.getBlockState(bx, by, bz);
 			if (state != last) {
 				last = state;
-				int flags = 1 | (state.isAir() ? 0 : 2) | (state.canOcclude() ? 4 : 0) | (state.getFluidState().isEmpty() ? 0 : 8);
+				// a block is always loaded: its lowest bit says whether light shines through it (see VOXEL_TRANSLUCENT in the header)
+				int flags = state.isAir() ? 1 : 2 | (BlockShapes.shinesThrough(state) ? 1 : 0) | (state.canOcclude() ? 4 : 0)
+					| (state.getFluidState().isEmpty() ? 0 : 8);
 				lastBits = BlockIds.idOf(state) | (state.getLightEmission() << 24) | (flags << 28);
 				lastShape = shapes != null ? shapes.of(state) : 0;
 				lastClosed = closed(state);

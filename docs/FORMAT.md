@@ -6,6 +6,8 @@ A Lumaris pack is a set of GLSL shaders plus a `pack.json` that describes the te
 
 Start with [your first pack](GUIDE.md), then [a pack that draws the world](GUIDE_WORLD.md), or copy [`starter/`](../starter), which is free to use. To move an existing pack, see [porting from OptiFine](PORTING.md). Use the following sections for field definitions and shader interfaces.
 
+For a pack that lights the world itself, read these first, in this order, and look up the rest when you need it: [short forms](#21-short-forms), [world mode and the game's image](#43-world-mode-and-the-games-image), [`terrain`](#terrain) and [`shadow`](#shadow) in §4, [the hand](#47-the-hand), [names in shaders](#names) and [frame uniforms](#7-frame-uniforms). [A big pack's frame](#a-big-packs-frame) shows how the passes of such a pack fit together, and [common traps](#common-traps) what is easy to miss.
+
 | Task | Reference |
 |---|---|
 | Install and configure a pack | [Layout](#1-location-and-layout), [manifest](#2-packjson), [short forms](#21-short-forms), [options](#5-options), [translations](#52-translations), [pages](#53-pages) |
@@ -84,11 +86,11 @@ This complete manifest expects a fragment shader at `shaders/grade.frag`. The [g
 | `final` | string | no | A resource whose contents are copied into `scene_color` after all passes. Use it when the last pass cannot write `scene_color` directly (for example because it also reads it). |
 | `jitter` | bool or string | no | Sub-pixel jitter of the world for temporal anti-aliasing, §4.2. `true`, `false` (default) or the id of a `bool` option that turns it on. |
 | `world_voxels` | object | no | Half extents of the streamed world volume, §3.5. |
-| `world_entities` | integer | no | Maximum number of nearby entities to expose, §3.5. |
+| `world_entities` | number or string | no | Maximum number of nearby entities to expose, or an option or a calculation (§5.4), §3.5. |
 | `mod_materials` | bool | no | Append materials registered by client mods, §3.8. |
 | `block_groups` | object | no | Named groups of blocks whose id terrain shaders can read, §4.4. |
 | `entity_groups` | object | no | Named groups of entity and block entity types whose id entity shaders can read, §4.6. |
-| `hide` | array of strings | no | Game elements the pack replaces and the game should not draw: `"entity_shadows"` (the round shadow under mobs), `"clouds"`, `"weather"` (rain and snow), `"vignette"` (the dark corners the game puts over the picture in dark places; its red warning at the world border stays), `"water_overlay"` (the water texture over the screen while the camera is under water). |
+| `hide` | array of strings or object | no | Game elements the pack replaces and the game should not draw, as a list or with a condition (§4.11) for each: `"hide": { "clouds": "clouds != game", "entity_shadows": true }`. There are `"entity_shadows"` (the round shadow under mobs), `"clouds"`, `"weather"` (rain and snow), `"vignette"` (the dark corners the game puts over the picture in dark places; its red warning at the world border stays), `"water_overlay"` (the water texture over the screen while the camera is under water). |
 | `requires` | array of strings | no | Optional GPU features (§6.5) the pack cannot do without. On a GPU that lacks one, the pack is refused with a message naming it. |
 | `biome_groups` | object | no | Named groups of biomes whose share at the camera shaders can read, §4.12. |
 | `sun_tilt` | number or string | no | Degrees (-90 to 90, or an `int`/`float` option) by which the path of the sun, the moon and the stars is tilted, so that the noon sun is not straight above and shadows get a direction. Moves `sunDirection`, `moonDirection`, the shadow light and the sun and moon the game draws. Like `sunPathRotation` in OptiFine, with the same sign. Default 0. |
@@ -239,7 +241,7 @@ Shaders do not change: they keep declaring the pack's format (storage image qual
 
 ### 3.1 History
 
-A resource with `history: true` has two images that swap roles every frame (ping-pong): this frame's pass writes one, and `prev:<name>` reads the other, which holds what was written last frame. Nothing is copied.
+A resource with `history: true` has two images that swap roles every frame (ping-pong): this frame's pass writes one, and `prev:<name>` reads the other, which holds what was written last frame. Nothing is copied. This works for resources of any size, 3D ones included.
 
 - The pass that writes the resource should write every pixel: pixels it skips keep the contents from **two** frames ago (unless `clear` is set).
 - On the first frame after the pack loads, the window is resized or the game recreates its render target, `prev:<name>` is zero and `frame.historyValid` is `0` (§7). Temporal effects should then use the current frame only.
@@ -317,6 +319,10 @@ This example gives 128 × 64 × 128 blocks (about 4 MiB). The centre follows the
 List `"world_voxels"` anywhere in a pass's `storage`; it is read-only and keeps its name.
 A pack without a reader pays no allocation or upload cost.
 
+`radius`, `lights` (or its `limit`) and `min_emission` also take options and calculations (§5.4), so that a quality setting can change
+them: `"radius": ["light_range", "light_range / 2", "light_range"]`. Plain numbers in `radius` must be multiples of 16 from 16 to 128;
+what comes out of an option is rounded to the nearest one.
+
 ```glsl
 #include <lumaris_voxels.glsl>
 // Absolute integer block coordinates. The block below the camera, for example:
@@ -324,10 +330,25 @@ WorldVoxel v = worldVoxel(frame.cameraBlock.xyz - ivec3(0, 1, 0));
 ```
 
 All fields are uint. `groupId` uses the same block groups as terrain, `blockLight`, `skyLight` and `emission` are 0–15.
-Test `flags` with `VOXEL_LOADED`, `VOXEL_BLOCK` (non-air), `VOXEL_OCCLUDER` (can occlude), `VOXEL_FLUID` (including waterlogged blocks).
+Test `flags` with `VOXEL_LOADED`, `VOXEL_BLOCK` (non-air), `VOXEL_OCCLUDER` (can occlude), `VOXEL_FLUID` (including waterlogged blocks)
+and `VOXEL_TRANSLUCENT` (light shines through and may take the block's colour: stained glass, ice, slime, honey, nether portals; not fluids,
+not plain glass, and not tinted glass, which stops light).
 Outside the volume, unloaded columns and pending sections return all zeros. The runtime never loads chunks for the pack.
 `worldVoxelOrigin()` is the lowest block of the volume and `worldVoxelSize()` its extent in blocks.
 Sections update incrementally, nearest first, up to eight per frame. Allow time for the volume to fill after a teleport.
+
+`worldVoxelOriginPrevious()` is where the volume was in the last frame, for a 3D texture with `history` (§3.1) that has a texel per block,
+such as light that spreads from block to block. The volume moves in steps of 16 blocks; the old texture has to be read moved by the same step:
+
+```glsl
+ivec3 cell = ivec3(gl_GlobalInvocationID);                                       // a texel is a block of the volume
+ivec3 block = worldVoxelOrigin() + cell;
+ivec3 old = block - worldVoxelOriginPrevious();                                  // the same block in last frame's texture
+bool known = frame.historyValid != 0 && all(greaterThanEqual(old, ivec3(0))) && all(lessThan(old, worldVoxelSize()));
+vec3 before = known ? texelFetch(prev_light, old, 0).rgb : vec3(0.0);            // "prev:light"
+```
+
+In the first frame of a world both origins are the same.
 
 #### Block colours
 
@@ -377,8 +398,8 @@ The shape comes from the block's model, wherever the game draws it opaque, so it
 
 - Texels that are cut out are empty: the gaps in leaves, the window of a door, the space between blades of grass. With the game's
   see-through leaves turned off, leaves are whole.
-- What the game blends (stained glass, ice, slime) and fluids are empty: light passes. Tinted glass is whole, because it stops light in
-  the game too.
+- What the game blends (stained glass, ice, slime) and fluids are empty: light passes. `VOXEL_TRANSLUCENT` tells that there is something
+  to colour it, see [tracing blocks](#tracing-blocks). Tinted glass is whole, because it stops light in the game too.
 - Blocks drawn without a model (chests, banners, heads) have the outline the game shows when the player looks at them. Parts that a
   model leaves to the game's animation, such as the body of a bell, are missing.
 - Parts of a model outside of the block's own cell are left out, and so is the small random offset of flowers and grass.
@@ -449,7 +470,33 @@ ray steps along all tied axes, with one nonzero component per crossed face. On a
 
 - `VOXEL_OCCLUDER` for fences, stairs, slabs, walls and full blocks;
 - `VOXEL_BLOCK` for everything that is solid, with leaves, grass, doors, glass frames, torches and lanterns as well;
-- `VOXEL_FLUID` added to either if fluids should stop the ray: they fill their whole cell. Without it a waterlogged slab is only a slab.
+- `VOXEL_FLUID` added to either if fluids should stop the ray: they fill their whole cell. Without it a waterlogged slab is only a slab;
+- `VOXEL_TRANSLUCENT` added to find stained glass, ice and slime on the way. They fill their whole cell too, panes included.
+
+Light that takes the colour of the glass it passes, with `"colour": true` as well:
+
+```glsl
+// how much light comes from `target` to `from` (both camera-relative), tinted by what it shines through; end just before a lamp's own block
+vec3 lightThrough(vec3 from, vec3 target) {
+    vec3 tint = vec3(1.0);
+    vec3 way = target - from;
+    float left = length(way);
+    way /= left;
+    WorldHit hit;
+    for (int i = 0; i < 4 && traceWorldShapes(from, way, left, VOXEL_BLOCK | VOXEL_TRANSLUCENT, hit); i++) {
+        if ((hit.voxel.flags & VOXEL_TRANSLUCENT) == 0u) return vec3(0.0);        // something solid
+        vec4 glass = worldVoxelColour(hit.block);
+        tint *= mix(vec3(1.0), pow(glass.rgb, vec3(2.2)), min(glass.a * 1.5, 1.0));
+        float past = hit.distance + 0.01;                                         // go on behind this block
+        vec3 inside = from + way * past + frame.cameraFract.xyz + vec3(frame.cameraBlock.xyz - hit.block);
+        vec3 out3 = (step(0.0, way) - inside) / mix(way, vec3(1e-6), equal(way, vec3(0.0)));
+        past += min(out3.x, min(out3.y, out3.z)) + 0.01;
+        from += way * past;
+        left -= past;
+    }
+    return tint;
+}
+```
 
 A ray that starts inside a partial block does not hit the solid it starts in, only what comes after it. A surface that lies between two
 sixteenths therefore does not shadow itself. A lamp has a shape too: a ray towards it can end at its own block, as in `seesLight`
@@ -499,7 +546,7 @@ blocks) and flags in alpha.
 #### What changed in the world
 
 A pack that keeps its own data about the world (a light propagation volume, a distance field, a GI cache, a cleaned-up light list)
-should not rebuild it every frame. Add `"world_changes": 4096` at the top level, next to `world_voxels`, and list `"world_changes"`
+should not rebuild it every frame. Add `"world_changes": 4096` (always a plain number) at the top level, next to `world_voxels`, and list `"world_changes"`
 in a pass's `storage` (read-only, keeps its name). It is a ring of records of what changed inside the voxel volume; the number is
 how many records it holds, a power of two from 64 to 65536, 16 bytes each.
 
@@ -584,7 +631,7 @@ Common fields:
 | `enabled` | bool or string | When the pass runs: `true` (default), `false` or a condition on options, the dimension and GPU features, §4.11. |
 | `bypass` | object | What readers of its outputs get while `enabled` turns the pass off, §4.11. |
 
-A resource normally appears once per pass. Several inputs may sample it differently. For example, `"shadow_depth"` and `{ "resource": "shadow_depth", "compare": true }` give the depths for blocker searches and the comparison for filtering. A sampler can also read one mip while the pass writes a different mip of the same manual chain (§4.14).
+A resource normally appears once per pass. Several inputs may sample it differently. For example, `"shadow_depth"` and `{ "resource": "shadow_depth", "compare": true }` give the depths for blocker searches and the comparison for filtering. A shader that uses both needs a name for each: `"as"` on an entry of the list says what the shaders call it, `{ "resource": "shadow_depth", "compare": true, "as": "shadow_map" }`. `outputs` and `storage` take it too. A sampler can also read one mip while the pass writes a different mip of the same manual chain (§4.14).
 
 **Storage.** Images in `storage` are pack resources (not built-in ones, not `"size": "shadow"`), declared in the shader as `image2D`/`image3D` (`uimage`, `iimage` for integer formats) with the format qualifier of §3; buffers are `buffer` blocks (§3.4). Storage the pass may write (`"access": "read_write"`, the default) makes it a writer of that resource for the execution order (§4.1), storage it only reads (`"access": "read"`) a reader; a storage image that a file fills (§3.3) can only be read. Shaders must declare `readonly` what the pass only reads. Every program of a world pass sees the pass's storage: the terrain, entity, hand, particle, weather and cloud programs. Within a pass, the GPU runs shader invocations in no fixed order: writes to the same place from different invocations race unless they use atomics, and a fragment shader may run for pixels that are hidden later.
 
@@ -660,8 +707,8 @@ How the map is built:
 - **Chunk culling:** Lumaris picks the loaded chunk sections whose 16×16×16 bounds intersect that box, independently of what the camera sees, so sections behind the camera or out of view still cast their shadows. The game's occlusion culling is not used.
 - **Rasterisation:** no face culling by the GPU (thin geometry casts shadows from both sides; what Lumaris leaves out with Sodium is in §6.2), depth test `LESS_OR_EQUAL`, depth written, no depth bias: bias belongs in the lookup (see below).
 - **Entities:** with an `entities` program, the models of §4.5 are drawn: those the camera sees, entities and block entities outside its view (mobs up to `entity_distance`, block entities up to 128 blocks and never past the game's own view distance for them, usually 64), and **the player in first person** (body, armour, held items). Models the game draws only for the camera's sake (name tags, the hand) are not. Player skins, which the game blends, are drawn as cutout (`entityAlphaCutout` 0.1). Player skins the camera sees carry their entity id (§4.6) only if the translucent pass has an `entities` program; everything else always carries it. `entity_distance: 0` leaves the models the camera sees and the player.
-- The translucent layer is drawn only with a `translucent` program. Particles cast no shadow.
-- Without Sodium, the game builds a chunk section the first time the camera sees it: a section that was never in view (just after joining, behind the camera) casts no shadow yet.
+- The translucent layer (§4.8 lists its blocks: plain glass is one of them) is drawn only with a `translucent` program. Particles cast no shadow.
+- Without Sodium, the game builds a chunk section the first time the camera sees it: a section that was never in view (just after joining or a teleport, behind the camera) casts no shadow yet. **The sun then shines into caves and closed rooms.** Multiply the shadow by the sky light of the surface, as below: where no light of the sky gets, there is no sun either. For light in the air (god rays), `skyLight` of `world_voxels` (§3.5) does the same.
 - It works with the game's chunk renderer and with Sodium (§6.2). With a Sodium version Lumaris does not support, the pack does not load, and a message says why. With any other chunk renderer the map stays clear (everything lit) and a warning is logged once.
 
 Looking up the map (without `cascades`). `frame.shadowViewMatrix` and `frame.shadowProjectionMatrix` take a camera-relative position (the `relative` of §7) to the shadow clip space; x and y map to the texture like screen positions (`uv = clip.xy * 0.5 + 0.5`), z is the depth to compare. With a comparison input, `texture()` on a `sampler2DShadow` returns 1 where the given depth is `<=` the stored one (lit) and 0 otherwise. With linear filtering, which is the default, the GPU blends the four nearest comparisons (2×2 PCF). Outside the map the sampler returns 1 (lit).
@@ -669,7 +716,8 @@ Looking up the map (without `cascades`). `frame.shadowViewMatrix` and `frame.sha
 ```glsl
 uniform sampler2DShadow shadowMap;   // "inputs": { "shadowMap": { "resource": "shadow_depth", "compare": true }, ... }
 
-float sunShadow(vec3 relative, vec3 normal) {
+// skyLight: 0 to 1, TerrainVertex.light.y or EntityVertex.light.y
+float sunShadow(vec3 relative, vec3 normal, float skyLight) {
     float texelBlocks = 2.0 * frame.shadowDistance * frame.shadowMapSize.z;
     vec3 p = relative + normal * texelBlocks * 1.5;                 // normal offset against self-shadowing ("acne")
     vec3 s = (frame.shadowProjectionMatrix * frame.shadowViewMatrix * vec4(p, 1.0)).xyz;
@@ -678,7 +726,7 @@ float sunShadow(vec3 relative, vec3 normal) {
     for (int y = 0; y < 4; y++)                                       // 4x4 taps of 2x2 PCF
         for (int x = 0; x < 4; x++)
             lit += texture(shadowMap, vec3(uv + (vec2(x, y) - 1.5) * frame.shadowMapSize.zw, s.z - 0.0005));
-    return lit / 16.0;
+    return lit / 16.0 * smoothstep(0.0, 0.3, skyLight);               // underground the map can have holes, see above
 }
 ```
 
@@ -751,6 +799,7 @@ float cascadeShadow(vec3 relative, vec3 normal, int cascade) {
     return texture(shadowMap, vec4(s.xy, float(cascade), s.z - texel * shadowCascadeDepthPerBlock(cascade)));
 }
 
+// times smoothstep(0.0, 0.3, skyLight) as above
 float sunShadow(vec3 relative, vec3 normal) {
     float margin = 2.0 * frame.shadowMapSize.z;                      // room for the filter
     int cascade = shadowCascadeFor(relative, margin);
@@ -766,6 +815,32 @@ float sunShadow(vec3 relative, vec3 normal) {
 }
 ```
 
+
+### A big pack's frame
+
+The order is up to the pack; this one is common, and every arrow is an input. Passes in one line can run in any order.
+
+```
+sky, shadow                     world slot: the game's sky, the shadow map
+world (terrain)                 albedo, normal, light, ... of blocks, mobs and the hand
+        |                       the game draws what is left into scene_color
+ambient occlusion, volumes      half resolution, voxels, light that spreads
+light (fullscreen)              the lit opaque world and the sky behind it: "lit", linear
+water (translucent)             reads lit; water, glass, particles, rain: "layer", colour times alpha
+combine (fullscreen)            lit * (1 - layer.a) + layer.rgb, fog, then scene_color over it, made linear (§4.3)
+smooth (temporal)               reads combine, prev:smooth, motion_vectors, translucent_depth
+glow (repeated)                 a pyramid of smaller pictures (§4.14)
+finish (fullscreen)             exposure, tone curve, linearToSrgb: "final"
+```
+
+### Common traps
+
+- **The sun in caves.** The shadow map has holes where the game has not built the world yet: multiply it by the sky light (§4, `shadow`).
+- **The hand is not in the world.** It has a projection of its own: rebuild its position with `handProjectionMatrixInverse` where `hand_depth > 0` (§4.7), and keep it out of temporal reprojection, motion blur and depth of field.
+- **The overlay trembles** when it is put over the picture after temporal anti-aliasing (§4.3).
+- **Shadows under glass.** Plain glass and panes are in the translucent layer like stained glass: without a `translucent` program they cast no shadow, and with one the pack decides what each block does to the light (§4.8).
+- **Volumes that follow the camera** move in steps: read last frame's texture moved by `worldVoxelOriginPrevious()` (§3.5).
+- **The Nether and the End have no sun**, and the Nether no light of the sky either: check `frame.dimensionFlags` (§7) and give them light of their own.
 
 ### 4.1 Execution order
 
@@ -812,6 +887,15 @@ vec4 o = texelFetch(sceneColor, pixel, 0);
 vec3 overlay = o.a > 0.0 ? srgbToLinear(o.rgb / o.a) * o.a : vec3(0.0);
 vec3 color = mine * (1.0 - o.a) + overlay;
 ```
+
+with the usual pair of curves:
+
+```glsl
+vec3 srgbToLinear(vec3 c) { return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), greaterThan(c, vec3(0.04045))); }
+vec3 linearToSrgb(vec3 c) { return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, greaterThan(c, vec3(0.0031308))); }
+```
+
+With `jitter` (§4.2) the overlay is jittered like the world. Put it over the picture **before** temporal anti-aliasing, not after, or mobs and particles in it tremble.
 
 Where the gbuffer is empty there is no terrain: the pack draws its own sky there, from its sky pass (§4.9), from `sky_color`, or from scratch. Things the game drew are still lit by the game, not by the pack. With an entity program (§4.5) the opaque models move from the overlay into the pack's gbuffer, and with a hand program (§4.7) the hand does too. A translucent pass (§4.8) takes water, other translucent blocks and translucent models out of the overlay.
 
@@ -868,6 +952,8 @@ With a `hand` program in the terrain pass, the pack draws the first-person hand 
 
 The game's overlay (`scene_color`) is then cleared to transparent where the pack drew the hand: the water, particles or clouds the game drew there are behind the hand. After that the game draws what stays with it on top, depth-tested against the hand: enchantment glint, translucent parts (unless the translucent pass has a `hand` program, §4.8), items with glint (in 26.4 they are drawn by one pipeline together with their glint).
 
+The hand is always on top, as in the game: water, particles, clouds and rain that the translucent pass draws (§4.8) never cover a hand drawn by the `hand` program, also those closer to the camera than it.
+
 The program uses `<lumaris_entity.glsl>` (§6.3) exactly like the entity program, so the same shaders can serve both. The differences:
 
 - `entityPass.projection` is the hand's projection (`frame.handProjectionMatrix`): its own field of view, the near plane at 0.05, never jittered. `entityClipPosition` applies it.
@@ -901,7 +987,7 @@ The hand is not drawn into the shadow map: it would shadow the world from a posi
 }
 ```
 
-The pack draws the frame's translucent geometry itself, with forward shading: the translucent terrain layer (water, stained glass, ice, slime and honey blocks, nether portals), and optionally translucent models and translucent parts of the hand. The game then leaves them out of the overlay. At most one translucent pass, and it needs a terrain pass (world mode). It runs after the frame like a fullscreen pass, ordered by its inputs and outputs, so it can read the pack's lit opaque world, `scene_depth`, `sky_color`, `shadow_depth` and `hand_depth`.
+The pack draws the frame's translucent geometry itself, with forward shading: the translucent terrain layer (water, plain, stained and tinted glass and their panes, ice, slime and honey blocks, nether portals, redstone dust), and optionally translucent models and translucent parts of the hand. The game then leaves them out of the overlay. At most one translucent pass, and it needs a terrain pass (world mode). It runs after the frame like a fullscreen pass, ordered by its inputs and outputs, so it can read the pack's lit opaque world, `scene_depth`, `sky_color`, `shadow_depth` and `hand_depth`.
 
 Outputs:
 
@@ -946,6 +1032,8 @@ The game's own fade of the dome into the fog colour near the horizon is not appl
 
 They are drawn into the translucent pass's outputs with the same premultiplied "over" blending, depth-tested against its `translucent_depth`; particles and clouds write it as the game does, rain and snow do not. Without one of these programs the game draws that category into the overlay as before.
 
+To draw clouds in a pass of the pack's own instead, keep the game's out with `hide` (§2). With a condition the player can choose: `"hide": { "clouds": "clouds != game" }`.
+
 Not covered: particles drawn as models (item pickups, the elder guardian), block-breaking cracks, the world border, beacon beams, and the glint of enchanted items, which stay with the game.
 
 ### 4.10 What a program writes, and blending
@@ -983,7 +1071,7 @@ Treating the outputs of one program differently needs the GPU feature `independe
 
 ### 4.11 Passes that depend on options and dimensions
 
-`"enabled"` on a pass, or on a program inside one (`entities`, `hand`, `particles`, `weather`, `clouds`, a shadow pass's `translucent`), says when it runs:
+`"enabled"` on a pass, or on a program inside one (`entities`, `hand`, `particles`, `weather`, `clouds`, a shadow pass's `translucent`), says when it runs. `hide` (§2) and `colour` and `shape` of `world_voxels` (§3.5) take the same conditions:
 
 ```json
 { "name": "bloom_down", "type": "compute", "enabled": "bloom && bloom_strength > 0", ... },

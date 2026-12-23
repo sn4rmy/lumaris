@@ -108,7 +108,7 @@ When an effect needs block data near the camera, try [world voxels](FORMAT.md#35
 
 1. Request the volume at the top level and list `"world_voxels"` in the compute pass's `storage`. It is read-only.
 2. Include `<lumaris_voxels.glsl>` and query an absolute integer block coordinate. Treat unloaded cells separately from loaded air.
-3. Align the previous volume to the new camera block before reading it. Reject samples outside its old bounds.
+3. Read the previous volume moved by the step the volume made: `worldVoxelOriginPrevious()` says where it was. Reject samples outside its old bounds.
 4. Turn off shadows and check that lanterns still light the scene. Move across a chunk boundary, then teleport and watch the volume refill.
 
 If the old pack collects sources from terrain vertices, try the [light list](FORMAT.md#light-sources).

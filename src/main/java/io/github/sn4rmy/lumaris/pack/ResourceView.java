@@ -66,7 +66,7 @@ public record ResourceView(String resource, Channel channel, float gain, int zoo
 			sample = """
 				ivec3 p = ivec3(vec3(st.x, depth, st.y) * vec3(worldVoxelSize()));
 				WorldVoxel v = worldVoxel(worldVoxelOrigin() + p);
-				vec4 value = vec4(v.blockLight, v.skyLight, v.emission, v.flags) / 15.0;
+				vec4 value = vec4(vec3(v.blockLight, v.skyLight, v.emission) / 15.0, v.flags / 31.0);
 				""";
 		} else if (resource.equals(WORLD_ENTITIES)) {
 			declaration = "#include <lumaris_entities.glsl>";

@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.NativeImage;
 import io.github.sn4rmy.lumaris.LumarisClient;
 import io.github.sn4rmy.lumaris.mixin.SpriteContentsAccessor;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.VoxelVolume;
+import it.unimi.dsi.fastutil.objects.Reference2BooleanOpenHashMap;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.IdentityHashMap;
@@ -49,6 +50,7 @@ public final class BlockShapes {
 	private static final byte OUTSIDE = 2;
 	private static final Direction[] SIDES = {Direction.DOWN, Direction.UP, Direction.NORTH, Direction.SOUTH, Direction.WEST, Direction.EAST, null};
 	private static final Map<TextureAtlasSprite, Alpha> SPRITES = new IdentityHashMap<>();
+	private static final Reference2BooleanOpenHashMap<BlockState> SHINES_THROUGH = new Reference2BooleanOpenHashMap<>();
 	private static @Nullable Object models;
 	private static boolean cutoutLeaves;
 	private static int generation;
@@ -66,9 +68,46 @@ public final class BlockShapes {
 			models = current;
 			cutoutLeaves = cutout;
 			SPRITES.clear();
+			SHINES_THROUGH.clear();
 			generation++;
 		}
 		return generation;
+	}
+
+	/**
+	 * Light passes the block and may take its colour: the game blends its model, and some of it is half transparent (stained glass, ice,
+	 * slime). Not plain glass and redstone dust, which are blended too but made of opaque texels and holes, and not tinted glass, which stops the light.
+	 */
+	public static boolean shinesThrough(BlockState state) {
+		if (state.isSolidRender() || state.getLightDampening() >= 15 || state.getRenderShape() == RenderShape.INVISIBLE) {
+			return false;
+		}
+		if (!SHINES_THROUGH.containsKey(state)) {
+			boolean shines = false;
+			try {
+				for (BakedQuad quad : quads(state)) {
+					shines |= quad.materialInfo().layer() == ChunkSectionLayer.TRANSLUCENT
+						&& SPRITES.computeIfAbsent(quad.materialInfo().sprite(), BlockShapes::alpha).halfTransparent();
+				}
+			} catch (RuntimeException e) {
+				// a model of another mod that needs a real level
+			}
+			SHINES_THROUGH.put(state, shines);
+		}
+		return SHINES_THROUGH.getBoolean(state);
+	}
+
+	private static List<BakedQuad> quads(BlockState state) {
+		BlockStateModel model = Minecraft.getInstance().getModelManager().getBlockStateModelSet().get(state);
+		List<BlockStateModelPart> parts = new ArrayList<>();
+		model.collectParts(RandomSource.create(42L), parts);
+		List<BakedQuad> quads = new ArrayList<>();
+		for (BlockStateModelPart part : parts) {
+			for (Direction side : SIDES) {
+				quads.addAll(part.getQuads(side));
+			}
+		}
+		return quads;
 	}
 
 	/** Works out the shape: {@link #EMPTY}, {@link #WHOLE} or an array of its own. */
@@ -93,18 +132,11 @@ public final class BlockShapes {
 		if (state.isSolidRender() || state.getLightDampening() >= 15 || !cutoutLeaves && state.getBlock() instanceof LeavesBlock) {
 			return WHOLE;
 		}
-		BlockStateModel model = Minecraft.getInstance().getModelManager().getBlockStateModelSet().get(state);
-		List<BlockStateModelPart> parts = new ArrayList<>();
-		model.collectParts(RandomSource.create(42L), parts);
 		List<Face> faces = new ArrayList<>();
-		for (BlockStateModelPart part : parts) {
-			for (Direction side : SIDES) {
-				for (BakedQuad quad : part.getQuads(side)) {
-					Face face = Face.of(quad);
-					if (face != null) {
-						faces.add(face);
-					}
-				}
+		for (BakedQuad quad : quads(state)) {
+			Face face = Face.of(quad);
+			if (face != null) {
+				faces.add(face);
 			}
 		}
 		// 0 empty, 1 solid
@@ -281,6 +313,15 @@ public final class BlockShapes {
 		int at(float u, float v) {
 			int x = Math.clamp((int) (u * width), 0, width - 1), y = Math.clamp((int) (v * height), 0, height - 1);
 			return texels[x + width * y] & 255;
+		}
+
+		boolean halfTransparent() {
+			for (byte texel : texels) {
+				if ((texel & 255) > 12 && (texel & 255) < 243) {
+					return true;
+				}
+			}
+			return false;
 		}
 	}
 

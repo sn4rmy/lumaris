@@ -295,6 +295,8 @@ public record PackDefinition(
 	 * the sections. {@code shape} is null when the pack does not mention it.
 	 */
 	public record VoxelVolume(int x, int y, int z, int lights, int lightMin, List<Integer> lightExclude, boolean colour, @Nullable Boolean shape) {
+		/** Origin and light count, size and light total, origin in the last frame. */
+		public static final int HEADER_BYTES = 48;
 		/** Entries in the table of shapes, the first two (empty and whole) included. */
 		public static final int SHAPES = 4096;
 		/** A shape is 16 x 16 x 16 bits. */
@@ -323,7 +325,7 @@ public record PackDefinition(
 		}
 
 		public int bytes() {
-			return 32 + 4 * (shapeTable() + (shapes() ? SHAPES * SHAPE_WORDS : 0));
+			return HEADER_BYTES + 4 * (shapeTable() + (shapes() ? SHAPES * SHAPE_WORDS : 0));
 		}
 
 		public VoxelVolume excluding(List<Integer> groups) {
