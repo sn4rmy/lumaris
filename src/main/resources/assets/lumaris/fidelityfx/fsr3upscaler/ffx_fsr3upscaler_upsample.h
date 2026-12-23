@@ -298,326 +298,88 @@ struct PairedRectificationBoxAndAccumulatedColorAndWeight
 };
 #endif // #if FFX_FSR3UPSCALER_USE_XBOX_PAIRED_16BIT_MATH_OPTIMIZATIONS
 
+// Lumaris: AMD's loops over 3x3 input pixels, written out for the six of them that count. The three corners on the far side of the output
+// pixel are left out: their weight is at most a twentieth of the nearest one's.
+struct UpsampleWeights
+{
+    FfxFloat32x3 fDistanceSqX; // of the input pixel's column, the next one towards the output pixel and the one away from it
+    FfxFloat32x3 fDistanceSqY;
+    FfxFloat32x3 fOnScreenX;
+    FfxFloat32x3 fOnScreenY;
+    FfxFloat32x3 fBoxX;
+    FfxFloat32x3 fBoxY;
+    FfxFloat32   fKernelBiasSq;
+};
+
+void AddUpsampleSample(const UpsampleWeights w, const FfxInt32 iColumn, const FfxInt32 iRow, const FfxFloat32x3 fSample, FFX_PARAMETER_INOUT AccumulationPassData data)
+{
+    const FfxFloat32 fWeight = Lanczos2ApproxSq((w.fDistanceSqX[iColumn] + w.fDistanceSqY[iRow]) * w.fKernelBiasSq) * w.fOnScreenX[iColumn] * w.fOnScreenY[iRow];
+    data.fUpsampledColor += fSample * fWeight;
+    data.fUpsampledWeight += fWeight;
+    RectificationBoxAddSample(false, data.clippingBox, fSample, w.fBoxX[iColumn] * w.fBoxY[iRow]);
+}
+
 void ComputeUpsampledColorAndWeight(const AccumulationPassCommonParams params, FFX_PARAMETER_INOUT AccumulationPassData data)
 {
-    // We compute a sliced lanczos filter with 2 lobes (other slices are accumulated temporaly)
-    const FfxFloat32x2 fDstOutputPos        = FfxFloat32x2(params.iPxHrPos) + FFX_BROADCAST_FLOAT32X2(0.5f);
-    const FfxFloat32x2 fSrcOutputPos        = fDstOutputPos * DownscaleFactor();
-    const FfxInt32x2   iSrcInputPos         = FfxInt32x2(floor(fSrcOutputPos));
-    const FfxFloat32x2 fSrcUnjitteredPos    = (FfxFloat32x2(iSrcInputPos) + FfxFloat32x2(0.5f, 0.5f)) - Jitter(); // This is the un-jittered position of the sample at offset 0,0
-    const FfxFloat32x2 fBaseSampleOffset    = FfxFloat32x2(fSrcUnjitteredPos - fSrcOutputPos);
+    const FfxFloat32x2 fOutputPos  = (FfxFloat32x2(params.iPxHrPos) + 0.5f) * DownscaleFactor();
+    const FfxInt32x2   iInputPos   = FfxInt32x2(floor(fOutputPos));
+    const FfxFloat32x2 fOffset     = FfxFloat32x2(iInputPos) + 0.5f - Jitter() - fOutputPos; // from the output pixel to the input pixel's sample
+    const FfxInt32x2   iNear       = FfxInt32x2(fOffset.x > 0.0f ? -1 : 1, fOffset.y > 0.0f ? -1 : 1);
 
-    FfxInt32x2 offsetTL;
-    offsetTL.x = (fSrcUnjitteredPos.x > fSrcOutputPos.x) ? FfxInt32(-2) : FfxInt32(-1);
-    offsetTL.y = (fSrcUnjitteredPos.y > fSrcOutputPos.y) ? FfxInt32(-2) : FfxInt32(-1);
+    const FfxInt32x2 iLast = FfxInt32x2(RenderSize()) - 1;
+    const FfxInt32x3 iColumns = FfxInt32x3(iInputPos.x, iInputPos.x + iNear.x, iInputPos.x - iNear.x);
+    const FfxInt32x3 iRows    = FfxInt32x3(iInputPos.y, iInputPos.y + iNear.y, iInputPos.y - iNear.y);
+    const FfxInt32x3 iX = clamp(iColumns, FfxInt32x3(0), iLast.xxx);
+    const FfxInt32x3 iY = clamp(iRows, FfxInt32x3(0), iLast.yyy);
 
-    //Load samples
-    // If fSrcUnjitteredPos.y > fSrcOutputPos.y, indicates offsetTL.y = -2, sample offset Y will be [-2, 1], clipbox will be rows [1, 3].
-    // Flip row# for sampling offset in this case, so first 0~2 rows in the sampled array can always be used for computing the clipbox.
-    // This reduces branch or cmove on sampled colors, but moving this overhead to sample position / weight calculation time which apply to less values.
-    const FfxBoolean bFlipRow = fSrcUnjitteredPos.y > fSrcOutputPos.y;
-    const FfxBoolean bFlipCol = fSrcUnjitteredPos.x > fSrcOutputPos.x;
-    const FfxFloat32x2 fOffsetTL = FfxFloat32x2(offsetTL);
+    FfxFloat32x3 fCenter   = LoadPreparedColor(FfxInt32x2(iX.x, iY.x));
+    FfxFloat32x3 fNearX    = LoadPreparedColor(FfxInt32x2(iX.y, iY.x));
+    FfxFloat32x3 fFarX     = LoadPreparedColor(FfxInt32x2(iX.z, iY.x));
+    FfxFloat32x3 fNearY    = LoadPreparedColor(FfxInt32x2(iX.x, iY.y));
+    FfxFloat32x3 fFarY     = LoadPreparedColor(FfxInt32x2(iX.x, iY.z));
+    FfxFloat32x3 fNearBoth = LoadPreparedColor(FfxInt32x2(iX.y, iY.y));
 
     const FfxBoolean bIsInitialSample = (params.fAccumulation == 0.0f);
-
-#if FFX_FSR3UPSCALER_USE_XBOX_PAIRED_16BIT_MATH_OPTIMIZATIONS
-    // Unroll the loop to load samples on Scarlett to help the shader compiler
-    const FFX_MIN16_F2 fSampleOffsetX02 = __XB_AsHalf(bFlipCol ? __XB_AsUInt(FFX_MIN16_F2( 1, -1)) : __XB_AsUInt(FFX_MIN16_F2(-1, 1)));
-    const FFX_MIN16_F2 fSampleOffsetY02 = __XB_AsHalf(bFlipRow ? __XB_AsUInt(FFX_MIN16_F2( 1, -1)) : __XB_AsUInt(FFX_MIN16_F2(-1, 1)));
-
-    typedef FfxInt32 FfxTexCoordI;
-    typedef FfxInt32x2 FfxTexCoordI2;
-
-    const FfxTexCoordI2 iSrcSamplePosX01 = FfxTexCoordI2(iSrcInputPos.xx) + (bFlipCol ? FfxTexCoordI2( 1,  0) : FfxTexCoordI2(-1, 0));
-    const FfxTexCoordI2 iSrcSamplePosX23 = FfxTexCoordI2(iSrcInputPos.xx) + (bFlipCol ? FfxTexCoordI2(-1, -2) : FfxTexCoordI2( 1, 2));
-
-    const FfxTexCoordI2 iSrcSamplePosY01 = FfxTexCoordI2(iSrcInputPos.yy) + (bFlipRow ? FfxTexCoordI2( 1,  0) : FfxTexCoordI2(-1, 0));
-    const FfxTexCoordI2 iSrcSamplePosY23 = FfxTexCoordI2(iSrcInputPos.yy) + (bFlipRow ? FfxTexCoordI2(-1, -2) : FfxTexCoordI2( 1, 2));
-
-    const FfxTexCoordI2 renderSizeLastTexelCoord = FfxTexCoordI2(RenderSize()) - FfxTexCoordI2(1, 1);
-
-    const FfxTexCoordI2 iSrcSamplePosX01Clamped = FfxTexCoordI2(
-        __XB_Med3_I32(iSrcSamplePosX01.x, 0, renderSizeLastTexelCoord.x),
-        __XB_Med3_I32(iSrcSamplePosX01.y, 0, renderSizeLastTexelCoord.x)
-    );
-
-    const FfxTexCoordI2 iSrcSamplePosX23Clamped = FfxTexCoordI2(
-        __XB_Med3_I32(iSrcSamplePosX23.x, 0, renderSizeLastTexelCoord.x),
-        __XB_Med3_I32(iSrcSamplePosX23.y, 0, renderSizeLastTexelCoord.x)
-    );
-
-    const FfxTexCoordI2 iSrcSamplePosY01Clamped = FfxTexCoordI2(
-        __XB_Med3_I32(iSrcSamplePosY01.x, 0, renderSizeLastTexelCoord.y),
-        __XB_Med3_I32(iSrcSamplePosY01.y, 0, renderSizeLastTexelCoord.y)
-    );
-
-    const FfxTexCoordI2 iSrcSamplePosY23Clamped = FfxTexCoordI2(
-        __XB_Med3_I32(iSrcSamplePosY23.x, 0, renderSizeLastTexelCoord.y),
-        __XB_Med3_I32(iSrcSamplePosY23.y, 0, renderSizeLastTexelCoord.y)
-    );
-
-    FFX_MIN16_F2 TopCornerR, BotCornerR, HorzR, VertR, CenterR;
-    FFX_MIN16_F2 TopCornerG, BotCornerG, HorzG, VertG, CenterG;
-    FFX_MIN16_F2 TopCornerB, BotCornerB, HorzB, VertB, CenterB;
-
-    LoadPreparedColorPairedRgb(TopCornerR, TopCornerG, TopCornerB,
-        FfxTexCoordI2(iSrcSamplePosX01Clamped.x, iSrcSamplePosY01Clamped.x),
-        FfxTexCoordI2(iSrcSamplePosX23Clamped.x, iSrcSamplePosY01Clamped.x)
-    );
-
-    LoadPreparedColorPairedRgb(BotCornerR, BotCornerG, BotCornerB,
-        FfxTexCoordI2(iSrcSamplePosX01Clamped.x, iSrcSamplePosY23Clamped.x),
-        FfxTexCoordI2(iSrcSamplePosX23Clamped.x, iSrcSamplePosY23Clamped.x)
-    );
-
-    LoadPreparedColorPairedRgb(HorzR, HorzG, HorzB,
-        FfxTexCoordI2(iSrcSamplePosX01Clamped.x, iSrcSamplePosY01Clamped.y),
-        FfxTexCoordI2(iSrcSamplePosX23Clamped.x, iSrcSamplePosY01Clamped.y)
-    );
-
-    LoadPreparedColorPairedRgb(VertR, VertG, VertB,
-        FfxTexCoordI2(iSrcSamplePosX01Clamped.y, iSrcSamplePosY01Clamped.x),
-        FfxTexCoordI2(iSrcSamplePosX01Clamped.y, iSrcSamplePosY23Clamped.x)
-    );
-
-    // NOTE: duplicated data
-    LoadPreparedColorPairedRgb(CenterR, CenterG, CenterB,
-        FfxTexCoordI2(iSrcSamplePosX01Clamped.y, iSrcSamplePosY01Clamped.y),
-        FfxTexCoordI2(iSrcSamplePosX01Clamped.y, iSrcSamplePosY01Clamped.y)
-    );
-
-    #if FFX_FSR3UPSCALER_OPTION_HDR_COLOR_INPUT
     if (bIsInitialSample)
     {
-        TonemapPaired(TopCornerR, TopCornerG, TopCornerB);
-        TonemapPaired(BotCornerR, BotCornerG, BotCornerB);
-        TonemapPaired(HorzR, HorzG, HorzB);
-        TonemapPaired(VertR, VertG, VertB);
-        TonemapPaired(CenterR, CenterG, CenterB);
-    }
-    #endif
-
-    RGBToYCoCgPaired(TopCornerR, TopCornerG, TopCornerB);
-    RGBToYCoCgPaired(BotCornerR, BotCornerG, BotCornerB);
-    RGBToYCoCgPaired(HorzR, HorzG, HorzB);
-    RGBToYCoCgPaired(VertR, VertG, VertB);
-    RGBToYCoCgPaired(CenterR, CenterG, CenterB);
-
-#else
-    FfxFloat32x3 fSamples[9];
-    FfxInt32 iSampleIndex = 0;
-
-    FFX_UNROLL
-    for (FfxInt32 row = 0; row < 3; row++) {
-        FFX_UNROLL
-        for (FfxInt32 col = 0; col < 3; col++) {
-            const FfxInt32x2 iSampleColRow = FfxInt32x2(bFlipCol ? (3 - col) : col, bFlipRow ? (3 - row) : row);
-            const FfxInt32x2 iSrcSamplePos = FfxInt32x2(iSrcInputPos) + offsetTL + iSampleColRow;
-            const FfxInt32x2 iSampleCoord = ClampLoad(iSrcSamplePos, FfxInt32x2(0, 0), FfxInt32x2(RenderSize()));
-
-            fSamples[iSampleIndex] = LoadPreparedColor(iSampleCoord);
-
-            ++iSampleIndex;
-        }
+        fCenter   = RGBToYCoCg(Tonemap(YCoCgToRGB(fCenter)));
+        fNearX    = RGBToYCoCg(Tonemap(YCoCgToRGB(fNearX)));
+        fFarX     = RGBToYCoCg(Tonemap(YCoCgToRGB(fFarX)));
+        fNearY    = RGBToYCoCg(Tonemap(YCoCgToRGB(fNearY)));
+        fFarY     = RGBToYCoCg(Tonemap(YCoCgToRGB(fFarY)));
+        fNearBoth = RGBToYCoCg(Tonemap(YCoCgToRGB(fNearBoth)));
     }
 
-#if FFX_FSR3UPSCALER_OPTION_HDR_COLOR_INPUT
-    if (bIsInitialSample)
-    {
-        for (iSampleIndex = 0; iSampleIndex < 9; ++iSampleIndex)
-        {
-            //YCoCg -> RGB -> Tonemap -> YCoCg (Use RGB tonemapper to avoid color desaturation)
-            fSamples[iSampleIndex] = RGBToYCoCg(Tonemap(YCoCgToRGB(fSamples[iSampleIndex])));
-        }
-    }
-#endif
+    // how much of the color to use for this frame
+    const FfxFloat32 fKernelBiasMax    = ComputeMaxKernelWeight(params, data);
+    const FfxFloat32 fKernelBiasMin    = ffxMax(1.0f, ((1.0f + fKernelBiasMax) * 0.3f));
+    const FfxFloat32 fKernelBiasWeight = ffxMin(1.0f - params.fDisocclusion * 0.5f, ffxMin(1.0f - params.fShadingChange, ffxSaturate(data.fHistoryWeight * 5.0f)));
+    const FfxFloat32 fKernelBias       = ffxLerp(fKernelBiasMin, fKernelBiasMax, fKernelBiasWeight);
 
-#endif // #if FFX_FSR3UPSCALER_USE_XBOX_PAIRED_16BIT_MATH_OPTIMIZATIONS
+    UpsampleWeights w;
+    const FfxFloat32x3 fDistanceX = FfxFloat32x3(fOffset.x, fOffset.x + iNear.x, fOffset.x - iNear.x);
+    const FfxFloat32x3 fDistanceY = FfxFloat32x3(fOffset.y, fOffset.y + iNear.y, fOffset.y - iNear.y);
+    w.fDistanceSqX  = fDistanceX * fDistanceX;
+    w.fDistanceSqY  = fDistanceY * fDistanceY;
+    w.fOnScreenX    = FfxFloat32x3(equal(iX, iColumns));
+    w.fOnScreenY    = FfxFloat32x3(equal(iY, iRows));
+    w.fBoxX         = exp(-2.3f * w.fDistanceSqX) * w.fOnScreenX;
+    w.fBoxY         = exp(-2.3f * w.fDistanceSqY) * w.fOnScreenY;
+    w.fKernelBiasSq = fKernelBias * fKernelBias;
 
-    // Identify how much of each upsampled color to be used for this frame
-    const FfxFloat32 fKernelBiasMax          = ComputeMaxKernelWeight(params, data);
-    const FfxFloat32 fKernelBiasMin          = ffxMax(1.0f, ((1.0f + fKernelBiasMax) * 0.3f));
-
-    const FfxFloat32 fKernelBiasWeight =
-        ffxMin(1.0f - params.fDisocclusion * 0.5f,
-        ffxMin(1.0f - params.fShadingChange,
-        ffxSaturate(data.fHistoryWeight * 5.0f)
-        ));
-
-    const FfxFloat32 fKernelBias             = ffxLerp(fKernelBiasMin, fKernelBiasMax, fKernelBiasWeight);
-    
-#if FFX_FSR3UPSCALER_USE_XBOX_PAIRED_16BIT_MATH_OPTIMIZATIONS
-    // Unroll the loop to load samples on Scarlett to help the shader compiler
-    const bool coordX0OnScreen = iSrcSamplePosX01.x == iSrcSamplePosX01Clamped.x;
-    const bool coordX1OnScreen = iSrcSamplePosX01.y == iSrcSamplePosX01Clamped.y;
-    const bool coordX2OnScreen = iSrcSamplePosX23.x == iSrcSamplePosX23Clamped.x;
-
-    const bool coordY0OnScreen = iSrcSamplePosY01.x == iSrcSamplePosY01Clamped.x;
-    const bool coordY1OnScreen = iSrcSamplePosY01.y == iSrcSamplePosY01Clamped.y;
-    const bool coordY2OnScreen = iSrcSamplePosY23.x == iSrcSamplePosY23Clamped.x;
-
-    const FFX_MIN16_F2 fBaseSampleOffsetHalf = FFX_MIN16_F2(fBaseSampleOffset);
-
-    const FFX_MIN16_F2 fSrcSampleOffsetX_02 = fBaseSampleOffsetHalf.xx + fSampleOffsetX02;
-    const FFX_MIN16_F2 fSrcSampleOffsetY_02 = fBaseSampleOffsetHalf.yy + fSampleOffsetY02;
-
-    const FFX_MIN16_F2 fSrcSampleOffsetXSq_02 = fSrcSampleOffsetX_02 * fSrcSampleOffsetX_02;
-    const FFX_MIN16_F2 fSrcSampleOffsetYSq_02 = fSrcSampleOffsetY_02 * fSrcSampleOffsetY_02;
-    const FFX_MIN16_F2 fSrcSampleOffsetXYSq_11 = fBaseSampleOffsetHalf * fBaseSampleOffsetHalf;
-
-    const FfxFloat32 fRectificationCurveBias = -2.3f;
-    PairedRectificationBoxAndAccumulatedColorAndWeight pairedBox;
-    pairedBox.setKernelBiasAndRectificationCurveBias(fKernelBias, fRectificationCurveBias);
-
-    // init by o o o
-    //         o x o
-    //         o o o
-    pairedBox.initBox(
-        fSrcSampleOffsetXYSq_11.x + fSrcSampleOffsetXYSq_11.y,
-        Bool2ToFloat16x2(coordX1OnScreen && coordY1OnScreen, false).x,
-        CenterR, CenterG, CenterB
-    );
-
-    // add remaining two samples from 1st row x o x
-    //                                        o * o
-    //                                        o o o
-    pairedBox.addBoxSample(
-        fSrcSampleOffsetXSq_02 + fSrcSampleOffsetYSq_02.xx,
-        Bool2ToFloat16x2(coordX0OnScreen && coordY0OnScreen, coordX2OnScreen && coordY0OnScreen),
-        TopCornerR, TopCornerG, TopCornerB
-    );
-
-    // add two samples from 2nd row * o *
-    //                              o * o
-    //                              x o x
-    pairedBox.addBoxSample(
-        fSrcSampleOffsetXSq_02 + fSrcSampleOffsetYSq_02.yy,
-        Bool2ToFloat16x2(coordX0OnScreen && coordY2OnScreen, coordX2OnScreen && coordY2OnScreen),
-        BotCornerR, BotCornerG, BotCornerB
-    );
-
-    // add two samples from 3rd row * o *
-    //                              x * x
-    //                              * o *
-    pairedBox.addBoxSample(
-        fSrcSampleOffsetXSq_02 + fSrcSampleOffsetXYSq_11.yy,
-        Bool2ToFloat16x2(coordX0OnScreen && coordY1OnScreen, coordX2OnScreen && coordY1OnScreen),
-        HorzR, HorzG, HorzB
-    );
-
-    // add remaining samples * x *
-    //                       * * *
-    //                       * x *
-    pairedBox.addBoxSample(
-        fSrcSampleOffsetXYSq_11.xx + fSrcSampleOffsetYSq_02,
-        Bool2ToFloat16x2(coordX1OnScreen && coordY0OnScreen, coordX1OnScreen && coordY2OnScreen),
-        VertR, VertG, VertB
-    );
-
-    FfxFloat32x2 boxCenterAndVecR, boxCenterAndVecG, boxCenterAndVecB;
-    FfxFloat32 boxCenterWeight;
-    pairedBox.finalizeBox(boxCenterAndVecR, boxCenterAndVecG, boxCenterAndVecB, boxCenterWeight);
-
-    if (!bIsInitialSample)
-    {
-        pairedBox.initUpscaledColor(
-            fSrcSampleOffsetXYSq_11.x + fSrcSampleOffsetXYSq_11.y,
-            Bool2ToFloat16x2(coordX1OnScreen && coordY1OnScreen, false).x,
-            CenterR, CenterG, CenterB
-        );
-
-        // add remaining two samples from 1st row x o x
-        //                                        o * o
-        //                                        o o o
-        pairedBox.addUpscaledColorSample(
-            fSrcSampleOffsetXSq_02 + fSrcSampleOffsetYSq_02.xx,
-            Bool2ToFloat16x2(coordX0OnScreen && coordY0OnScreen, coordX2OnScreen && coordY0OnScreen),
-            TopCornerR, TopCornerG, TopCornerB
-        );
-
-        // add two samples from 2nd row * o *
-        //                              o * o
-        //                              x o x
-        pairedBox.addUpscaledColorSample(
-            fSrcSampleOffsetXSq_02 + fSrcSampleOffsetYSq_02.yy,
-            Bool2ToFloat16x2(coordX0OnScreen && coordY2OnScreen, coordX2OnScreen && coordY2OnScreen),
-            BotCornerR, BotCornerG, BotCornerB
-        );
-
-        // add two samples from 3rd row * o *
-        //                              x * x
-        //                              * o *
-        pairedBox.addUpscaledColorSample(
-            fSrcSampleOffsetXSq_02 + fSrcSampleOffsetXYSq_11.yy,
-            Bool2ToFloat16x2(coordX0OnScreen && coordY1OnScreen, coordX2OnScreen && coordY1OnScreen),
-            HorzR, HorzG, HorzB
-        );
-
-        // add remaining samples * x *
-        //                       * * *
-        //                       * x *
-        pairedBox.addUpscaledColorSample(
-            fSrcSampleOffsetXYSq_11.xx + fSrcSampleOffsetYSq_02,
-            Bool2ToFloat16x2(coordX1OnScreen && coordY0OnScreen, coordX1OnScreen && coordY2OnScreen),
-            VertR, VertG, VertB
-        );
-
-        FfxFloat32x4 upscaledColorAndWeight = 0.0;
-        pairedBox.finalizeUpscaledColor(upscaledColorAndWeight);
-
-        data.fUpsampledColor    = FfxFloat32x3(upscaledColorAndWeight.rgb);
-        data.fUpsampledWeight   = FfxFloat32(upscaledColorAndWeight.w);
-    }
-
-    FFX_MIN16_F2 aabbMinMaxR = Compute3x3SamplesMinMaxPaired(CenterR, TopCornerR, BotCornerR, HorzR, VertR);
-    FFX_MIN16_F2 aabbMinMaxG = Compute3x3SamplesMinMaxPaired(CenterG, TopCornerG, BotCornerG, HorzG, VertG);
-    FFX_MIN16_F2 aabbMinMaxB = Compute3x3SamplesMinMaxPaired(CenterB, TopCornerB, BotCornerB, HorzB, VertB);
-
-    data.clippingBox.boxCenter          = FfxFloat32x3(boxCenterAndVecR.x, boxCenterAndVecG.x, boxCenterAndVecB.x);
-    data.clippingBox.boxVec             = FfxFloat32x3(boxCenterAndVecR.y, boxCenterAndVecG.y, boxCenterAndVecB.y);
-    data.clippingBox.aabbMin            = FfxFloat32x3(aabbMinMaxR.x, aabbMinMaxG.x, aabbMinMaxB.x);
-    data.clippingBox.aabbMax            = FfxFloat32x3(aabbMinMaxR.y, aabbMinMaxG.y, aabbMinMaxB.y);
-    data.clippingBox.fBoxCenterWeight   = FfxFloat32(boxCenterWeight);
-#else
-
-    iSampleIndex = 0;
-
-    FFX_UNROLL
-    for (FfxInt32 row = 0; row < 3; row++)
-    {
-        FFX_UNROLL
-        for (FfxInt32 col = 0; col < 3; col++)
-        {
-            const FfxInt32x2   sampleColRow     = FfxInt32x2(bFlipCol ? (3 - col) : col, bFlipRow ? (3 - row) : row);
-            const FfxFloat32x2 fOffset          = fOffsetTL + FfxFloat32x2(sampleColRow);
-            const FfxFloat32x2 fSrcSampleOffset = fBaseSampleOffset + fOffset;
-
-            const FfxInt32x2 iSrcSamplePos   = FfxInt32x2(iSrcInputPos) + FfxInt32x2(offsetTL) + sampleColRow;
-            const FfxFloat32 fOnScreenFactor = FfxFloat32(IsOnScreen(FfxInt32x2(iSrcSamplePos), FfxInt32x2(RenderSize())));
-
-            if (!bIsInitialSample)
-            {
-                const FfxFloat32 fSampleWeight = fOnScreenFactor * FfxFloat32(GetUpsampleLanczosWeight(fSrcSampleOffset, fKernelBias));
-
-                data.fUpsampledColor += fSamples[iSampleIndex] * fSampleWeight;
-                data.fUpsampledWeight += fSampleWeight;
-            }
-
-            // Update rectification box
-            {
-                const FfxFloat32 fRectificationCurveBias = -2.3f;
-                const FfxFloat32 fSrcSampleOffsetSq = dot(fSrcSampleOffset, fSrcSampleOffset);
-                const FfxFloat32 fBoxSampleWeight   = exp(fRectificationCurveBias * fSrcSampleOffsetSq) * fOnScreenFactor;
-
-                const FfxBoolean bInitialSample = (row == 0) && (col == 0);
-                RectificationBoxAddSample(bInitialSample, data.clippingBox, fSamples[iSampleIndex], fBoxSampleWeight);
-            }
-            ++iSampleIndex;
-        }
-    }
-	
-#endif // #if FFX_FSR3UPSCALER_USE_XBOX_PAIRED_16BIT_MATH_OPTIMIZATIONS
+    data.fUpsampledColor = FfxFloat32x3(0.0f, 0.0f, 0.0f);
+    data.fUpsampledWeight = 0.0f;
+    data.clippingBox.aabbMin = fCenter;
+    data.clippingBox.aabbMax = fCenter;
+    data.clippingBox.boxCenter = FfxFloat32x3(0.0f, 0.0f, 0.0f);
+    data.clippingBox.boxVec = FfxFloat32x3(0.0f, 0.0f, 0.0f);
+    data.clippingBox.fBoxCenterWeight = 0.0f;
+    AddUpsampleSample(w, 0, 0, fCenter, data);
+    AddUpsampleSample(w, 1, 0, fNearX, data);
+    AddUpsampleSample(w, 2, 0, fFarX, data);
+    AddUpsampleSample(w, 0, 1, fNearY, data);
+    AddUpsampleSample(w, 0, 2, fFarY, data);
+    AddUpsampleSample(w, 1, 1, fNearBoth, data);
 
     RectificationBoxComputeVarianceBoxData(data.clippingBox);
 
@@ -633,11 +395,7 @@ void ComputeUpsampledColorAndWeight(const AccumulationPassCommonParams params, F
 
     // Initial samples using tonemapped upsampling
     if (bIsInitialSample) {
-#if FFX_FSR3UPSCALER_OPTION_HDR_COLOR_INPUT
         data.fUpsampledColor  = RGBToYCoCg(InverseTonemap(YCoCgToRGB(data.clippingBox.boxCenter)));
-#else
-        data.fUpsampledColor  = data.clippingBox.boxCenter;
-#endif
         data.fUpsampledWeight = 1.0f;
         data.fHistoryWeight   = 0.0f;
     }

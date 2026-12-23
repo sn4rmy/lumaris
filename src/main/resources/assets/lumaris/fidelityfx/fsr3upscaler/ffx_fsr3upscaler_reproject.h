@@ -42,6 +42,36 @@ DeclareCustomFetchBicubicSamplesMin16(FetchHistorySamples16, WrapHistory16)
 DeclareCustomTextureSampleMin16(HistorySample16, FFX_FSR3UPSCALER_GET_LANCZOS_SAMPLER1D(FFX_FSR3UPSCALER_OPTION_REPROJECT_USE_LANCZOS_TYPE), FetchHistorySamples16)
 #endif
 
+// Lumaris: AMD's filter in 8 reads instead of 16. The curve is Catmull-Rom, all but the same as Lanczos. Each arm of the cross takes its two
+// middle texels with one filtered read, and the four corners, which weigh next to nothing, are left out.
+FfxFloat32x4 HistorySampleCross(FfxFloat32x2 fUv, FfxInt32x2 iSize)
+{
+    const FfxFloat32x2 fTexel = 1.0f / FfxFloat32x2(iSize);
+    const FfxFloat32x2 fPx = fUv * FfxFloat32x2(iSize) - 0.5f;
+    const FfxFloat32x2 f = ffxFract(fPx);
+    const FfxFloat32x2 fBase = (floor(fPx) + 0.5f) * fTexel;
+    const FfxFloat32x2 w0 = f * (-0.5f + f * (1.0f - 0.5f * f));
+    const FfxFloat32x2 w2 = f * (0.5f + f * (2.0f - 1.5f * f));
+    const FfxFloat32x2 w3 = f * f * (-0.5f + 0.5f * f);
+    const FfxFloat32x2 fMiddle = 1.0f - w0 - w3;
+    const FfxFloat32x2 t = w2 / fMiddle;
+    const FfxFloat32x2 fUvMiddle = fBase + t * fTexel;
+
+    const FfxFloat32x4 c00 = textureLod(sampler2D(r_internal_upscaled_color, s_PointClamp), fBase, 0.0);
+    const FfxFloat32x4 c10 = textureLodOffset(sampler2D(r_internal_upscaled_color, s_PointClamp), fBase, 0.0, ivec2(1, 0));
+    const FfxFloat32x4 c01 = textureLodOffset(sampler2D(r_internal_upscaled_color, s_PointClamp), fBase, 0.0, ivec2(0, 1));
+    const FfxFloat32x4 c11 = textureLodOffset(sampler2D(r_internal_upscaled_color, s_PointClamp), fBase, 0.0, ivec2(1, 1));
+
+    FfxFloat32x4 fSum = mix(mix(c00, c10, t.x), mix(c01, c11, t.x), t.y) * (fMiddle.x * fMiddle.y);
+    fSum += SampleHistory(FfxFloat32x2(fUvMiddle.x, fBase.y - fTexel.y)) * (fMiddle.x * w0.y);
+    fSum += SampleHistory(FfxFloat32x2(fUvMiddle.x, fBase.y + 2.0f * fTexel.y)) * (fMiddle.x * w3.y);
+    fSum += SampleHistory(FfxFloat32x2(fBase.x - fTexel.x, fUvMiddle.y)) * (fMiddle.y * w0.x);
+    fSum += SampleHistory(FfxFloat32x2(fBase.x + 2.0f * fTexel.x, fUvMiddle.y)) * (fMiddle.y * w3.x);
+    fSum /= fMiddle.x * (fMiddle.y + w0.y + w3.y) + fMiddle.y * (w0.x + w3.x);
+
+    return clamp(fSum, min(min(c00, c10), min(c01, c11)), max(max(c00, c10), max(c01, c11)));
+}
+
 FfxFloat32x2 GetMotionVector(FfxInt32x2 iPxHrPos, FfxFloat32x2 fHrUv)
 {
 #if FFX_FSR3UPSCALER_OPTION_LOW_RESOLUTION_MOTION_VECTORS
@@ -63,11 +93,7 @@ void ComputeReprojectedUVs(FFX_PARAMETER_INOUT AccumulationPassCommonParams para
 void ReprojectHistoryColor(const AccumulationPassCommonParams params, FFX_PARAMETER_INOUT AccumulationPassData data)
 
 {
-#if FFX_HALF && FFX_FSR3UPSCALER_OPTION_REPROJECT_SAMPLERS_USE_DATA_HALF
-    const FfxFloat32x4 fReprojectedHistory = FfxFloat32x4(HistorySample16(params.fReprojectedHrUv, UpscaleSize()));
-#else
-    const FfxFloat32x4 fReprojectedHistory = HistorySample(params.fReprojectedHrUv, PreviousFrameUpscaleSize());
-#endif
+    const FfxFloat32x4 fReprojectedHistory = HistorySampleCross(params.fReprojectedHrUv, PreviousFrameUpscaleSize()); // Lumaris: was HistorySample
 
     data.fHistoryColor = fReprojectedHistory.rgb;
     data.fHistoryColor *= DeltaPreExposure();
