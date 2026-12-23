@@ -1,34 +1,79 @@
 # Lumaris
 
-A shader mod for Minecraft's Vulkan renderer, with a shader pack of its own, **Amber Hour**, and a pack format made for Vulkan.
+**A shader mod for Minecraft's new Vulkan renderer. It comes with its own shader pack, Amber Hour, so there is nothing else to download: put the mod in, pick the pack in the video settings and go watch a sunset.**
 
-**Alpha.** The mod works, but so far it has been tested on one NVIDIA card under Windows. The pack format is a draft (`format_version` 0) and can still change between versions.
+![A village in the evening with Amber Hour](docs/images/village.jpg)
 
-OptiFine and Iris shader packs do not work in Lumaris. Packs are written for it: GLSL 460 (Vulkan dialect) and a `pack.json` that describes the frame.
+> **This is an alpha.** It works, but it has only been tested on one PC so far (RTX 3060, Windows 11). If you have an AMD or Intel card, or play on Linux, please [say how it went](https://github.com/sn4rmy/lumaris/issues/new/choose). A plain "works for me" helps too.
 
-## Requirements
+## Amber Hour
 
-- Minecraft Java Edition 26.4 or 26.4.1: Lumaris hooks parts of the renderer that are not an API, so each game version is checked before it is allowed
-- Fabric Loader 0.20.1+ and Fabric API
-- Vulkan renderer (the default in 26.4). On the OpenGL fallback Lumaris stays inactive.
-- Client only
+| | |
+|---|---|
+| ![Dawn with volumetric clouds](docs/images/dawn.jpg) | ![Water reflecting the clouds and the shore](docs/images/water.jpg) |
+| ![Mobs casting shadows around a campfire](docs/images/mobs.jpg) | ![Cherry trees next to a snowy forest](docs/images/cherry.jpg) |
 
-Sodium 0.9.4: supported. Terrain and shadow passes draw from Sodium's chunk meshes; packs look the same with and without it. With another Sodium version, packs that draw the world do not load and say why; post-processing packs still work.
+- Volumetric clouds that follow the weather and throw shadows on the ground
+- Soft sun and moon shadows, and sun shafts when the light is low
+- Torches, lanterns, campfires and the light in your hand cast real shadows: fences, mobs, you
+- Water that reflects the sky, the shore and even blocks that are off the screen
+- Leaves falling in the colour of their tree, and embers around fires
+- Volumetric fog with morning mist in the valleys, and stained glass that tints lamp light. Both are off by default, try them.
 
-Iris: cannot be installed together with Lumaris; the loader says so at start.
+There are four profiles, from Low to Ultra, and nearly everything can be changed in the game. Some effects are only on in the higher profiles; the pictures here were taken on Ultra.
 
-## Using a pack
+### How fast is it?
 
-1. Put the mod into `mods/`, next to Fabric API. Amber Hour is inside; other packs go into `.minecraft/lumarispacks/` as a folder or zip.
-2. Open **Options → Video Settings → Shader Pack** (with Sodium: **Lumaris → Shader Packs** in Sodium's video settings) and pick a pack. Nothing changes in the game until you do.
-3. **Pack Options…** on that screen has the pack's quality profiles and settings. If the game runs slowly, try the profile *Low* or *Medium* first. The choice is saved to `config/lumaris.json`.
+On an RTX 3060 at 1080p, with Sodium and 12 chunks, looking over open land at noon:
 
-If a pack has an error, the chat shows the file and line, and the game goes on without the pack.
+| Low | Medium | High (default) | Ultra |
+|---|---|---|---|
+| 541 FPS | 438 FPS | 337 FPS | 228 FPS |
 
-## Making a pack
+Low sun, water and a long render distance cost more. If the game feels slow, go down to Medium first. It looks a lot like High.
 
-- **F6** reloads the pack after you edit its files, **F7** shows GPU times, **F8** shows the images and buffers of a pass.
-- Start with the guides below. To look into Amber Hour, open the mod's jar as a zip and copy the folder `lumarispacks/amber-hour` into `.minecraft/lumarispacks/`: your copy is then used instead of the built-in one.
+## Installing
+
+You need Minecraft **26.4 or 26.4.1**, [Fabric Loader](https://fabricmc.net/use/installer/) 0.20.1 or newer and Fabric API.
+
+1. Put Lumaris and Fabric API into your `mods` folder.
+2. Start the game and open **Options → Video Settings → Shader Pack**. If you use Sodium, it is under **Lumaris → Shader Packs** in the video settings.
+3. Pick Amber Hour. Profiles and settings are behind **Pack Options…** on the same screen.
+
+Until you pick a pack, the game looks and runs like vanilla. Other packs made for Lumaris go into `.minecraft/lumarispacks/`, as a folder or a zip.
+
+## Questions
+
+**Can I use my OptiFine or Iris shader packs?**
+No. Lumaris has a pack format of its own, so a pack has to be made for it. If you want to play with the packs you already have, use [Iris](https://github.com/IrisShaders/Iris), it is great at that.
+
+**Can I have Iris and Lumaris installed together?**
+No, the loader will stop and tell you so.
+
+**Does it work with Sodium?**
+Yes, with 0.9.4, and it looks the same with and without it. With another Sodium version, packs that draw the world will not load and will tell you why.
+
+**I installed it and nothing happens.**
+Pick a pack first (see above). If there is a message that Lumaris is off, the game is running on OpenGL: set **Video Settings → Graphics API** to Vulkan.
+
+**A pack broke. Did I lose my world?**
+No. An error turns the pack off, the game keeps going, and the chat shows the file and the line.
+
+**Do I need it on the server?**
+No, it is client only.
+
+**Something looks wrong.**
+Please [open an issue](https://github.com/sn4rmy/lumaris/issues/new/choose), best with a screenshot and your graphics card. There is a form for it, so it takes a minute.
+
+## Making your own pack
+
+If you have ever wanted to write a shader pack, this part is for you. A pack is a folder with a `pack.json` and GLSL shaders. You name your images and passes and say what each pass reads and writes, and Lumaris works out the order. You also get the blocks around the camera as voxels, with light sources and block shapes, ready to trace rays through.
+
+While you work, **F6** reloads the pack, **F7** shows what every pass costs on the GPU, and **F8** lets you look at any image or buffer.
+
+The format is still a **draft** (`format_version` 0) and can change between versions. That also means it is a good time to tell me what is missing.
+
+To see how Amber Hour does something, open the mod's jar as a zip and copy `lumarispacks/amber-hour` into `.minecraft/lumarispacks/`. The game then uses your copy, and you can take it apart.
 
 ## Building
 
@@ -47,6 +92,8 @@ Requires JDK 25.
 - [Port an OptiFine shader pack by hand](docs/PORTING.md)
 - [Register block and entity materials from another mod](docs/MOD_API.md)
 
-The code in [`starter/`](starter) and in the guides (GUIDE, GUIDE_WORLD and PORTING) is free to use in your own packs, without credit: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). The mod itself and Amber Hour are not covered by it: all rights reserved.
+## Licence
+
+The code in [`starter/`](starter) and in the guides (GUIDE, GUIDE_WORLD and PORTING) is [CC0](https://creativecommons.org/publicdomain/zero/1.0/): use it in your own packs however you like, no credit needed. The mod itself and Amber Hour are all rights reserved.
 
 NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.
