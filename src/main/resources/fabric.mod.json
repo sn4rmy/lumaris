@@ -7,6 +7,10 @@
 	"authors": [
 		"sn4rmy"
 	],
+	"contact": {
+		"homepage": "https://github.com/sn4rmy/lumaris",
+		"issues": "https://github.com/sn4rmy/lumaris/issues"
+	},
 	"license": "All-Rights-Reserved",
 	"icon": "assets/lumaris/icon.png",
 	"environment": "client",
