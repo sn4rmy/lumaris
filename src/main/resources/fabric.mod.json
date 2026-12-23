@@ -7,6 +7,7 @@
 	"authors": [
 		"sn4rmy"
 	],
+	"license": "All-Rights-Reserved",
 	"icon": "assets/lumaris/icon.png",
 	"environment": "client",
 	"entrypoints": {

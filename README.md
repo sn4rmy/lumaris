@@ -47,6 +47,6 @@ Requires JDK 25.
 - [Port an OptiFine shader pack by hand](docs/PORTING.md)
 - [Register block and entity materials from another mod](docs/MOD_API.md)
 
-The code in [`starter/`](starter) and in the guides (GUIDE, GUIDE_WORLD and PORTING) is free to use in your own packs, without credit: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). This does not cover the mod itself or Amber Hour.
+The code in [`starter/`](starter) and in the guides (GUIDE, GUIDE_WORLD and PORTING) is free to use in your own packs, without credit: [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). The mod itself and Amber Hour are not covered by it: all rights reserved.
 
 NOT AN OFFICIAL MINECRAFT PRODUCT. NOT APPROVED BY OR ASSOCIATED WITH MOJANG OR MICROSOFT.
