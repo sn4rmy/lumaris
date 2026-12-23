@@ -20,7 +20,7 @@ import org.jspecify.annotations.Nullable;
  * the game's optional feature sets, so the game turns on those the GPU has, and packs are told which ones they got.
  */
 public final class GpuFeatures {
-	/** Names in the v1 draft. A runtime capability stays off until the corresponding path is implemented and enabled. */
+	/** Names that stand for a part of Lumaris: "fsr" is on where the upscaler can run ({@link Fsr#supported}), the others are not made yet. */
 	public static final Set<String> RESERVED = Set.of("fsr", "dlss", "ray_query", "bindless", "async_compute", "mesh_shaders");
 
 	public static boolean known(String id) {

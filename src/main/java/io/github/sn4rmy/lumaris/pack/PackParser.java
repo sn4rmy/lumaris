@@ -12,6 +12,7 @@ import io.github.sn4rmy.lumaris.pack.PackDefinition.Resource;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -105,6 +106,15 @@ public final class PackParser {
 
 	/** The pack as it runs in {@code environment}: passes and programs that are not enabled there are left out. */
 	public static PackDefinition parse(PackSource source, Environment environment) throws PackError {
+		PackDefinition pack = read(source, environment);
+		if (environment.upscaling() && !pack.upscales()) {
+			// nothing enlarges the picture, so the world is drawn at full size and "upscaling" is false
+			return read(source, new Environment(environment.optionValues(), environment.dimension(), environment.features()));
+		}
+		return pack;
+	}
+
+	private static PackDefinition read(PackSource source, Environment environment) throws PackError {
 		if (!source.exists(PACK_JSON)) {
 			throw new PackError(PACK_JSON, "missing pack.json at the root of pack '" + source.id() + "'");
 		}
@@ -132,7 +142,7 @@ public final class PackParser {
 		List<String> dimensionNames = new ArrayList<>(List.of(PackDefinition.DEFAULT_DIMENSION));
 		dimensions.forEach(group -> dimensionNames.add(group.name()));
 		List<Object> values = environment.optionValues().apply(options);
-		Conditions conditions = new Conditions(options, values, dimensionNames, dimension, environment.features());
+		Conditions conditions = new Conditions(options, values, dimensionNames, dimension, environment.features(), environment.upscaling());
 		List<PackDefinition.Profile> profiles = shorthand.in("profiles", () -> parseProfiles(obj.fields().get("profiles"), options));
 		List<PackDefinition.Buffer> buffers = new ArrayList<>();
 		List<Resource> resources = parseResources(obj.fields().get("resources"), options, source, buffers);
@@ -247,6 +257,8 @@ public final class PackParser {
 			: passes.stream().anyMatch(p -> p.outputs().contains(PackDefinition.SCENE_COLOR) && readsAny(p, displaySized)));
 		if (!environment.upscaling() || !upscales) {
 			finalResource = withoutUpscale(passes, resources, finalResource);
+		} else {
+			passes.replaceAll(pass -> pass.type() == PassType.UPSCALE ? withWorldInputs(pass) : pass);
 		}
 		// nothing writes them now, so they keep the value they are cleared to
 		Set<String> unwritten = new HashSet<>();
@@ -326,6 +338,14 @@ public final class PackParser {
 		passes.remove(upscale);
 		return replace(passes, Map.of(upscale.outputs().getFirst(), new Json.Str(upscale.inputs().getFirst().resource(), upscale.line())),
 			"the upscale pass", resources, finalResource);
+	}
+
+	/** An upscale pass that runs also reads the motion and the depth of the world. */
+	private static Pass withWorldInputs(Pass upscale) {
+		List<Input> inputs = new ArrayList<>(upscale.inputs());
+		inputs.add(new Input(PackDefinition.MOTION, true, false, PackDefinition.Wrap.CLAMP));
+		inputs.add(new Input(PackDefinition.SCENE_DEPTH, true, false, PackDefinition.Wrap.CLAMP));
+		return upscale.withInputs(inputs);
 	}
 
 	/** Gives readers of a resource the one it is {@code replaced} with, because of what {@code reason} names. */
@@ -1149,7 +1169,7 @@ public final class PackParser {
 					+ "' (expected fullscreen, compute, terrain, shadow, translucent, sky or upscale)");
 			};
 			// a disabled pass is checked like the others, only the limits of one pass per type do not count it
-			boolean enabled = conditions.test(o.fields().get("enabled"));
+			boolean enabled = (type == PassType.UPSCALE ? conditions.whileUpscaling() : conditions).test(o.fields().get("enabled"));
 			Integer repeat = repeat(o.fields().get("repeat"), options, values);
 			int count = repeat == null ? 1 : repeat;
 			PackDefinition.Program program = null;
@@ -1517,21 +1537,32 @@ public final class PackParser {
 		return passes;
 	}
 
-	/** An upscale pass turns one image of the screen's size into another; without upscaling the one stands in for the other. */
+	/**
+	 * An upscale pass turns one image of the screen's size into another; without upscaling the one stands in for the other. Puts
+	 * {@code color} first among the inputs, before the optional {@code reactive}.
+	 */
 	private static void checkUpscale(Json.Obj o, String name, List<Resource> resources, List<Input> inputs, List<String> inputNames, List<String> outputs,
 		Map<String, Mip> outputMips) throws PackError {
 		Json.Value in = required(o, "inputs");
-		if (!(in instanceof Json.Obj) || !inputNames.equals(List.of("color"))) {
-			throw err(in, "pass '" + name + "': an upscale pass takes the picture to enlarge as \"inputs\": { \"color\": <resource> }");
+		if (!(in instanceof Json.Obj) || !inputNames.contains("color") || !Set.of("color", "reactive").containsAll(inputNames)) {
+			throw err(in, "pass '" + name + "': an upscale pass takes the picture to enlarge as \"inputs\": { \"color\": <resource> }, and optionally a mask, \"reactive\"");
+		}
+		if (!inputNames.getFirst().equals("color")) {
+			Collections.reverse(inputs);
+			Collections.reverse(inputNames);
 		}
 		Json.Value out = o.fields().get("outputs");
 		if (outputs.size() != 1) {
 			throw err(out, "pass '" + name + "': an upscale pass has one output");
 		}
-		Resource from = resources.stream().filter(r -> r.name().equals(inputs.getFirst().resource())).findFirst().orElse(null);
 		Resource to = resources.stream().filter(r -> r.name().equals(outputs.getFirst())).findFirst().orElse(null);
-		if (from == null || from.file() != null || !screenImage(from) || !inputs.getFirst().mip().equals(Mip.ALL)) {
-			throw err(in, "pass '" + name + "': 'color' must be an image of the pack with colours and the screen's size (scale 1.0)");
+		for (int i = 0; i < inputs.size(); i++) {
+			Input input = inputs.get(i);
+			Resource from = resources.stream().filter(r -> r.name().equals(input.resource())).findFirst().orElse(null);
+			if (from == null || from.file() != null || !screenImage(from) || !input.mip().equals(Mip.ALL)) {
+				throw err(in, "pass '" + name + "': '" + inputNames.get(i) + "' must be an image of the pack with "
+					+ (i == 0 ? "colours" : "a number from 0 to 1 per pixel") + " and the screen's size (scale 1.0)");
+			}
 		}
 		if (to == null || !screenImage(to) || to.history() || to.clear() != null || to.mipmaps() != Mipmaps.NONE || !outputMips.isEmpty()) {
 			throw err(out, "pass '" + name + "': the output must be an image of the pack with colours and scale 1.0, without 'history', 'clear' and 'mipmaps' "

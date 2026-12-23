@@ -17,7 +17,8 @@ uniform sampler2D sunDisc;   // the sun alone
 #include "shaders/shading.glsl"
 
 out vec4 outColor;
-out vec4 outMask;  // r: 1 on translucent parts of the hand (TAA takes no history there)
+// r: 1 on translucent parts of the hand (TAA takes no history there); g: how much of the pixel moves on its own, for the upscaler
+out vec4 outMask;
 
 vec2 screenPoint() {
     return gl_FragCoord.xy * frame.screenSize.zw;

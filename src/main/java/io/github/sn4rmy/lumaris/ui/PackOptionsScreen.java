@@ -165,9 +165,10 @@ public final class PackOptionsScreen extends OptionsSubScreen {
 
 	/** Not one of the pack's options: the same choice for every pack that can enlarge the picture. */
 	private AbstractWidget upscalingButton() {
-		if (!this.pack.upscales()) {
+		boolean supported = this.pack.upscales();
+		if (!supported || !LumarisRenderer.canUpscale()) {
 			Button button = Button.builder(CommonComponents.optionNameValue(Component.translatable("lumaris.upscaling"), Component.translatable("lumaris.upscaling.off")),
-				b -> { }).tooltip(Tooltip.create(Component.translatable("lumaris.upscaling.unsupported"))).build();
+				b -> { }).tooltip(Tooltip.create(Component.translatable(supported ? "lumaris.upscaling.no_gpu" : "lumaris.upscaling.unsupported"))).build();
 			button.active = false;
 			return button;
 		}

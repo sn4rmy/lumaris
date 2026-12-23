@@ -115,6 +115,8 @@ public final class FrameData {
 	public boolean historyReset;
 	/** The projection the game draws the world with this frame (jitter included). */
 	public final Matrix4f drawProjection = new Matrix4f();
+	/** The projection the hand is drawn with this frame: {@link #handProjection}, jittered while upscaling. */
+	public final Matrix4f drawHandProjection = new Matrix4f();
 	/** Per cascade: the view and projection the shadow programs draw it with (their product is shadowCascadeViewProjection). */
 	public final Matrix4f[] shadowCascadeView = {new Matrix4f(), new Matrix4f(), new Matrix4f(), new Matrix4f()};
 	public final Matrix4f[] shadowCascadeProjection = {new Matrix4f(), new Matrix4f(), new Matrix4f(), new Matrix4f()};

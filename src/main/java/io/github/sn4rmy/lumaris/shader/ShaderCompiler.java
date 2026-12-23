@@ -1002,7 +1002,8 @@ public final class ShaderCompiler {
 		this.source = source;
 		this.optionPreamble = buildFeaturePreamble(features) + buildOptionPreamble(pack.options(), optionValues) + buildBlockGroupPreamble(pack.blockGroups())
 			+ buildEntityGroupPreamble(pack.entityGroups()) + buildBiomeGroupPreamble(pack.biomeGroups()) + buildDimensionPreamble(pack) + materialPreamble(pack)
-			+ (pack.reads(PackDefinition.MOTION) && pack.drawsEntities() ? "#define LUMARIS_ENTITY_MOTION 1\n" : "") + buildAgePreamble(pack.agedPasses())
+			+ (pack.reads(PackDefinition.MOTION) && pack.drawsEntities() ? "#define LUMARIS_ENTITY_MOTION 1\n" : "")
+			+ (pack.scheduled(PackDefinition.PassType.UPSCALE) != null ? "#define LUMARIS_UPSCALING 1\n" : "") + buildAgePreamble(pack.agedPasses())
 			+ voxelPreamble(pack.voxels());
 		if (pack.reads(PackDefinition.MOTION)) {
 			MotionShaders.install(this);

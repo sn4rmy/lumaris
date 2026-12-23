@@ -26,5 +26,5 @@ void main() {
     // particles and rain face the camera: light them from both sides like thin glass
     vec3 n = dot(normal, normal) > 0.0 ? normal : -normalize(position);
     outColor = shadeTranslucent(srgbToLinear(albedo.rgb), albedo.a, n, position, light);
-    outMask = vec4(0.0);
+    outMask = vec4(0.0, albedo.a, 0.0, 0.0);
 }

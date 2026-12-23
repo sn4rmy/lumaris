@@ -11,6 +11,8 @@
 // itself (scene_color in world mode: the block outline, glint, text..., premultiplied, coverage in alpha). Every 16x8 workgroup
 // builds those colours once for its pixels and a one-pixel border in shared memory, so the 3x3 neighbourhoods read from there:
 // a separate combine pass and nine reads of its image per pixel are gone.
+//
+// While upscaling it only puts the colours together: the upscaler averages the frames, better than two filters one after the other.
 
 layout(local_size_x = 16, local_size_y = 8) in;
 uniform sampler2D litColor;
@@ -55,6 +57,14 @@ vec3 frameColor(ivec2 p) {
     return color * (1.0 - overlay.a) + overlay.rgb;
 }
 
+#ifdef LUMARIS_UPSCALING
+void main() {
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    if (all(lessThan(pixel, ivec2(frame.screenSize.xy)))) {
+        imageStore(result, pixel, vec4(frameColor(pixel), 1.0));
+    }
+}
+#else
 void main() {
     ivec2 size = ivec2(frame.screenSize.xy);
     ivec2 corner = ivec2(gl_WorkGroupID.xy) * ivec2(16, 8) - 1;
@@ -147,3 +157,4 @@ void main() {
     vec3 blended = mix(previous, tileColor[center], blend);
     imageStore(result, pixel, vec4(max(yCoCgToRgb(blended), 0.0), 1.0));
 }
+#endif

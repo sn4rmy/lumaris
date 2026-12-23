@@ -76,6 +76,7 @@
 		"cloud_light": { "format": "rgba16f", "scale": 0.5, "history": true },
 		"cloud_range": { "format": "rgba16f", "scale": 0.5, "history": true },
 		"cloud_tiles": { "buffer": 131076, "clear": true },
+		"reactive": "r8",
 		"upscaled": "rgba16f",
 		"composite": "rgba8",
 		"shadow_color": { "format": "rgba8", "size": "shadow" },
@@ -373,7 +374,13 @@
 			},
 			"outputs": { "result": "taa" }
 		},
-		"upscale": { "type": "upscale", "inputs": { "color": "taa" }, "outputs": ["upscaled"] },
+		// tells the upscaler where the picture changes in a way the motion of the world does not explain
+		"reactive": {
+			"enabled": "upscaling",
+			"inputs": { "litColor": "lit", "translucentLayer": "translucent", "translucentMask": "translucent_mask", "sceneColor": "scene_color" },
+			"outputs": ["reactive"]
+		},
+		"upscale": { "type": "upscale", "inputs": { "color": "taa", "reactive": "reactive" }, "outputs": ["upscaled"] },
 		"bloom_prefilter": { "inputs": { "sceneColor": "upscaled" }, "outputs": ["bloom_chain"], "enabled": "bloom" },
 		"bloom_down": { "repeat": 3, "inputs": { "src": "bloom_chain[i]" }, "outputs": { "dst": "bloom_chain[i+1]" }, "enabled": "bloom" },
 		"bloom_up": { "repeat": 3, "inputs": { "lower": "bloom_chain[r+1]" }, "outputs": ["bloom_chain[r]"], "blend": "add", "enabled": "bloom" },

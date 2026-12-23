@@ -10,7 +10,7 @@ import java.util.Locale;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The {@code "enabled"} expressions of pack.json and other conditions (docs/FORMAT.md §4.11): options, the dimension and GPU features, joined with
+ * The {@code "enabled"} expressions of pack.json and other conditions (docs/FORMAT.md §4.11): options, the dimension, GPU features and upscaling, joined with
  * {@code !}, {@code &&}, {@code ||} and parentheses. The whole expression is checked, also the parts that do not change the result.
  */
 final class Conditions {
@@ -22,14 +22,21 @@ final class Conditions {
 	private final List<String> dimensions;
 	private final String dimension;
 	private final Collection<String> features;
+	private final boolean upscaling;
 
 	/** {@code dimensions}: names of the pack's dimension groups, {@code dimension}: the current one. */
-	Conditions(List<Option> options, List<Object> values, List<String> dimensions, String dimension, Collection<String> features) {
+	Conditions(List<Option> options, List<Object> values, List<String> dimensions, String dimension, Collection<String> features, boolean upscaling) {
 		this.options = options;
 		this.values = values;
 		this.dimensions = dimensions;
 		this.dimension = dimension;
 		this.features = features;
+		this.upscaling = upscaling;
+	}
+
+	/** The same with the world drawn smaller than the window: what the upscale pass itself goes by, which does not run otherwise. */
+	Conditions whileUpscaling() {
+		return new Conditions(this.options, this.values, this.dimensions, this.dimension, this.features, true);
 	}
 
 	/** The {@code enabled} of a pass or program. */
@@ -134,7 +141,7 @@ final class Conditions {
 		}
 
 		private boolean comparison() throws PackError {
-			String name = word("an option, 'dimension' or 'feature.<name>'");
+			String name = word("an option, 'dimension', 'upscaling' or 'feature.<name>'");
 			if (name.equals("true") || name.equals("false")) {
 				return name.equals("true");
 			}
@@ -158,6 +165,9 @@ final class Conditions {
 				if (Conditions.this.options.get(i).id().equals(name)) {
 					index = i;
 				}
+			}
+			if (index < 0 && name.equals("upscaling")) {
+				return Conditions.this.upscaling;
 			}
 			if (index < 0) {
 				throw error("there is no option '" + name + "'");

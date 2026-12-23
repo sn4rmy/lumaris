@@ -872,7 +872,7 @@ Synchronisation between passes is derived from the same information: a pass wait
 
 ### 4.2 Jitter
 
-With `jitter` on, the world is drawn with a different sub-pixel offset every frame (a Halton (2, 3) sequence of 8 offsets within ±0.5 pixel). A temporal pass that blends frames then averages several samples per pixel: temporal anti-aliasing. The offset is applied to the world projection only. The hand, the GUI and the matrices in the frame uniforms are not jittered; `frame.jitter` (§7) gives the offset.
+With `jitter` on, the world is drawn with a different sub-pixel offset every frame (a Halton (2, 3) sequence of 8 offsets within ±0.5 pixel). A temporal pass that blends frames then averages several samples per pixel: temporal anti-aliasing. The offset is applied to the world projection only. The hand, the GUI and the matrices in the frame uniforms are not jittered; `frame.jitter` (§7) gives the offset. While upscaling is on (§4.18) the jitter is always on, has more offsets and includes the hand.
 
 Without a pass that accumulates frames, jitter makes the image shake. Tie it to the option that enables the temporal pass: `"jitter": "taa"`.
 
@@ -905,7 +905,7 @@ Where the gbuffer is empty there is no terrain: the pack draws its own sky there
 
 Without world mode (no terrain pass) `scene_color` is the game's full image, and the pack works on top of it.
 
-The hand moves with the camera and is never jittered, so temporal passes should not reproject it: use the current colour where `hand_depth > 0`, leave hand pixels out of neighbourhood clamping, and mark them in the history (for example in alpha) so that the world does not pull the hand's old colour out of the history when the hand moves.
+The hand moves with the camera and is not jittered (except while upscaling, §4.18), so temporal passes should not reproject it: use the current colour where `hand_depth > 0`, leave hand pixels out of neighbourhood clamping, and mark them in the history (for example in alpha) so that the world does not pull the hand's old colour out of the history when the hand moves.
 
 ### 4.4 Block groups
 
@@ -960,7 +960,7 @@ The hand is always on top, as in the game: water, particles, clouds and rain tha
 
 The program uses `<lumaris_entity.glsl>` (§6.3) exactly like the entity program, so the same shaders can serve both. The differences:
 
-- `entityPass.projection` is the hand's projection (`frame.handProjectionMatrix`): its own field of view, the near plane at 0.05, never jittered. `entityClipPosition` applies it.
+- `entityPass.projection` is the hand's projection (`frame.handProjectionMatrix`): its own field of view, the near plane at 0.05, not jittered except while upscaling (§4.18). `entityClipPosition` applies it.
 - `EntityVertex.position` and `normal` are still relative to the camera in world axes (view bobbing included), as if the hand were in the world right in front of the camera, so it can be lit with the same lights and shadow map as the world.
 - Skins are drawn as cutout (`entityAlphaCutout` 0.1): semi-transparent skin pixels become opaque or vanish.
 - Models carry the id of the player's entity type (§4.6), so `entity_groups` can give the hand a material.
@@ -1091,6 +1091,7 @@ Treating the outputs of one program differently needs the GPU feature `independe
 | `steps >= 4` | an `int` or `float` option against a number: `==`, `!=`, `<`, `<=`, `>`, `>=` |
 | `dimension == nether`, `dimension != default` | the dimension group (below) |
 | `feature.geometry_shaders` | an optional GPU feature (§6.5) that is on |
+| `upscaling` | the world is drawn smaller than the window and enlarged (§4.18); an option of the pack with this id wins |
 | `!a`, `a && b`, `a \|\| b`, `( )` | not, and, or; `&&` binds tighter than `\|\|` |
 
 Conditions are evaluated at load time. Changing an option used in a condition reloads the pack. Dynamic options are invalid in conditions. Disabled passes are removed before scheduling and their shaders are skipped. The parser still checks the complete manifest. A pack may have several `terrain`, `shadow`, `translucent` or `sky` passes as long as at most one of each is enabled at a time.
@@ -1360,13 +1361,34 @@ interface, entity outlines and the passes after that point keep the window's ful
 "final": "screen"
 ```
 
-The pass has no shaders. `color` is the lit picture, before bloom and tone mapping: an image of the pack with `scale` 1.0 and a format
+The pass has no shaders: it runs AMD's FSR 3.1, which builds the window's picture from this frame and what it kept of earlier ones, smooths
+edges on the way and sharpens the result. `color` is the lit picture, before bloom and tone mapping: an image of the pack with `scale` 1.0 and a format
 that holds colours. The output is another such image, without `history`, `clear` and `mipmaps`. A pack has at most one upscale pass.
-For now the picture is only stretched; a real upscaler takes this place in the next version of the draft.
+Lumaris adds what else FSR needs, the depth and the [motion vectors](#37-motion-vectors-v1-draft) of the world, and the exposure is worked out from
+the picture. History starts over when `frame.historyValid` is 0.
+
+**What a pack should do while upscaling is on.** The condition `upscaling` (§4.11) and the macro `LUMARIS_UPSCALING` in every shader say that it is.
+Both are about what really happens: they are false when the player's mode is off, the GPU cannot run FSR or the upscale pass does not run.
+
+- **Leave out the pack's own temporal anti-aliasing.** FSR averages the frames itself, and two such filters in a row blur. The jitter is on by
+  itself, whatever `jitter` in pack.json says, with `8 * (window / world)²` offsets instead of 8, and it includes the hand. The matrices in the
+  frame uniforms stay without it, `frame.jitter` gives it as always. Filters that keep a history of something else, such as clouds or
+  ambient occlusion, stay.
+- **Give a mask of what moves on its own**, optional: `"inputs": { "color": "lit", "reactive": "mask" }`. It is an image of the pack with `scale` 1.0 whose
+  first component says from 0 to 1 how little FSR should trust earlier frames there. Motion vectors know blocks and the camera, and not
+  particles, rain, waves or an animated glow: without the mask those leave trails. High values flicker, so stay below 0.9, and leave everything else at 0.
+- Nothing about textures: Lumaris picks sharper mip levels of the block atlas in terrain and translucent passes by itself.
+
+```json
+"taa":      { "enabled": "taa && !upscaling", "bypass": { "taa": "lit" }, "inputs": ["lit", "prev:taa", "scene_depth"], "outputs": ["taa"] },
+"reactive": { "enabled": "upscaling", "inputs": ["translucent"], "outputs": ["mask"] },
+"upscale":  { "type": "upscale", "inputs": { "color": "taa", "reactive": "mask" }, "outputs": ["upscaled"] }
+```
 
 **The player decides.** The mode is on the pack's options screen (off, 1.5, 1.7, 2 or 3 times smaller per side) and is the same for every
 pack; it is off until the player turns it on. While it is off the pass does not run and costs nothing: whoever reads its output, `final`
-included, gets `color` instead. An upscale pass with a false `enabled` does the same, and then the player has nothing to choose. For a pack
+included, gets `color` instead. An upscale pass with a false `enabled` does the same, and then the player has nothing to choose (in its own `enabled`, `upscaling` is always true). The same goes for a
+GPU that cannot run FSR, which the options screen says; `feature.fsr` (§6.5) tells the pack. For a pack
 without an upscale pass, or one whose output does not reach the screen, the world is always drawn at the window's size.
 
 **Sizes.** Nothing has to be declared twice:
@@ -1847,6 +1869,7 @@ Some things a pack may want are optional in Vulkan. Lumaris asks the game to tur
 | `storage_read_without_format`, `storage_write_without_format` | Storage images declared without a format qualifier. |
 | `clip_distance`, `cull_distance` | `gl_ClipDistance`, `gl_CullDistance`. |
 | `float64`, `int64`, `int16` | `double`, 64-bit and 16-bit integer types. |
+| `fsr` | The upscaler of the `upscale` pass (§4.18) can run. It says nothing about whether the player turned it on: that is the condition `upscaling`. |
 
 - Every shader has `#define LUMARIS_FEATURE_<NAME>` (upper case: `LUMARIS_FEATURE_FRAGMENT_STORES`) for each feature that is on, so a pack can keep a path for GPUs without it.
 - `"requires"` in pack.json (§2) lists features the pack cannot do without; the pack is refused on a GPU that lacks one.
@@ -1861,7 +1884,7 @@ Set 1 holds sampled inputs and set 2 is pass-specific. Set 3 holds storage buffe
 `world_voxels`, `world_entities` and `world_changes` take their place in that list like any buffer, are read-only, and
 their headers find them by name.
 
-`feature.fsr`, `feature.dlss`, `feature.ray_query`, `feature.bindless`, `feature.async_compute` and `feature.mesh_shaders`
+`feature.dlss`, `feature.ray_query`, `feature.bindless`, `feature.async_compute` and `feature.mesh_shaders`
 are reserved and currently false. Their `LUMARIS_FEATURE_*` macros are absent. A requirement fails at load.
 These flags describe usable runtime paths. Drivers exposing an extension alone cannot turn them on.
 Use an enabled fallback pass. The parser still validates disabled pass declarations.
@@ -1909,7 +1932,7 @@ layout(set = 0, binding = 0, std140) uniform LumarisFrame {
     vec4  sunsetColor;             // rgb: the sunrise/sunset glow near the horizon (sRGB-encoded), a: its strength; 0 when there is none
     vec4  fogRange;                // x, y: render-distance fog start and end (blocks, cylindrical distance);
                                    // z, w: environmental fog (water, lava, blindness, ...) start and end (blocks, spherical distance)
-    mat4  handProjectionMatrix;    // view -> clip for the first-person hand: its own field of view, reverse-Z, never jittered (§4.7)
+    mat4  handProjectionMatrix;    // view -> clip for the first-person hand: its own field of view, reverse-Z, without jitter (§4.7)
     mat4  handProjectionMatrixInverse;
     vec4  fogEnd;                  // x: distance at which the game fades the sky fully into the fog colour, y: distance at which it
                                    // fades clouds out (alpha 0); blocks, spherical distance. Clouds reach far beyond the render distance.

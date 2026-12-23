@@ -193,7 +193,7 @@ final class HandDraw {
 	/** The pass uniforms of the hand program: the hand's projection; the draws' own model-view (the camera rotation) applies. */
 	void updateUniforms(VkCommandBuffer cmd, FrameData frame) {
 		ByteBuffer b = this.uniformBytes;
-		frame.handProjection.get(0, b);
+		frame.drawHandProjection.get(0, b);
 		frame.view.get(64, b);
 		int bx = (int) Math.floor(frame.cameraX);
 		int by = (int) Math.floor(frame.cameraY);

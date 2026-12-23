@@ -622,6 +622,12 @@ public record PackDefinition(
 				this.entities, this.hand, this.gamePrograms, this.names, this.draw, this.repeat, this.outputMips, this.line, this.indirect, this.generated, this.update);
 		}
 
+		/** The mask of an upscale pass, its second input; null if the pack gives none. */
+		public @Nullable Input reactive() {
+			Input second = this.inputs.get(1);
+			return second.resource().equals(MOTION) ? null : second;
+		}
+
 		/** The buffers whose counts the pass reads when it runs: its own dispatch or draw and its generated program's draw. */
 		public List<Indirect> indirectSources() {
 			List<Indirect> out = new ArrayList<>();

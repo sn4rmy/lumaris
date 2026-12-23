@@ -5,6 +5,7 @@ import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.pipeline.IndexType;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder;
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
@@ -118,6 +119,12 @@ final class TerrainDraw {
 	private boolean loggedExternalWait;
 	private final ShadowSections shadowSections = new ShadowSections();
 	private boolean loggedShadowSections;
+	/** Added to the mip level of the block atlas while the world is drawn smaller than the window; 0 for shadows. */
+	float mipBias;
+	/** The copy of the game's sampler with a bias, and what it was made from. */
+	private long biasedSampler;
+	private @Nullable GpuSampler biasedOf;
+	private float biasedBy;
 	private static boolean warnedNoCapture;
 	private static boolean warnedNoShadowTerrain;
 
@@ -145,6 +152,11 @@ final class TerrainDraw {
 		this.destroyers = destroyers;
 		this.uniformBytes = MemoryUtil.memCalloc(UNIFORM_SIZE);
 		destroyers.add(() -> MemoryUtil.memFree(this.uniformBytes));
+		destroyers.add(() -> {
+			if (this.biasedSampler != 0L) {
+				vkDestroySampler(this.vk, this.biasedSampler, null);
+			}
+		});
 		// pack shaders are compiled against the external header, so both passes need its vertex input
 		this.external = ExternalTerrain.active();
 		if (this.shadow || this.external != null) {
@@ -464,7 +476,7 @@ final class TerrainDraw {
 			}
 		}
 		long atlasView = ((VulkanGpuTextureView) captured.atlas()).vkImageView();
-		long atlasSampler = ((VulkanGpuSamplerAccessor) (Object) captured.atlasSampler()).lumaris$vkSampler();
+		long atlasSampler = atlasSampler(captured);
 		drawGroups(cmd, stack, pipelineLayout, atlasView, atlasSampler, lightmapSampler,
 			((VulkanGpuBuffer) sectionInfos.buffer()).vkBuffer(), sectionInfos.offset(), groups, 0, Phase.ALL);
 		return true;
@@ -594,7 +606,7 @@ final class TerrainDraw {
 		long atlasSampler;
 		if (captured != null) {
 			atlasView = ((VulkanGpuTextureView) captured.atlas()).vkImageView();
-			atlasSampler = ((VulkanGpuSamplerAccessor) (Object) captured.atlasSampler()).lumaris$vkSampler();
+			atlasSampler = atlasSampler(captured);
 		} else {
 			GpuTextureView atlas = Minecraft.getInstance().getTextureManager().getTexture(TextureAtlas.LOCATION_BLOCKS).textureView();
 			atlasView = ((VulkanGpuTextureView) atlas).vkImageView();
@@ -665,7 +677,7 @@ final class TerrainDraw {
 		long atlasSampler;
 		if (captured != null) {
 			atlasView = ((VulkanGpuTextureView) captured.atlas()).vkImageView();
-			atlasSampler = ((VulkanGpuSamplerAccessor) (Object) captured.atlasSampler()).lumaris$vkSampler();
+			atlasSampler = atlasSampler(captured);
 		} else {
 			GpuTextureView atlas = Minecraft.getInstance().getTextureManager().getTexture(TextureAtlas.LOCATION_BLOCKS).textureView();
 			atlasView = ((VulkanGpuTextureView) atlas).vkImageView();
@@ -762,7 +774,7 @@ final class TerrainDraw {
 		long atlasSampler;
 		if (captured != null) {
 			atlasView = ((VulkanGpuTextureView) captured.atlas()).vkImageView();
-			atlasSampler = ((VulkanGpuSamplerAccessor) (Object) captured.atlasSampler()).lumaris$vkSampler();
+			atlasSampler = atlasSampler(captured);
 		} else {
 			GpuTextureView atlas = Minecraft.getInstance().getTextureManager().getTexture(TextureAtlas.LOCATION_BLOCKS).textureView();
 			atlasView = ((VulkanGpuTextureView) atlas).vkImageView();
@@ -815,6 +827,24 @@ final class TerrainDraw {
 
 	private static int indexType(@Nullable IndexType type) {
 		return type == IndexType.INT ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16;
+	}
+
+	/** The game's terrain sampler, or a copy of it with {@link #mipBias}. */
+	private long atlasSampler(TerrainCapture.Frame captured) {
+		GpuSampler game = captured.atlasSampler();
+		if (this.mipBias == 0.0F) {
+			return ((VulkanGpuSamplerAccessor) (Object) game).lumaris$vkSampler();
+		}
+		if (this.biasedOf != game || this.biasedBy != this.mipBias) {
+			long old = this.biasedSampler;
+			if (old != 0L) {
+				VkBridge.encoder(this.device).queueForDestroy(() -> vkDestroySampler(this.vk, old, null));
+			}
+			this.biasedSampler = VkBridge.createSampler(this.vk, game, this.mipBias);
+			this.biasedOf = game;
+			this.biasedBy = this.mipBias;
+		}
+		return this.biasedSampler;
 	}
 
 	private long createFramePool(MemoryStack stack, int sets) {

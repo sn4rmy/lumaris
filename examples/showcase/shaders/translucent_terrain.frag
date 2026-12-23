@@ -18,9 +18,9 @@ void main() {
     }
     vec3 n = normalize(normal);
     vec3 base = srgbToLinear(albedo.rgb * tint);
-    outMask = vec4(0.0);
     // back faces are culled, so a surface facing down is seen from below: the camera is in the water (the game draws the top of
     // water twice, facing up and facing down)
+    outMask = vec4(0.0, blockId == block_water ? 0.25 : 0.0, 0.0, 0.0);
     if (blockId == block_water) {
         outColor = waterOutput(shadeWater(base, n, position, light, n.y < -0.5));
     } else {

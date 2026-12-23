@@ -32,7 +32,7 @@ void main() {
 #ifdef TRANSLUCENT_HAND
     outMask = vec4(1.0, 0.0, 0.0, 1.0);
 #else
-    outMask = vec4(0.0);
+    outMask = vec4(0.0, 0.5 * albedo.a, 0.0, 0.0);
 #endif
 }
 

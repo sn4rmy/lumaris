@@ -69,9 +69,6 @@ public final class PackRuntime {
 	private final PackDefinition pack;
 	private final ByteBuffer specData;
 	private final Set<String> storageResources = new HashSet<>();
-	/** What the upscale pass reads and writes. */
-	private final Set<String> blitSources = new HashSet<>();
-	private final Set<String> blitTargets = new HashSet<>();
 	/** Resources a graphics pass writes (colour attachments) and those of them that are blended into. */
 	private final Set<String> attachmentResources = new HashSet<>();
 	private final Set<String> blendedResources = new HashSet<>();
@@ -113,6 +110,8 @@ public final class PackRuntime {
 	/** Samplers of pack inputs by filter and wrap ({@link #samplerKey}); they reach every mip level. */
 	private final Map<Integer, Long> inputSamplers = new HashMap<>();
 	private final boolean jitter;
+	/** What the upscale pass runs; null without one. */
+	private @Nullable Fsr fsr;
 	private @Nullable TerrainDraw terrain;
 	private @Nullable TerrainDraw shadow;
 	/** Entity programs of the terrain and shadow passes. */
@@ -336,11 +335,8 @@ public final class PackRuntime {
 		try {
 			writeOptions(optionValues);
 			for (Pass pass : pack.schedule()) {
-				if (pass.type() == PassType.COMPUTE) {
+				if (pass.type() == PassType.COMPUTE || pass.type() == PassType.UPSCALE) {
 					this.storageResources.addAll(pass.outputs());
-				} else if (pass.type() == PassType.UPSCALE) {
-					this.blitSources.add(pass.inputs().getFirst().resource());
-					this.blitTargets.add(pass.outputs().getFirst());
 				} else {
 					this.attachmentResources.addAll(pass.colorOutputs());
 					for (String out : pass.colorOutputs()) {
@@ -439,6 +435,7 @@ public final class PackRuntime {
 				PassObjects objects = new PassObjects(pass);
 				this.passes.add(objects);
 				if (pass.type() == PassType.UPSCALE) {
+					this.fsr = new Fsr(device, format(pass.outputs().getFirst()).glsl(), this.staticDestroyers);
 					continue;
 				}
 				if (pass.update() != null) {
@@ -722,9 +719,14 @@ public final class PackRuntime {
 		return !opaque.isEmpty() && this.hand != null;
 	}
 
-	/** Whether the pack asked for a sub-pixel jitter of the world projection (with its options as configured). */
+	/** Whether the world is drawn with a sub-pixel jitter: the pack asked for it (with its options as configured), or the upscaler needs it. */
 	public boolean jitter() {
-		return this.jitter;
+		return this.jitter || this.fsr != null;
+	}
+
+	/** An upscale pass runs: the hand is jittered too, and the jitter has more phases. */
+	public boolean upscales() {
+		return this.fsr != null;
 	}
 
 	/** How far the path of sun and moon is tilted, in radians (sun_tilt). */
@@ -918,7 +920,7 @@ public final class PackRuntime {
 		List<String> missing = new ArrayList<>();
 		for (String id : this.pack.requires()) {
 			GpuFeatures.Feature feature = GpuFeatures.Feature.byId(id);
-			if (feature == null || !this.features.contains(feature)) {
+			if (feature != null ? !this.features.contains(feature) : !id.equals(Fsr.FEATURE) || !Fsr.supported(this.device)) {
 				missing.add(id);
 			}
 		}
@@ -947,11 +949,8 @@ public final class PackRuntime {
 			if (this.storageResources.contains(r.name())) {
 				features |= VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT;
 			}
-			if (r.name().equals(this.pack.finalResource()) || this.blitSources.contains(r.name())) {
+			if (r.name().equals(this.pack.finalResource())) {
 				features |= VK_FORMAT_FEATURE_BLIT_SRC_BIT;
-			}
-			if (this.blitTargets.contains(r.name())) {
-				features |= VK_FORMAT_FEATURE_BLIT_DST_BIT;
 			}
 			if (r.mipmaps() == Mipmaps.AUTO) {
 				features |= VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
@@ -1659,6 +1658,8 @@ public final class PackRuntime {
 
 		for (PassObjects p : this.passes) {
 			if (p.def.type() == PassType.UPSCALE) {
+				Fsr.Views[] views = {upscaleViews(p.def, 0, sceneColorView, sceneDepthView), upscaleViews(p.def, 1, sceneColorView, sceneDepthView)};
+				this.fsr.resize(w, h, display.width, display.height, views, this.sizedDestroyers);
 				continue;
 			}
 			for (int i = 0; i < p.bindings.length; i++) {
@@ -1709,6 +1710,12 @@ public final class PackRuntime {
 			this.translucentHand.createFramebuffers(views, sceneColorView, handDepthView, w, h, this.sizedDestroyers);
 		}
 
+		float mipBias = this.fsr != null ? Fsr.mipBias(w, display.width) : 0.0F;
+		for (TerrainDraw draw : new TerrainDraw[] {this.terrain, this.translucentTerrain}) {
+			if (draw != null) {
+				draw.mipBias = mipBias;
+			}
+		}
 		this.screenWidth = w;
 		this.screenHeight = h;
 		this.displayWidth = display.width;
@@ -1773,13 +1780,7 @@ public final class PackRuntime {
 				VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(inputCount, stack);
 				for (int i = 0; i < inputCount; i++) {
 					Input input = pass.inputs().get(i);
-					long view = switch (input.resource()) {
-						case PackDefinition.SCENE_COLOR -> sceneColorView;
-						case PackDefinition.SCENE_DEPTH -> sceneDepthView;
-						case PackDefinition.HAND_DEPTH -> this.handDepthView;
-						case PackDefinition.SKY_COLOR -> this.skyView;
-						default -> image(input.resource(), parity).view(this.device, stack, input.mip().at(iteration));
-					};
+					long view = inputView(stack, input, iteration, parity, sceneColorView, sceneDepthView);
 					long sampler = input.compare() ? this.samplerShadow
 						: this.inputSamplers.get(samplerKey(input.nearest() || this.nearestOnly.contains(input.baseName()), input.wrap()));
 					VkDescriptorImageInfo.Buffer imageInfo = VkDescriptorImageInfo.calloc(1, stack)
@@ -2107,16 +2108,33 @@ public final class PackRuntime {
 		VkBridge.blit(cmd, stack, src, width, height, dst, this.displayWidth, this.displayHeight, nearest);
 	}
 
-	/** The upscale pass: a plain stretch to the display's size. */
-	private void recordUpscale(VkCommandBuffer cmd, MemoryStack stack, PassObjects p) {
-		String from = p.def.inputs().getFirst().resource();
-		GpuImage to = image(p.def.outputs().getFirst(), this.parity);
-		if (from.equals(PackDefinition.SCENE_COLOR)) {
-			blit(cmd, stack, this.sceneColorSync, this.sceneColorImage, this.screenWidth, this.screenHeight, to.sync, to.image, false);
-		} else {
-			GpuImage src = image(from, this.parity);
-			blit(cmd, stack, src.sync, src.image, src.width, src.height, to.sync, to.image, this.nearestOnly.contains(from));
+	private Fsr.Views upscaleViews(Pass pass, int parity, long sceneColorView, long sceneDepthView) {
+		Input color = pass.inputs().getFirst();
+		Input reactive = pass.reactive();
+		try (MemoryStack stack = MemoryStack.stackPush()) {
+			return new Fsr.Views(inputView(stack, color, 0, parity, sceneColorView, sceneDepthView), sceneDepthView, image(PackDefinition.MOTION, parity).view,
+				reactive != null ? inputView(stack, reactive, 0, parity, sceneColorView, sceneDepthView) : 0L,
+				image(pass.outputs().getFirst(), parity).targetView);
 		}
+	}
+
+	private long inputView(MemoryStack stack, Input input, int iteration, int parity, long sceneColorView, long sceneDepthView) {
+		return switch (input.resource()) {
+			case PackDefinition.SCENE_COLOR -> sceneColorView;
+			case PackDefinition.SCENE_DEPTH -> sceneDepthView;
+			case PackDefinition.HAND_DEPTH -> this.handDepthView;
+			case PackDefinition.SKY_COLOR -> this.skyView;
+			default -> image(input.resource(), parity).view(this.device, stack, input.mip().at(iteration));
+		};
+	}
+
+	private void recordUpscale(VkCommandBuffer cmd, MemoryStack stack, PassObjects p, FrameData frame) {
+		for (Input input : p.def.inputs()) {
+			this.barriers.read(syncOf(input.resource(), this.parity, 0), VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
+		}
+		this.barriers.write(syncOf(p.def.outputs().getFirst(), this.parity, 0), VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT);
+		this.barriers.flush(cmd, stack);
+		this.fsr.record(cmd, frame, this.parity, !frame.historyValid);
 	}
 
 	/** Every command buffer of ours starts after a full barrier, so nothing written before it needs tracking. */
@@ -2147,7 +2165,7 @@ public final class PackRuntime {
 			ranCached(p.cache, frame);
 		}
 		if (p.def.type() == PassType.UPSCALE) {
-			recordUpscale(cmd, stack, p);
+			recordUpscale(cmd, stack, p, frame);
 			GpuProfiler.mark(cmd, GpuProfiler.PASS_PREFIX + p.def.name());
 			return;
 		}

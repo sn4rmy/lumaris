@@ -2,7 +2,9 @@ package io.github.sn4rmy.lumaris.vk;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.device.GpuDevice;
+import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder;
+import com.mojang.renderpearl.backend.vulkan.VulkanConst;
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
 import com.mojang.renderpearl.frontend.FrontendGpuDevice;
 import io.github.sn4rmy.lumaris.mixin.FrontendGpuDeviceAccessor;
@@ -107,6 +109,26 @@ public final class VkBridge {
 				.addressModeV(addressMode)
 				.addressModeW(addressMode)
 				.maxLod(maxLod);
+			LongBuffer out = stack.mallocLong(1);
+			check(vkCreateSampler(device, info, null, out), "vkCreateSampler");
+			return out.get(0);
+		}
+	}
+
+	/** A copy of one of the game's samplers (VulkanGpuSampler) that adds {@code mipBias} to the mip level. */
+	static long createSampler(VkDevice device, GpuSampler game, float mipBias) {
+		try (MemoryStack stack = MemoryStack.stackPush()) {
+			float maxLod = (float) game.getMaxLod().orElse(VK_LOD_CLAMP_NONE);
+			var info = VkSamplerCreateInfo.calloc(stack).sType$Default()
+				.magFilter(VulkanConst.toVk(game.getMagFilter()))
+				.minFilter(VulkanConst.toVk(game.getMinFilter()))
+				.mipmapMode(maxLod > 0.25F ? VK_SAMPLER_MIPMAP_MODE_LINEAR : VK_SAMPLER_MIPMAP_MODE_NEAREST)
+				.addressModeU(VulkanConst.toVk(game.getAddressModeU()))
+				.addressModeV(VulkanConst.toVk(game.getAddressModeV()))
+				.mipLodBias(mipBias)
+				.maxLod(Math.max(0.25F, maxLod))
+				.anisotropyEnable(game.getMaxAnisotropy() > 1)
+				.maxAnisotropy(game.getMaxAnisotropy());
 			LongBuffer out = stack.mallocLong(1);
 			check(vkCreateSampler(device, info, null, out), "vkCreateSampler");
 			return out.get(0);

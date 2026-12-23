@@ -6,10 +6,10 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 ## [Unreleased]
 
 ### For players
-- Upscaling, on the pack's options screen: the world is drawn smaller than the window and enlarged, for more frames per second. The interface and outlines stay sharp. Off by default, and only for packs that support it; Amber Hour does. For now the picture is simply stretched.
+- Upscaling with AMD FSR 3.1, on the pack's options screen: the world is drawn smaller than the window and enlarged, for more frames per second. The interface and outlines stay sharp. Off by default, and only for packs that support it; Amber Hour does. Works on graphics cards of any brand.
 
 ### For pack authors
-- The `upscale` pass (`docs/FORMAT.md` §4.18) and `frame.displaySize`. Resources written after the pass have the window's size on their own.
+- The `upscale` pass (`docs/FORMAT.md` §4.18) and `frame.displaySize`. Resources written after the pass have the window's size on their own. The condition `upscaling` and the macro `LUMARIS_UPSCALING` tell a pack that it is on, and an optional `reactive` mask what moves on its own.
 
 ### Amber Hour
 - Volumetric fog: distant mountains keep their colours instead of fading to white, while the mist in the valleys and over water stays as it was.

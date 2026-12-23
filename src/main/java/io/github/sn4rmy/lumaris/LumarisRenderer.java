@@ -33,6 +33,7 @@ import io.github.sn4rmy.lumaris.terrain.ExternalTerrain;
 import io.github.sn4rmy.lumaris.terrain.TerrainCapture;
 import io.github.sn4rmy.lumaris.terrain.TerrainSupport;
 import io.github.sn4rmy.lumaris.vk.FrameData;
+import io.github.sn4rmy.lumaris.vk.Fsr;
 import io.github.sn4rmy.lumaris.vk.GpuFeatures;
 import io.github.sn4rmy.lumaris.vk.PackRuntime;
 import io.github.sn4rmy.lumaris.vk.Pipelines;
@@ -108,6 +109,8 @@ public final class LumarisRenderer {
 	private static float jitterX;
 	private static float jitterY;
 	private static final int JITTER_SAMPLES = 8;
+	/** The jitter as a transformation of clip space. */
+	private static final Matrix4f jitter = new Matrix4f();
 	private static final Takes PLAYER_SKINS = new Takes(false, true, false);
 	/** This frame's Lumaris work has begun (frame uniforms written), in the world slot or, without one, in the post slot. */
 	private static boolean frameStarted;
@@ -229,10 +232,21 @@ public final class LumarisRenderer {
 		return isActive() && runtime.pack().upscales() ? upscaling : Upscaling.OFF;
 	}
 
+	/** The GPU can run the upscaler. */
+	public static boolean canUpscale() {
+		VulkanDevice device = VkBridge.device();
+		return device != null && Fsr.supported(device);
+	}
+
+	/** The player's choice, off where the GPU cannot do it. */
+	private static Upscaling chosenUpscaling(LumarisConfig config) {
+		return canUpscale() ? config.upscaling() : Upscaling.OFF;
+	}
+
 	/** The player changed settings of the pack or the upscaling, and they are saved. */
 	public static void applyOptions(PackDefinition pack, List<Object> values) {
 		PackRuntime active = runtime;
-		Upscaling mode = LumarisConfig.load().upscaling();
+		Upscaling mode = chosenUpscaling(LumarisConfig.load());
 		// between modes only sizes change; on or off is a different set of passes
 		boolean samePasses = (mode == Upscaling.OFF) == (upscaling == Upscaling.OFF);
 		if (samePasses && active != null && active.pack().id().equals(pack.id()) && active.pack().options().equals(pack.options())
@@ -373,17 +387,25 @@ public final class LumarisRenderer {
 		projectionCaptured = true;
 		jitterX = 0.0F;
 		jitterY = 0.0F;
+		jitter.identity();
 		PackRuntime active = runtime;
 		RenderTarget target = Minecraft.getInstance().gameRenderer.mainRenderTarget();
 		if (active == null || !active.jitter() || target.width <= 0 || target.height <= 0) {
 			return projection;
 		}
-		int sample = frameIndex % JITTER_SAMPLES + 1;
+		int samples = active.upscales() ? Fsr.jitterPhases(target.width, RenderScale.display(Minecraft.getInstance().gameRenderer).width) : JITTER_SAMPLES;
+		int sample = frameIndex % samples + 1;
 		jitterX = halton(sample, 2) - 0.5F;
 		jitterY = halton(sample, 3) - 0.5F;
 		// a clip-space translation scaled by w shifts the image by a constant amount in NDC
-		new Matrix4f().translation(jitterX * 2.0F / target.width, jitterY * 2.0F / target.height, 0.0F).mul(projection, drawnProjection);
+		jitter.translation(jitterX * 2.0F / target.width, jitterY * 2.0F / target.height, 0.0F).mul(projection, drawnProjection);
 		return new Matrix4f(drawnProjection);
+	}
+
+	/** The projection to draw the first-person hand with instead of the game's, or null. The upscaler takes every pixel for jittered. */
+	public static @Nullable Matrix4f handProjection(Projection projection) {
+		PackRuntime active = runtime;
+		return active != null && active.upscales() ? jitter.mul(projection.getMatrix(new Matrix4f()), new Matrix4f()) : null;
 	}
 
 	private static float halton(int index, int base) {
@@ -439,13 +461,19 @@ public final class LumarisRenderer {
 		try {
 			Path location = PackCatalog.find(id);
 			PackSource source = PackSource.open(location);
-			List<String> features = GpuFeatures.enabled(device).stream().map(GpuFeatures.Feature::id).toList();
+			List<String> features = new ArrayList<>(GpuFeatures.enabled(device).stream().map(GpuFeatures.Feature::id).toList());
+			if (canUpscale()) {
+				features.add(Fsr.FEATURE);
+			}
+			Upscaling mode = chosenUpscaling(config);
 			// read once, so that a wrong value in the config is reported once
 			List<Object> optionValues = new ArrayList<>();
 			PackDefinition pack = PackParser.parse(source, new PackParser.Environment(options -> {
-				optionValues.addAll(config.optionValues(id, options));
+				if (optionValues.isEmpty()) {
+					optionValues.addAll(config.optionValues(id, options));
+				}
 				return optionValues;
-			}, dimensionId(), features, config.upscaling() != Upscaling.OFF));
+			}, dimensionId(), features, mode != Upscaling.OFF));
 			String terrainProblem = TerrainSupport.problem();
 			if (terrainProblem != null && (pack.hasTerrain() || pack.translucentPass() != null || pack.scheduled(PackDefinition.PassType.SHADOW) != null)) {
 				throw new PackError(null, terrainProblem + ". This pack draws the world itself (terrain, translucent or shadow passes) and "
@@ -476,7 +504,7 @@ public final class LumarisRenderer {
 			GameCapture.install(gameCategories);
 			WorldFrame.install(pack.biomeGroups(), pack.wetnessTime());
 			runtime = loaded;
-			upscaling = config.upscaling();
+			upscaling = mode;
 			if (!pack.unusedPasses().isEmpty()) {
 				LumarisClient.LOGGER.info("[Lumaris] Pack '{}': skipping passes that do not reach the screen: {}", id,
 					pack.unusedPasses().stream().map(PackDefinition.Pass::name).toList());
@@ -895,6 +923,7 @@ public final class LumarisRenderer {
 		WindowRenderState window = mc.gameRenderer.gameRenderState().windowRenderState;
 		handProjection.setupPerspective(0.05F, camera.depthFar, camera.hudFov, window.width, window.height);
 		handProjection.getMatrix(frame.handProjection);
+		frame.drawHandProjection.set(active != null && active.upscales() ? jitter.mul(frame.handProjection, new Matrix4f()) : frame.handProjection);
 		frame.fogRange.set(camera.fogData.renderDistanceStart, camera.fogData.renderDistanceEnd, camera.fogData.environmentalStart,
 			camera.fogData.environmentalEnd);
 		frame.fogEnd.set(camera.fogData.skyEnd, camera.fogData.cloudEnd, 0.0F, 0.0F);

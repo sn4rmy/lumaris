@@ -39,6 +39,7 @@
 	"lumaris.upscaling.ultra_performance": "Макс. производительность",
 	"lumaris.upscaling.off.tooltip": "Мир рисуется в разрешении окна.",
 	"lumaris.upscaling.tooltip": "Мир рисуется в %1$s x %2$s и увеличивается до %3$s x %4$s: больше кадров в секунду, меньше мелких деталей. Интерфейс остаётся чётким.",
+	"lumaris.upscaling.no_gpu": "Эта видеокарта не поддерживает апскейлер.",
 	"lumaris.upscaling.unsupported": "Этот пак не поддерживает апскейлинг.",
 	"lumaris.options.reset": "Сбросить"
 }
