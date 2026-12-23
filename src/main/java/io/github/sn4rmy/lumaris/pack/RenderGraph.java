@@ -175,7 +175,7 @@ public final class RenderGraph {
 							+ (reads ? " (read 'prev:" + resource + "' there for last frame's result)" : ""));
 					}
 				}
-				if (early.type() == PackDefinition.PassType.TRANSLUCENT || early.outputs().contains(PackDefinition.SCENE_COLOR)) {
+				if (early.type() == PackDefinition.PassType.TRANSLUCENT || early.type() == PackDefinition.PassType.UPSCALE || early.outputs().contains(PackDefinition.SCENE_COLOR)) {
 					throw new PackError(PackParser.PACK_JSON, later.line(), "pass '" + later.name() + "' runs before the game draws the frame, but it "
 						+ (reads ? "reads" : "writes") + " '" + resource + "' after pass '" + early.name() + "', which runs after the frame");
 				}

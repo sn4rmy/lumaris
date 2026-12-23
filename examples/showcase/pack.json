@@ -76,6 +76,7 @@
 		"cloud_light": { "format": "rgba16f", "scale": 0.5, "history": true },
 		"cloud_range": { "format": "rgba16f", "scale": 0.5, "history": true },
 		"cloud_tiles": { "buffer": 131076, "clear": true },
+		"upscaled": "rgba16f",
 		"composite": "rgba8",
 		"shadow_color": { "format": "rgba8", "size": "shadow" },
 		"glow": { "format": "r11g11b10f", "size": [64, 64, 64], "history": true },
@@ -372,10 +373,11 @@
 			},
 			"outputs": { "result": "taa" }
 		},
-		"bloom_prefilter": { "inputs": { "sceneColor": "taa" }, "outputs": ["bloom_chain"], "enabled": "bloom" },
+		"upscale": { "type": "upscale", "inputs": { "color": "taa" }, "outputs": ["upscaled"] },
+		"bloom_prefilter": { "inputs": { "sceneColor": "upscaled" }, "outputs": ["bloom_chain"], "enabled": "bloom" },
 		"bloom_down": { "repeat": 3, "inputs": { "src": "bloom_chain[i]" }, "outputs": { "dst": "bloom_chain[i+1]" }, "enabled": "bloom" },
 		"bloom_up": { "repeat": 3, "inputs": { "lower": "bloom_chain[r+1]" }, "outputs": ["bloom_chain[r]"], "blend": "add", "enabled": "bloom" },
-		"composite": { "inputs": { "sceneColor": "taa", "bloomTexture": "bloom_chain[0]" }, "outputs": ["composite"] }
+		"composite": { "inputs": { "sceneColor": "upscaled", "bloomTexture": "bloom_chain[0]" }, "outputs": ["composite"] }
 	},
 	"final": "composite",
 	"world_voxels": { "radius": [48, 48, 48], "lights": 1024, "colour": "falling_leaves || water_reflections == world || (local_light && glass_light != off)", "shape": "local_light || fog == volumetric" },

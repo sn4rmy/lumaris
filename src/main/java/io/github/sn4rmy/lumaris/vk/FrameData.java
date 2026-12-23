@@ -17,7 +17,7 @@ public final class FrameData {
 	public static final int DIMENSION_SUN = 4;
 	public static final int DIMENSION_END_SKY = 8;
 	public static final int DIMENSION_FIXED_TIME = 16;
-	public static final int SIZE = 10 * 64 + 14 * 16 + 8 * 4 + 16 + MAX_CASCADES * 64 + 3 * 16 + 15 * 16;
+	public static final int SIZE = 10 * 64 + 14 * 16 + 8 * 4 + 16 + MAX_CASCADES * 64 + 3 * 16 + 16 * 16;
 
 	public final Matrix4f view = new Matrix4f();
 	public final Matrix4f projection = new Matrix4f();
@@ -33,6 +33,9 @@ public final class FrameData {
 	public final Vector4f jitter = new Vector4f();
 	public int width;
 	public int height;
+	/** The window's size. With upscaling the world is drawn smaller, at {@link #width} x {@link #height}. */
+	public int displayWidth;
+	public int displayHeight;
 	public float time;
 	public float deltaTime;
 	public int frameIndex;
@@ -223,7 +226,10 @@ public final class FrameData {
 		}
 		o += MAX_BIOME_GROUPS * 4;
 		buffer.putInt(o, this.dimensionFlags).putInt(o + 4, this.cameraView);
-		// Render extent / display extent. Both are the main target until upscaling is enabled.
-		buffer.putFloat(o + 8, 1.0F).putFloat(o + 12, 1.0F);
+		int displayWidth = Math.max(1, this.displayWidth);
+		int displayHeight = Math.max(1, this.displayHeight);
+		buffer.putFloat(o + 8, (float) this.width / displayWidth).putFloat(o + 12, (float) this.height / displayHeight);
+		o += 16;
+		new Vector4f(displayWidth, displayHeight, 1.0F / displayWidth, 1.0F / displayHeight).get(o, buffer);
 	}
 }

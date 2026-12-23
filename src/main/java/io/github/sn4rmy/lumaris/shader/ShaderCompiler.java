@@ -430,6 +430,7 @@ public final class ShaderCompiler {
 		    int   dimensionFlags;
 		    int   cameraView;
 		    vec2  renderScale;
+		    vec4  displaySize;
 		#ifdef LUMARIS_ENTITY_MOTION
 		    vec4  entityMotion[512];
 		#endif

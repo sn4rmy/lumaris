@@ -5,6 +5,7 @@ import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import io.github.sn4rmy.lumaris.LumarisRenderer;
+import io.github.sn4rmy.lumaris.RenderScale;
 import com.mojang.blaze3d.vertex.PoseStack;
 import io.github.sn4rmy.lumaris.entity.EntityTags;
 import io.github.sn4rmy.lumaris.perf.GpuProfiler;
@@ -86,9 +87,15 @@ abstract class GameRendererMixin {
 		GpuProfiler.endFrame();
 	}
 
+	/** Only here, not in renderLevel itself: panorama screenshots call that on their own. */
+	@Inject(method = "render", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/GameRenderer;renderLevel()V"))
+	private void lumaris$renderSmaller(CallbackInfo ci) {
+		RenderScale.begin((GameRenderer) (Object) this, LumarisRenderer.upscaling());
+	}
+
 	/** Before the world icon, the entity outlines and the post effects: they work on the finished image, which with a pack is the pack's. */
 	@Inject(method = "render", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/GameRenderer;tryTakeScreenshotIfNeeded()V"))
 	private void lumaris$runPack(CallbackInfo ci) {
-		LumarisRenderer.renderFrame();
+		LumarisRenderer.renderFrame((GameRenderer) (Object) this);
 	}
 }

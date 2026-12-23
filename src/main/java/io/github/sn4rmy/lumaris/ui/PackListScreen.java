@@ -248,8 +248,9 @@ public final class PackListScreen extends OptionsSubScreen {
 		PackDefinition pack = entry != null ? entry.definition() : null;
 		Button options = footer.addChild(Button.builder(Component.translatable("lumaris.packs.options"),
 			b -> this.minecraft.gui.setScreen(new PackOptionsScreen(backToList(), pack))).width(100).build());
-		options.active = LumarisRenderer.isVulkan() && pack != null && !pack.options().isEmpty();
-		if (pack != null && pack.options().isEmpty()) {
+		boolean settings = pack != null && (!pack.options().isEmpty() || pack.upscales());
+		options.active = LumarisRenderer.isVulkan() && settings;
+		if (pack != null && !settings) {
 			options.setTooltip(Tooltip.create(Component.translatable("lumaris.packs.options.none")));
 		}
 		footer.addChild(Button.builder(CommonComponents.GUI_DONE, b -> this.onClose()).width(100).build());

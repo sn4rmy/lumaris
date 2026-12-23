@@ -27,6 +27,8 @@ import org.jspecify.annotations.Nullable;
  * @param disabled passes that {@code "enabled"} turned off: not among {@code passes}
  * @param unwritten resources that only disabled passes write: readers see their clear value
  * @param pages pages of the options screen (docs/FORMAT.md §5.3)
+ * @param upscales an upscale pass reaches the screen, so the player may have the world drawn at a smaller size (docs/FORMAT.md §4.18)
+ * @param displaySized resources written after the upscale pass, that pass's output included: their scale is relative to the display
  */
 public record PackDefinition(
 	String id,
@@ -57,7 +59,9 @@ public record PackDefinition(
 	String dimension,
 	List<Pass> disabled,
 	Set<String> unwritten,
-	List<Page> pages
+	List<Page> pages,
+	boolean upscales,
+	Set<String> displaySized
 ) {
 	/** Attach a diagnostic pass after the normal schedule, keeping every existing writer and history update. */
 	public PackDefinition preview(Pass pass, Resource output) {
@@ -65,9 +69,11 @@ public record PackDefinition(
 		images.add(output);
 		List<Pass> steps = new ArrayList<>(schedule);
 		steps.add(pass);
+		Set<String> display = new HashSet<>(displaySized);
+		display.add(output.name);
 		return new PackDefinition(id, name, description, options, profiles, List.copyOf(images), passes, List.copyOf(steps), unusedPasses,
 			output.name, jitter, blockGroups, entityGroups, hide, worldSlot, requires, buffers, voxels, modMaterials, directionalShade, fogCulling, wetnessTime,
-			biomeGroups, sunTilt, dimensions, dimension, disabled, unwritten, pages);
+			biomeGroups, sunTilt, dimensions, dimension, disabled, unwritten, pages, upscales, Set.copyOf(display));
 	}
 
 	public static final float[] DEFAULT_WETNESS_TIME = {60.0F, 30.0F};
@@ -337,7 +343,7 @@ public record PackDefinition(
 	public record Storage(String resource, boolean write, Mip mip) {}
 
 	public enum PassType {
-		FULLSCREEN, COMPUTE, TERRAIN, SHADOW, TRANSLUCENT, SKY;
+		FULLSCREEN, COMPUTE, TERRAIN, SHADOW, TRANSLUCENT, SKY, UPSCALE;
 
 		/** Passes that run inside the game's frame, before its main pass (the world slot), rather than after it. */
 		public boolean world() {
@@ -573,7 +579,7 @@ public record PackDefinition(
 	public record Update(@Nullable Setting every, @Nullable Setting moved, @Nullable Setting turned, @Nullable Setting sun, @Nullable Setting weather,
 		boolean world) {}
 
-	/** {@code program} is null for compute passes. {@code invocations}: what a compute pass's dispatch covers, x, y and z, when it is not the size of its first output (docs/FORMAT.md §4). */
+	/** {@code program} is null for compute and upscale passes. {@code invocations}: what a compute pass's dispatch covers, x, y and z, when it is not the size of its first output (docs/FORMAT.md §4). */
 	public record Pass(
 		String name,
 		PassType type,

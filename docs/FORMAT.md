@@ -165,7 +165,7 @@ and what this reference forbids or does not mention. A mistake that happens to w
 |---|---|---|---|
 | `name` | string | — | `[a-z][a-z0-9_]*`. Must not clash with built-in names. |
 | `format` | string | — | See the table below. |
-| `scale` | number or string | `1.0` | Size relative to the screen, `0 < scale ≤ 4`. Width and height are `max(1, floor(screen * scale))`. Resources are recreated when the window size changes. The id of an `int` or `float` option or a calculation with options (§5.4), such as `"1 / pixel_size"` or `"cloud_scale"`, works too; the value is clamped to 0.01–4. |
+| `scale` | number or string | `1.0` | Size relative to the screen (with upscaling: to the size the world is drawn at, or to the window after the upscale pass, §4.18), `0 < scale ≤ 4`. Width and height are `max(1, floor(screen * scale))`. Resources are recreated when the window size changes. The id of an `int` or `float` option or a calculation with options (§5.4), such as `"1 / pixel_size"` or `"cloud_scale"`, works too; the value is clamped to 0.01–4. |
 | `size` | array or string | — | A size that does not follow the screen, instead of `scale`. `[width, height]`: a fixed 2D size (lookup tables, a small image for auto exposure). `[width, height, depth]`: a **3D** resource (volumes: voxels, light propagation, fog), read as `sampler3D` and written as `image3D` by compute passes only. Each entry is a number from 1 to 16384, the id of an `int` option (§5) or a calculation (§5.4). `"shadow"`: the shadow map's size (§4, `shadow`, "Shadow colour"): `resolution`², and a 2D **array** with one layer per cascade when the shadow pass has `cascades`; written only by the shadow pass, compute passes, and fullscreen passes when the shadow pass has no `cascades` (a fullscreen pass draws one layer); not with `clear`, `history` or `mipmaps`. |
 | `clear` | bool or array | `false` | Clear at the start of every frame: `true` to zero, or a value per channel, `[r, g, b, a]` (missing channels are 0, alpha 1 for float formats). Integer formats take whole numbers their channels can hold: 0 to 255 for `rgba8ui`, 0 to 4294967295 for `r32ui`, -2147483648 to 2147483647 for `r32i`; anything else is an error. |
 | `history` | bool | `false` | Keep the previous frame's contents, readable as `prev:<name>` (§3.1). |
@@ -626,7 +626,7 @@ Common fields:
 | Field | Type | Meaning |
 |---|---|---|
 | `name` | string | Unique, used in error messages. |
-| `type` | string | `"fullscreen"`, `"compute"`, `"terrain"`, `"shadow"`, `"translucent"` (§4.8) or `"sky"` (§4.9). |
+| `type` | string | `"fullscreen"`, `"compute"`, `"terrain"`, `"shadow"`, `"translucent"` (§4.8), `"sky"` (§4.9) or `"upscale"` (§4.18). |
 | `repeat` | integer or option id | Run a `fullscreen` or `compute` pass this many times in a row (§4.14). |
 | `update` | string or object | A `fullscreen` or `compute` pass that runs only when needed: `"once"`, every few frames, or when the camera, sun, weather or world changes (§4.17). |
 | `inputs` | array or object | Resources to sample. As an object, `{ "source": "bloom_0" }`, the keys are what the shaders call them (§6). Each entry is a name (`"bloom_0"`, `"prev:taa"`, `"scene_depth"`) or an object `{ "resource": "bloom_0", "filter": "nearest" }`. `filter` is `"linear"` (default) or `"nearest"`. `wrap` is what coordinates outside [0, 1] read: `"clamp"` (default, the edge), `"repeat"` (tiling noise) or `"mirror"`. Samplers reach every mip level of a resource with `mipmaps`. `"compare": true` (only for `shadow_depth` and `shadow_depth_translucent`) binds a depth comparison sampler (see `shadow` below). |
@@ -1344,6 +1344,48 @@ shaders can use (letters, digits and `_`). Its time in the F7 overlay is near ze
 Iris has no equivalent: a program is on or off for the whole session, so packs either compute everything each frame or keep their own
 frame counters in buffers and still pay for the dispatch.
 
+### 4.18 Upscaling (v1 draft)
+
+A pack with an `upscale` pass lets the player have the world drawn smaller than the window: most of a frame costs less then, while the
+interface, entity outlines and the passes after that point keep the window's full size.
+
+```json
+"resources": { "lit": "rgba16f", "upscaled": "rgba16f", "bloom": { "format": "rgba16f", "scale": 0.5 }, "screen": "rgba8" },
+"passes": {
+  "lighting":  { "inputs": ["gbuffer_albedo", "scene_depth"], "outputs": ["lit"] },
+  "upscale":   { "type": "upscale", "inputs": { "color": "lit" }, "outputs": ["upscaled"] },
+  "bloom":     { "inputs": ["upscaled"], "outputs": ["bloom"] },
+  "composite": { "inputs": ["upscaled", "bloom"], "outputs": ["screen"] }
+},
+"final": "screen"
+```
+
+The pass has no shaders. `color` is the lit picture, before bloom and tone mapping: an image of the pack with `scale` 1.0 and a format
+that holds colours. The output is another such image, without `history`, `clear` and `mipmaps`. A pack has at most one upscale pass.
+For now the picture is only stretched; a real upscaler takes this place in the next version of the draft.
+
+**The player decides.** The mode is on the pack's options screen (off, 1.5, 1.7, 2 or 3 times smaller per side) and is the same for every
+pack; it is off until the player turns it on. While it is off the pass does not run and costs nothing: whoever reads its output, `final`
+included, gets `color` instead. An upscale pass with a false `enabled` does the same, and then the player has nothing to choose. For a pack
+without an upscale pass, or one whose output does not reach the screen, the world is always drawn at the window's size.
+
+**Sizes.** Nothing has to be declared twice:
+
+- Everything up to the upscale pass has the size the world is drawn at: `scene_color`, `scene_depth`, `hand_depth`, `sky_color`,
+  `motion_vectors` and every resource with a `scale`. `frame.screenSize` and the jitter are about this size.
+- The output of the upscale pass and every resource written by a pass that reads it, directly or through other passes, has a `scale`
+  relative to the window: `bloom` above is half the window. `frame.displaySize` is the window's size, `frame.renderScale` the one
+  divided by the other. Such a pass still reads the earlier images: with `texture` and `uv` as usual, but not with `texelFetch` and its own
+  pixel, since they have other sizes. `textureSize` is right everywhere.
+- A pass that writes `scene_color` writes the game's image of the window's size, and as an input `scene_color` is the smaller one.
+- Fixed sizes (`size`) stay what they are.
+
+A resource cannot be written both before the upscale pass and after it, and what is written after it cannot be read by passes that draw the
+world in the same frame; with `history`, `prev:` works as always. These rules are checked whether or not the player uses upscaling, so a
+pack that loads in one mode loads in all.
+
+Iris has no upscaling. Packs that bring their own render the world into a corner of the full image and change every shader for it.
+
 ## 5. Options
 
 ```json
@@ -1824,12 +1866,8 @@ are reserved and currently false. Their `LUMARIS_FEATURE_*` macros are absent. A
 These flags describe usable runtime paths. Drivers exposing an extension alone cannot turn them on.
 Use an enabled fallback pass. The parser still validates disabled pass declarations.
 
-`frame.renderScale` is render extent divided by display extent in XY, currently (1,1).
-`screenSize`, jitter and relative resource sizes follow the render extent. Fixed sizes stay absolute.
-Motion is in normalized UV and independent of pixel scale.
-The render extent will differ from the display only for a pack that says it supports upscaling, with a field added
-then. Every other pack keeps (1,1) and its sizes stay what they are now. Passes after the upscale point will name the
-display size with a new field; the fields above keep their meaning.
+`frame.renderScale` is render extent divided by display extent in XY: (1,1) unless the pack has an upscale pass and the player
+turned upscaling on (§4.18). Motion is in normalized UV and independent of pixel scale.
 
 ## 7. Frame uniforms
 
@@ -1902,7 +1940,8 @@ layout(set = 0, binding = 0, std140) uniform LumarisFrame {
     int   dimensionFlags;          // DIMENSION_SKY_LIGHT, DIMENSION_CEILING, DIMENSION_SUN (the game draws sun, moon and stars),
                                    // DIMENSION_END_SKY, DIMENSION_FIXED_TIME, added up
     int   cameraView;              // 0 = first person, 1 = third person
-    vec2  renderScale;             // render extent / display extent
+    vec2  renderScale;             // screenSize.xy / displaySize.xy, 1 without upscaling (§4.18)
+    vec4  displaySize;             // the window: width, height, 1/width, 1/height; the same as screenSize without upscaling
     // Optional fields supplied by the built-in header.
     // vec4 entityMotion[512] when entity motion is enabled (reserved for the runtime)
     // LumarisOptions options when dynamic settings are present (§5)

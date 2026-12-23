@@ -195,7 +195,7 @@ final class PackShorthand {
 			boolean compute = o.fields().containsKey("compute") || !shaders && exists(path + ".comp");
 			o = with(o, "type", new Json.Str(compute ? "compute" : "fullscreen", o.line()));
 		}
-		if (shaders || !(o.fields().get("type") instanceof Json.Str type)) {
+		if (shaders || !(o.fields().get("type") instanceof Json.Str type) || type.value().equals("upscale")) {
 			return o;
 		}
 		if (type.value().equals("compute")) {

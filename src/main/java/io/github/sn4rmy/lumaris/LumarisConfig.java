@@ -18,12 +18,13 @@ import java.util.List;
 import net.fabricmc.loader.api.FabricLoader;
 import org.jspecify.annotations.Nullable;
 
-/** config/lumaris.json: the selected pack and per-pack option overrides. Render thread only. */
+/** config/lumaris.json: the selected pack, per-pack option overrides and the upscaling mode. Render thread only. */
 public final class LumarisConfig {
 	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().serializeNulls().create();
 
 	private @Nullable String pack;
 	private final JsonObject options;
+	private Upscaling upscaling = Upscaling.OFF;
 	/** The file on disk could not be read, and this config is empty because of it: {@link #save} puts the file aside first. */
 	private boolean unreadable;
 
@@ -55,7 +56,16 @@ public final class LumarisConfig {
 			JsonObject obj = root.getAsJsonObject();
 			String pack = obj.has("pack") && obj.get("pack").isJsonPrimitive() ? obj.get("pack").getAsString() : null;
 			JsonObject options = obj.has("options") && obj.get("options").isJsonObject() ? obj.getAsJsonObject("options") : new JsonObject();
-			return new LumarisConfig(pack == null || pack.isBlank() ? null : pack, options);
+			LumarisConfig config = new LumarisConfig(pack == null || pack.isBlank() ? null : pack, options);
+			if (obj.has("upscaling")) {
+				Upscaling mode = obj.get("upscaling").isJsonPrimitive() ? Upscaling.byId(obj.get("upscaling").getAsString()) : null;
+				if (mode == null) {
+					LumarisClient.LOGGER.warn("[Lumaris] Ignoring invalid value {} for 'upscaling' in {}", obj.get("upscaling"), path);
+				} else {
+					config.upscaling = mode;
+				}
+			}
+			return config;
 		} catch (Exception e) {
 			LumarisClient.LOGGER.error("[Lumaris] Cannot read {}: {}. Using no pack.", path, e.getMessage());
 			LumarisConfig config = new LumarisConfig(null, new JsonObject());
@@ -111,6 +121,7 @@ public final class LumarisConfig {
 		} else {
 			root.addProperty("pack", this.pack);
 		}
+		root.addProperty("upscaling", this.upscaling.id);
 		root.add("options", this.options);
 		try {
 			Path path = path();
@@ -142,6 +153,14 @@ public final class LumarisConfig {
 
 	public void setPack(@Nullable String pack) {
 		this.pack = pack;
+	}
+
+	public Upscaling upscaling() {
+		return this.upscaling;
+	}
+
+	public void setUpscaling(Upscaling upscaling) {
+		this.upscaling = upscaling;
 	}
 
 	/**

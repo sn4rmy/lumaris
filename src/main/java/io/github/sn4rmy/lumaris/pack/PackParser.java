@@ -84,11 +84,16 @@ public final class PackParser {
 	 * @param optionValues the configured values of the pack's options
 	 * @param dimension id of the dimension the player is in, null for no world
 	 * @param features ids of the optional GPU features that are on
+	 * @param upscaling the player has the world drawn at a smaller size
 	 */
-	public record Environment(Function<List<Option>, List<Object>> optionValues, @Nullable String dimension, Collection<String> features) {
+	public record Environment(Function<List<Option>, List<Object>> optionValues, @Nullable String dimension, Collection<String> features, boolean upscaling) {
 		/** Default option values, no world, every GPU feature: for reading a pack without running it. */
 		public static final Environment DEFAULT = new Environment(options -> options.stream().map(Option::defaultValue).toList(), null,
 			Arrays.stream(GpuFeatures.Feature.values()).map(GpuFeatures.Feature::id).toList());
+
+		public Environment(Function<List<Option>, List<Object>> optionValues, @Nullable String dimension, Collection<String> features) {
+			this(optionValues, dimension, features, false);
+		}
 	}
 
 	private PackParser() {
@@ -237,6 +242,12 @@ public final class PackParser {
 			}
 		}
 		finalResource = bypass(passes, disabled, bypasses, resources, finalResource);
+		Set<String> displaySized = displaySized(passes, resources);
+		boolean upscales = !displaySized.isEmpty() && (finalResource != null ? displaySized.contains(finalResource)
+			: passes.stream().anyMatch(p -> p.outputs().contains(PackDefinition.SCENE_COLOR) && readsAny(p, displaySized)));
+		if (!environment.upscaling() || !upscales) {
+			finalResource = withoutUpscale(passes, resources, finalResource);
+		}
 		// nothing writes them now, so they keep the value they are cleared to
 		Set<String> unwritten = new HashSet<>();
 		for (Pass pass : disabled) {
@@ -266,7 +277,7 @@ public final class PackParser {
 			!obj.fields().containsKey("directional_shade") || bool(obj.fields().get("directional_shade"), "directional_shade"),
 			obj.fields().containsKey("fog_culling") && bool(obj.fields().get("fog_culling"), "fog_culling"),
 			parseWetnessTime(obj.fields().get("wetness_time")), List.copyOf(biomeGroups), sunTilt,
-			List.copyOf(dimensions), dimension, List.copyOf(disabled), Set.copyOf(unwritten), pages);
+			List.copyOf(dimensions), dimension, List.copyOf(disabled), Set.copyOf(unwritten), pages, upscales, displaySized);
 	}
 
 	private static float[] parseWetnessTime(Json.@Nullable Value v) throws PackError {
@@ -303,9 +314,23 @@ public final class PackParser {
 				replaced.put(entry.getKey(), entry.getValue());
 			}
 		}
-		if (replaced.isEmpty()) {
+		return replaced.isEmpty() ? finalResource : replace(passes, replaced, "'bypass'", resources, finalResource);
+	}
+
+	/** Without upscaling its pass does not run: whoever reads what it writes reads its colour input, which has the display's size then. */
+	private static @Nullable String withoutUpscale(List<Pass> passes, List<Resource> resources, @Nullable String finalResource) throws PackError {
+		Pass upscale = passes.stream().filter(p -> p.type() == PassType.UPSCALE).findFirst().orElse(null);
+		if (upscale == null) {
 			return finalResource;
 		}
+		passes.remove(upscale);
+		return replace(passes, Map.of(upscale.outputs().getFirst(), new Json.Str(upscale.inputs().getFirst().resource(), upscale.line())),
+			"the upscale pass", resources, finalResource);
+	}
+
+	/** Gives readers of a resource the one it is {@code replaced} with, because of what {@code reason} names. */
+	private static @Nullable String replace(List<Pass> passes, Map<String, Json.Value> replaced, String reason, List<Resource> resources,
+		@Nullable String finalResource) throws PackError {
 		for (int i = 0; i < passes.size(); i++) {
 			Pass pass = passes.get(i);
 			List<Input> inputs = new ArrayList<>();
@@ -318,19 +343,19 @@ public final class PackParser {
 					continue;
 				}
 				if (pass.writes().contains(target)) {
-					throw err(at, "pass '" + pass.name() + "' reads '" + base + "', which 'bypass' replaces with '" + target + "', but the pass writes '" + target + "'");
+					throw err(at, "pass '" + pass.name() + "' reads '" + base + "', which " + reason + " replaces with '" + target + "', but the pass writes '" + target + "'");
 				}
 				if (!input.mip().equals(Mip.ALL)) {
 					checkMip(at, resources, target, input.mip(), pass.iterations(), false);
 				}
 				if (pass.type().world() && PackDefinition.isFrameResource(target)) {
-					throw err(at, "pass '" + pass.name() + "' reads '" + base + "', which 'bypass' replaces with '" + target
+					throw err(at, "pass '" + pass.name() + "' reads '" + base + "', which " + reason + " replaces with '" + target
 						+ "', but it runs before the game draws the frame and cannot read that");
 				}
 				if (input.isPrevious()) {
 					Resource r = resources.stream().filter(x -> x.name().equals(target)).findFirst().orElse(null);
 					if (r == null || !r.history()) {
-						throw err(at, "pass '" + pass.name() + "' reads 'prev:" + base + "', so 'bypass' needs \"history\": true on '" + target + "' too");
+						throw err(at, "pass '" + pass.name() + "' reads 'prev:" + base + "', so " + reason + " needs \"history\": true on '" + target + "' too");
 					}
 				}
 				boolean nearest = PackDefinition.isGameResource(target) && !target.equals(PackDefinition.SCENE_COLOR) && !target.equals(PackDefinition.SKY_COLOR);
@@ -340,6 +365,57 @@ public final class PackParser {
 			passes.set(i, pass.withInputs(inputs));
 		}
 		return finalResource != null ? follow(replaced, finalResource) : null;
+	}
+
+	private static boolean readsAny(Pass pass, Set<String> names) {
+		return pass.reads().stream().anyMatch(input -> !input.isPrevious() && names.contains(input.resource()));
+	}
+
+	/**
+	 * What is written once the picture has the display's size: the output of the upscale pass and everything made from it in the same frame
+	 * (docs/FORMAT.md §4.18). Empty without an upscale pass.
+	 */
+	private static Set<String> displaySized(List<Pass> passes, List<Resource> resources) throws PackError {
+		Set<String> names = new HashSet<>();
+		Set<Pass> after = new HashSet<>();
+		for (Pass pass : passes) {
+			if (pass.type() == PassType.UPSCALE) {
+				after.add(pass);
+				names.add(pass.outputs().getFirst());
+			}
+		}
+		boolean grew = !names.isEmpty();
+		while (grew) {
+			grew = false;
+			for (int i = 0; i < passes.size(); i++) {
+				Pass pass = passes.get(i);
+				// or it goes on with an image such a pass, listed before it, wrote
+				if (after.contains(pass) || !readsAny(pass, names) && passes.subList(0, i).stream()
+					.noneMatch(p -> after.contains(p) && p.writes().stream().anyMatch(name -> names.contains(name) && pass.writes().contains(name)))) {
+					continue;
+				}
+				if (pass.type().world() || pass.type() == PassType.TRANSLUCENT) {
+					throw new PackError(PACK_JSON, pass.line(), "pass '" + pass.name() + "' draws the world, which has the size before upscaling, and cannot "
+						+ "use what the upscale pass or a later pass writes (last frame's image is there as 'prev:' of a resource with history)");
+				}
+				after.add(pass);
+				pass.writes().stream().filter(name -> resources.stream().anyMatch(r -> r.name().equals(name))).forEach(names::add);
+				grew = true;
+			}
+		}
+		for (Pass pass : passes) {
+			for (String name : pass.writes()) {
+				if (after.contains(pass) || !names.contains(name)) {
+					continue;
+				}
+				Resource r = find(resources, name);
+				if (r.size() == null && !r.shadowSize()) {
+					throw new PackError(PACK_JSON, pass.line(), "pass '" + pass.name() + "' writes '" + name + "' before the upscale pass and another pass writes it "
+						+ "after it, where resources have the display's size: use two resources");
+				}
+			}
+		}
+		return Set.copyOf(names);
 	}
 
 	/** Where a chain of bypassed passes ends. A pass reads its input from another pass, so a loop would be one in the graph, but is cut here. */
@@ -1048,6 +1124,7 @@ public final class PackParser {
 		boolean shadowSeen = false;
 		Json.Value translucentType = null;
 		Json.Value skyType = null;
+		boolean upscaleSeen = false;
 		for (Json.Value item : limitedArray(value, "passes").items()) {
 			Json.Obj o = object(item, "pass");
 			Json.Value nameValue = required(o, "name");
@@ -1067,8 +1144,9 @@ public final class PackParser {
 				case "shadow" -> PassType.SHADOW;
 				case "translucent" -> PassType.TRANSLUCENT;
 				case "sky" -> PassType.SKY;
+				case "upscale" -> PassType.UPSCALE;
 				default -> throw err(typeValue, "pass '" + name + "': unknown type '" + typeName
-					+ "' (expected fullscreen, compute, terrain, shadow, translucent or sky)");
+					+ "' (expected fullscreen, compute, terrain, shadow, translucent, sky or upscale)");
 			};
 			// a disabled pass is checked like the others, only the limits of one pass per type do not count it
 			boolean enabled = conditions.test(o.fields().get("enabled"));
@@ -1199,6 +1277,12 @@ public final class PackParser {
 					entityDistance != null ? setting(entityDistance, "entity_distance", 0.0, 0.0, MAX_SHADOW_DISTANCE, false, options) : null,
 					translucent
 				);
+			} else if (type == PassType.UPSCALE) {
+				allowFields(o, "name", "type", "enabled", "inputs", "outputs");
+				if (enabled && upscaleSeen) {
+					throw err(typeValue, "pass '" + name + "': only one upscale pass is allowed");
+				}
+				upscaleSeen |= enabled;
 			} else {
 				allowFields(o, "name", "type", "enabled", "bypass", "compute", "inputs", "outputs", "storage", "invocations", "workgroups", "repeat", "update");
 				compute = shaderPath(required(o, "compute"), source);
@@ -1359,6 +1443,9 @@ public final class PackParser {
 			if (outputs.isEmpty() && invocations == null) {
 				throw err(outputsValue, "pass '" + name + "': needs at least one output" + (type == PassType.COMPUTE ? " (or 'invocations' and storage it writes)" : ""));
 			}
+			if (type == PassType.UPSCALE) {
+				checkUpscale(o, name, resources, inputs, inputShaderNames, outputs, outputMips);
+			}
 			if (type == PassType.SHADOW && !outputs.contains(PackDefinition.SHADOW_DEPTH)) {
 				throw err(outputsValue, "pass '" + name + "': a shadow pass writes shadow_depth");
 			}
@@ -1401,6 +1488,8 @@ public final class PackParser {
 			}
 			if (o.fields().containsKey("bypass")) {
 				bypasses.put(name, parseBypass(o, pass, resources));
+			} else if (type == PassType.UPSCALE) {
+				bypasses.put(name, Map.of(outputs.getFirst(), new Json.Str(inputs.getFirst().resource(), o.line())));
 			}
 			(enabled ? passes : disabled).add(pass);
 		}
@@ -1426,6 +1515,32 @@ public final class PackParser {
 			throw err(skyType, "a sky pass needs a terrain pass: without one the game draws its own sky into scene_color");
 		}
 		return passes;
+	}
+
+	/** An upscale pass turns one image of the screen's size into another; without upscaling the one stands in for the other. */
+	private static void checkUpscale(Json.Obj o, String name, List<Resource> resources, List<Input> inputs, List<String> inputNames, List<String> outputs,
+		Map<String, Mip> outputMips) throws PackError {
+		Json.Value in = required(o, "inputs");
+		if (!(in instanceof Json.Obj) || !inputNames.equals(List.of("color"))) {
+			throw err(in, "pass '" + name + "': an upscale pass takes the picture to enlarge as \"inputs\": { \"color\": <resource> }");
+		}
+		Json.Value out = o.fields().get("outputs");
+		if (outputs.size() != 1) {
+			throw err(out, "pass '" + name + "': an upscale pass has one output");
+		}
+		Resource from = resources.stream().filter(r -> r.name().equals(inputs.getFirst().resource())).findFirst().orElse(null);
+		Resource to = resources.stream().filter(r -> r.name().equals(outputs.getFirst())).findFirst().orElse(null);
+		if (from == null || from.file() != null || !screenImage(from) || !inputs.getFirst().mip().equals(Mip.ALL)) {
+			throw err(in, "pass '" + name + "': 'color' must be an image of the pack with colours and the screen's size (scale 1.0)");
+		}
+		if (to == null || !screenImage(to) || to.history() || to.clear() != null || to.mipmaps() != Mipmaps.NONE || !outputMips.isEmpty()) {
+			throw err(out, "pass '" + name + "': the output must be an image of the pack with colours and scale 1.0, without 'history', 'clear' and 'mipmaps' "
+				+ "(with upscaling off its readers get 'color' instead)");
+		}
+	}
+
+	private static boolean screenImage(Resource r) {
+		return r.size() == null && !r.shadowSize() && !r.format().integer() && r.scale().equals(PackDefinition.Setting.ONE);
 	}
 
 	/** {@code "bypass"}: by output of the pass, the input its readers get while the pass is disabled. */

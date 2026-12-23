@@ -13,6 +13,7 @@ import org.lwjgl.vulkan.VK11;
 import org.lwjgl.vulkan.VkCommandBuffer;
 import org.lwjgl.vulkan.VkDevice;
 import org.lwjgl.vulkan.VkFormatProperties;
+import org.lwjgl.vulkan.VkImageBlit;
 import org.lwjgl.vulkan.VkPhysicalDeviceProperties2;
 import org.lwjgl.vulkan.VkPhysicalDeviceSubgroupProperties;
 import org.lwjgl.vulkan.VkSamplerCreateInfo;
@@ -71,6 +72,17 @@ public final class VkBridge {
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			VulkanCommandEncoder.memoryBarrier(cmd, stack);
 		}
+	}
+
+	/** Copies a whole colour image into another, stretching it if their sizes differ. Both in the general layout, barriers are the caller's. */
+	public static void blit(VkCommandBuffer cmd, MemoryStack stack, long src, int width, int height, long dst, int toWidth, int toHeight, boolean nearest) {
+		VkImageBlit.Buffer region = VkImageBlit.calloc(1, stack);
+		region.srcSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);
+		region.srcOffsets(1).set(width, height, 1);
+		region.dstSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);
+		region.dstOffsets(1).set(toWidth, toHeight, 1);
+		vkCmdBlitImage(cmd, src, VK_IMAGE_LAYOUT_GENERAL, dst, VK_IMAGE_LAYOUT_GENERAL, region,
+			nearest || width == toWidth && height == toHeight ? VK_FILTER_NEAREST : VK_FILTER_LINEAR);
 	}
 
 	public static void check(int result, String what) {

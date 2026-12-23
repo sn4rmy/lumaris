@@ -4,6 +4,7 @@ import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.blaze3d.framegraph.FrameGraphBuilder;
+import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.commands.CommandEncoder;
 import com.mojang.renderpearl.api.commands.RenderPass;
@@ -11,6 +12,7 @@ import com.mojang.renderpearl.api.pipeline.RenderPassLayout;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.blaze3d.vertex.PoseStack;
 import io.github.sn4rmy.lumaris.LumarisRenderer;
+import io.github.sn4rmy.lumaris.RenderScale;
 import io.github.sn4rmy.lumaris.entity.EntityCapture;
 import io.github.sn4rmy.lumaris.entity.EntityTags;
 import net.minecraft.client.renderer.SubmitNodeCollector;
@@ -24,7 +26,9 @@ import io.github.sn4rmy.lumaris.terrain.TerrainCapture;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.function.Supplier;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.LevelRenderer;
+import net.minecraft.client.renderer.PostChain;
 import net.minecraft.client.renderer.chunk.ChunkSectionsToRender;
 import net.minecraft.client.renderer.chunk.SectionRenderDispatcher;
 import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
@@ -58,6 +62,16 @@ abstract class LevelRendererMixin {
 		Operation<FeatureRenderDispatcher.PreparedFrame> original) {
 		LumarisRenderer.beforeLevelFeatures((LevelRenderer) (Object) this, dispatcher);
 		return original.call(dispatcher, storage);
+	}
+
+	/** Outlines go on top of the finished picture, so they keep the window's size when the world is drawn smaller. */
+	@WrapOperation(
+		method = "render",
+		at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/PostChain;addToFrame(Lcom/mojang/blaze3d/framegraph/FrameGraphBuilder;IILnet/minecraft/client/renderer/PostChain$TargetBundle;)V")
+	)
+	private void lumaris$outlineSize(PostChain chain, FrameGraphBuilder frame, int width, int height, PostChain.TargetBundle targets, Operation<Void> original) {
+		RenderTarget display = RenderScale.display(Minecraft.getInstance().gameRenderer);
+		original.call(chain, frame, display.width, display.height, targets);
 	}
 
 	/** The pack replays this frame's translucent terrain later in the frame: the game's chunk upload waits until then (see TerrainCapture). */

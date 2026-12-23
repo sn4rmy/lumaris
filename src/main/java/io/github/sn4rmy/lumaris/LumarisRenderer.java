@@ -48,6 +48,7 @@ import java.util.Optional;
 import java.util.Set;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.GameRenderer;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.Projection;
 import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
@@ -85,6 +86,8 @@ public final class LumarisRenderer {
 	private static final Matrix4f capturedProjection = new Matrix4f();
 	private static final Matrix4f drawnProjection = new Matrix4f();
 	private static final Projection handProjection = new Projection();
+	/** The player's choice the loaded pack was read with. */
+	private static Upscaling upscaling = Upscaling.OFF;
 	private static boolean projectionCaptured;
 	private static long startNanos;
 	private static long lastNanos;
@@ -221,10 +224,20 @@ public final class LumarisRenderer {
 		reload();
 	}
 
+	/** How the level is drawn in this frame: smaller only while a pack runs that enlarges it. */
+	public static Upscaling upscaling() {
+		return isActive() && runtime.pack().upscales() ? upscaling : Upscaling.OFF;
+	}
+
+	/** The player changed settings of the pack or the upscaling, and they are saved. */
 	public static void applyOptions(PackDefinition pack, List<Object> values) {
 		PackRuntime active = runtime;
-		if (active != null && active.pack().id().equals(pack.id()) && active.pack().options().equals(pack.options())
+		Upscaling mode = LumarisConfig.load().upscaling();
+		// between modes only sizes change; on or off is a different set of passes
+		boolean samePasses = (mode == Upscaling.OFF) == (upscaling == Upscaling.OFF);
+		if (samePasses && active != null && active.pack().id().equals(pack.id()) && active.pack().options().equals(pack.options())
 			&& active.applyDynamicOptions(values)) {
+			upscaling = mode;
 			LumarisClient.LOGGER.info("[Lumaris] Updated dynamic options for '{}' in place", pack.id());
 			return;
 		}
@@ -432,7 +445,7 @@ public final class LumarisRenderer {
 			PackDefinition pack = PackParser.parse(source, new PackParser.Environment(options -> {
 				optionValues.addAll(config.optionValues(id, options));
 				return optionValues;
-			}, dimensionId(), features));
+			}, dimensionId(), features, config.upscaling() != Upscaling.OFF));
 			String terrainProblem = TerrainSupport.problem();
 			if (terrainProblem != null && (pack.hasTerrain() || pack.translucentPass() != null || pack.scheduled(PackDefinition.PassType.SHADOW) != null)) {
 				throw new PackError(null, terrainProblem + ". This pack draws the world itself (terrain, translucent or shadow passes) and "
@@ -463,6 +476,7 @@ public final class LumarisRenderer {
 			GameCapture.install(gameCategories);
 			WorldFrame.install(pack.biomeGroups(), pack.wetnessTime());
 			runtime = loaded;
+			upscaling = config.upscaling();
 			if (!pack.unusedPasses().isEmpty()) {
 				LumarisClient.LOGGER.info("[Lumaris] Pack '{}': skipping passes that do not reach the screen: {}", id,
 					pack.unusedPasses().stream().map(PackDefinition.Pass::name).toList());
@@ -501,12 +515,14 @@ public final class LumarisRenderer {
 			runtime = null;
 			old.destroy();
 		}
+		RenderScale.free();
 		GpuProfiler.close();
 		Pipelines.destroyCache();
 		markRunning(null);
 	}
 
 	private static void destroyRuntime() {
+		RenderScale.free();
 		if (runtime != null) {
 			PackRuntime old = runtime;
 			runtime = null;
@@ -608,7 +624,7 @@ public final class LumarisRenderer {
 			active.setShadowSkinDraws(active.drawsShadowEntities() && !mc.gameRenderer.useImprovedTransparency()
 				? EntityCapture.record(features, PLAYER_SKINS) : List.of());
 			cmd = encoder.allocateAndBeginTransientCommandBuffer();
-			active.beginFrame(cmd, scene, ((GameRendererAccessor) mc.gameRenderer).lumaris$hud3DTarget(), frame);
+			active.beginFrame(cmd, scene, ((GameRendererAccessor) mc.gameRenderer).lumaris$hud3DTarget(), RenderScale.display(mc.gameRenderer), frame);
 			if (active.hasWorldSlot()) {
 				active.recordWorld(cmd, frame);
 			}
@@ -715,9 +731,15 @@ public final class LumarisRenderer {
 	}
 
 	/** Runs the active pack. Called after the world and the hand, before everything the game puts on top: outlines, post effects, the GUI. */
-	public static void renderFrame() {
+	public static void renderFrame(GameRenderer renderer) {
+		RenderTarget scene = renderer.mainRenderTarget();
+		RenderTarget hand = ((GameRendererAccessor) renderer).lumaris$hud3DTarget();
+		RenderScale.end(renderer);
+		RenderTarget display = renderer.mainRenderTarget();
 		try {
-			renderActivePack();
+			if (!renderActivePack(scene, hand, display) && scene != display) {
+				RenderScale.stretch(VkBridge.device(), scene, display);
+			}
 		} finally {
 			levelWorldMode = null;
 			frameStarted = false;
@@ -735,19 +757,19 @@ public final class LumarisRenderer {
 		}
 	}
 
-	private static void renderActivePack() {
+	/** @return whether the pack put its picture into {@code display} */
+	private static boolean renderActivePack(RenderTarget scene, RenderTarget hand, RenderTarget display) {
 		PackRuntime active = runtime;
 		Minecraft mc = Minecraft.getInstance();
 		if (active == null || mc.level == null) {
-			return;
+			return false;
 		}
 		VulkanDevice device = VkBridge.device();
 		if (device == null) {
-			return;
+			return false;
 		}
-		RenderTarget scene = mc.gameRenderer.mainRenderTarget();
 		if (scene.getColorTexture() == null || scene.getDepthTexture() == null) {
-			return;
+			return false;
 		}
 
 		VulkanCommandEncoder encoder = VkBridge.encoder(device);
@@ -756,16 +778,17 @@ public final class LumarisRenderer {
 			if (!frameStarted) {
 				// the game's main pass did not run (or the pack was loaded during the frame): nothing was drawn before it
 				prepareFrameData(mc);
-				active.beginFrame(cmd, scene, ((GameRendererAccessor) mc.gameRenderer).lumaris$hud3DTarget(), frame);
+				active.beginFrame(cmd, scene, hand, display, frame);
 			}
-			active.recordPost(cmd, scene, frame);
+			active.recordPost(cmd, scene, display, frame);
 			VkBridge.check(vkEndCommandBuffer(cmd), "vkEndCommandBuffer");
 		} catch (RuntimeException e) {
 			failFrame(active, device, e);
-			return;
+			return false;
 		}
 		encoder.execute(cmd);
 		frameIndex++;
+		return true;
 	}
 
 	private static float quantize(float angle, float step) {

@@ -3,6 +3,7 @@ package io.github.sn4rmy.lumaris.ui;
 import io.github.sn4rmy.lumaris.LumarisConfig;
 import io.github.sn4rmy.lumaris.LumarisClient;
 import io.github.sn4rmy.lumaris.LumarisRenderer;
+import io.github.sn4rmy.lumaris.Upscaling;
 import io.github.sn4rmy.lumaris.pack.Json;
 import io.github.sn4rmy.lumaris.pack.PackCatalog;
 import io.github.sn4rmy.lumaris.pack.PackDefinition;
@@ -51,6 +52,8 @@ public final class PackOptionsScreen extends OptionsSubScreen {
 	/** By option on this page: makes its widget show the current value. */
 	private final Map<Integer, Runnable> refreshers = new HashMap<>();
 	private @Nullable CycleButton<Optional<Profile>> profileButton;
+	private final Upscaling initialUpscaling = LumarisConfig.load().upscaling();
+	private Upscaling upscaling = this.initialUpscaling;
 
 	public PackOptionsScreen(Screen lastScreen, PackDefinition pack) {
 		super(lastScreen, Minecraft.getInstance().options, Component.translatable("lumaris.options.title", pack.name()));
@@ -127,6 +130,9 @@ public final class PackOptionsScreen extends OptionsSubScreen {
 				.create(Component.translatable("lumaris.options.profile"), (button, p) -> setAll(this.pack.applyProfile(p.orElseThrow(), this.values)));
 			this.list.addBig(this.profileButton);
 		}
+		if (this.parent == null) {
+			this.list.addBig(upscalingButton());
+		}
 		List<AbstractWidget> widgets = new ArrayList<>();
 		for (String entry : this.entries) {
 			String linked = PackDefinition.linkedPage(entry);
@@ -155,6 +161,23 @@ public final class PackOptionsScreen extends OptionsSubScreen {
 			}
 		}
 		flush(widgets);
+	}
+
+	/** Not one of the pack's options: the same choice for every pack that can enlarge the picture. */
+	private AbstractWidget upscalingButton() {
+		if (!this.pack.upscales()) {
+			Button button = Button.builder(CommonComponents.optionNameValue(Component.translatable("lumaris.upscaling"), Component.translatable("lumaris.upscaling.off")),
+				b -> { }).tooltip(Tooltip.create(Component.translatable("lumaris.upscaling.unsupported"))).build();
+			button.active = false;
+			return button;
+		}
+		int width = this.minecraft.getWindow().getWidth();
+		int height = this.minecraft.getWindow().getHeight();
+		return CycleButton.<Upscaling>builder(mode -> Component.translatable("lumaris.upscaling." + mode.id), this.upscaling)
+			.withValues(List.of(Upscaling.values()))
+			.withTooltip(mode -> Tooltip.create(mode == Upscaling.OFF ? Component.translatable("lumaris.upscaling.off.tooltip")
+				: Component.translatable("lumaris.upscaling.tooltip", mode.renderSize(width), mode.renderSize(height), width, height)))
+			.create(Component.translatable("lumaris.upscaling"), (button, mode) -> this.upscaling = mode);
 	}
 
 	/** The player changed one option. */
@@ -359,8 +382,9 @@ public final class PackOptionsScreen extends OptionsSubScreen {
 			this.minecraft.gui.setScreen(this.parent);
 			return;
 		}
-		if (!this.values.equals(this.initial)) {
+		if (!this.values.equals(this.initial) || this.upscaling != this.initialUpscaling) {
 			LumarisConfig config = LumarisConfig.load();
+			config.setUpscaling(this.upscaling);
 			for (int i = 0; i < this.pack.options().size(); i++) {
 				config.setOption(this.pack.id(), this.pack.options().get(i), this.values.get(i));
 			}

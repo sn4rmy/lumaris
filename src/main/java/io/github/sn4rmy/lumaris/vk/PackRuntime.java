@@ -69,6 +69,9 @@ public final class PackRuntime {
 	private final PackDefinition pack;
 	private final ByteBuffer specData;
 	private final Set<String> storageResources = new HashSet<>();
+	/** What the upscale pass reads and writes. */
+	private final Set<String> blitSources = new HashSet<>();
+	private final Set<String> blitTargets = new HashSet<>();
 	/** Resources a graphics pass writes (colour attachments) and those of them that are blended into. */
 	private final Set<String> attachmentResources = new HashSet<>();
 	private final Set<String> blendedResources = new HashSet<>();
@@ -145,6 +148,8 @@ public final class PackRuntime {
 	private List<EntityCapture.Draw> handTranslucentDraws = List.of();
 	private final int depthFormat;
 	private long sceneDepthImage;
+	private long sceneColorImage;
+	private long displayColorView;
 	/** Views of the game-side hand depth and sky images, bound for a frame. */
 	private long handDepthView;
 	private long skyView;
@@ -192,9 +197,13 @@ public final class PackRuntime {
 	// size-dependent state. A resource with history has two images that swap roles every frame (ping-pong).
 	private final Map<String, GpuImage[]> images = new LinkedHashMap<>();
 	private long frameSet;
+	/** The size the world is drawn at, and the window's: with upscaling the first is smaller (docs/FORMAT.md §4.18). */
 	private int screenWidth = -1;
 	private int screenHeight = -1;
+	private int displayWidth = -1;
+	private int displayHeight = -1;
 	private @Nullable GpuTextureView boundSceneColor;
+	private @Nullable GpuTextureView boundDisplayColor;
 	private @Nullable GpuTextureView boundSceneDepth;
 	private @Nullable GpuTextureView boundHandDepth;
 	private @Nullable GpuTextureView boundSky;
@@ -211,6 +220,8 @@ public final class PackRuntime {
 	/** The shader stages of graphics passes on this GPU, for barriers. */
 	private final int graphicsStages;
 	private final Barriers.State sceneColorSync = new Barriers.State();
+	/** The game's full size image, which passes that write scene_color draw into; {@link #sceneColorSync} unless the world is drawn smaller. */
+	private Barriers.State displayColorSync = this.sceneColorSync;
 	private final Barriers.State sceneDepthSync = new Barriers.State();
 	private final Barriers.State handDepthSync = new Barriers.State();
 	private final Barriers.State skySync = new Barriers.State();
@@ -327,6 +338,9 @@ public final class PackRuntime {
 			for (Pass pass : pack.schedule()) {
 				if (pass.type() == PassType.COMPUTE) {
 					this.storageResources.addAll(pass.outputs());
+				} else if (pass.type() == PassType.UPSCALE) {
+					this.blitSources.add(pass.inputs().getFirst().resource());
+					this.blitTargets.add(pass.outputs().getFirst());
 				} else {
 					this.attachmentResources.addAll(pass.colorOutputs());
 					for (String out : pass.colorOutputs()) {
@@ -424,6 +438,9 @@ public final class PackRuntime {
 			for (Pass pass : pack.schedule()) {
 				PassObjects objects = new PassObjects(pass);
 				this.passes.add(objects);
+				if (pass.type() == PassType.UPSCALE) {
+					continue;
+				}
 				if (pass.update() != null) {
 					objects.cache = new Cache(pass.update(), aged.indexOf(pass.name()));
 					resolveCache(objects.cache, optionValues);
@@ -930,8 +947,11 @@ public final class PackRuntime {
 			if (this.storageResources.contains(r.name())) {
 				features |= VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT;
 			}
-			if (r.name().equals(this.pack.finalResource())) {
+			if (r.name().equals(this.pack.finalResource()) || this.blitSources.contains(r.name())) {
 				features |= VK_FORMAT_FEATURE_BLIT_SRC_BIT;
+			}
+			if (this.blitTargets.contains(r.name())) {
+				features |= VK_FORMAT_FEATURE_BLIT_DST_BIT;
 			}
 			if (r.mipmaps() == Mipmaps.AUTO) {
 				features |= VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
@@ -1523,17 +1543,19 @@ public final class PackRuntime {
 	}
 
 	/** (Re)creates the screen-sized resources when the window size or the game's main target changed. */
-	private void ensureSized(RenderTarget scene, RenderTarget hand) {
+	private void ensureSized(RenderTarget scene, RenderTarget hand, RenderTarget display) {
 		GpuTextureView sceneColor = scene.getColorTextureView();
 		GpuTextureView sceneDepth = scene.getDepthTextureView();
+		GpuTextureView displayColor = display.getColorTextureView();
 		GpuTextureView handDepth = hand.getDepthTextureView();
 		GpuTextureView sky = this.skyTarget != null ? this.skyTarget.getColorTextureView() : null;
 		if (sceneColor == this.boundSceneColor && sceneDepth == this.boundSceneDepth && handDepth == this.boundHandDepth && sky == this.boundSky
-			&& scene.width == this.screenWidth && scene.height == this.screenHeight) {
+			&& displayColor == this.boundDisplayColor && scene.width == this.screenWidth && scene.height == this.screenHeight
+			&& display.width == this.displayWidth && display.height == this.displayHeight) {
 			return;
 		}
 		try {
-			checkSizes(scene.width, scene.height);
+			checkSizes(display.width, display.height);
 		} catch (PackError e) {
 			throw new IllegalStateException(e.getMessage(), e);
 		}
@@ -1543,6 +1565,7 @@ public final class PackRuntime {
 		destroyAll(this.sizedDestroyers);
 		this.images.clear();
 		this.boundSceneColor = null;
+		this.boundDisplayColor = null;
 		this.boundSceneDepth = null;
 		this.boundHandDepth = null;
 		this.boundSky = null;
@@ -1550,6 +1573,7 @@ public final class PackRuntime {
 
 		int w = scene.width;
 		int h = scene.height;
+		this.displayColorSync = scene == display ? this.sceneColorSync : new Barriers.State();
 		for (Resource r : this.pack.resources()) {
 			if (!this.usedResources.contains(r.name()) || r.file() != null) {
 				continue;
@@ -1563,7 +1587,8 @@ public final class PackRuntime {
 			}
 			int vkFormat = format(r.name()).vkFormat();
 			int[] fixed = this.fixedSizes.get(r.name());
-			int[] size = fixed != null ? fixed : new int[] {scaled(w, scale(r)), scaled(h, scale(r))};
+			boolean full = this.pack.displaySized().contains(r.name());
+			int[] size = fixed != null ? fixed : new int[] {scaled(full ? display.width : w, scale(r)), scaled(full ? display.height : h, scale(r))};
 			int depth = size.length > 2 ? size[2] : 1;
 			int mips = r.mipmaps() != Mipmaps.NONE ? GpuImage.fullMipChain(size[0], size[1], depth) : 1;
 			GpuImage[] pair = new GpuImage[r.history() ? 2 : 1];
@@ -1607,6 +1632,7 @@ public final class PackRuntime {
 
 		long sceneColorView = ((VulkanGpuTextureView) sceneColor).vkImageView();
 		long sceneDepthView = ((VulkanGpuTextureView) sceneDepth).vkImageView();
+		this.displayColorView = ((VulkanGpuTextureView) displayColor).vkImageView();
 		long handDepthView = ((VulkanGpuTextureView) handDepth).vkImageView();
 		this.handDepthView = handDepthView;
 		this.skyView = sky != null ? ((VulkanGpuTextureView) sky).vkImageView() : 0L;
@@ -1632,6 +1658,9 @@ public final class PackRuntime {
 		}
 
 		for (PassObjects p : this.passes) {
+			if (p.def.type() == PassType.UPSCALE) {
+				continue;
+			}
 			for (int i = 0; i < p.bindings.length; i++) {
 				Bindings b = p.bindings[i];
 				b.skipped = missesLevel(p.def, i);
@@ -1650,8 +1679,8 @@ public final class PackRuntime {
 					String first = p.def.outputs().getFirst();
 					GpuImage target = first.equals(PackDefinition.SCENE_COLOR) ? null : this.images.get(first)[0];
 					int level = p.def.outputMip(first).at(i);
-					b.width = target == null ? w : Math.max(1, target.width >> level);
-					b.height = target == null ? h : Math.max(1, target.height >> level);
+					b.width = target == null ? display.width : Math.max(1, target.width >> level);
+					b.height = target == null ? display.height : Math.max(1, target.height >> level);
 					b.depth = target == null ? 1 : target.volume ? Math.max(1, target.depth >> level) : target.layers;
 				}
 				for (int parity = 0; parity < 2; parity++) {
@@ -1682,7 +1711,10 @@ public final class PackRuntime {
 
 		this.screenWidth = w;
 		this.screenHeight = h;
+		this.displayWidth = display.width;
+		this.displayHeight = display.height;
 		this.boundSceneColor = sceneColor;
+		this.boundDisplayColor = displayColor;
 		this.boundSceneDepth = sceneDepth;
 		this.boundHandDepth = handDepth;
 		this.boundSky = sky;
@@ -1803,7 +1835,7 @@ public final class PackRuntime {
 				LongBuffer attachments = stack.mallocLong(colors.size() + (terrainPass || translucentPass || shadowPass ? 1 : 0));
 				for (int i = 0; i < colors.size(); i++) {
 					String out = colors.get(i);
-					attachments.put(i, out.equals(PackDefinition.SCENE_COLOR) ? sceneColorView
+					attachments.put(i, out.equals(PackDefinition.SCENE_COLOR) ? this.displayColorView
 						: image(out, parity).view(this.device, stack, pass.outputMip(out).at(iteration)));
 				}
 				if (terrainPass) {
@@ -1876,9 +1908,12 @@ public final class PackRuntime {
 	/**
 	 * First Lumaris work of a frame, at the start of {@code cmd}: (re)creates sized resources, clears what must be cleared and uploads the
 	 * frame uniforms. Then {@link #recordWorld} and/or {@link #recordPost} follow, in the same or in later command buffers.
+	 *
+	 * @param scene what the game draws the world into this frame
+	 * @param display the game's image of the window's size, where the result goes; {@code scene} itself unless the world is drawn smaller
 	 */
-	public void beginFrame(VkCommandBuffer cmd, RenderTarget scene, RenderTarget hand, FrameData frame) {
-		ensureSized(scene, hand);
+	public void beginFrame(VkCommandBuffer cmd, RenderTarget scene, RenderTarget hand, RenderTarget display, FrameData frame) {
+		ensureSized(scene, hand, display);
 		int parity = this.parity;
 		this.terrainDrawn = false;
 		this.entitiesDrawn = false;
@@ -1908,6 +1943,8 @@ public final class PackRuntime {
 			}
 			frame.width = this.screenWidth;
 			frame.height = this.screenHeight;
+			frame.displayWidth = this.displayWidth;
+			frame.displayHeight = this.displayHeight;
 			updateShadowFrustum(frame);
 			decideUpdates(frame, reset);
 			frame.write(this.frameBytes);
@@ -2012,34 +2049,29 @@ public final class PackRuntime {
 		}
 	}
 
-	/** The post slot, after the game's world and hand: every other pass and the final copy into scene_color. */
-	public void recordPost(VkCommandBuffer cmd, RenderTarget scene, FrameData frame) {
-		long sceneColorImage = ((VulkanGpuTexture) scene.getColorTexture()).vkImage();
+	/** The post slot, after the game's world and hand: every other pass and the final copy into {@code display}. */
+	public void recordPost(VkCommandBuffer cmd, RenderTarget scene, RenderTarget display, FrameData frame) {
+		this.sceneColorImage = ((VulkanGpuTexture) scene.getColorTexture()).vkImage();
+		long displayImage = ((VulkanGpuTexture) display.getColorTexture()).vkImage();
 		int parity = this.parity;
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			VkBridge.fullBarrier(cmd);
 			GpuProfiler.mark(cmd, GpuProfiler.PACK);
 			resetSyncs();
+			String finalName = this.pack.finalResource();
+			if (finalName == null && scene != display) {
+				// the pass that writes scene_color may leave some of the game's picture
+				blit(cmd, stack, this.sceneColorSync, this.sceneColorImage, scene.width, scene.height, this.displayColorSync, displayImage, false);
+			}
 			for (PassObjects p : this.passes) {
 				if (!this.pack.inWorldSlot(p.def)) {
 					runPass(cmd, stack, p, frame);
 				}
 			}
 
-			String finalName = this.pack.finalResource();
 			if (finalName != null) {
 				GpuImage src = image(finalName, parity);
-				this.barriers.read(src.sync, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT);
-				this.barriers.write(this.sceneColorSync, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
-				this.barriers.flush(cmd, stack);
-				VkImageBlit.Buffer region = VkImageBlit.calloc(1, stack);
-				region.srcSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);
-				region.srcOffsets(1).set(src.width, src.height, 1);
-				region.dstSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).layerCount(1);
-				region.dstOffsets(1).set(this.screenWidth, this.screenHeight, 1);
-				boolean sameSize = src.width == this.screenWidth && src.height == this.screenHeight;
-				vkCmdBlitImage(cmd, src.image, VK_IMAGE_LAYOUT_GENERAL, sceneColorImage, VK_IMAGE_LAYOUT_GENERAL, region,
-					sameSize || this.nearestOnly.contains(finalName) ? VK_FILTER_NEAREST : VK_FILTER_LINEAR);
+				blit(cmd, stack, src.sync, src.image, src.width, src.height, this.displayColorSync, displayImage, this.nearestOnly.contains(finalName));
 			}
 
 			GpuProfiler.mark(cmd, GpuProfiler.PACK_END);
@@ -2066,9 +2098,31 @@ public final class PackRuntime {
 		}
 	}
 
+	/** Copies a whole image into one of the display's size. */
+	private void blit(VkCommandBuffer cmd, MemoryStack stack, Barriers.State srcSync, long src, int width, int height, Barriers.State dstSync, long dst,
+		boolean nearest) {
+		this.barriers.read(srcSync, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT);
+		this.barriers.write(dstSync, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
+		this.barriers.flush(cmd, stack);
+		VkBridge.blit(cmd, stack, src, width, height, dst, this.displayWidth, this.displayHeight, nearest);
+	}
+
+	/** The upscale pass: a plain stretch to the display's size. */
+	private void recordUpscale(VkCommandBuffer cmd, MemoryStack stack, PassObjects p) {
+		String from = p.def.inputs().getFirst().resource();
+		GpuImage to = image(p.def.outputs().getFirst(), this.parity);
+		if (from.equals(PackDefinition.SCENE_COLOR)) {
+			blit(cmd, stack, this.sceneColorSync, this.sceneColorImage, this.screenWidth, this.screenHeight, to.sync, to.image, false);
+		} else {
+			GpuImage src = image(from, this.parity);
+			blit(cmd, stack, src.sync, src.image, src.width, src.height, to.sync, to.image, this.nearestOnly.contains(from));
+		}
+	}
+
 	/** Every command buffer of ours starts after a full barrier, so nothing written before it needs tracking. */
 	private void resetSyncs() {
 		this.sceneColorSync.reset();
+		this.displayColorSync.reset();
 		this.sceneDepthSync.reset();
 		this.handDepthSync.reset();
 		this.skySync.reset();
@@ -2091,6 +2145,11 @@ public final class PackRuntime {
 			}
 			p.cache.due = false;
 			ranCached(p.cache, frame);
+		}
+		if (p.def.type() == PassType.UPSCALE) {
+			recordUpscale(cmd, stack, p);
+			GpuProfiler.mark(cmd, GpuProfiler.PASS_PREFIX + p.def.name());
+			return;
 		}
 		for (int i = 0; i < p.def.iterations(); i++) {
 			if (p.bindings(i).skipped) {
@@ -2145,7 +2204,7 @@ public final class PackRuntime {
 			if (out.equals(PackDefinition.TRANSLUCENT_DEPTH)) {
 				continue;
 			}
-			Barriers.State state = syncOf(out, parity, p.def.outputMip(out).at(iteration));
+			Barriers.State state = out.equals(PackDefinition.SCENE_COLOR) ? this.displayColorSync : syncOf(out, parity, p.def.outputMip(out).at(iteration));
 			if (compute) {
 				this.barriers.write(state, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
 			} else if (shadowPass && (out.equals(PackDefinition.SHADOW_DEPTH) || out.equals(PackDefinition.SHADOW_DEPTH_TRANSLUCENT))) {

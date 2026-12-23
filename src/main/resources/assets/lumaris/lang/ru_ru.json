@@ -31,5 +31,14 @@
 	"lumaris.options.profile": "Профиль",
 	"lumaris.options.profile.custom": "Свой",
 	"lumaris.options.profile.custom.tooltip": "Настройки не совпадают ни с одним профилем пака. Выбор профиля изменит все настройки, которые относятся к профилям.",
+	"lumaris.upscaling": "Апскейлинг",
+	"lumaris.upscaling.off": "Выключен",
+	"lumaris.upscaling.quality": "Качество",
+	"lumaris.upscaling.balanced": "Баланс",
+	"lumaris.upscaling.performance": "Производительность",
+	"lumaris.upscaling.ultra_performance": "Макс. производительность",
+	"lumaris.upscaling.off.tooltip": "Мир рисуется в разрешении окна.",
+	"lumaris.upscaling.tooltip": "Мир рисуется в %1$s x %2$s и увеличивается до %3$s x %4$s: больше кадров в секунду, меньше мелких деталей. Интерфейс остаётся чётким.",
+	"lumaris.upscaling.unsupported": "Этот пак не поддерживает апскейлинг.",
 	"lumaris.options.reset": "Сбросить"
 }
