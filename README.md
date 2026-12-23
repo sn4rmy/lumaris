@@ -10,7 +10,7 @@
   put the mod in, pick the pack in the video settings and go watch a sunset.
 </p>
 
-![A village in the evening with Amber Hour](docs/images/village.jpg)
+![Sunrise over a valley full of fog, seen from a cliff with cherry trees](docs/images/sunrise.jpg)
 
 > **This is an alpha.** It works, but it has only been tested on one PC so far (RTX 3060, Windows 11). If you have an AMD or Intel card, or play on Linux, please [say how it went](https://github.com/sn4rmy/lumaris/issues/new/choose). A plain "works for me" helps too.
 
@@ -18,8 +18,9 @@
 
 | | |
 |---|---|
-| ![Dawn with volumetric clouds](docs/images/dawn.jpg) | ![Water reflecting the clouds and the shore](docs/images/water.jpg) |
-| ![Mobs casting shadows around a campfire](docs/images/mobs.jpg) | ![Cherry trees next to a snowy forest](docs/images/cherry.jpg) |
+| ![Autumn trees standing in the morning mist](docs/images/autumn.jpg) | ![The sun coming up between two hills behind a foggy lake](docs/images/lake.jpg) |
+| ![A village on a cliff in the first light, snowy mountains behind it](docs/images/village.jpg) | ![Cherry trees below a snowy peak](docs/images/cherry.jpg) |
+| ![A cabin on a lake at night, its lanterns reflected in the water](docs/images/cabin.jpg) | ![A campfire at night, everyone around it casts a shadow](docs/images/camp.jpg) |
 
 - Volumetric clouds that follow the weather and throw shadows on the ground
 - Soft sun and moon shadows, and sun shafts when the light is low
@@ -28,7 +29,7 @@
 - Leaves falling in the colour of their tree, and embers around fires
 - Volumetric fog with morning mist in the valleys, and stained glass that tints lamp light. Both are off by default, try them.
 
-There are four profiles, from Low to Ultra, and nearly everything can be changed in the game. Some effects are only on in the higher profiles; the pictures here were taken on Ultra.
+There are four profiles, from Low to Ultra, and nearly everything can be changed in the game. Some effects are only on in the higher profiles. The pictures here were taken on Ultra with a render distance of 32 chunks and the volumetric fog turned on, with its sliders moved a little.
 
 ### How fast is it?
 
