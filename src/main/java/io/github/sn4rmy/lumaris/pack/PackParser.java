@@ -340,10 +340,12 @@ public final class PackParser {
 			"the upscale pass", resources, finalResource);
 	}
 
-	/** An upscale pass that runs also reads the motion and the depth of the world. */
+	/** An upscale pass that runs also reads the depth of the world, and its motion if the pack gives no motion of its own. */
 	private static Pass withWorldInputs(Pass upscale) {
 		List<Input> inputs = new ArrayList<>(upscale.inputs());
-		inputs.add(new Input(PackDefinition.MOTION, true, false, PackDefinition.Wrap.CLAMP));
+		if (upscale.upscaleInput("motion") == null) {
+			inputs.add(new Input(PackDefinition.MOTION, true, false, PackDefinition.Wrap.CLAMP));
+		}
 		inputs.add(new Input(PackDefinition.SCENE_DEPTH, true, false, PackDefinition.Wrap.CLAMP));
 		return upscale.withInputs(inputs);
 	}
@@ -1539,18 +1541,18 @@ public final class PackParser {
 
 	/**
 	 * An upscale pass turns one image of the screen's size into another; without upscaling the one stands in for the other. Puts
-	 * {@code color} first among the inputs, before the optional {@code reactive}.
+	 * {@code color} first among the inputs, before the optional {@code reactive} and {@code motion}.
 	 */
 	private static void checkUpscale(Json.Obj o, String name, List<Resource> resources, List<Input> inputs, List<String> inputNames, List<String> outputs,
 		Map<String, Mip> outputMips) throws PackError {
 		Json.Value in = required(o, "inputs");
-		if (!(in instanceof Json.Obj) || !inputNames.contains("color") || !Set.of("color", "reactive").containsAll(inputNames)) {
-			throw err(in, "pass '" + name + "': an upscale pass takes the picture to enlarge as \"inputs\": { \"color\": <resource> }, and optionally a mask, \"reactive\"");
+		if (!(in instanceof Json.Obj) || !inputNames.contains("color") || !Set.of("color", "reactive", "motion").containsAll(inputNames)) {
+			throw err(in, "pass '" + name + "': an upscale pass takes the picture to enlarge as \"inputs\": { \"color\": <resource> }, and optionally a mask, "
+				+ "\"reactive\", and motion vectors, \"motion\"");
 		}
-		if (!inputNames.getFirst().equals("color")) {
-			Collections.reverse(inputs);
-			Collections.reverse(inputNames);
-		}
+		int color = inputNames.indexOf("color");
+		Collections.swap(inputs, 0, color);
+		Collections.swap(inputNames, 0, color);
 		Json.Value out = o.fields().get("outputs");
 		if (outputs.size() != 1) {
 			throw err(out, "pass '" + name + "': an upscale pass has one output");
@@ -1561,7 +1563,10 @@ public final class PackParser {
 			Resource from = resources.stream().filter(r -> r.name().equals(input.resource())).findFirst().orElse(null);
 			if (from == null || from.file() != null || !screenImage(from) || !input.mip().equals(Mip.ALL)) {
 				throw err(in, "pass '" + name + "': '" + inputNames.get(i) + "' must be an image of the pack with "
-					+ (i == 0 ? "colours" : "a number from 0 to 1 per pixel") + " and the screen's size (scale 1.0)");
+					+ (i == 0 ? "colours" : inputNames.get(i).equals("motion") ? "motion vectors" : "a number from 0 to 1 per pixel") + " and the screen's size (scale 1.0)");
+			}
+			if (inputNames.get(i).equals("motion") && from.format() != TextureFormat.RG16F && from.format() != TextureFormat.RGBA16F) {
+				throw err(in, "pass '" + name + "': 'motion' must be rg16f or rgba16f: motion vectors are small numbers of either sign");
 			}
 		}
 		if (to == null || !screenImage(to) || to.history() || to.clear() != null || to.mipmaps() != Mipmaps.NONE || !outputMips.isEmpty()) {

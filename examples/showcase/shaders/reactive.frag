@@ -1,11 +1,30 @@
 #version 460
-// How little of earlier frames the upscaler should keep, per pixel: things that move on their own (particles, rain, waves, embers),
-// which have no motion vectors. Only while upscaling.
+#include <lumaris.glsl>
+// What the upscaler has to know of each pixel. Only while upscaling.
+//
+// reactive: how little of earlier frames the upscaler should keep, per pixel: things that move on their own (particles, rain, waves, embers),
+// which have no motion vectors.
+//
+// motion: where it was last frame. The runtime's motion vectors are those of the opaque world; where glass or water hides more than half
+// of it, the pixel moves with the glass, or its edges turn into steps when the camera goes past.
 uniform sampler2D litColor;
 uniform sampler2D translucentLayer;
 uniform sampler2D translucentMask;
 uniform sampler2D sceneColor;  // the game's overlay
+uniform sampler2D velocity;    // motion_vectors
+uniform sampler2D sceneDepth;
+uniform sampler2D translucentDepth;
+uniform sampler2D handDepth;
 out float reactive;
+out vec2 motion;
+
+vec2 surfaceMotion(float depth) {
+    vec2 uv = (gl_FragCoord.xy - frame.jitter.xy) * frame.screenSize.zw;
+    vec4 at = frame.viewMatrixInverse * frame.projectionMatrixInverse * vec4(uv * 2.0 - 1.0, depth, 1.0);
+    at.xyz += frame.cameraMotion.xyz * at.w;
+    vec4 old = frame.prevProjectionMatrix * frame.prevViewMatrix * at;
+    return old.w > 1e-6 ? old.xy / old.w * 0.5 + 0.5 - uv : vec2(0.0);
+}
 
 void main() {
     ivec2 p = ivec2(gl_FragCoord.xy);
@@ -19,4 +38,24 @@ void main() {
     }
     // more than this makes the picture flicker
     reactive = min(amount, 0.9);
+
+    motion = texelFetch(velocity, p, 0).xy;
+    if (mask.r > 0.5 || texelFetch(handDepth, p, 0).r > 0.0 || frame.historyValid == 0) {
+        return;
+    }
+    // the nearest such surface here or next to the pixel, so that the edge itself moves with it too
+    vec2 before = vec2(p) * frame.screenSize.zw;
+    vec2 after = vec2(p + 1) * frame.screenSize.zw;
+    vec4 cover0 = textureGather(translucentLayer, before, 3);
+    vec4 cover1 = textureGather(translucentLayer, after, 3);
+    if (all(lessThanEqual(max(cover0, cover1), vec4(0.5)))) {
+        return;
+    }
+    vec4 depth0 = textureGather(translucentDepth, before) * vec4(greaterThan(cover0, vec4(0.5)));
+    vec4 depth1 = textureGather(translucentDepth, after) * vec4(greaterThan(cover1, vec4(0.5)));
+    vec4 nearest = max(depth0, depth1);
+    float surface = max(max(nearest.x, nearest.y), max(nearest.z, nearest.w));
+    if (surface > texelFetch(sceneDepth, p, 0).r) {
+        motion = surfaceMotion(surface);
+    }
 }

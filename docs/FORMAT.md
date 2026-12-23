@@ -1377,12 +1377,29 @@ Both are about what really happens: they are false when the player's mode is off
 - **Give a mask of what moves on its own**, optional: `"inputs": { "color": "lit", "reactive": "mask" }`. It is an image of the pack with `scale` 1.0 whose
   first component says from 0 to 1 how little FSR should trust earlier frames there. Motion vectors know blocks and the camera, and not
   particles, rain, waves or an animated glow: without the mask those leave trails. High values flicker, so stay below 0.9, and leave everything else at 0.
+- **Say how glass moves**, optional: `"motion": "way"`, an image of the pack with `scale` 1.0 in `rg16f` or `rgba16f`, read instead of `motion_vectors`
+  and in the same terms: previous minus current UV, without jitter ([§3.7](#37-motion-vectors-v1-draft)). Lumaris knows how the opaque world moves,
+  so a pane of glass gets the motion of what is behind it, and its frame turns into steps when the camera goes past. Start from
+  `motion_vectors`, and where a translucent surface hides most of the picture, or right next to such a pixel, work the motion out from
+  `translucent_depth` instead. The same input takes leaves that sway in a vertex shader.
 - Nothing about textures: Lumaris picks sharper mip levels of the block atlas in terrain and translucent passes by itself.
 
 ```json
 "taa":      { "enabled": "taa && !upscaling", "bypass": { "taa": "lit" }, "inputs": ["lit", "prev:taa", "scene_depth"], "outputs": ["taa"] },
 "reactive": { "enabled": "upscaling", "inputs": ["translucent"], "outputs": ["mask"] },
 "upscale":  { "type": "upscale", "inputs": { "color": "taa", "reactive": "mask" }, "outputs": ["upscaled"] }
+```
+
+The motion of a surface from its depth:
+
+```glsl
+vec2 surfaceMotion(float depth) {
+    vec2 uv = (gl_FragCoord.xy - frame.jitter.xy) * frame.screenSize.zw;
+    vec4 at = frame.viewMatrixInverse * frame.projectionMatrixInverse * vec4(uv * 2.0 - 1.0, depth, 1.0);
+    at.xyz += frame.cameraMotion.xyz * at.w;
+    vec4 old = frame.prevProjectionMatrix * frame.prevViewMatrix * at;
+    return old.w > 1e-6 ? old.xy / old.w * 0.5 + 0.5 - uv : vec2(0.0);
+}
 ```
 
 **The player decides.** The mode is on the pack's options screen (off, 1.5, 1.7, 2 or 3 times smaller per side) and is the same for every

@@ -2110,9 +2110,11 @@ public final class PackRuntime {
 
 	private Fsr.Views upscaleViews(Pass pass, int parity, long sceneColorView, long sceneDepthView) {
 		Input color = pass.inputs().getFirst();
-		Input reactive = pass.reactive();
+		Input reactive = pass.upscaleInput("reactive");
+		Input motion = pass.upscaleInput("motion");
 		try (MemoryStack stack = MemoryStack.stackPush()) {
-			return new Fsr.Views(inputView(stack, color, 0, parity, sceneColorView, sceneDepthView), sceneDepthView, image(PackDefinition.MOTION, parity).view,
+			return new Fsr.Views(inputView(stack, color, 0, parity, sceneColorView, sceneDepthView), sceneDepthView,
+				motion != null ? inputView(stack, motion, 0, parity, sceneColorView, sceneDepthView) : image(PackDefinition.MOTION, parity).view,
 				reactive != null ? inputView(stack, reactive, 0, parity, sceneColorView, sceneDepthView) : 0L,
 				image(pass.outputs().getFirst(), parity).targetView);
 		}
