@@ -31,6 +31,8 @@ Packs live in `.minecraft/lumarispacks/`. A pack is either
 
 One folder around the pack does no harm: when there is no `pack.json` at the root and exactly one folder directly inside has one, that folder is the pack root. "Download ZIP" on GitHub makes such archives. `<id>` is still the name of the outer folder or zip.
 
+Amber Hour is inside the mod's jar, with the id `amber-hour`. A pack of the player with the same id is used instead of it.
+
 Limits: text files up to 4 MB each, zips up to 10000 files, `pack.json` up to 64 levels of nesting and 1000 entries in each of `options`, `profiles`, `resources` and `passes`. Files the pack does not use are never read, whatever their size.
 
 `<id>` (the folder or file name without `.zip`) identifies the pack. All paths inside `pack.json` and in `#include` are relative to the pack root, use `/`, and may not leave the pack (`..` is rejected). Names may contain spaces, but not at their start or end, and none of `< > : " | ? *`: Windows does not allow them, and a pack should work the same on every system.
@@ -266,6 +268,8 @@ Lumaris compares the pack with the limits of the player's GPU when it loads, and
 | `local_size_x`, `local_size_y` | 128 | 1024 |
 | `shared` variables of a compute shader | 16 KB | 32 KB |
 | Locations from the vertex to the fragment shader | 16 | 31 |
+
+If a pass needs more than 16 inputs, read some of them as storage images: they count separately. It suits images the shader reads at whole pixels, without filtering (`imageLoad` in place of `texelFetch`): `"storage": [{ "resource": "lamp_light", "access": "read" }]`, declared as `uniform readonly image2D lamp_light;`.
 
 ### 3.3 Texture files
 
