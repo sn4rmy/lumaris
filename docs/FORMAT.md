@@ -818,7 +818,7 @@ float sunShadow(vec3 relative, vec3 normal) {
 
 ### A big pack's frame
 
-The order is up to the pack; this one is common, and every arrow is an input. Passes in one line can run in any order.
+The order is up to the pack; this one is common. A pass reads what the lines above it made.
 
 ```
 sky, shadow                     world slot: the game's sky, the shadow map
