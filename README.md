@@ -1,8 +1,14 @@
-<img src="docs/images/logo.png" width="128" alt="Lumaris logo: a prism splitting light">
+<p align="center">
+  <img src="docs/images/logo.png" width="200" alt="Lumaris logo">
+</p>
 
-# Lumaris
+<h1 align="center">Lumaris</h1>
 
-**A shader mod for Minecraft's new Vulkan renderer. It comes with its own shader pack, Amber Hour, so there is nothing else to download: put the mod in, pick the pack in the video settings and go watch a sunset.**
+<p align="center">
+  <b>A shader mod for Minecraft's new Vulkan renderer.</b><br>
+  It comes with its own shader pack, Amber Hour, so there is nothing else to download:<br>
+  put the mod in, pick the pack in the video settings and go watch a sunset.
+</p>
 
 ![A village in the evening with Amber Hour](docs/images/village.jpg)
 
