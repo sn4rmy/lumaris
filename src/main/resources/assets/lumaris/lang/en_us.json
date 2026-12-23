@@ -21,6 +21,7 @@
 	"lumaris.packs.none": "None (vanilla)",
 	"lumaris.packs.none.tooltip": "Turn shader packs off",
 	"lumaris.packs.broken": "%s (error)",
+	"lumaris.packs.bundled": "Comes with Lumaris",
 	"lumaris.packs.empty": "No packs found. Put packs into the lumarispacks folder.",
 	"lumaris.packs.open_folder": "Pack Folder",
 	"lumaris.packs.options": "Pack Options...",

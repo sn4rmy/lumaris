@@ -34,7 +34,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.util.PngInfo;
 import org.jspecify.annotations.Nullable;
 
-/** Shader pack selection: one button per pack in lumarispacks/, plus "none". Opened from the video settings. */
+/** Shader pack selection: one button per pack in lumarispacks/ and in the mod's jar, plus "none". Opened from the video settings. */
 public final class PackListScreen extends OptionsSubScreen {
 	private final List<PackCatalog.Entry> packs = PackCatalog.scan();
 	private final @Nullable String selected = LumarisConfig.load().pack();
@@ -155,7 +155,8 @@ public final class PackListScreen extends OptionsSubScreen {
 		if (pack != null && !pack.description().isBlank()) {
 			text.append(Component.literal(pack.description())).append("\n");
 		}
-		text.append(Component.literal(entry.location().getFileName().toString()).withStyle(ChatFormatting.DARK_GRAY));
+		text.append((entry.bundled() ? Component.translatable("lumaris.packs.bundled") : Component.literal(entry.location().getFileName().toString()))
+			.withStyle(ChatFormatting.DARK_GRAY));
 		if (entry.error() != null) {
 			text.append("\n").append(Component.literal(entry.error().getMessage()).withStyle(ChatFormatting.RED));
 		}

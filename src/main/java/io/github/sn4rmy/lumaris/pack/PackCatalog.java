@@ -14,14 +14,17 @@ import java.util.stream.Stream;
 import net.fabricmc.loader.api.FabricLoader;
 import org.jspecify.annotations.Nullable;
 
-/** Where packs live and which ones are there: folders with a pack.json and zips in {@code .minecraft/lumarispacks/}. */
+/**
+ * Where packs live and which ones are there: folders with a pack.json and zips in {@code .minecraft/lumarispacks/}, and the packs inside the
+ * mod's jar. A pack of the player with the same id wins over the one in the jar.
+ */
 public final class PackCatalog {
 	public static final String PACKS_DIR = "lumarispacks";
 	/** Extra folder to look for packs in, set by development runs. */
 	private static final String EXTRA_PACK_DIR_PROPERTY = "lumaris.extraPackDir";
 
-	/** A pack found on disk: parsed, or the error that makes it unusable. */
-	public record Entry(String id, Path location, @Nullable PackDefinition definition, @Nullable PackError error) {
+	/** A pack that was found: parsed, or the error that makes it unusable. {@code bundled}: it is in the mod's jar. */
+	public record Entry(String id, Path location, boolean bundled, @Nullable PackDefinition definition, @Nullable PackError error) {
 		public String displayName() {
 			return this.definition != null ? this.definition.name() : this.id;
 		}
@@ -41,12 +44,21 @@ public final class PackCatalog {
 		return dir;
 	}
 
+	/** The folder in the mod's jar with the packs that come with it; development runs have none. */
+	private static @Nullable Path bundledDir() {
+		return FabricLoader.getInstance().getModContainer(LumarisClient.MOD_ID).flatMap(mod -> mod.findPath(PACKS_DIR)).orElse(null);
+	}
+
 	private static List<Path> searchDirs() {
 		List<Path> dirs = new ArrayList<>();
 		dirs.add(packsDir());
 		String extra = System.getProperty(EXTRA_PACK_DIR_PROPERTY);
 		if (extra != null && !extra.isBlank()) {
 			dirs.add(Path.of(extra));
+		}
+		Path bundled = bundledDir();
+		if (bundled != null) {
+			dirs.add(bundled);
 		}
 		return dirs;
 	}
@@ -70,7 +82,7 @@ public final class PackCatalog {
 				}
 			}
 		}
-		throw new PackError(null, "pack '" + id + "' not found in " + dirs);
+		throw new PackError(null, "pack '" + id + "' not found in " + packsDir());
 	}
 
 	/** What is directly in a search folder, sorted by name; nothing if it does not exist. */
@@ -86,7 +98,7 @@ public final class PackCatalog {
 		}
 	}
 
-	/** Every pack on disk, sorted by id, each parsed (shaders are not compiled here). */
+	/** Every pack there is, sorted by id, each parsed (shaders are not compiled here). */
 	public static List<Entry> scan() {
 		Map<String, Path> found = new LinkedHashMap<>();
 		for (Path dir : searchDirs()) {
@@ -102,15 +114,18 @@ public final class PackCatalog {
 				}
 			}
 		}
+		Path bundledDir = bundledDir();
 		List<Entry> entries = new ArrayList<>();
 		for (Map.Entry<String, Path> pack : found.entrySet()) {
+			Path location = pack.getValue();
+			boolean bundled = location.getParent().equals(bundledDir);
 			try {
-				entries.add(new Entry(pack.getKey(), pack.getValue(), PackParser.parse(PackSource.open(pack.getValue())), null));
+				entries.add(new Entry(pack.getKey(), location, bundled, PackParser.parse(PackSource.open(location)), null));
 			} catch (PackError e) {
-				entries.add(new Entry(pack.getKey(), pack.getValue(), null, e));
+				entries.add(new Entry(pack.getKey(), location, bundled, null, e));
 			} catch (RuntimeException | Error e) {
 				// errors too (out of memory, stack overflow): one bad pack must not take the list or the game down
-				entries.add(new Entry(pack.getKey(), pack.getValue(), null, new PackError("cannot read pack: " + e, e)));
+				entries.add(new Entry(pack.getKey(), location, bundled, null, new PackError("cannot read pack: " + e, e)));
 			}
 		}
 		entries.sort(Comparator.comparing(Entry::id));

@@ -21,6 +21,7 @@
 	"lumaris.packs.none": "Нет (ванилла)",
 	"lumaris.packs.none.tooltip": "Выключить шейдерпаки",
 	"lumaris.packs.broken": "%s (ошибка)",
+	"lumaris.packs.bundled": "Входит в Lumaris",
 	"lumaris.packs.empty": "Паки не найдены. Положите паки в папку lumarispacks.",
 	"lumaris.packs.open_folder": "Папка паков",
 	"lumaris.packs.options": "Настройки пака...",
