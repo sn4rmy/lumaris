@@ -29,9 +29,11 @@ float morningMist() {
 vec2 hazeMedium() {
     float mist = morningMist();
     float wet = max(frame.rain, 0.5 * frame.wetness);
-    // with the volumetric fog the morning mist is a layer of its own (fogSea), so the air above it stays clear
+    // with the volumetric fog the mist is a layer of its own (fogSea), so the air above it stays clear and far mountains keep their
+    // colours; rain makes it as thick as ever
     bool layered = fog == fog_volumetric;
-    float density = 0.0024 * frame.options.mist_strength * (1.0 + (layered ? 0.5 : 1.6) * mist + 1.3 * wet) * (0.85 + 0.3 * frame.climate.y);
+    float thickness = layered ? 0.43 + 0.22 * mist + 1.85 * wet : 1.0 + 1.6 * mist + 1.3 * wet;
+    float density = 0.0024 * frame.options.mist_strength * thickness * (0.85 + 0.3 * frame.climate.y);
     return vec2(density, 1.0 / mix(80.0, layered ? 60.0 : 36.0, mist));
 }
 

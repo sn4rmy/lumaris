@@ -3,6 +3,12 @@
 All notable changes to this project are documented here.
 The project follows [Semantic Versioning](https://semver.org/); while the pack format is evolving it stays on `0.x`.
 
+## [Unreleased]
+
+### Amber Hour
+- Volumetric fog: distant mountains keep their colours instead of fading to white, while the mist in the valleys and over water stays as it was.
+- Volumetric fog: torches, lanterns and campfires have a visible halo at night, in mist and in caves. "Lamp halos" still sets how strong it is.
+
 ## [0.1.0-alpha.1] - unreleased
 
 The first public version, for Minecraft 26.4 and 26.4.1 on the Vulkan renderer.

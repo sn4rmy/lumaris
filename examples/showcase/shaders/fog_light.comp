@@ -13,7 +13,8 @@
 //   top (atmosphere.glsl, the same layer as beyond the grid), its top and density moved by drifting noise; and near the camera a thin
 //   layer on the ground, a few blocks above the level of the land around (fog_floor), deeper in hollows and over water;
 // - a little dust where no sky reaches (caves, rooms), so sunlight through a window makes a beam.
-// Torches and lanterns light the air most near themselves, so they get a halo in mist and dust rather than a glow over everything.
+// Torches and lanterns light the air most near themselves and have a little haze of their own there, so they get a halo on a clear
+// night too, a larger one in mist and dust, rather than a glow over everything.
 // The sample moves within its cell every frame and is averaged with last frame's value at the same place in the world.
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
@@ -26,6 +27,7 @@ uniform sampler2D mistFloor;                       // fog_floor: x the level of 
 uniform sampler3D field;                           // cloud_noise
 uniform writeonly image3D fog_scatter;
 
+const float LAMP_HAZE = 0.02;   // the haze right at a lamp, extinction per block
 const vec2 MIST_WIND = vec2(0.34, 0.17);  // blocks per second, along the clouds' wind and slower
 
 // The sun reaching a point of the air: the shadow map (with stained glass colouring it) where it reaches, the sky light outside it,
@@ -93,7 +95,7 @@ void main() {
     float haze = medium.x * exp(-medium.y * (max(y, sea - 24.0) - sea));
     vec3 home = mistFloorAt(frame.cameraFract.xyz);
     float land = mix(sea, home.x, home.z);
-    haze = (haze + 0.0018 * frame.options.mist_strength * exp(-max(y - land, 0.0) / 10.0)) * open;
+    haze = (haze + 0.0008 * frame.options.mist_strength * exp(-max(y - land, 0.0) / 10.0)) * open;
 
     float mist = 0.0;
     float amount = mistAmount();
@@ -128,7 +130,17 @@ void main() {
             vec3 lamp = textureLod(glow, local / 64.0 + 0.5, 0.0).rgb;
             // the voxel light falls off slowly and fills a room; the air glows mostly within a few blocks of the light itself
             float near = clamp(max(lamp.r, max(lamp.g, lamp.b)) / 2.2, 0.0, 1.0);
-            light += lamp * (near * sqrt(near) * 2.0 * frame.options.fog_glow * frame.options.lantern_glow * fade);
+            // a light in the hand would veil the whole view
+            near *= smoothstep(1.0, 5.0, length(relative));
+            float own = solid ? 0.0 : LAMP_HAZE * near * fade;
+            if (own > 0.0) {
+                float all = density + own;
+                // caves need more of it to show, their walls are lit as well; thick mist takes less, or it would glare
+                float strength = mix(5.0, 3.5, open) / (1.0 + all / 0.025);
+                // only the lamp shows in its own haze, not the sun and the sky
+                light = light * density / all + lamp * (near * strength * frame.options.fog_glow * frame.options.lantern_glow * fade);
+                density = all;
+            }
         }
     }
     vec4 current = vec4(light, density);
