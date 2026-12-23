@@ -66,7 +66,7 @@ public final class PackOptionsScreen extends OptionsSubScreen {
 				readLanguage(source, language);
 			}
 		} catch (PackError e) {
-			LumarisClient.LOGGER.warn("Cannot read translations for {}: {}", pack.id(), e.getMessage());
+			LumarisClient.LOGGER.warn("[Lumaris] Cannot read translations for {}: {}", pack.id(), e.getMessage());
 		}
 		this.initial = LumarisConfig.load().optionValues(pack);
 		this.values = new ArrayList<>(this.initial);
@@ -96,7 +96,7 @@ public final class PackOptionsScreen extends OptionsSubScreen {
 				});
 			}
 		} catch (PackError e) {
-			LumarisClient.LOGGER.warn("Cannot read {} in {}: {}", file, source.id(), e.getMessage());
+			LumarisClient.LOGGER.warn("[Lumaris] Cannot read {} in {}: {}", file, source.id(), e.getMessage());
 		}
 	}
 

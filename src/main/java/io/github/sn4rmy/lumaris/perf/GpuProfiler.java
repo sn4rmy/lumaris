@@ -197,7 +197,7 @@ public final class GpuProfiler {
 		int bits = timestampValidBits(device);
 		if (bits == 0) {
 			unsupported = true;
-			LumarisClient.LOGGER.warn("GPU timings: the graphics queue has no timestamp support");
+			LumarisClient.LOGGER.warn("[Lumaris] GPU timings: the graphics queue has no timestamp support");
 			return false;
 		}
 		validMask = bits >= 64 ? -1L : (1L << bits) - 1L;

@@ -68,7 +68,7 @@ public final class EntityTags {
 				entity.ifPresent(entities::add);
 				blockEntity.ifPresent(blockEntities::add);
 				if (entity.isEmpty() && blockEntity.isEmpty()) {
-					LumarisClient.LOGGER.warn("Entity group '{}': unknown entity or block entity type '{}' (ignored)", group.name(), entry);
+					LumarisClient.LOGGER.warn("[Lumaris] Entity group '{}': unknown entity or block entity type '{}' (ignored)", group.name(), entry);
 				}
 			}
 			resolved.add(new Group(Set.copyOf(entities), Set.copyOf(blockEntities), List.copyOf(tags), List.copyOf(blockEntityTags)));

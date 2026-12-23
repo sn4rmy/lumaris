@@ -83,7 +83,7 @@ final class VoxelShapes {
 		if (index == VoxelVolume.SHAPES) {
 			if (!this.warned) {
 				this.warned = true;
-				LumarisClient.LOGGER.warn("world_voxels: more than {} different block shapes, further ones count as whole blocks", VoxelVolume.SHAPES);
+				LumarisClient.LOGGER.warn("[Lumaris] world_voxels: more than {} different block shapes, further ones count as whole blocks", VoxelVolume.SHAPES);
 			}
 			return WHOLE;
 		}

@@ -40,6 +40,7 @@ import io.github.sn4rmy.lumaris.vk.WorldVoxels;
 import io.github.sn4rmy.lumaris.vk.VkBridge;
 import java.lang.ref.WeakReference;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Objects;
@@ -129,7 +130,7 @@ public final class LumarisRenderer {
 			Notify.warn("Lumaris is inactive", "Shader packs need the Vulkan renderer; the game is running on OpenGL.");
 			return;
 		}
-		LumarisClient.LOGGER.info("Vulkan backend detected, Lumaris is active");
+		LumarisClient.LOGGER.info("[Lumaris] Vulkan backend detected, Lumaris is active");
 		String notice = turnOffCrashedPack();
 		load(false);
 		if (notice != null) {
@@ -156,7 +157,7 @@ public final class LumarisRenderer {
 		}
 		if (!crashed.again()) {
 			crashedPack = id;
-			LumarisClient.LOGGER.warn("The game closed unexpectedly while pack '{}' was running. If that happens again, the pack will be turned off.", id);
+			LumarisClient.LOGGER.warn("[Lumaris] The game closed unexpectedly while pack '{}' was running. If that happens again, the pack will be turned off.", id);
 			return null;
 		}
 		config.setPack(null);
@@ -195,7 +196,7 @@ public final class LumarisRenderer {
 		}
 		String group = PackDefinition.dimensionGroup(active.pack().dimensions(), dimensionId());
 		if (!group.equals(active.pack().dimension())) {
-			LumarisClient.LOGGER.info("Pack '{}': dimension group '{}', was '{}'", active.pack().id(), group, active.pack().dimension());
+			LumarisClient.LOGGER.info("[Lumaris] Pack '{}': dimension group '{}', was '{}'", active.pack().id(), group, active.pack().dimension());
 			load(false);
 		}
 	}
@@ -224,7 +225,7 @@ public final class LumarisRenderer {
 		PackRuntime active = runtime;
 		if (active != null && active.pack().id().equals(pack.id()) && active.pack().options().equals(pack.options())
 			&& active.applyDynamicOptions(values)) {
-			LumarisClient.LOGGER.info("Updated dynamic options for '{}' in place", pack.id());
+			LumarisClient.LOGGER.info("[Lumaris] Updated dynamic options for '{}' in place", pack.id());
 			return;
 		}
 		reload();
@@ -426,13 +427,17 @@ public final class LumarisRenderer {
 			Path location = PackCatalog.find(id);
 			PackSource source = PackSource.open(location);
 			List<String> features = GpuFeatures.enabled(device).stream().map(GpuFeatures.Feature::id).toList();
-			PackDefinition pack = PackParser.parse(source, new PackParser.Environment(options -> config.optionValues(id, options), dimensionId(), features));
+			// read once, so that a wrong value in the config is reported once
+			List<Object> optionValues = new ArrayList<>();
+			PackDefinition pack = PackParser.parse(source, new PackParser.Environment(options -> {
+				optionValues.addAll(config.optionValues(id, options));
+				return optionValues;
+			}, dimensionId(), features));
 			String terrainProblem = TerrainSupport.problem();
 			if (terrainProblem != null && (pack.hasTerrain() || pack.translucentPass() != null || pack.scheduled(PackDefinition.PassType.SHADOW) != null)) {
 				throw new PackError(null, terrainProblem + ". This pack draws the world itself (terrain, translucent or shadow passes) and "
 					+ "cannot run; packs that only work on the finished picture still do.");
 			}
-			List<Object> optionValues = config.optionValues(pack);
 			ShaderCompiler compiler = new ShaderCompiler(source, pack, PackRuntime.terrainHeader(), features, optionValues);
 			pack = view.apply(pack, compiler);
 			long start = System.nanoTime();
@@ -442,7 +447,7 @@ public final class LumarisRenderer {
 			frameIndex = 0;
 			havePrevious = false;
 			frameDataReady = false;
-			LumarisClient.LOGGER.info("Loaded pack '{}' ({}) from {} in {} ms", id, pack.name(), location, (System.nanoTime() - start) / 1_000_000);
+			LumarisClient.LOGGER.info("[Lumaris] Loaded pack '{}' ({}) from {} in {} ms", id, pack.name(), location, (System.nanoTime() - start) / 1_000_000);
 			installMeshData(pack.hasTerrain() || loaded.voxels() != null || pack.scheduled(PackDefinition.PassType.SHADOW) != null ? pack.blockGroups() : List.of(), pack.hasTerrain() || pack.scheduled(PackDefinition.PassType.SHADOW) != null,
 				!pack.hasTerrain() || pack.directionalShade());
 			PackDefinition.Pass translucent = pack.translucentPass();
@@ -459,11 +464,11 @@ public final class LumarisRenderer {
 			WorldFrame.install(pack.biomeGroups(), pack.wetnessTime());
 			runtime = loaded;
 			if (!pack.unusedPasses().isEmpty()) {
-				LumarisClient.LOGGER.info("Pack '{}': skipping passes that do not reach the screen: {}", id,
+				LumarisClient.LOGGER.info("[Lumaris] Pack '{}': skipping passes that do not reach the screen: {}", id,
 					pack.unusedPasses().stream().map(PackDefinition.Pass::name).toList());
 			}
 			if (!pack.disabled().isEmpty()) {
-				LumarisClient.LOGGER.info("Pack '{}': passes that are not enabled: {}", id, pack.disabled().stream().map(PackDefinition.Pass::name).toList());
+				LumarisClient.LOGGER.info("[Lumaris] Pack '{}': passes that are not enabled: {}", id, pack.disabled().stream().map(PackDefinition.Pass::name).toList());
 			}
 			if (userTriggered) {
 				Notify.info("Lumaris", "Loaded pack '" + pack.name() + "'");
@@ -541,7 +546,7 @@ public final class LumarisRenderer {
 			rebuild = true;
 		}
 		if (rebuild) {
-			LumarisClient.LOGGER.info("Block ids, face shade or the chunk vertex format changed: rebuilding chunk meshes");
+			LumarisClient.LOGGER.info("[Lumaris] Block ids, face shade or the chunk vertex format changed: rebuilding chunk meshes");
 			Minecraft.getInstance().levelExtractor.allChanged();
 		}
 	}

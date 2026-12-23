@@ -36,7 +36,7 @@ public final class PackCatalog {
 		try {
 			Files.createDirectories(dir);
 		} catch (IOException e) {
-			LumarisClient.LOGGER.warn("Cannot create {}: {}", dir, e.getMessage());
+			LumarisClient.LOGGER.warn("[Lumaris] Cannot create {}: {}", dir, e.getMessage());
 		}
 		return dir;
 	}
@@ -81,7 +81,7 @@ public final class PackCatalog {
 		try (Stream<Path> children = Files.list(dir)) {
 			return children.sorted().toList();
 		} catch (IOException | UncheckedIOException e) {
-			LumarisClient.LOGGER.warn("Cannot list {}: {}", dir, e.getMessage());
+			LumarisClient.LOGGER.warn("[Lumaris] Cannot list {}: {}", dir, e.getMessage());
 			return List.of();
 		}
 	}

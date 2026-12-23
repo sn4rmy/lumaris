@@ -72,10 +72,10 @@ public class LumarisClient implements ClientModInitializer {
 		}
 		SodiumSupport.problem().ifPresent(TerrainSupport::unavailable);
 		// loads the class, so that the mixin plugin has checked the block id hooks before the first pack loads
-		LOGGER.debug("Block ids are written by {}", SectionBufferBuilder.class.getName());
+		LOGGER.debug("[Lumaris] Block ids are written by {}", SectionBufferBuilder.class.getName());
 		String problem = TerrainSupport.problem();
 		if (problem != null) {
-			LOGGER.warn("{}: packs with terrain, translucent or shadow passes will not load", problem);
+			LOGGER.warn("[Lumaris] {}: packs with terrain, translucent or shadow passes will not load", problem);
 		}
 	}
 }

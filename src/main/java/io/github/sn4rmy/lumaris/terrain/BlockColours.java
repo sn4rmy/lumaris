@@ -200,7 +200,7 @@ public final class BlockColours {
 				// the image was let go (a mod may free sprite memory): grey, and say it once
 				if (!warned) {
 					warned = true;
-					LumarisClient.LOGGER.warn("Block colours for world_voxels: cannot read sprite {} ({}), using grey", contents.name(), e.toString());
+					LumarisClient.LOGGER.warn("[Lumaris] Block colours for world_voxels: cannot read sprite {} ({}), using grey", contents.name(), e.toString());
 				}
 				return new float[] {0.5f, 0.5f, 0.5f, 1f};
 			}

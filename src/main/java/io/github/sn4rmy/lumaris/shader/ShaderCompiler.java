@@ -1369,7 +1369,11 @@ public final class ShaderCompiler {
 				}
 			}
 		}
-		return new PackError(fallbackFile, trimmed);
+		if (trimmed.contains("Missing entry point")) {
+			return new PackError(fallbackFile, "the shader has no 'void main()'");
+		}
+		String prefix = fallbackFile + ": ";
+		return new PackError(fallbackFile, trimmed.startsWith(prefix) ? trimmed.substring(prefix.length()) : trimmed);
 	}
 
 	private static int findLineSeparator(String line) {

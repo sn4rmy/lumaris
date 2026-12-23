@@ -57,7 +57,7 @@ public final class LumarisConfig {
 			JsonObject options = obj.has("options") && obj.get("options").isJsonObject() ? obj.getAsJsonObject("options") : new JsonObject();
 			return new LumarisConfig(pack == null || pack.isBlank() ? null : pack, options);
 		} catch (Exception e) {
-			LumarisClient.LOGGER.error("Cannot read {}: {}. Using no pack.", path, e.getMessage());
+			LumarisClient.LOGGER.error("[Lumaris] Cannot read {}: {}. Using no pack.", path, e.getMessage());
 			LumarisConfig config = new LumarisConfig(null, new JsonObject());
 			config.unreadable = true;
 			return config;
@@ -84,7 +84,7 @@ public final class LumarisConfig {
 			List<String> lines = Files.exists(path) ? Files.readString(path, StandardCharsets.UTF_8).strip().lines().toList() : List.of();
 			return lines.isEmpty() ? null : new Running(lines.getFirst().strip(), lines.size() > 1 && lines.get(1).strip().equals(AGAIN));
 		} catch (IOException e) {
-			LumarisClient.LOGGER.warn("Cannot read {}: {}", runningPath(), e.getMessage());
+			LumarisClient.LOGGER.warn("[Lumaris] Cannot read {}: {}", runningPath(), e.getMessage());
 			return null;
 		}
 	}
@@ -99,7 +99,7 @@ public final class LumarisConfig {
 				Files.writeString(runningPath(), running.pack() + (running.again() ? "\n" + AGAIN : ""), StandardCharsets.UTF_8);
 			}
 		} catch (IOException e) {
-			LumarisClient.LOGGER.warn("Cannot write {}: {}", runningPath(), e.getMessage());
+			LumarisClient.LOGGER.warn("[Lumaris] Cannot write {}: {}", runningPath(), e.getMessage());
 		}
 	}
 
@@ -119,7 +119,7 @@ public final class LumarisConfig {
 				Path bad = path.resolveSibling(path.getFileName() + ".bad");
 				Files.move(path, bad, StandardCopyOption.REPLACE_EXISTING);
 				this.unreadable = false;
-				LumarisClient.LOGGER.warn("Kept the config that could not be read as {}", bad);
+				LumarisClient.LOGGER.warn("[Lumaris] Kept the config that could not be read as {}", bad);
 			}
 			// written next to it and renamed, so a crash in between cannot leave half a file
 			Path written = path.resolveSibling(path.getFileName() + ".tmp");
@@ -132,7 +132,7 @@ public final class LumarisConfig {
 				Files.deleteIfExists(written);
 			}
 		} catch (IOException e) {
-			LumarisClient.LOGGER.warn("Cannot write {}: {}", path(), e.getMessage());
+			LumarisClient.LOGGER.warn("[Lumaris] Cannot write {}: {}", path(), e.getMessage());
 		}
 	}
 
@@ -188,7 +188,7 @@ public final class LumarisConfig {
 				if (parsed != null) {
 					value = parsed;
 				} else {
-					LumarisClient.LOGGER.warn("Ignoring invalid value {} for option '{}' of pack '{}'", override, option.id(), packId);
+					LumarisClient.LOGGER.warn("[Lumaris] Ignoring invalid value {} for option '{}' of pack '{}'", override, option.id(), packId);
 				}
 			}
 			values.add(value);

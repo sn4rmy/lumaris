@@ -59,7 +59,7 @@ final class MaterialAtlas {
 					int h = sprite.contents().height();
 					if (bytes.length > MAX_SPRITE_BYTES || info.width() != w || info.height() < h || info.height() % h != 0
 						|| (long) w * info.height() > MAX_SPRITE_BYTES / 4) {
-						LumarisClient.LOGGER.warn("Skipping oversized or mismatched material map {}", id);
+						LumarisClient.LOGGER.warn("[Lumaris] Skipping oversized or mismatched material map {}", id);
 						continue;
 					}
 					if ((long) width * height > MAX_BYTES / 4) {
@@ -75,7 +75,7 @@ final class MaterialAtlas {
 						copy(pixels, width, height, sprite, image.getPixelBytes());
 					}
 				} catch (IOException | IllegalArgumentException e) {
-					LumarisClient.LOGGER.warn("Cannot read material map {}: {}", id, e.getMessage());
+					LumarisClient.LOGGER.warn("[Lumaris] Cannot read material map {}: {}", id, e.getMessage());
 				}
 			}
 			if (pixels == null) {

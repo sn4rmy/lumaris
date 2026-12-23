@@ -863,7 +863,7 @@ public final class PackRuntime {
 				if (reason == null) {
 					this.shadowCascades = new ShadowCascades(intervals);
 				} else {
-					LumarisClient.LOGGER.info("Pack '{}': every cascade is drawn in every frame, cascade_intervals has no effect: {}", this.pack.id(), reason);
+					LumarisClient.LOGGER.info("[Lumaris] Pack '{}': every cascade is drawn in every frame, cascade_intervals has no effect: {}", this.pack.id(), reason);
 				}
 			}
 		}
@@ -954,13 +954,13 @@ public final class PackRuntime {
 					+ " for what the pack does with it (" + formatUses(r.name()) + ")" + (candidates.size() > 1 ? ", nor its substitutes" : ""));
 			}
 			if (chosen != r.format()) {
-				LumarisClient.LOGGER.info("Pack '{}': resource '{}' is {} on this GPU, which cannot use {} for {}", this.pack.id(), r.name(), chosen.id(),
+				LumarisClient.LOGGER.info("[Lumaris] Pack '{}': resource '{}' is {} on this GPU, which cannot use {} for {}", this.pack.id(), r.name(), chosen.id(),
 					r.format().id(), formatUses(r.name()));
 			}
 			this.formats.put(r.name(), chosen);
 			if (!chosen.integer() && !VkBridge.hasFormatFeatures(this.vk, chosen.vkFormat(), VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT)) {
 				this.nearestOnly.add(r.name());
-				LumarisClient.LOGGER.info("Pack '{}': this GPU cannot filter {} linearly, resource '{}' is read with nearest filtering", this.pack.id(),
+				LumarisClient.LOGGER.info("[Lumaris] Pack '{}': this GPU cannot filter {} linearly, resource '{}' is read with nearest filtering", this.pack.id(),
 					chosen.id(), r.name());
 			}
 		}
@@ -1637,7 +1637,7 @@ public final class PackRuntime {
 				b.skipped = missesLevel(p.def, i);
 				if (b.skipped) {
 					if (this.loggedLevels.add(p.def.name())) {
-						LumarisClient.LOGGER.info("Pack '{}': pass '{}' uses mip levels that its resources do not have at {}x{}, those repetitions are skipped",
+						LumarisClient.LOGGER.info("[Lumaris] Pack '{}': pass '{}' uses mip levels that its resources do not have at {}x{}, those repetitions are skipped",
 							this.pack.id(), p.def.name(), w, h);
 					}
 					continue;
@@ -2055,7 +2055,7 @@ public final class PackRuntime {
 			for (PassObjects p : this.passes) {
 				(this.pack.inWorldSlot(p.def) ? world : post).add(p.def.name());
 			}
-			LumarisClient.LOGGER.info("Pack '{}': {}pass order {}, {} barriers between passes", this.pack.id(),
+			LumarisClient.LOGGER.info("[Lumaris] Pack '{}': {}pass order {}, {} barriers between passes", this.pack.id(),
 				world.isEmpty() ? "" : "before the game's main pass " + world + ", after the frame ", post, barrierCount);
 		}
 		this.translucentDraws = List.of();

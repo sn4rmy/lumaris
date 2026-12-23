@@ -79,7 +79,7 @@ public final class BlockShapes {
 			// a model or an outline of another mod that needs a real level
 			if (!warned) {
 				warned = true;
-				LumarisClient.LOGGER.warn("Block shapes for world_voxels: cannot work out the shape of {}, using a whole block", state, e);
+				LumarisClient.LOGGER.warn("[Lumaris] Block shapes for world_voxels: cannot work out the shape of {}, using a whole block", state, e);
 			}
 			return WHOLE;
 		}

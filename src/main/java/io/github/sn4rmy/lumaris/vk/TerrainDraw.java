@@ -441,7 +441,7 @@ final class TerrainDraw {
 				} else {
 					reason = "the game's terrain draws were not seen this frame";
 				}
-				LumarisClient.LOGGER.warn("Terrain pass is not supported here ({}): its targets stay empty and the game draws its own terrain",
+				LumarisClient.LOGGER.warn("[Lumaris] Terrain pass is not supported here ({}): its targets stay empty and the game draws its own terrain",
 					reason);
 			}
 			return false;
@@ -504,7 +504,7 @@ final class TerrainDraw {
 		if (external == null || !external.extendedMeshesReady()) {
 			if (external != null && !this.loggedExternalWait) {
 				this.loggedExternalWait = true;
-				LumarisClient.LOGGER.info("{} pass: waiting for {} to rebuild its chunks with Lumaris's vertex data", this.shadow ? "Shadow" : "Terrain",
+				LumarisClient.LOGGER.info("[Lumaris] {} pass: waiting for {} to rebuild its chunks with Lumaris's vertex data", this.shadow ? "Shadow" : "Terrain",
 					external.name());
 			}
 			return null;
@@ -553,7 +553,7 @@ final class TerrainDraw {
 		}
 		if (this.shadow && !this.loggedShadowSections && !instances.isEmpty()) {
 			this.loggedShadowSections = true;
-			LumarisClient.LOGGER.info("Shadow pass: {} draws from {}'s sections in the shadow frustum", instances.size() / 4, external.name());
+			LumarisClient.LOGGER.info("[Lumaris] Shadow pass: {} draws from {}'s sections in the shadow frustum", instances.size() / 4, external.name());
 		}
 		if (groups.isEmpty()) {
 			return new PreparedExternal(0L, 0L, 0L, List.of());
@@ -709,21 +709,21 @@ final class TerrainDraw {
 			// e.g. a renderer mod in a version without its path: the game's chunk storage is empty
 			if (!warnedNoShadowTerrain) {
 				warnedNoShadowTerrain = true;
-				LumarisClient.LOGGER.warn("Shadow pass has no terrain to draw ({}): shadow_depth stays clear", TerrainSupport.problem());
+				LumarisClient.LOGGER.warn("[Lumaris] Shadow pass has no terrain to draw ({}): shadow_depth stays clear", TerrainSupport.problem());
 			}
 			return null;
 		}
 		if (!RenderSystem.isMultidrawIndirectAvailable() || !sections.collect(volume, frame.cameraX, frame.cameraY, frame.cameraZ, this.layers)) {
 			if (!warnedNoShadowTerrain) {
 				warnedNoShadowTerrain = true;
-				LumarisClient.LOGGER.warn("Shadow pass has no terrain to draw ({}): shadow_depth stays clear",
+				LumarisClient.LOGGER.warn("[Lumaris] Shadow pass has no terrain to draw ({}): shadow_depth stays clear",
 					RenderSystem.isMultidrawIndirectAvailable() ? "the game's chunk renderer is not in use" : "the GPU lacks indirect draws with a first instance");
 			}
 			return null;
 		}
 		if (!this.loggedShadowSections && sections.sections > 0) {
 			this.loggedShadowSections = true;
-			LumarisClient.LOGGER.info("Shadow pass: {} chunk sections in the shadow frustum", sections.sections);
+			LumarisClient.LOGGER.info("[Lumaris] Shadow pass: {} chunk sections in the shadow frustum", sections.sections);
 		}
 		if (sections.groups.isEmpty()) {
 			return new PreparedShadow(0L, 0L, List.of());

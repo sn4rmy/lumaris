@@ -14,19 +14,19 @@ public final class Notify {
 	}
 
 	public static void packError(String packId, PackError error) {
-		LumarisClient.LOGGER.error("Pack '{}' disabled: {}", packId, error.getMessage(), error.getCause());
+		LumarisClient.LOGGER.error("[Lumaris] Pack '{}' disabled: {}", packId, error.getMessage(), error.getCause());
 		String where = error.file() == null ? "" : error.line() > 0 ? error.file() + ":" + error.line() + ": " : error.file() + ": ";
 		String firstLine = error.detail().lines().findFirst().orElse(error.detail());
 		show(Component.literal("Lumaris: pack '" + packId + "' disabled"), Component.literal(where + firstLine), true);
 	}
 
 	public static void info(String title, String message) {
-		LumarisClient.LOGGER.info("{}: {}", title, message);
+		LumarisClient.LOGGER.info("[Lumaris] {}: {}", title, message);
 		show(Component.literal(title), Component.literal(message), false);
 	}
 
 	public static void warn(String title, String message) {
-		LumarisClient.LOGGER.warn("{}: {}", title, message);
+		LumarisClient.LOGGER.warn("[Lumaris] {}: {}", title, message);
 		show(Component.literal(title), Component.literal(message), true);
 	}
 

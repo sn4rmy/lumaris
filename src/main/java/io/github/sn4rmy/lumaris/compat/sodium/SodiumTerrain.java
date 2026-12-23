@@ -58,7 +58,7 @@ public final class SodiumTerrain implements ExternalTerrain {
 
 	public static void init() {
 		ExternalTerrain.install(new SodiumTerrain());
-		LumarisClient.LOGGER.info("Sodium {} found: terrain and shadow passes draw from Sodium's chunk meshes",
+		LumarisClient.LOGGER.info("[Lumaris] Sodium {} found: terrain and shadow passes draw from Sodium's chunk meshes",
 			SodiumSupport.installedVersion().orElse("?"));
 	}
 

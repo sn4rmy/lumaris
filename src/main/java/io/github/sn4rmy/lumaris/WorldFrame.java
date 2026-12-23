@@ -206,7 +206,7 @@ final class WorldFrame {
 				downfall.setAccessible(true);
 				return (Float) downfall.invoke(value);
 			} catch (ReflectiveOperationException | RuntimeException e) {
-				LumarisClient.LOGGER.warn("Cannot read the downfall of a biome: {}", e.toString());
+				LumarisClient.LOGGER.warn("[Lumaris] Cannot read the downfall of a biome: {}", e.toString());
 				return 0.5F;
 			}
 		});

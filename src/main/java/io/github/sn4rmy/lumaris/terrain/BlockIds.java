@@ -90,13 +90,13 @@ public final class BlockIds {
 		}
 		Block block = BuiltInRegistries.BLOCK.getOptional(Identifier.parse(id)).orElse(null);
 		if (block == null) {
-			LumarisClient.LOGGER.warn("Block group '{}': unknown block '{}' (ignored)", group, id);
+			LumarisClient.LOGGER.warn("[Lumaris] Block group '{}': unknown block '{}' (ignored)", group, id);
 			return null;
 		}
 		for (Map.Entry<String, String> wanted : properties.entrySet()) {
 			Property<?> property = block.getStateDefinition().getProperty(wanted.getKey());
 			if (property == null || property.getValue(wanted.getValue()).isEmpty()) {
-				LumarisClient.LOGGER.warn("Block group '{}': '{}' has no state {}={} (ignored)", group, id, wanted.getKey(), wanted.getValue());
+				LumarisClient.LOGGER.warn("[Lumaris] Block group '{}': '{}' has no state {}={} (ignored)", group, id, wanted.getKey(), wanted.getValue());
 				return null;
 			}
 		}
