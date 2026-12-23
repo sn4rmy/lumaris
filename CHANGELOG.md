@@ -15,6 +15,7 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - Names that start with `lumaris` belong to Lumaris: options, resources, names in shaders and included files cannot use them. Before, only `lumaris_` was refused, and not everywhere.
 
 ### Fixed
+- Rain, particles and water that a pack draws in its translucent pass no longer cover the first-person hand when they are very close to the camera.
 - `frame.cameraFract` is always below 1. With the camera a hair before the next block it rounded up to 1, and a pack that keeps light in a volume around the camera read it one block off every frame.
 - The list of light sources keeps lamps covered by a carpet, a slab, stairs or a fence; before, only blocks the game lets light through completely counted as open.
 - One unexpected end of the game no longer turns the selected pack off: another mod may have crashed, or the game was closed in the task manager. The pack is turned off when it happens twice in a row.

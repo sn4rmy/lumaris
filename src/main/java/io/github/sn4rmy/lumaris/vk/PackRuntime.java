@@ -126,6 +126,11 @@ public final class PackRuntime {
 	private @Nullable EntityDraw modelDepth;
 	private @Nullable HandDraw translucentHand;
 	private @Nullable PassObjects translucentObjects;
+	/** With a hand program and a translucent pass: keeps the latter's world draws off the hand. */
+	private @Nullable HandCover handCover;
+	private long handCoverSet;
+	/** The hand program drew something in this frame. */
+	private boolean handDrawn;
 	/** The sky pass's program and the translucent pass's particle, weather and cloud programs (docs/FORMAT.md §4.9). */
 	private @Nullable GameDraw sky;
 	private final Map<GameCategory, GameDraw> gameDraws = new EnumMap<>(GameCategory.class);
@@ -555,6 +560,12 @@ public final class PackRuntime {
 				this.modelDepth = new EntityDraw(device, this.staticDestroyers, EntityDraw.Mode.DEPTH, this.frameSetLayout, objects.inputSetLayout, 0L);
 				this.modelDepth.createDepthPipelines(objects.renderPass, objects.def.outputs().size(),
 					pipeline -> this.staticDestroyers.add(() -> vkDestroyPipeline(this.vk, pipeline, null)));
+			}
+			if (this.hand != null && this.translucentObjects != null) {
+				PassObjects objects = this.translucentObjects;
+				this.handCover = new HandCover(this.vk, this.staticDestroyers, objects.renderPass, objects.def.colorOutputs().size());
+				setCount++;
+				samplerCount++;
 			}
 			createIndirect(device);
 			this.descriptorPool = createDescriptorPool(setCount, samplerCount, storageCount, bufferCount);
@@ -1608,6 +1619,18 @@ public final class PackRuntime {
 			vkUpdateDescriptorSets(this.vk, write, null);
 		}
 
+		if (this.handCover != null) {
+			try (MemoryStack stack = MemoryStack.stackPush()) {
+				this.handCoverSet = allocateSet(stack, this.handCover.setLayout);
+				VkDescriptorImageInfo.Buffer image = VkDescriptorImageInfo.calloc(1, stack).sampler(this.samplerNearest).imageView(handDepthView)
+					.imageLayout(VK_IMAGE_LAYOUT_GENERAL);
+				VkWriteDescriptorSet.Buffer write = VkWriteDescriptorSet.calloc(1, stack);
+				write.get(0).sType$Default().dstSet(this.handCoverSet).dstBinding(0).descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(1)
+					.pImageInfo(image);
+				vkUpdateDescriptorSets(this.vk, write, null);
+			}
+		}
+
 		for (PassObjects p : this.passes) {
 			for (int i = 0; i < p.bindings.length; i++) {
 				Bindings b = p.bindings[i];
@@ -1972,6 +1995,7 @@ public final class PackRuntime {
 			hand.record(cmd, stack, draws, this.frameSet, terrain.bindings[0].inputSet[this.parity], this.parity, this.samplerLinear, this.samplerNearest);
 			GpuProfiler.mark(cmd, GpuProfiler.HAND_END);
 			this.handDraws = List.of();
+			this.handDrawn = true;
 			VkBridge.fullBarrier(cmd);
 			// the hand drew over the terrain pass's outputs
 			boolean mipmaps = false;
@@ -2036,6 +2060,7 @@ public final class PackRuntime {
 		}
 		this.translucentDraws = List.of();
 		this.handTranslucentDraws = List.of();
+		this.handDrawn = false;
 		if (this.hasHistory) {
 			this.parity ^= 1;
 		}
@@ -2096,6 +2121,9 @@ public final class PackRuntime {
 		boolean translucentPass = p.def.type() == PassType.TRANSLUCENT;
 		if (translucentPass) {
 			copySceneDepth(cmd, stack, image(PackDefinition.TRANSLUCENT_DEPTH, parity));
+			if (coversHand()) {
+				this.barriers.read(this.handDepthSync, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
+			}
 		}
 		int readStages = compute ? VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT : this.graphicsStages;
 		for (Input input : p.def.inputs()) {
@@ -2145,6 +2173,10 @@ public final class PackRuntime {
 			this.translucentHand.record(cmd, stack, this.handTranslucentDraws, this.frameSet, b.inputSet[parity], parity, this.samplerLinear,
 				this.samplerNearest);
 		}
+	}
+
+	private boolean coversHand() {
+		return this.handCover != null && this.handDrawn;
 	}
 
 	/** translucent_depth starts each frame as a copy of scene_depth (the opaque world, the game's overlay geometry and the hand). */
@@ -2279,6 +2311,9 @@ public final class PackRuntime {
 			}
 		} else if (translucentPass) {
 			// the game's order: opaque particles, translucent models, translucent terrain back to front, translucent particles, clouds, weather
+			if (coversHand()) {
+				this.handCover.cover(cmd, stack, this.handCoverSet);
+			}
 			List<GameCapture.Draw> particles = GameCapture.draws(GameCategory.PARTICLES);
 			GameDraw particleDraw = this.gameDraws.get(GameCategory.PARTICLES);
 			if (particleDraw != null) {
@@ -2311,6 +2346,9 @@ public final class PackRuntime {
 				if (game != null) {
 					game.draw(cmd, stack, GameCapture.draws(category), this.frameSet, b.inputSet[parity], this.samplerLinear, this.samplerNearest);
 				}
+			}
+			if (coversHand() && this.pack.readAfter(p.def, PackDefinition.TRANSLUCENT_DEPTH)) {
+				this.handCover.restore(cmd, stack, this.handCoverSet);
 			}
 		} else {
 			vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p.pipeline);
