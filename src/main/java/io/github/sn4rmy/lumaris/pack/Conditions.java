@@ -10,7 +10,7 @@ import java.util.Locale;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The {@code "enabled"} expressions of pack.json (docs/FORMAT.md §4.11): options, the dimension and GPU features, joined with
+ * The {@code "enabled"} expressions of pack.json and other conditions (docs/FORMAT.md §4.11): options, the dimension and GPU features, joined with
  * {@code !}, {@code &&}, {@code ||} and parentheses. The whole expression is checked, also the parts that do not change the result.
  */
 final class Conditions {
@@ -32,8 +32,13 @@ final class Conditions {
 		this.features = features;
 	}
 
-	/** {@code value}: true, false or an expression; true if it is missing. */
+	/** The {@code enabled} of a pass or program. */
 	boolean test(Json.@Nullable Value value) throws PackError {
+		return test(value, "enabled");
+	}
+
+	/** {@code value}: true, false or an expression; true if it is missing. */
+	boolean test(Json.@Nullable Value value, String field) throws PackError {
 		if (value == null) {
 			return true;
 		}
@@ -41,21 +46,23 @@ final class Conditions {
 			return b.value();
 		}
 		if (!(value instanceof Json.Str s)) {
-			throw new PackError(PackParser.PACK_JSON, value.line(), "'enabled' must be true, false or an expression like \"bloom && quality >= 2\"");
+			throw new PackError(PackParser.PACK_JSON, value.line(), "'" + field + "' must be true, false or an expression like \"bloom && quality >= 2\"");
 		}
-		return new Expression(s.value(), value.line()).evaluate();
+		return new Expression(s.value(), value.line(), field).evaluate();
 	}
 
 	private final class Expression {
 		private final String text;
 		private final int line;
+		private final String field;
 		private final List<String> tokens = new ArrayList<>();
 		private int at;
 		private int depth;
 
-		Expression(String text, int line) throws PackError {
+		Expression(String text, int line, String field) throws PackError {
 			this.text = text;
 			this.line = line;
+			this.field = field;
 			int i = 0;
 			while (i < text.length()) {
 				char c = text.charAt(i);
@@ -157,7 +164,7 @@ final class Conditions {
 			}
 			Option option = Conditions.this.options.get(index);
 			if (option.dynamic()) {
-				throw error("'enabled' cannot depend on dynamic option '" + name + "'");
+				throw error("it cannot depend on dynamic option '" + name + "'");
 			}
 			Object value = Conditions.this.values.get(index);
 			if (option.type() == OptionType.BOOL) {
@@ -233,7 +240,7 @@ final class Conditions {
 		}
 
 		private PackError error(String message) {
-			return new PackError(PackParser.PACK_JSON, this.line, "in \"enabled\": \"" + this.text + "\": " + message);
+			return new PackError(PackParser.PACK_JSON, this.line, "in \"" + this.field + "\": \"" + this.text + "\": " + message);
 		}
 	}
 }

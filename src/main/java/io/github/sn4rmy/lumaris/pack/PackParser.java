@@ -136,7 +136,7 @@ public final class PackParser {
 		if (obj.fields().containsKey(PackDefinition.WORLD_VOXELS)) {
 			Json.Obj world = object(obj.fields().get(PackDefinition.WORLD_VOXELS), "world_voxels");
 			allowFields(world, "radius", "lights", "colour", "shape");
-			List<Json.Value> radius = array(required(world, "radius"), "radius").items();
+			List<Json.Value> radius = array(required(world, "radius"), "world_voxels.radius").items();
 			if (radius.size() != 3) {
 				throw err(world, "world_voxels.radius needs three half extents in blocks");
 			}
@@ -146,10 +146,7 @@ public final class PackParser {
 				allowFields(spec, "limit", "min_emission", "exclude");
 				Json.Value min = spec.fields().get("min_emission");
 				if (min != null) {
-					lightMin = integer(min, "world_voxels.lights.min_emission");
-					if (lightMin < 1 || lightMin > 15) {
-						throw err(min, "world_voxels.lights.min_emission must be between 1 and 15");
-					}
+					lightMin = whole(min, "world_voxels.lights.min_emission", 1, 15, options, values);
 				}
 				if (spec.fields().containsKey("exclude")) {
 					lightExclude = array(spec.fields().get("exclude"), "world_voxels.lights.exclude").items();
@@ -159,22 +156,17 @@ public final class PackParser {
 					throw err(spec, "world_voxels.lights needs 'limit', the most sources to list");
 				}
 			}
-			int lights = limit == null ? 0 : integer(limit, "world_voxels.lights");
-			if (lights < 0 || lights > 8192) {
-				throw err(limit, "world_voxels.lights must be between 0 and 8192");
-			}
+			int lights = limit == null ? 0 : whole(limit, "world_voxels.lights", 0, 8192, options, values);
 			Json.Value colour = world.fields().get("colour");
 			Json.Value shape = world.fields().get("shape");
-			voxels = new PackDefinition.VoxelVolume(radius(radius.get(0)), radius(radius.get(1)), radius(radius.get(2)), lights, lightMin, List.of(),
-				colour != null && conditions.test(colour), shape != null ? (Boolean) conditions.test(shape) : null);
+			voxels = new PackDefinition.VoxelVolume(radius(radius.get(0), options, values), radius(radius.get(1), options, values),
+				radius(radius.get(2), options, values), lights, lightMin, List.of(), colour != null && conditions.test(colour, "world_voxels.colour"),
+				shape != null ? (Boolean) conditions.test(shape, "world_voxels.shape") : null);
 			buffers.add(new PackDefinition.Buffer(PackDefinition.WORLD_VOXELS, new PackDefinition.Setting(voxels.bytes(), null), false, world.line()));
 		}
 		Json.Value entities = obj.fields().get(PackDefinition.WORLD_ENTITIES);
 		if (entities != null) {
-			int limit = integer(entities, "world_entities");
-			if (limit < 1 || limit > 1024) {
-				throw err(entities, "world_entities must be between 1 and 1024");
-			}
+			int limit = whole(entities, "world_entities", 1, 1024, options, values);
 			int bytes = PackDefinition.ENTITY_HEADER_BYTES + PackDefinition.ENTITY_STRIDE * limit;
 			buffers.add(new PackDefinition.Buffer(PackDefinition.WORLD_ENTITIES, new PackDefinition.Setting(bytes, null), false, entities.line()));
 		}
@@ -236,7 +228,7 @@ public final class PackParser {
 		List<PackDefinition.BiomeGroup> biomeGroups = shorthand.in("biome_groups", () -> parseBiomeGroups(obj.fields().get("biome_groups"), constants));
 		PackDefinition.Setting sunTilt = obj.fields().containsKey("sun_tilt")
 			? setting(obj.fields().get("sun_tilt"), "sun_tilt", 0.0, -MAX_SUN_TILT, MAX_SUN_TILT, false, options) : null;
-		Set<String> hide = parseHide(obj.fields().get("hide"));
+		Set<String> hide = parseHide(obj.fields().get("hide"), conditions);
 		List<String> requires = parseRequires(obj.fields().get("requires"));
 		Set<String> fileResources = new HashSet<>();
 		for (Resource r : resources) {
@@ -596,19 +588,35 @@ public final class PackParser {
 		return List.copyOf(pages);
 	}
 
-	private static Set<String> parseHide(Json.@Nullable Value value) throws PackError {
+	/** {@code ["clouds"]}, or {@code {"clouds": "clouds != game"}} with a condition for each. */
+	private static Set<String> parseHide(Json.@Nullable Value value, Conditions conditions) throws PackError {
 		Set<String> hide = new HashSet<>();
 		if (value == null) {
 			return hide;
 		}
-		for (Json.Value entry : array(value, "hide").items()) {
-			String element = string(entry, "hide entry");
-			if (!PackDefinition.HIDEABLE.contains(element)) {
-				throw err(entry, "cannot hide '" + element + "' (known: " + String.join(", ", PackDefinition.HIDEABLE.stream().sorted().toList()) + ")");
+		if (value instanceof Json.Obj o) {
+			for (Map.Entry<String, Json.Value> entry : o.fields().entrySet()) {
+				String element = hideable(entry.getValue(), entry.getKey());
+				if (conditions.test(entry.getValue(), "hide." + element)) {
+					hide.add(element);
+				}
 			}
-			hide.add(element);
+			return hide;
+		}
+		if (!(value instanceof Json.Arr list)) {
+			throw err(value, "'hide' must be an array of game elements, or an object with a condition for each: { \"clouds\": \"my_clouds\" }");
+		}
+		for (Json.Value entry : list.items()) {
+			hide.add(hideable(entry, string(entry, "hide entry")));
 		}
 		return hide;
+	}
+
+	private static String hideable(Json.Value at, String element) throws PackError {
+		if (!PackDefinition.HIDEABLE.contains(element)) {
+			throw err(at, "cannot hide '" + element + "' (known: " + String.join(", ", PackDefinition.HIDEABLE.stream().sorted().toList()) + ")");
+		}
+		return element;
 	}
 
 	private static List<String> parseRequires(Json.@Nullable Value value) throws PackError {
@@ -1281,7 +1289,7 @@ public final class PackParser {
 				String outName;
 				Mip level = Mip.BASE;
 				if (out instanceof Json.Obj target) {
-					allowFields(target, "resource", "mip");
+					allowFields(target, "resource", "mip", "as");
 					outName = string(required(target, "resource"), "resource");
 					if (target.fields().containsKey("mip")) {
 						Json.Value at = target.fields().get("mip");
@@ -1472,7 +1480,7 @@ public final class PackParser {
 				write = !PackDefinition.isWorldBuffer(resource);
 			} else {
 				Json.Obj o = object(item, "storage");
-				allowFields(o, "resource", "access", "mip");
+				allowFields(o, "resource", "access", "mip", "as");
 				resource = string(required(o, "resource"), "resource");
 				write = !PackDefinition.isWorldBuffer(resource);
 				if (o.fields().containsKey("access")) {
@@ -1767,6 +1775,12 @@ public final class PackParser {
 		return (int) Math.clamp(Math.round(count.resolve(options, values)), 1, max);
 	}
 
+	/** A whole number: given as it is, or worked out from the options and clamped to the range. */
+	private static int whole(Json.Value value, String field, int min, int max, List<Option> options, List<Object> values) throws PackError {
+		PackDefinition.Setting number = setting(value, field, min, min, max, true, options);
+		return number.option() == null ? (int) number.value() : (int) Math.clamp(Math.round(number.resolve(options, values)), min, max);
+	}
+
 	private static Mip mip(Json.Value at, @Nullable Integer repeat) throws PackError {
 		if (at instanceof Json.Num) {
 			return new Mip(integer(at, "mip"), 0);
@@ -1824,7 +1838,7 @@ public final class PackParser {
 			return new Input(s.value(), false, false, PackDefinition.Wrap.CLAMP);
 		}
 		Json.Obj o = object(value, "input");
-		allowFields(o, "resource", "filter", "compare", "wrap", "mip");
+		allowFields(o, "resource", "filter", "compare", "wrap", "mip", "as");
 		String resource = string(required(o, "resource"), "resource");
 		boolean nearest = false;
 		if (o.fields().containsKey("filter")) {
@@ -1886,24 +1900,55 @@ public final class PackParser {
 	/** The names in a pass's {@code outputs} that are colour attachments, before the outputs themselves are checked. */
 	private record Named(@Nullable String name, Json.Value value) {}
 
-	/** {@code ["lit", ...]}, or {@code {"scene": "lit", ...}} to say what the shaders call them. */
+	/**
+	 * {@code ["lit", ...]}, or {@code {"scene": "lit", ...}} to say what the shaders call them. {@code "as"} does that for one entry of a
+	 * list: {@code {"resource": "shadow_depth", "compare": true, "as": "shadow_map"}}.
+	 */
 	private static List<Named> named(Json.Value value, String what) throws PackError {
 		List<Named> out = new ArrayList<>();
 		if (value instanceof Json.Obj o) {
 			for (Map.Entry<String, Json.Value> entry : o.fields().entrySet()) {
-				String name = entry.getKey();
-				if (!SHADER_NAME.matcher(name).matches() || name.startsWith("gl_") || reservedForLumaris(name)) {
-					throw err(entry.getValue(), "'" + what + "' names '" + name + "', which cannot be the name of a variable in a shader");
+				if (entry.getValue() instanceof Json.Obj spec && spec.fields().containsKey("as")) {
+					throw err(spec.fields().get("as"), "leave out 'as': the shaders already call this '" + entry.getKey() + "'");
 				}
-				out.add(new Named(name, entry.getValue()));
+				out.add(new Named(shaderName(entry.getValue(), entry.getKey(), what), entry.getValue()));
 			}
 			return out;
 		}
 		if (!(value instanceof Json.Arr list)) {
 			throw err(value, "'" + what + "' must be an array of resources, or an object with the shader's name for each");
 		}
-		list.items().forEach(item -> out.add(new Named(null, item)));
+		// the names of the entries without "as"
+		Set<String> taken = new HashSet<>();
+		for (Json.Value item : list.items()) {
+			Json.Value resource = item instanceof Json.Obj spec ? spec.fields().containsKey("as") ? null : spec.fields().get("resource") : item;
+			if (resource instanceof Json.Str s) {
+				taken.add(s.value().replace(':', '_'));
+			}
+		}
+		for (Json.Value item : list.items()) {
+			if (item instanceof Json.Obj spec && spec.fields().containsKey("as")) {
+				Json.Value as = spec.fields().get("as");
+				if (!taken.add(string(as, "as"))) {
+					throw err(as, "'" + what + "' has two entries called '" + string(as, "as") + "'");
+				}
+				Map<String, Json.Value> fields = new LinkedHashMap<>(spec.fields());
+				Map<String, Integer> lines = new LinkedHashMap<>(spec.keyLines());
+				fields.remove("as");
+				lines.remove("as");
+				out.add(new Named(shaderName(as, string(as, "as"), what), new Json.Obj(fields, lines, spec.line())));
+			} else {
+				out.add(new Named(null, item));
+			}
+		}
 		return out;
+	}
+
+	private static String shaderName(Json.Value at, String name, String what) throws PackError {
+		if (!SHADER_NAME.matcher(name).matches() || name.startsWith("gl_") || reservedForLumaris(name)) {
+			throw err(at, "'" + what + "' names '" + name + "', which cannot be the name of a variable in a shader");
+		}
+		return name;
 	}
 
 	private static List<String> colorNames(Json.@Nullable Value outputs) {
@@ -2169,12 +2214,13 @@ public final class PackParser {
 		throw err(v, "'" + what + "' must be a number");
 	}
 
-	private static int radius(Json.Value v) throws PackError {
-		int blocks = integer(v, "radius");
-		if (blocks < 16 || blocks > 128 || blocks % 16 != 0) {
+	private static int radius(Json.Value v, List<Option> options, List<Object> values) throws PackError {
+		int blocks = whole(v, "world_voxels.radius", 16, 128, options, values);
+		if (v instanceof Json.Num && blocks % 16 != 0) {
 			throw err(v, "world_voxels.radius must be multiples of 16 from 16 to 128");
 		}
-		return blocks;
+		// what comes out of an option goes to the nearest one
+		return (blocks + 8) / 16 * 16;
 	}
 
 	private static int integer(Json.Value v, String what) throws PackError {
