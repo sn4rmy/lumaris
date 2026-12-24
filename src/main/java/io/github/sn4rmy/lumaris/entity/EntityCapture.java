@@ -2,6 +2,7 @@ package io.github.sn4rmy.lumaris.entity;
 
 import io.github.sn4rmy.lumaris.entity.EntityPipelines.Takes;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.renderpearl.api.pipeline.IndexType;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
@@ -33,11 +34,11 @@ import static org.lwjgl.vulkan.VK10.VK_INDEX_TYPE_UINT32;
 public final class EntityCapture {
 	/**
 	 * One indexed draw of the game's staged feature buffers, as Vulkan handles. The textures are the draw's own (entity texture,
-	 * overlay, lightmap); {@code transforms*} is its DynamicTransforms uniform slice.
+	 * overlay, lightmap); {@code transforms*} is its DynamicTransforms uniform slice. {@code copyable}: the vertices can be copied.
 	 */
 	public record Draw(EntityPipelines.Kind kind, long vertexBuffer, int baseVertex, long indexBuffer, int vkIndexType, int firstIndex, int indexCount,
 		long textureView, long textureSampler, long overlayView, long overlaySampler, long lightmapView, long lightmapSampler,
-		long transformsBuffer, long transformsOffset, long transformsSize) {}
+		long transformsBuffer, long transformsOffset, long transformsSize, boolean copyable) {}
 
 	private static final RenderPass RECORDING_PASS = (RenderPass) Proxy.newProxyInstance(EntityCapture.class.getClassLoader(),
 		new Class<?>[]{RenderPass.class}, (proxy, method, args) -> {
@@ -195,7 +196,8 @@ public final class EntityCapture {
 		return new Draw(kind, ((VulkanGpuBuffer) info.vertexBuffer()).vkBuffer(), info.baseVertex(), indexBuffer,
 			info.indexType() == IndexType.INT ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16, info.firstIndex(), info.indexCount(),
 			view(texture), sampler(textureSampler), view(overlay), sampler(overlaySampler), view(lightmap), sampler(lightmapSampler),
-			((VulkanGpuBuffer) type.dynamicTransforms().buffer()).vkBuffer(), type.dynamicTransforms().offset(), type.dynamicTransforms().length());
+			((VulkanGpuBuffer) type.dynamicTransforms().buffer()).vkBuffer(), type.dynamicTransforms().offset(), type.dynamicTransforms().length(),
+			(info.vertexBuffer().usage() & GpuBuffer.USAGE_COPY_SRC) != 0);
 	}
 
 	private static long view(GpuTextureView view) {

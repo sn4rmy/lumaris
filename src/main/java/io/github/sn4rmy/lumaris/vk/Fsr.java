@@ -63,7 +63,7 @@ public final class Fsr {
 
 	/** What the passes read and write. Those with "LAST" and "NEXT" are pairs that change places every frame. */
 	private enum Slot {
-		COLOR, DEPTH, MOTION, REACTIVE, OUTPUT,
+		COLOR, DEPTH, HAND_DEPTH, MOTION, REACTIVE, OUTPUT,
 		LUMA, LAST_LUMA, LAST_ACCUMULATION, NEXT_ACCUMULATION, LAST_LUMA_HISTORY, NEXT_LUMA_HISTORY, LAST_UPSCALED, NEXT_UPSCALED,
 		DILATED_MOTION, DILATED_DEPTH, PREVIOUS_DEPTH, FARTHEST_DEPTH, FARTHEST_DEPTH_HALF, SHADING_CHANGE, LOCKS, REACTIVE_MASKS, FRAME_INFO, ATOMIC, ZERO,
 		MIPS, MIP_0, MIP_1, MIP_2, MIP_3, MIP_4, MIP_5;
@@ -76,7 +76,7 @@ public final class Fsr {
 
 	/** The passes in their order, with what is at their bindings: first what they sample, then what they write, then the constants. */
 	private enum Pass {
-		PREPARE_INPUTS(List.of(Slot.MOTION, Slot.DEPTH, Slot.COLOR),
+		PREPARE_INPUTS(List.of(Slot.MOTION, Slot.DEPTH, Slot.COLOR, Slot.HAND_DEPTH),
 			List.of(Slot.DILATED_MOTION, Slot.DILATED_DEPTH, Slot.PREVIOUS_DEPTH, Slot.FARTHEST_DEPTH, Slot.LUMA), Constants.NONE),
 		LUMA_PYRAMID(List.of(Slot.LUMA, Slot.FARTHEST_DEPTH),
 			List.of(Slot.ATOMIC, Slot.FRAME_INFO, Slot.MIP_0, Slot.MIP_1, Slot.MIP_2, Slot.MIP_3, Slot.MIP_4, Slot.MIP_5, Slot.FARTHEST_DEPTH_HALF), Constants.SPD),
@@ -108,7 +108,7 @@ public final class Fsr {
 	}
 
 	/** What the pack and the runtime hand over: views of what is read, {@code reactive} 0 without a mask, and of what is written. */
-	record Views(long color, long depth, long motion, long reactive, long output) {}
+	record Views(long color, long depth, long handDepth, long motion, long reactive, long output) {}
 
 	private final VulkanDevice device;
 	private final VkDevice vk;
@@ -374,6 +374,7 @@ public final class Fsr {
 		return switch (slot) {
 			case COLOR -> views.color;
 			case DEPTH -> views.depth;
+			case HAND_DEPTH -> views.handDepth;
 			case MOTION -> views.motion;
 			case REACTIVE -> views.reactive != 0L ? views.reactive : image(Slot.ZERO, 0).view;
 			case OUTPUT -> views.output;

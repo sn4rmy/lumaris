@@ -203,6 +203,11 @@ final class HandDraw {
 		vkCmdUpdateBuffer(cmd, this.uniformBuffer, 0, b);
 	}
 
+	/** The pass uniforms ({@link #updateUniforms}). */
+	long uniformBuffer() {
+		return this.uniformBuffer;
+	}
+
 	/** Set 3 of the pass in this frame (its storage), 0 without storage. */
 	void storageSet(long set) {
 		this.entities.storageSet = set;

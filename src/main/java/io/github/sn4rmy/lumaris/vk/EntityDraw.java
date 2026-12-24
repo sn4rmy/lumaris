@@ -35,6 +35,8 @@ final class EntityDraw {
 		/** Opaque models into the gbuffer, writing depth. */
 		GBUFFER,
 		MOTION,
+		/** The hand into motion_vectors, with last frame's vertices next to this frame's ({@link HandMotion}). */
+		HAND_MOTION,
 		SHADOW,
 		/** Translucent models, blended, writing translucent_depth. */
 		TRANSLUCENT,
@@ -49,6 +51,10 @@ final class EntityDraw {
 
 		boolean blended() {
 			return this == TRANSLUCENT || this == TRANSLUCENT_HAND;
+		}
+
+		boolean motion() {
+			return this == MOTION || this == HAND_MOTION;
 		}
 	}
 
@@ -152,23 +158,35 @@ final class EntityDraw {
 	}
 
 	/** The vertex attributes of {@link #createPipeline}. */
-	private static ShaderInterface attributes(ShaderInterface shaders) {
+	private ShaderInterface attributes(ShaderInterface shaders) {
+		if (this.mode == Mode.HAND_MOTION) {
+			shaders.attribute(6, VK_FORMAT_R32G32B32_SFLOAT);
+		}
 		return shaders.attribute(0, VK_FORMAT_R32G32B32_SFLOAT).attribute(1, VK_FORMAT_R8G8B8A8_UNORM).attribute(2, VK_FORMAT_R32G32_SFLOAT)
 			.attribute(3, VK_FORMAT_R16G16_SINT).attribute(4, VK_FORMAT_R16G16_SINT).attribute(5, VK_FORMAT_R8G8B8A8_SNORM);
 	}
 
 
+	private static VertexFormat format(Kind kind) {
+		return kind.blockFormat ? DefaultVertexFormat.BLOCK : DefaultVertexFormat.ENTITY;
+	}
+
+	/** Bytes of one vertex. */
+	static int stride(Kind kind) {
+		return format(kind).getVertexSize();
+	}
+
 	private static int offset(VertexFormat format, String name) {
 		return format.getElement(name).offset();
 	}
 
-	/** The game's vertex layout of a kind of model: 0 position, 1 colour, 2 uv, 3 overlay + entity id, 4 light, 5 normal (ShaderCompiler.ENTITY_HEADER). */
-	private static VkPipelineVertexInputStateCreateInfo vertexInput(MemoryStack stack, Kind kind) {
-		VertexFormat format = kind.blockFormat ? DefaultVertexFormat.BLOCK : DefaultVertexFormat.ENTITY;
-		VkVertexInputBindingDescription.Buffer bindings = VkVertexInputBindingDescription.calloc(2, stack);
+	/** The game's vertex layout of a kind of model: 0 position, 1 colour, 2 uv, 3 overlay + entity id, 4 light, 5 normal (ShaderCompiler.ENTITY_HEADER), {@code previous}: 6 last frame's position. */
+	private static VkPipelineVertexInputStateCreateInfo vertexInput(MemoryStack stack, Kind kind, boolean previous) {
+		VertexFormat format = format(kind);
+		VkVertexInputBindingDescription.Buffer bindings = VkVertexInputBindingDescription.calloc(previous ? 3 : 2, stack);
 		bindings.get(0).binding(0).stride(format.getVertexSize()).inputRate(VK_VERTEX_INPUT_RATE_VERTEX);
 		bindings.get(1).binding(1).stride(0).inputRate(VK_VERTEX_INPUT_RATE_VERTEX);
-		VkVertexInputAttributeDescription.Buffer attributes = VkVertexInputAttributeDescription.calloc(6, stack);
+		VkVertexInputAttributeDescription.Buffer attributes = VkVertexInputAttributeDescription.calloc(previous ? 7 : 6, stack);
 		attributes.get(0).location(0).binding(0).format(VK_FORMAT_R32G32B32_SFLOAT).offset(offset(format, "Position"));
 		attributes.get(1).location(1).binding(0).format(VK_FORMAT_R8G8B8A8_UNORM).offset(offset(format, "Color"));
 		attributes.get(2).location(2).binding(0).format(VK_FORMAT_R32G32_SFLOAT).offset(offset(format, "UV0"));
@@ -179,6 +197,10 @@ final class EntityDraw {
 		} else {
 			attributes.get(3).location(3).binding(0).format(VK_FORMAT_R16G16_SINT).offset(offset(format, "UV1"));
 			attributes.get(5).location(5).binding(0).format(VK_FORMAT_R8G8B8A8_SNORM).offset(offset(format, "Normal"));
+		}
+		if (previous) {
+			bindings.get(2).binding(2).stride(format.getVertexSize()).inputRate(VK_VERTEX_INPUT_RATE_VERTEX);
+			attributes.get(6).location(6).binding(2).format(VK_FORMAT_R32G32B32_SFLOAT).offset(offset(format, "Position"));
 		}
 		return VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default()
 			.pVertexBindingDescriptions(bindings)
@@ -214,7 +236,7 @@ final class EntityDraw {
 				VkGraphicsPipelineCreateInfo.Buffer info = VkGraphicsPipelineCreateInfo.calloc(1, stack);
 				info.get(0).sType$Default()
 					.pStages(stages)
-					.pVertexInputState(vertexInput(stack, kind))
+					.pVertexInputState(vertexInput(stack, kind, false))
 					.pInputAssemblyState(VkPipelineInputAssemblyStateCreateInfo.calloc(stack).sType$Default().topology(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST))
 					.pViewportState(VkPipelineViewportStateCreateInfo.calloc(stack).sType$Default().viewportCount(1).scissorCount(1))
 					.pRasterizationState(VkPipelineRasterizationStateCreateInfo.calloc(stack).sType$Default()
@@ -267,7 +289,7 @@ final class EntityDraw {
 			entries.get(optionCount).constantID(SPEC_ID_CUTOUT).offset(optionCount * 4).size(4);
 			VkSpecializationInfo spec = VkSpecializationInfo.calloc(stack).pMapEntries(entries).pData(specData);
 
-			VkPipelineVertexInputStateCreateInfo vertexInput = vertexInput(stack, kind);
+			VkPipelineVertexInputStateCreateInfo vertexInput = vertexInput(stack, kind, this.mode == Mode.HAND_MOTION);
 			VkPipelineViewportStateCreateInfo viewport = VkPipelineViewportStateCreateInfo.calloc(stack).sType$Default().viewportCount(1).scissorCount(1);
 			VkPipelineRasterizationStateCreateInfo raster = VkPipelineRasterizationStateCreateInfo.calloc(stack).sType$Default()
 				.polygonMode(VK_POLYGON_MODE_FILL)
@@ -275,8 +297,8 @@ final class EntityDraw {
 				.frontFace(VK_FRONT_FACE_CLOCKWISE)
 				.cullMode(this.shadow || !kind.cull ? VK_CULL_MODE_NONE : VK_CULL_MODE_BACK_BIT);
 			VkPipelineDepthStencilStateCreateInfo depth = VkPipelineDepthStencilStateCreateInfo.calloc(stack).sType$Default()
-				.depthTestEnable(this.mode != Mode.MOTION)
-				.depthWriteEnable(this.mode != Mode.TRANSLUCENT_HAND && this.mode != Mode.MOTION)
+				.depthTestEnable(!this.mode.motion())
+				.depthWriteEnable(this.mode != Mode.TRANSLUCENT_HAND && !this.mode.motion())
 				.depthCompareOp(this.shadow ? VK_COMPARE_OP_LESS_OR_EQUAL : VK_COMPARE_OP_GREATER_OR_EQUAL);
 			VkPipelineMultisampleStateCreateInfo multisample = VkPipelineMultisampleStateCreateInfo.calloc(stack).sType$Default()
 				.rasterizationSamples(VK_SAMPLE_COUNT_1_BIT);
@@ -320,6 +342,12 @@ final class EntityDraw {
 	/** {@code passUniformOffset}: where the pass's LumarisTerrain starts in {@code passUniform} (the shadow pass has one per cascade). */
 	void draw(VkCommandBuffer cmd, MemoryStack stack, List<EntityCapture.Draw> draws, long frameSet, long inputSet, long passUniform, long passUniformOffset,
 		int passUniformSize, long linearSampler, long nearestSampler) {
+		draw(cmd, stack, draws, frameSet, inputSet, passUniform, passUniformOffset, passUniformSize, linearSampler, nearestSampler, 0L, new long[0]);
+	}
+
+	/** {@code previousVertices}: for {@link Mode#HAND_MOTION}, last frame's vertices, those of each draw from its place in {@code previousOffsets}. */
+	void draw(VkCommandBuffer cmd, MemoryStack stack, List<EntityCapture.Draw> draws, long frameSet, long inputSet, long passUniform, long passUniformOffset,
+		int passUniformSize, long linearSampler, long nearestSampler, long previousVertices, long[] previousOffsets) {
 		if (draws.isEmpty()) {
 			return;
 		}
@@ -335,7 +363,8 @@ final class EntityDraw {
 
 		vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, this.pipelineLayout, 0, stack.longs(frameSet, inputSet), null);
 		int boundKind = -1;
-		for (EntityCapture.Draw draw : draws) {
+		for (int i = 0; i < draws.size(); i++) {
+			EntityCapture.Draw draw = draws.get(i);
 			if (this.pipelines[draw.kind().ordinal()] == 0L) {
 				continue;
 			}
@@ -359,9 +388,15 @@ final class EntityDraw {
 					.pBufferInfo(VkDescriptorBufferInfo.calloc(1, frame).buffer(draw.transformsBuffer()).offset(draw.transformsOffset()).range(draw.transformsSize()));
 				vkUpdateDescriptorSets(this.vk, writes, null);
 				VkBridge.bindDrawSets(cmd, frame, this.pipelineLayout, set, this.storageSet);
-				vkCmdBindVertexBuffers(cmd, 0, frame.longs(draw.vertexBuffer(), this.constantBuffer), frame.longs(0L, 0L));
 				vkCmdBindIndexBuffer(cmd, draw.indexBuffer(), 0L, draw.vkIndexType());
-				vkCmdDrawIndexed(cmd, draw.indexCount(), 1, draw.firstIndex(), draw.baseVertex(), 0);
+				if (this.mode == Mode.HAND_MOTION) {
+					vkCmdBindVertexBuffers(cmd, 0, frame.longs(draw.vertexBuffer(), this.constantBuffer, previousVertices),
+						frame.longs((long) draw.baseVertex() * stride(draw.kind()), 0L, previousOffsets[i]));
+					vkCmdDrawIndexed(cmd, draw.indexCount(), 1, draw.firstIndex(), 0, 0);
+				} else {
+					vkCmdBindVertexBuffers(cmd, 0, frame.longs(draw.vertexBuffer(), this.constantBuffer), frame.longs(0L, 0L));
+					vkCmdDrawIndexed(cmd, draw.indexCount(), 1, draw.firstIndex(), draw.baseVertex(), 0);
+				}
 			}
 		}
 	}

@@ -28,14 +28,16 @@
 #define FSR3UPSCALER_BIND_SRV_INPUT_MOTION_VECTORS                      0
 #define FSR3UPSCALER_BIND_SRV_INPUT_DEPTH                               1
 #define FSR3UPSCALER_BIND_SRV_INPUT_COLOR                               2
+// Lumaris: one more input, so the ones below are one further
+#define FSR3UPSCALER_BIND_SRV_INPUT_HAND_DEPTH                          3
 
-#define FSR3UPSCALER_BIND_UAV_DILATED_MOTION_VECTORS                    3
-#define FSR3UPSCALER_BIND_UAV_DILATED_DEPTH                             4
-#define FSR3UPSCALER_BIND_UAV_RECONSTRUCTED_PREV_NEAREST_DEPTH          5
-#define FSR3UPSCALER_BIND_UAV_FARTHEST_DEPTH                            6
-#define FSR3UPSCALER_BIND_UAV_CURRENT_LUMA                              7
+#define FSR3UPSCALER_BIND_UAV_DILATED_MOTION_VECTORS                    4
+#define FSR3UPSCALER_BIND_UAV_DILATED_DEPTH                             5
+#define FSR3UPSCALER_BIND_UAV_RECONSTRUCTED_PREV_NEAREST_DEPTH          6
+#define FSR3UPSCALER_BIND_UAV_FARTHEST_DEPTH                            7
+#define FSR3UPSCALER_BIND_UAV_CURRENT_LUMA                              8
 
-#define FSR3UPSCALER_BIND_CB_FSR3UPSCALER                               8
+#define FSR3UPSCALER_BIND_CB_FSR3UPSCALER                               9
 
 #include "fsr3upscaler/ffx_fsr3upscaler_callbacks_glsl.h"
 #include "fsr3upscaler/ffx_fsr3upscaler_common.h"

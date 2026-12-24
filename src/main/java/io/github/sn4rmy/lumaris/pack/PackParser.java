@@ -340,13 +340,14 @@ public final class PackParser {
 			"the upscale pass", resources, finalResource);
 	}
 
-	/** An upscale pass that runs also reads the depth of the world, and its motion if the pack gives no motion of its own. */
+	/** An upscale pass that runs also reads the depth of the world and the hand, and their motion if the pack gives no motion of its own. */
 	private static Pass withWorldInputs(Pass upscale) {
 		List<Input> inputs = new ArrayList<>(upscale.inputs());
 		if (upscale.upscaleInput("motion") == null) {
 			inputs.add(new Input(PackDefinition.MOTION, true, false, PackDefinition.Wrap.CLAMP));
 		}
 		inputs.add(new Input(PackDefinition.SCENE_DEPTH, true, false, PackDefinition.Wrap.CLAMP));
+		inputs.add(new Input(PackDefinition.HAND_DEPTH, true, false, PackDefinition.Wrap.CLAMP));
 		return upscale.withInputs(inputs);
 	}
 

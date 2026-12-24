@@ -605,7 +605,11 @@ This offset only affects the preview.
 List `motion_vectors` in a post pass's `inputs`. Lumaris adds a full-resolution RG16F pass only when read.
 The two components are previous minus current unjittered UV (bottom left origin), clamped to ±2.
 For history sampled with jitter, use `uv + velocity + (frame.jitter.zw - frame.jitter.xy) * frame.screenSize.zw`.
-The sky follows camera rotation. First frame, reset, points behind the previous camera and pixels covered by hand depth return zero.
+The sky follows camera rotation. First frame, reset and points behind the previous camera return zero.
+
+The first-person hand has its own motion where the pack draws it (a hand program in the terrain pass, §4.7): steps, swings, eating and lagging
+behind a turn, vertex by vertex. The hand is not jittered (except while upscaling), so its history is at `uv + velocity`. Its motion is zero
+where the game draws the hand, for its translucent parts, and for one frame after the item in it changed.
 
 When the terrain pass takes entities, Lumaris also tracks rigid translation of up to 512 moving models per frame, using the last rendered
 position. The correction covers opaque and cutout models with overlay coordinates, depth matched against scene_depth. Newly visible entities,
@@ -905,7 +909,7 @@ Where the gbuffer is empty there is no terrain: the pack draws its own sky there
 
 Without world mode (no terrain pass) `scene_color` is the game's full image, and the pack works on top of it.
 
-The hand moves with the camera and is not jittered (except while upscaling, §4.18), so temporal passes should not reproject it: use the current colour where `hand_depth > 0`, leave hand pixels out of neighbourhood clamping, and mark them in the history (for example in alpha) so that the world does not pull the hand's old colour out of the history when the hand moves.
+The hand moves with the camera and is not jittered (except while upscaling, §4.18), so temporal passes should not reproject it like the world: use the current colour where `hand_depth > 0`, leave hand pixels out of neighbourhood clamping, and mark them in the history (for example in alpha) so that the world does not pull the hand's old colour out of the history when the hand moves.
 
 ### 4.4 Block groups
 
@@ -1364,7 +1368,7 @@ interface, entity outlines and the passes after that point keep the window's ful
 The pass has no shaders: it runs AMD's FSR 3.1, which builds the window's picture from this frame and what it kept of earlier ones, smooths
 edges on the way and sharpens the result. `color` is the lit picture, before bloom and tone mapping: an image of the pack with `scale` 1.0 and a format
 that holds colours. The output is another such image, without `history`, `clear` and `mipmaps`. A pack has at most one upscale pass.
-Lumaris adds what else FSR needs, the depth and the [motion vectors](#37-motion-vectors-v1-draft) of the world, and the exposure is worked out from
+Lumaris adds what else FSR needs, the depth and the [motion vectors](#37-motion-vectors-v1-draft) of the world and the hand, and the exposure is worked out from
 the picture. History starts over when `frame.historyValid` is 0.
 
 **What a pack should do while upscaling is on.** The condition `upscaling` (§4.11) and the macro `LUMARIS_UPSCALING` in every shader say that it is.

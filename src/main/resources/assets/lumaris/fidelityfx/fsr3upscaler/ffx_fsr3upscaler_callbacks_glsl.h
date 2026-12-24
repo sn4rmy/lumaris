@@ -299,10 +299,14 @@ FfxFloat32x2 SampleSPDMipLevel(FfxFloat32x2 fUV, FfxUInt32 mipLevel)
 
 #if defined(FSR3UPSCALER_BIND_SRV_INPUT_DEPTH)
 layout (set = 0, binding = FSR3UPSCALER_BIND_SRV_INPUT_DEPTH) uniform texture2D  r_input_depth;
+layout (set = 0, binding = FSR3UPSCALER_BIND_SRV_INPUT_HAND_DEPTH) uniform texture2D  r_input_hand_depth;
 
 FfxFloat32 LoadInputDepth(FfxInt32x2 iPxPos)
 {
-	return texelFetch(r_input_depth, iPxPos, 0).r;
+	// Lumaris: the hand has a depth image of its own. It is drawn over everything, so it counts as 8 times closer than it is: in front of
+	// a wall right before the player too.
+	FfxFloat32 fHand = texelFetch(r_input_hand_depth, iPxPos, 0).r;
+	return fHand > 0.0f ? fHand * 8.0f : texelFetch(r_input_depth, iPxPos, 0).r;
 }
 
 FfxFloat32 SampleInputDepth(FfxFloat32x2 fUV)

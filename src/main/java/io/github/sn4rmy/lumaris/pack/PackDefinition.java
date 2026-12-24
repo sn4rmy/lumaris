@@ -758,6 +758,11 @@ public record PackDefinition(
 		return scheduled(PassType.TRANSLUCENT);
 	}
 
+	/** The terrain pass has a hand program. */
+	public boolean drawsHand() {
+		return this.passes.stream().anyMatch(p -> p.type() == PassType.TERRAIN && p.hand() != null);
+	}
+
 	/** True if the pack draws entities itself: world mode and an entity program in the terrain pass. */
 	public boolean drawsEntities() {
 		return worldMode() && entityProgram(PassType.TERRAIN) != null;

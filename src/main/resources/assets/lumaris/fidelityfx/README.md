@@ -8,6 +8,7 @@ with "Lumaris" in the files. In `ffx_fsr3upscaler_callbacks_glsl.h`:
 
 - the samplers are at bindings 30 and 31 instead of 1000 and 1001;
 - the image of the luma history is declared `rgba16f`, which is its format, instead of `rgba8`;
+- the depth is read from two images, the world's and the hand's (also one more binding in `ffx_fsr3upscaler_prepare_inputs_pass.glsl`);
 - the output image is declared with the format of the pack's resource, so that the GPU does not have to write images without a format.
 
 To make the accumulate pass, the dearest one, take a little more than half of its time:

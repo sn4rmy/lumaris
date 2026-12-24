@@ -117,6 +117,8 @@ public final class PackRuntime {
 	/** Entity programs of the terrain and shadow passes. */
 	private @Nullable EntityDraw entities;
 	private @Nullable EntityDraw motionEntities;
+	/** Of the hand the pack draws, if anything reads motion_vectors. */
+	private @Nullable HandMotion handMotion;
 	private @Nullable EntityDraw shadowEntities;
 	/** Hand program of the terrain pass, drawn in the hand slot. */
 	private @Nullable HandDraw hand;
@@ -560,6 +562,11 @@ public final class PackRuntime {
 					objects.pipelineLayout = createPipelineLayout(objects, this.frameSetLayout, objects.inputSetLayout);
 					objects.renderPass = createRenderPass(pass, sceneFormat, false);
 					createFullscreenPipeline(objects, compiler);
+					if (pass.name().equals(PackDefinition.MOTION_PASS) && pack.drawsHand()) {
+						this.handMotion = new HandMotion(device, this.staticDestroyers, pass, compiler, passInterface(pass), objects.renderPass, this.frameSetLayout,
+							objects.inputSetLayout, this.specData, pack.options().size(),
+							pipeline -> this.staticDestroyers.add(() -> vkDestroyPipeline(this.vk, pipeline, null)));
+					}
 					if (pass.name().equals(PackDefinition.MOTION_PASS) && pack.drawsEntities()) {
 						this.motionEntities = new EntityDraw(device, this.staticDestroyers, EntityDraw.Mode.MOTION, this.frameSetLayout, objects.inputSetLayout, 0L);
 						var program = new PackDefinition.Program(MotionShaders.ENTITY_VERTEX, null, null, null, MotionShaders.ENTITY_FRAGMENT, null, Map.of());
@@ -1918,6 +1925,9 @@ public final class PackRuntime {
 		int parity = this.parity;
 		this.terrainDrawn = false;
 		this.entitiesDrawn = false;
+		if (this.handMotion != null) {
+			this.handMotion.beginFrame();
+		}
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			// waits for the game's work so far and for our own work of the previous frames
 			VkBridge.fullBarrier(cmd);
@@ -2030,6 +2040,9 @@ public final class PackRuntime {
 			// the game's work so far: the hand's vertex upload, its depth clear
 			VkBridge.fullBarrier(cmd);
 			GpuProfiler.mark(cmd, GpuProfiler.HAND);
+			if (this.handMotion != null) {
+				this.handMotion.remember(cmd, stack, draws);
+			}
 			hand.record(cmd, stack, draws, this.frameSet, terrain.bindings[0].inputSet[this.parity], this.parity, this.samplerLinear, this.samplerNearest);
 			GpuProfiler.mark(cmd, GpuProfiler.HAND_END);
 			this.handDraws = List.of();
@@ -2113,7 +2126,7 @@ public final class PackRuntime {
 		Input reactive = pass.upscaleInput("reactive");
 		Input motion = pass.upscaleInput("motion");
 		try (MemoryStack stack = MemoryStack.stackPush()) {
-			return new Fsr.Views(inputView(stack, color, 0, parity, sceneColorView, sceneDepthView), sceneDepthView,
+			return new Fsr.Views(inputView(stack, color, 0, parity, sceneColorView, sceneDepthView), sceneDepthView, this.handDepthView,
 				motion != null ? inputView(stack, motion, 0, parity, sceneColorView, sceneDepthView) : image(PackDefinition.MOTION, parity).view,
 				reactive != null ? inputView(stack, reactive, 0, parity, sceneColorView, sceneDepthView) : 0L,
 				image(pass.outputs().getFirst(), parity).targetView);
@@ -2440,6 +2453,9 @@ public final class PackRuntime {
 			if (this.motionEntities != null && p.def.name().equals(PackDefinition.MOTION_PASS) && this.entitiesDrawn) {
 				this.motionEntities.draw(cmd, stack, this.entityDraws, this.frameSet, b.inputSet[parity], this.terrain.uniformBuffer, TerrainDraw.UNIFORM_SIZE,
 					this.samplerLinear, this.samplerNearest);
+			}
+			if (this.handMotion != null && this.handDrawn && p.def.name().equals(PackDefinition.MOTION_PASS)) {
+				this.handMotion.record(cmd, stack, this.frameSet, b.inputSet[parity], this.hand.uniformBuffer(), this.samplerLinear, this.samplerNearest);
 			}
 		}
 		vkCmdEndRenderPass(cmd);
