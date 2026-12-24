@@ -104,8 +104,12 @@ vec3 handRelativePosition(vec2 screenUv, float depth) {
 
 // Interleaved gradient noise (Jimenez 2014), moving every frame with TAA so that the temporal filter averages it out.
 float pixelNoise() {
+#ifndef LUMARIS_FRAGMENT_SHADER
+    return 0.5;
+#else
     vec2 p = gl_FragCoord.xy + (taa ? 5.588238 * float(frame.frameIndex & 63) : 0.0);
     return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
+#endif
 }
 
 // Eight points of a Vogel disk of radius 1.

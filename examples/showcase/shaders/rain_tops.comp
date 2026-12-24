@@ -44,7 +44,7 @@ void main() {
             WorldVoxel v = worldVoxel(block);
             if ((v.flags & VOXEL_BLOCK) == 0u) continue;
             int group = int(v.groupId);
-            if (group == block_thin) continue;
+            if (group == block_thin || group == block_panes) continue;
             bool leaves = group == block_leaves;
             bool pane = group == block_glass || group == block_stained_glass;
             if (!leaves && !pane && (v.flags & (VOXEL_OCCLUDER | VOXEL_FLUID | VOXEL_TRANSLUCENT)) == 0u) continue;

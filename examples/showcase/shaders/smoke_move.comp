@@ -1,0 +1,227 @@
+#version 460
+#include <lumaris.glsl>
+#include "shaders/smoke.glsl"
+#include "shaders/smoke_trace.glsl"
+uniform sampler2DArrayShadow shadowMap;
+uniform sampler2DArrayShadow shadowMapTranslucent;
+uniform sampler2DArray shadowColor;
+uniform sampler2D skyColor;
+#include "shaders/shading.glsl"
+// One puff of smoke per invocation: it rises, drifts and swirls, slides along what it meets, and learns how much room there is around it,
+// so that it fills a chimney instead of showing through its walls. For those in view, the light on them and the air in front.
+layout(local_size_x = 64) in;
+uniform sampler3D glow;
+layout(std430) buffer puffs { Puff puffSlots[]; };
+layout(std430) buffer puff_free { PuffsFree freeLists[2]; };
+layout(std430) buffer puff_draw { uint vertexCount; uint instanceCount; uint sorts; };
+layout(std430) buffer puff_order { uint puffKeys[]; };
+layout(std430) buffer puff_look { PuffLook looks[]; };
+
+const float GAP = 0.12;  // between its middle and a wall
+const vec3 WIND = vec3(0.62, 0.0, 0.32);
+
+// A flow without sources: it stirs the smoke and never gathers it in one place.
+vec3 swirl(vec3 p, float t) {
+    vec3 a = p + vec3(0.17, 0.31, 0.23) * t;
+    vec3 b = 2.3 * p.yzx - vec3(0.41, 0.29, 0.37) * t;
+    return vec3(sin(a.z) + cos(a.y), sin(a.x) + cos(a.z), sin(a.y) + cos(a.x)) + 0.6 * vec3(sin(b.z) + cos(b.y), sin(b.x) + cos(b.z), sin(b.y) + cos(b.x));
+}
+
+vec3 relativeOf(Puff puff) {
+    return vec3(puff.block.xyz - frame.cameraBlock.xyz) + puff.offset.xyz - frame.cameraFract.xyz;
+}
+
+float radiusOf(Puff puff) {
+    float t = clamp(puff.offset.w / puff.velocity.w, 0.0, 1.0);
+    bool hot = (uint(puff.block.w) >> 24) > 0u;
+    return mix(puff.shape.x, puff.shape.y, pow(t, hot ? 0.3 : 0.6));
+}
+
+void move(uint i, inout Puff puff) {
+    float dt = min(frame.deltaTime, 0.05);
+    if (puff.offset.w < 0.0) {
+        puff.offset.w += dt;
+        return;
+    }
+    vec3 at = relativeOf(puff);
+    vec3 velocity = puff.velocity.xyz;
+    bool pipe = all(lessThan(puff.roomLow.xz + puff.roomHigh.xz, vec2(2.1)));
+    float open = pipe ? 0.0 : smoothstep(0.55, 1.0, puff.roomHigh.w);
+    bool pressed = puff.roomHigh.y < 0.35;
+    uint state = puffHash(i * 31u + 5u);
+
+    // a chimney draws
+    vec3 aim = vec3(0.0, puff.shape.w * (0.75 + 0.5 * puffRandom(state)) * (pipe ? 1.6 : 1.0), 0.0);
+    aim += WIND * open * min(puff.offset.w * 0.4, 1.0) * (0.7 + 0.3 * sin(0.4 * frame.time) + 1.5 * frame.rain);
+    vec3 place = vec3(puff.block.xyz & 1023) + puff.offset.xyz;
+    aim += swirl(1.1 * place, frame.time) * 0.16 * min(puff.offset.w * 1.5, 1.0) * min(puff.shape.w + 0.3, 1.0);
+    if (pressed) {
+        // no way up: it spreads, and turns back where a wall is near
+        float a = 6.2831853 * puffRandom(state);
+        vec2 way = vec2(cos(a), sin(a));
+        way = mix(way, abs(way), lessThan(puff.roomLow.xz, vec2(0.4)));
+        way = mix(way, -abs(way), lessThan(puff.roomHigh.xz, vec2(0.4)));
+        aim.xz += way * 0.6 * puff.shape.w;
+        // and finds the hole in the ceiling: every frame it looks up in another place nearby, and is drawn there if the way is open
+        uint any_ = puffHash(i * 97u + uint(frame.frameIndex) * 6271u);
+        vec2 beside = 1.8 * vec2(puffRandom(any_), puffRandom(any_)) * (puffRandom(any_) < 0.5 ? vec2(1.0, -1.0) : vec2(1.0));
+        if (puffRandom(any_) < 0.5) beside = -beside;
+        float d;
+        vec3 side;
+        vec3 there = vec3(beside.x, 0.0, beside.y);
+        if (!smokeTrace(at, normalize(there), length(there), d, side) && !smokeTrace(at + there, vec3(0.0, 1.0, 0.0), 1.2, d, side)) aim.xz += 24.0 * puff.shape.w * normalize(beside);
+    }
+    velocity = mix(aim, velocity, exp(-3.2 * dt));
+
+    vec3 before = at;
+    vec3 left = velocity * dt;
+    bool inside = false;
+    // three times: in the corner of a chimney two walls stop it before it goes on upwards
+    for (int k = 0; k < 3; k++) {
+        float len = length(left);
+        if (len < 1e-5) break;
+        vec3 way = left / len;
+        float dist;
+        vec3 n;
+        if (!smokeTrace(at, way, len + GAP, dist, n)) {
+            at += left;
+            break;
+        }
+        if (dot(n, n) == 0.0) {
+            inside = true;
+            break;
+        }
+        n = normalize(n);
+        float go = clamp(dist - GAP / max(-dot(way, n), 0.2), 0.0, len);
+        at += way * go;
+        left -= way * go;
+        left -= n * min(dot(left, n), 0.0);
+        velocity -= n * min(dot(velocity, n), 0.0);
+    }
+    vec3 place2 = at + frame.cameraFract.xyz;
+    ivec3 block = frame.cameraBlock.xyz + ivec3(floor(place2));
+    if (any(notEqual(block, puff.block.xyz)) && holdsSmoke(block)) {
+        velocity = vec3(0.0);
+        at = before;
+    } else {
+        puff.block.xyz = block;
+        puff.offset.xyz = fract(place2);
+    }
+    puff.velocity.xyz = velocity;
+
+    // under a ceiling it stays longer, in a chimney it keeps together; what a block was put on is soon gone, and so is smoke in water
+    WorldVoxel v = worldVoxel(puff.block.xyz);
+    bool wet = (v.flags & VOXEL_FLUID) != 0u && v.emission == 0u;
+    puff.offset.w += dt * (inside || wet ? 8.0 : pressed ? 0.4 : pipe ? 0.08 : 1.0);
+
+    // the room around it, one axis a frame, and what it has moved in between
+    vec3 moved = at - before;
+    puff.roomLow.xyz = mix(puff.roomLow.xyz, clamp(puff.roomLow.xyz + moved, 0.02, PUFF_ROOM), lessThan(puff.roomLow.xyz, vec3(PUFF_ROOM)));
+    puff.roomHigh.xyz = mix(puff.roomHigh.xyz, clamp(puff.roomHigh.xyz - moved, 0.02, PUFF_ROOM), lessThan(puff.roomHigh.xyz, vec3(PUFF_ROOM)));
+    int axis = (frame.frameIndex + int(i)) % 3;
+    vec3 way = vec3(axis == 0, axis == 1, axis == 2);
+    float reach = min(radiusOf(puff) + 0.4, PUFF_ROOM - 0.5);
+    float dist;
+    vec3 n;
+    float low = smokeTrace(at, -way, reach, dist, n) ? dist : PUFF_ROOM;
+    float high = smokeTrace(at, way, reach, dist, n) ? dist : PUFF_ROOM;
+    float widen = 12.0 * dt;
+    bool first = puff.offset.w < 0.1;
+    puff.roomLow[axis] = first ? low : min(low, puff.roomLow[axis] + widen);
+    puff.roomHigh[axis] = first ? high : min(high, puff.roomHigh[axis] + widen);
+
+    if ((v.flags & VOXEL_LOADED) != 0u && ((v.flags & VOXEL_OCCLUDER) == 0u || worldVoxelShape(puff.block.xyz) != SHAPE_WHOLE)) {
+        vec2 light = vec2(v.blockLight, v.skyLight) / 15.0;
+        float follow = 1.0 - exp(-5.0 * dt);
+        puff.roomLow.w = mix(puff.roomLow.w, light.x, follow);
+        puff.roomHigh.w = mix(puff.roomHigh.w, light.y, follow);
+    }
+}
+
+vec3 lampsAt(vec3 relative) {
+    if (!local_light) return vec3(0.0);
+    vec3 p = relative + frame.cameraFract.xyz;
+    float reach = max(max(abs(p.x), abs(p.y)), abs(p.z));
+    float fade = 1.0 - smoothstep(24.0, 31.0, reach);
+    if (fade <= 0.0) return vec3(0.0);
+    vec3 light = textureLod(glow, p / 64.0 + 0.5, 0.0).rgb * fade * frame.options.lantern_glow;
+    // right over a fire it would be a white glare
+    return light / (1.0 + 1.1 * max(light.r, max(light.g, light.b)));
+}
+
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= uint(PUFF_SLOTS)) return;
+    int turn = frame.frameIndex & 1;
+    if (i == 0u) {
+        // smoke_start has taken what it needed from this one
+        freeLists[1 - turn].count = 0u;
+        freeLists[1 - turn].taken = 0u;
+    }
+    Puff puff = puffSlots[i];
+    bool alive = puff.velocity.w > 0.0;
+    if (alive) {
+        move(i, puff);
+        if (puff.offset.w >= puff.velocity.w) {
+            puff.velocity.w = 0.0;
+            alive = false;
+        }
+        puffSlots[i] = puff;
+    }
+    if (!alive) {
+        uint n = atomicAdd(freeLists[turn].count, 1u);
+        if (n < uint(PUFF_SLOTS)) freeLists[turn].slots[n] = i;
+        return;
+    }
+
+    if (puff.offset.w <= 0.0) return;
+    vec3 relative = relativeOf(puff);
+    float radius = radiusOf(puff);
+    float dist = length(relative);
+    vec4 clip = frame.projectionMatrix * (frame.viewMatrix * vec4(relative, 1.0));
+    vec2 scale = vec2(frame.projectionMatrix[0][0], frame.projectionMatrix[1][1]);
+    if (clip.w < -radius || any(greaterThan(abs(clip.xy), vec2(clip.w) + radius * sqrt(scale * scale + 1.0)))) return;
+    float t = puff.offset.w / puff.velocity.w;
+    float heat = float(uint(puff.block.w) >> 24) / 255.0;
+    float density = puff.shape.z * (heat > 0.0 ? 1.0 : smoothstep(0.0, 0.35, puff.offset.w));
+    density *= (1.0 - smoothstep(0.25, 1.0, t)) * (heat > 0.0 ? 1.0 : 1.0 - 0.45 * t);
+    // the camera goes through it without a wall of smoke right before the eye
+    density *= smoothstep(0.25, 0.8 + 0.6 * radius, dist);
+    if (density < 0.004) return;
+
+    PuffLook look;
+    look.at = vec4(relative, radius);
+    look.low = vec4(puff.roomLow.xyz, density);
+    look.high = vec4(puff.roomHigh.xyz, heat * exp(-4.5 * puff.offset.w));
+    look.colour = vec4(unpackUnorm4x8(uint(puff.block.w)).rgb, puff.offset.w);
+
+    float blockLight = puff.roomLow.w, skyLight = puff.roomHigh.w;
+    vec3 sunWay = frame.shadowLightDirection.xyz;
+    vec3 through = sunVisibility(relative, sunWay, skyLight);
+    float middle = max(through.r, max(through.g, through.b));
+    look.sun = vec4(sunColor() * (middle > 0.0 ? through / middle : vec3(1.0)), middle);
+    vec3 sky = incomingLight(0.0, vec3(0.0), vec3(0.0, 1.0, 0.0), 0.0, skyLight, 1.0);
+    // what is thin from the start has no firm shape either
+    look.lamp = vec4(0.85 * sky + 0.6 * torchLight(blockLight) + lampsAt(relative), puff.shape.z < 0.5 ? 0.6 + 0.4 * t : t);
+    look.sunSides = vec4(0.0);
+    for (int axis = 0; axis < 3; axis++) {
+        vec3 side = 0.6 * radius * vec3(axis == 0, axis == 1, axis == 2);
+        vec3 plus = relative + min(side, 0.8 * puff.roomHigh.xyz);
+        vec3 minus = relative - min(side, 0.8 * puff.roomLow.xyz);
+        if (skyLight > 0.0) {
+            vec3 a = sunVisibility(plus, sunWay, skyLight), b = sunVisibility(minus, sunWay, skyLight);
+            look.sunSides[axis] = 0.8 * (max(a.r, max(a.g, a.b)) - max(b.r, max(b.g, b.b)));
+        }
+        look.lampSides[axis] = vec4(0.8 * (lampsAt(plus) - lampsAt(minus)) + (axis == 1 ? 0.25 * sky : vec3(0.0)), 0.0);
+    }
+    vec2 st = clamp(clip.xy / max(clip.w, 0.05) * 0.5 + 0.5, vec2(0.0), vec2(1.0));
+    ivec2 pixel = min(ivec2(st * frame.screenSize.xy), ivec2(frame.screenSize.xy) - 1);
+    look.air = airInFront(relative, smoothstep(0.0, 0.6, skyLight), packSky(texelFetch(skyColor, pixel, 0)), cloudsAt(st), st);
+    looks[i] = look;
+
+    // far ones first
+    uint key = uint(clamp(1.0 - dist / 512.0, 0.0, 1.0) * 2097151.0) << 11 | i;
+    puffKeys[atomicAdd(instanceCount, 1u)] = key;
+    vertexCount = 6u;
+    sorts = 1u;
+}

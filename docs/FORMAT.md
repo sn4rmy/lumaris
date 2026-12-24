@@ -569,7 +569,7 @@ if (p.groupId == particle_crumbs) startChip(p.position, p.velocity, p.uv, p.colo
 |---|---|
 | `vec3 position` | Relative to the camera. |
 | `vec3 velocity` | Blocks per tick (a twentieth of a second), as the game starts it. |
-| `float size`, `float lifetime` | Half the side of the game's quad in blocks, 0 for a particle without a picture, and how many ticks the game keeps it. |
+| `float size`, `float lifetime` | Half the side of the game's quad in blocks (of one that grows from nothing, such as smoke, its full size), 0 for a particle without a picture, and how many ticks the game keeps it. |
 | `vec4 colour` | What the game multiplies the picture with: the dye of a firework, the biome's green of a crumb of grass. |
 | `vec4 uv` | The picture in its atlas, smallest corner in `xy`, largest in `zw`. With `PARTICLE_BLOCK_ATLAS` in `flags` that is the block atlas (`terrainAtlas`, §6.1), with `PARTICLE_ITEM_ATLAS` the items', otherwise the particles'. |
 | `uint groupId` | `particle_<name>` of the first group with its kind (§4.9), 0 for none. |

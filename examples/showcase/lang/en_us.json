@@ -120,6 +120,8 @@
 	"option.hot_sparks.description": "Lava and campfires throw glowing sparks that bounce off blocks, and fireworks burn bright and rain sparks. Off: the game's own.",
 	"option.falling_leaves": "Falling leaves",
 	"option.falling_leaves.description": "Leaves drift down from the trees around you, lit and shadowed like the world. Made and drawn entirely on the GPU.",
+	"option.soft_smoke": "Living Smoke",
+	"option.soft_smoke.description": "Smoke of campfires, fire, torches and explosions in soft puffs that the sun and the lamps light. It spreads under ceilings, rises through chimneys and drifts off in the wind. Off: the game's own.",
 	"option.embers": "Embers",
 	"option.embers.description": "Embers rise from torches, lanterns, fire and burning mobs; blue ones from soul fire. Need voxel lighting (Light page).",
 

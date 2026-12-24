@@ -23,7 +23,9 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - Water no longer shows the glint of the sun while it rains.
 - Broken blocks fall apart into real little pieces: they tumble, bounce, sink in water and lie on the ground for a while, with light and shadows like any block. Pieces of glowstone glow.
 - Lava and campfires throw glowing sparks that bounce and burn out, and fireworks shine and rain sparks in their colours.
-- Both can be turned off on the settings page "Particles" (Leaves and Embers before). Low keeps the game's own particles. They cost next to nothing while nothing flies.
+- Smoke of campfires, fire, torches and explosions comes in soft puffs that the sun, the sky and the lamps light. It spreads under ceilings, finds the way out through a hole or a chimney, stops at walls and glass and drifts off in the wind.
+- Explosions are a ball of fire that turns into dark smoke and fills the room or the tunnel it happens in.
+- All three can be turned off on the settings page "Particles" (Leaves and Embers before). Low keeps the game's own particles. They cost next to nothing while nothing flies.
 - Drops of water have the colour of the light around them in any weather, and blue flames no longer turn pale in the rain.
 
 ## [0.1.0-alpha.1] - unreleased

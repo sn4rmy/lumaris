@@ -7,7 +7,7 @@
 	"wetness_time": [40, 120],
 	"options": "options.json",
 	"profiles": {
-		"low": { "shadow_cascades": 1, "shadow_resolution": 1024, "shadow_distance": 96, "bloom": false, "shafts": false, "local_light": false, "cloud_quality": "low", "cloud_cycle": 4, "water_reflections": "sky", "water_caustics": false, "wet_ground": "wet", "rain_splashes": false, "block_chips": false, "hot_sparks": false },
+		"low": { "shadow_cascades": 1, "shadow_resolution": 1024, "shadow_distance": 96, "bloom": false, "shafts": false, "local_light": false, "cloud_quality": "low", "cloud_cycle": 4, "water_reflections": "sky", "water_caustics": false, "wet_ground": "wet", "rain_splashes": false, "block_chips": false, "hot_sparks": false, "soft_smoke": false },
 		"medium": { "shadow_cascades": 3, "shadow_resolution": 1024, "shadow_distance": 160, "lamp_shadows": false, "cloud_quality": "low", "water_reflections": "screen" },
 		"high": {},
 		"ultra": { "inherits": "high", "shadow_resolution": 4096, "shadow_distance": 384, "cloud_quality": "high", "lamp_shadow_step": 1 }
@@ -21,7 +21,7 @@
 		"air": "fog shafts mist_strength ground_fog fog_glow",
 		"water": "water_reflections water_caustics",
 		"rain": "wet_ground puddle_amount rain_splashes",
-		"particles": "block_chips hot_sparks embers falling_leaves",
+		"particles": "soft_smoke block_chips hot_sparks embers falling_leaves",
 		"camera": "tonemap taa bloom bloom_strength vignette vignette_strength",
 		"advanced": "cloud_tiling bloom_threshold taa_blend taa_clamp debug_view"
 	},
@@ -31,7 +31,8 @@
 		"water": "water",
 		// what the rain knows by name: glass that stops it but is not solid to light, what it falls past, ground that soaks it up, and snow, which gets no puddles
 		"glass": "glass tinted_glass",
-		"thin": "#fences #fence_gates #walls #doors glass_pane iron_bars",
+		"thin": "#fences #fence_gates #walls #doors iron_bars",
+		"panes": "glass_pane",
 		"soil": "grass_block dirt coarse_dirt rooted_dirt podzol mycelium farmland mud moss_block sand red_sand gravel",
 		"snow": "snow snow_block powder_snow",
 		"emissive": "glowstone torch wall_torch lantern jack_o_lantern shroomlight lava",
@@ -56,14 +57,19 @@
 		"glowing": "blaze magma_cube",
 		"lightning": "lightning_bolt"
 	},
-	// the game's crumbs and drops of lava make room for the pack's own; firework stars glow, drops of water lose their deep blue
+	// the game's crumbs, drops of lava, smoke and explosions make room for the pack's own; firework stars glow, drops of water lose their deep blue
 	"particle_groups": {
 		"crumbs": "block dust_pillar",
 		"lava": "lava",
 		"fireworks": "firework",
+		"smoke": "smoke large_smoke white_smoke poof",
+		"campfire": "campfire_cosy_smoke campfire_signal_smoke",
+		// one emitter is a big explosion, and makes 48 of the other kind
+		"blast": "explosion_emitter",
+		"explosion": "explosion",
 		"drops": "rain splash falling_water dripping_water falling_dripstone_water dripping_dripstone_water"
 	},
-	"hide": { "entity_shadows": true, "clouds": true, "particle_crumbs": "block_chips", "particle_lava": "hot_sparks" },
+	"hide": { "entity_shadows": true, "clouds": true, "particle_crumbs": "block_chips", "particle_lava": "hot_sparks", "particle_smoke": "soft_smoke", "particle_campfire": "soft_smoke", "particle_explosion": "soft_smoke" },
 	"resources": {
 		"gbuffer_albedo": "rgba8",
 		"gbuffer_normal": "rgba16f",
@@ -107,6 +113,12 @@
 		// chips of blocks (chips.glsl): 96 bytes each, and which ones to draw
 		"chips": { "buffer": 196624 },
 		"chip_list": { "buffer": 8196, "clear": true },
+		// smoke (smoke.glsl): the puffs, free slots, how many to draw and in which order, and how each of them looks
+		"puffs": { "buffer": 196608 },
+		"puff_free": { "buffer": 16400 },
+		"puff_draw": { "buffer": 12, "clear": true },
+		"puff_order": { "buffer": 8192 },
+		"puff_look": { "buffer": 360448 },
 		"glow_age": { "buffer": 8192 },
 		// shadows of lamps (lamps.glsl): the lamps, 32 bytes for each 4-block cell of the voxel volume, carried lights and the bodies in the way
 		"lamps": { "buffer": 14296 },
@@ -132,7 +144,7 @@
 		"fog_floor": { "format": "rg16f", "size": [96, 96] }
 	},
 	"passes": {
-		"cloud_noise": { "enabled": "cloud_quality != off || fog == volumetric", "outputs": ["cloud_noise"], "update": "once" },
+		"cloud_noise": { "enabled": "cloud_quality != off || fog == volumetric || soft_smoke", "outputs": ["cloud_noise"], "update": "once" },
 		"weather_map": {
 			"enabled": "cloud_quality != off",
 			"inputs": { "field": { "resource": "cloud_noise", "wrap": "repeat" } },
@@ -430,6 +442,42 @@
 			"outputs": { "outColor": "translucent", "outMask": "translucent_mask" },
 			"blend": ["one_minus_dst_alpha", "one", "one_minus_dst_alpha", "one"]
 		},
+		// smoke: compute starts puffs from the particles the game has just made, moves them through the open blocks, lights them and sorts
+		// what is in view; then they are drawn from back to front, over the translucent layer
+		"smoke_start": {
+			"enabled": "soft_smoke",
+			"invocations": { "buffer": "world_particles", "max": [1024] },
+			"storage": [{ "resource": "world_voxels", "access": "read" }, "world_particles", "puffs", "puff_free"]
+		},
+		"smoke_move": {
+			"enabled": "soft_smoke",
+			"invocations": [2048],
+			"storage": [{ "resource": "world_voxels", "access": "read" }, { "resource": "bolt", "access": "read" }, "puffs", "puff_free", "puff_draw", "puff_order", "puff_look"],
+			"inputs": {
+				"shadowMap": { "resource": "shadow_depth", "compare": true },
+				"shadowMapTranslucent": { "resource": "shadow_depth_translucent", "compare": true },
+				"shadowColor": "shadow_color",
+				"skyColor": "sky",
+				"cloudLayer": "cloud_light",
+				"cloudRange": "cloud_range",
+				"cloudShadow": "cloud_shadow",
+				"fogVolume": "fog_volume",
+				"glow": "glow"
+			}
+		},
+		"smoke_sort": {
+			"enabled": "soft_smoke",
+			"workgroups": { "buffer": "puff_draw", "offset": 8, "max": [1] },
+			"storage": [{ "resource": "puff_draw", "access": "read" }, "puff_order"]
+		},
+		"smoke": {
+			"enabled": "soft_smoke",
+			"draw": { "buffer": "puff_draw", "max": [6, 2048] },
+			"storage": [{ "resource": "puff_order", "access": "read" }, { "resource": "puff_look", "access": "read" }],
+			"inputs": { "depth": "translucent_depth", "handDepth": "hand_depth", "field": { "resource": "cloud_noise", "wrap": "repeat" } },
+			"outputs": { "outColor": "translucent", "outMask": "translucent_mask" },
+			"blend": "over"
+		},
 		// embers: a compute pass packs the visible ones and counts them, the draw takes its instance count from that buffer
 		"embers": { "enabled": "local_light && embers", "invocations": [320], "storage": ["world_voxels", "world_entities", "sparks", "spark_draw"] },
 		// and the sparks of lava, campfires and fireworks, which fly and bounce, in the same list
@@ -472,7 +520,7 @@
 		"composite": { "inputs": { "sceneColor": "upscaled", "bloomTexture": "bloom_chain[0]" }, "outputs": ["composite"] }
 	},
 	"final": "composite",
-	"world_voxels": { "radius": [48, 48, 48], "lights": 1024, "colour": "falling_leaves || water_reflections == world || (local_light && glass_light != off)", "shape": "local_light || fog == volumetric || block_chips || hot_sparks" },
+	"world_voxels": { "radius": [48, 48, 48], "lights": 1024, "colour": "falling_leaves || water_reflections == world || (local_light && glass_light != off)", "shape": "local_light || fog == volumetric || block_chips || hot_sparks || soft_smoke" },
 	"world_particles": 1024,
 	"world_entities": 96,
 	"mod_materials": true

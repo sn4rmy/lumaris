@@ -1,0 +1,41 @@
+#version 460
+#include "shaders/smoke.glsl"
+// Sorts the puffs in view by their keys, the farthest first. One workgroup does it all in shared memory (a bitonic sort that always puts the
+// smaller key first), as many steps as their number needs.
+layout(local_size_x = 128) in;
+layout(std430) readonly buffer puff_draw { uint vertexCount; uint instanceCount; uint sorts; };
+layout(std430) buffer puff_order { uint puffKeys[]; };
+shared uint keys[PUFF_SLOTS];
+
+void order(uint a, uint b) {
+    uint x = keys[a], y = keys[b];
+    if (x > y) {
+        keys[a] = y;
+        keys[b] = x;
+    }
+}
+
+void main() {
+    uint me = gl_LocalInvocationIndex;
+    uint count = min(instanceCount, uint(PUFF_SLOTS));
+    uint size = 2u;
+    while (size < count) size <<= 1;
+    for (uint i = me; i < size; i += 128u) keys[i] = i < count ? puffKeys[i] : 0xffffffffu;
+    for (uint block = 2u; block <= size; block <<= 1) {
+        barrier();
+        for (uint i = me; i < size / 2u; i += 128u) {
+            uint start = i / (block / 2u) * block;
+            uint k = i % (block / 2u);
+            order(start + k, start + block - 1u - k);
+        }
+        for (uint part = block / 2u; part > 1u; part >>= 1) {
+            barrier();
+            for (uint i = me; i < size / 2u; i += 128u) {
+                uint low = i / (part / 2u) * part + i % (part / 2u);
+                order(low, low + part / 2u);
+            }
+        }
+    }
+    barrier();
+    for (uint i = me; i < count; i += 128u) puffKeys[i] = keys[i];
+}

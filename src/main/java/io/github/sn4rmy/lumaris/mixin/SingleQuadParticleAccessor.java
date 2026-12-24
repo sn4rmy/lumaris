@@ -8,6 +8,9 @@ import org.spongepowered.asm.mixin.gen.Invoker;
 /** Colour and picture of a particle, for the list of new ones. */
 @Mixin(SingleQuadParticle.class)
 public interface SingleQuadParticleAccessor {
+	@Accessor("quadSize")
+	float lumaris$size();
+
 	@Accessor("rCol")
 	float lumaris$red();
 

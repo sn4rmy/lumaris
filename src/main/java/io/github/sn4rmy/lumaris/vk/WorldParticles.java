@@ -57,11 +57,16 @@ final class WorldParticles {
 		return x * x + y * y + z * z;
 	}
 
+	/** Smoke and some others grow from nothing in their first ticks: their full size then. */
+	private static float size(SingleQuadParticle particle) {
+		return Math.max(particle.getQuadSize(0.0F), ((SingleQuadParticleAccessor) particle).lumaris$size());
+	}
+
 	private void write(Particle particle, FrameData frame) {
 		ParticleAccessor p = (ParticleAccessor) particle;
 		SingleQuadParticleAccessor quad = particle instanceof SingleQuadParticle ? (SingleQuadParticleAccessor) particle : null;
 		this.data.putFloat((float) (p.lumaris$x() - frame.cameraX)).putFloat((float) (p.lumaris$y() - frame.cameraY))
-			.putFloat((float) (p.lumaris$z() - frame.cameraZ)).putFloat(quad != null ? ((SingleQuadParticle) particle).getQuadSize(0.0F) : 0.0F);
+			.putFloat((float) (p.lumaris$z() - frame.cameraZ)).putFloat(quad != null ? size((SingleQuadParticle) particle) : 0.0F);
 		this.data.putFloat((float) p.lumaris$xd()).putFloat((float) p.lumaris$yd()).putFloat((float) p.lumaris$zd()).putFloat(particle.getLifetime());
 		int flags = 0;
 		if (quad != null) {
