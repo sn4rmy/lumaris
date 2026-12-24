@@ -30,8 +30,9 @@ shared bool lampGone[4];
 // place every time.
 uint cellOnList(uint n) {
     uint a = min(askedCount, BOUNCE_LIST), r = min(ringCount, BOUNCE_LIST);
-    uint takeA = min(a, CELLS - min(r, CELLS / 2u));
-    uint takeR = min(r, CELLS - takeA);
+    uint cells = uint(float(CELLS) * bouncePace());
+    uint takeA = min(a, cells - min(r, cells / 2u));
+    uint takeR = min(r, cells - takeA);
     uint random = bounceHash(uint(frame.frameIndex));
     if (n < takeA) return asked[(n + (a > takeA ? random % a : 0u)) % a] | 0x80000000u;
     n -= takeA;
@@ -62,9 +63,10 @@ vec3 lookout(ivec3 block, uint set) {
 // Did a lamp near this block go out a moment ago? White walls would hand its light to each other for seconds: for a few updates the cells
 // there forget fast and take little from each other.
 bool lampWentOut(ivec3 block) {
+    uint frames = uint(24.0 / bouncePace());
     for (uint i = BOUNCE_GONE; i < BOUNCE_GONE + 16u; i += 4u) {
         ivec3 d = block - ivec3(bounceCells[i], bounceCells[i + 1u], bounceCells[i + 2u]);
-        if (uint(frame.frameIndex) - bounceCells[i + 3u] < 24u && dot(d, d) < 20 * 20) return true;
+        if (uint(frame.frameIndex) - bounceCells[i + 3u] < frames && dot(d, d) < 20 * 20) return true;
     }
     return false;
 }

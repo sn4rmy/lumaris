@@ -129,7 +129,7 @@
 		"lamp_guide": { "format": "rgba16f", "scale": "1 / lamp_shadow_step", "history": true },
 		"lamp_history": { "format": "rgba16f", "scale": "1 / lamp_shadow_step", "history": true },
 		// bounced light (bounce.glsl): 32 bytes for each block of the voxel volume, the mean of those in the open, and this frame's list of blocks
-		"bounce": { "buffer": "28311696 * bounced_light" },
+		"bounce": { "buffer": "28311768 * bounced_light" },
 		"bounce_work": { "buffer": 32776, "clear": true },
 		// rain that knows the world (rain.glsl): what it falls on in every column of the voxel volume, and where the water gathers
 		"rain_tops": { "format": "rgba16f", "size": [96, 96] },

@@ -6,6 +6,13 @@ layout(std430) readonly buffer bounce { uint bounceCells[]; };
 const float SKY_KEPT = 0.15;   // the part of the game's sky light that stays under the bounced light, so closed rooms are not black
 const float BOUNCE_AO = 0.6;  // how much of the game's corner shading stays with it: the cells know of whole blocks only
 
+// One side of a cell with its weight, nothing if there is no cell.
+vec4 cellSide(ivec3 block, uint side, float w) {
+    uint tag;
+    uint cell = bounceCell(block, tag);
+    return bounceKnown(bounceCells[cell], tag) ? w * vec4(unpackLight(bounceCells[cell + side]), 1.0) : vec4(0.0);
+}
+
 // The cells around a point mixed by distance; at: in blocks from the lowest corner of the camera's block. Those inside something solid are
 // not there, so nothing leaks through a wall. The light is what a surface with normal n gets, or with `both` the mean of its two sides.
 // a: how much of the air around has cells that know their light.
@@ -18,6 +25,16 @@ vec4 bouncedLight(vec3 at, vec3 n, bool both) {
     uvec3 side = uvec3(2, 4, 6) + uvec3(greaterThan(n, vec3(0.0)));
     ivec3 first = frame.cameraBlock.xyz + ivec3(low);
     vec4 sum = vec4(0.0);
+    int face = share.y > 0.996 ? 1 : share.x > 0.996 ? 0 : share.z > 0.996 ? 2 : -1;
+    if (!both && face >= 0 && f[face] == 0.0) {
+        // the face of a block, as most of the screen is: four cells, and one side of each
+        ivec3 u = face == 0 ? ivec3(0, 1, 0) : ivec3(1, 0, 0), v = face == 2 ? ivec3(0, 1, 0) : ivec3(0, 0, 1);
+        vec2 g = face == 0 ? f.yz : face == 1 ? f.xz : f.xy;
+        uint s = face == 0 ? side.x : face == 1 ? side.y : side.z;
+        sum = cellSide(first, s, (1.0 - g.x) * (1.0 - g.y)) + cellSide(first + u, s, g.x * (1.0 - g.y)) + cellSide(first + v, s, (1.0 - g.x) * g.y)
+            + cellSide(first + u + v, s, g.x * g.y);
+        return sum.a > 0.0 ? vec4(sum.rgb / sum.a, sum.a) : vec4(0.0);
+    }
     for (int i = 0; i < 8; i++) {
         ivec3 o = ivec3(i & 1, (i >> 1) & 1, i >> 2);
         vec3 w3 = mix(1.0 - f, f, vec3(o));
@@ -40,9 +57,8 @@ vec4 bouncedLight(vec3 at, vec3 n, bool both) {
 
 // The light on side s of a block in the open, wherever it is.
 vec3 farSide(uint s) {
-    if (uintBitsToFloat(bounceCells[BOUNCE_FAR + 18u]) <= 0.0) return skyAmbient() * (s == 3u ? 1.0 : s == 2u ? 0.6 : 0.8);
-    uint i = BOUNCE_FAR + 3u * s;
-    return openLight() * vec3(uintBitsToFloat(bounceCells[i]), uintBitsToFloat(bounceCells[i + 1u]), uintBitsToFloat(bounceCells[i + 2u]));
+    uint i = BOUNCE_OPEN + 3u * s;
+    return vec3(uintBitsToFloat(bounceCells[i]), uintBitsToFloat(bounceCells[i + 1u]), uintBitsToFloat(bounceCells[i + 2u]));
 }
 
 // The light on a surface with normal n that is too far away for cells: what lies in the open gets, by the game's sky light.
@@ -69,12 +85,12 @@ float bounceFade(vec3 relative) {
 // it; way: where it faces; plain: skyOn for it; near: 0..1, where cells count (bounceFade). a: how much of it is from cells, which know the
 // light of lamps too.
 vec4 softLight(vec3 at, vec3 way, vec3 plain, float skyLight, float ao, float near) {
-    vec3 far = mix(farLight(way, skyLight), plain, SKY_KEPT) * ao;
-    if (near <= 0.0) return vec4(far, 0.0);
-    vec4 cells = bouncedLight(at, way, false);
-    if (cells.a == 0.0) return vec4(far, 0.0);
-    vec3 soft = mix(cells.rgb * dimLift(cells.rgb, skyLight), plain, SKY_KEPT) * mix(1.0, ao, BOUNCE_AO);
-    return vec4(mix(far, soft, near), near);
+    vec4 cells = near > 0.0 ? bouncedLight(at, way, false) : vec4(0.0);
+    if (cells.a == 0.0) near = 0.0;
+    vec3 soft = vec3(0.0);
+    if (near > 0.0) soft = mix(cells.rgb * dimLift(cells.rgb, skyLight), plain, SKY_KEPT) * mix(1.0, ao, BOUNCE_AO);
+    if (near < 1.0) soft = mix(mix(farLight(way, skyLight), plain, SKY_KEPT) * ao, soft, near);
+    return vec4(soft, near);
 }
 
 // The same for glass, particles and translucent mobs: light falls through them, so from both sides, and at the point itself.

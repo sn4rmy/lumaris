@@ -30,14 +30,18 @@ void main() {
     if (i > 6u) return;
     vec4 sum = vec4(0.0);
     for (uint k = 0u; k < 64u; k++) sum += lights[64u * min(i, 5u) + k];
-    if (sum.a == 0.0) return;
     if (i == 6u) {
         bounceCells[BOUNCE_FAR + 18u] = floatBitsToUint(before + sum.a);
         return;
     }
-    vec3 part = sum.rgb / (sum.a * openLight());
+    uint at = BOUNCE_FAR + 3u * i;
+    vec3 open = openLight();
+    vec3 mean = vec3(uintBitsToFloat(bounceCells[at]), uintBitsToFloat(bounceCells[at + 1u]), uintBitsToFloat(bounceCells[at + 2u]));
+    if (sum.a > 0.0) mean = mix(mean, sum.rgb / (sum.a * open), sum.a / (before + sum.a));
+    // what it comes to now, so that whoever reads it has nothing left to do; before any cell is known, the light of the sky alone
+    vec3 light = before + sum.a > 0.0 ? open * mean : skyAmbient() * (i == 3u ? 1.0 : i == 2u ? 0.6 : 0.8);
     for (uint c = 0u; c < 3u; c++) {
-        uint at = BOUNCE_FAR + 3u * i + c;
-        bounceCells[at] = floatBitsToUint(mix(uintBitsToFloat(bounceCells[at]), part[c], sum.a / (before + sum.a)));
+        bounceCells[at + c] = floatBitsToUint(mean[c]);
+        bounceCells[BOUNCE_OPEN + 3u * i + c] = floatBitsToUint(light[c]);
     }
 }

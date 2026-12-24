@@ -16,7 +16,7 @@
 //   1: the frame in which it was last asked for
 //   2..7: the light on the sides -x +x -y +y -z +z
 // After the cells come the six sides of a block in the open, three floats each, as parts of openLight(), and how many cells they are the
-// mean of; then the last four lamps that went out: where, and in which frame.
+// mean of; then the last four lamps that went out: where, and in which frame; then the six sides again, as the light they get in this frame.
 const int BOUNCE_SIZE = 96;
 const uint BOUNCE_SETS = 16u;
 const uint BOUNCE_RAYS = 16u;
@@ -24,6 +24,7 @@ const uint BOUNCE_LIST = 4096u;
 const uint BOUNCE_MEMORY = 32u;  // updates a cell averages over
 const uint BOUNCE_FAR = 8u * 96u * 96u * 96u;
 const uint BOUNCE_GONE = BOUNCE_FAR + 20u;
+const uint BOUNCE_OPEN = BOUNCE_FAR + 36u;
 
 // where the cell of a block is in the buffer; tag: which of the blocks that share the place
 uint bounceCell(ivec3 block, out uint tag) {
@@ -32,6 +33,11 @@ uint bounceCell(ivec3 block, out uint tag) {
     p -= turn * uint(BOUNCE_SIZE);
     tag = (turn.x & 31u) | (turn.z & 31u) << 5 | (turn.y & 3u) << 10;
     return 8u * (p.x + uint(BOUNCE_SIZE) * (p.z + uint(BOUNCE_SIZE) * p.y));
+}
+
+// The part of the work a frame does: all of it up to 90 frames a second, above that less, so that a second has as much as ever.
+float bouncePace() {
+    return clamp(90.0 * frame.deltaTime, 0.25, 1.0);
 }
 
 bool bounceKnown(uint state, uint tag) {
