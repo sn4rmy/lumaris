@@ -21,6 +21,10 @@ bool isFlake(uint look) {
 bool startChip(WorldParticle p, uint seed, inout Chip chip) {
     if ((p.flags & PARTICLE_BLOCK_ATLAS) == 0u || length(p.position) > 40.0) return false;
     uint state = debrisHash(seed);
+    // a broken block makes 64 crumbs at once: half of them are enough, and lie for a while. The few from steps and hits are soon gone, or
+    // a run would leave a trail.
+    bool burst = worldParticleCount >= 16;
+    if (burst && debrisRandom(state) < 0.5) return false;
     ivec3 block;
     vec3 offset;
     debrisPlace(p.position, block, offset);
@@ -28,13 +32,12 @@ bool startChip(WorldParticle p, uint seed, inout Chip chip) {
     chip.look = p.blockId | uint(light.x * 255.0 + 0.5) << 16 | uint(light.y * 255.0 + 0.5) << 24;
     // the game darkens its crumbs to 0.6, because it does not light them
     chip.block = ivec4(block, int(packUnorm4x8(vec4(min(p.colour.rgb / 0.6, 1.0), 1.0))));
-    // a broken block makes 64 at once and leaves them lying for a while; the few from steps and hits are soon gone, or a run would leave a trail
-    chip.offset = vec4(offset, worldParticleCount < 16 ? 0.8 + debrisRandom(state) : 3.0 + 5.0 * debrisRandom(state));
+    chip.offset = vec4(offset, burst ? 3.0 + 5.0 * debrisRandom(state) : 0.8 + debrisRandom(state));
     chip.velocity = vec4(p.velocity * 20.0 * (1.0 + 0.4 * debrisRandom(state)), 0.0);
     chip.turn = vec4(debrisDirection(state), 0.0);
     chip.uv = p.uv;
     vec3 shape = isFlake(chip.look) ? vec3(0.8, 0.07, 0.55) : vec3(0.75, 0.3 + 0.3 * debrisRandom(state), 0.45 + 0.3 * debrisRandom(state));
-    chip.extent = p.size * shape;
+    chip.extent = 0.88 * p.size * shape;
     return true;
 }
 
