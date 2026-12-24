@@ -110,7 +110,7 @@
 	"option.puddle_amount": "Puddle Size",
 	"option.puddle_amount.description": "How much water stands on the ground in heavy rain.",
 	"option.rain_splashes": "Splashes and Drips",
-	"option.rain_splashes.description": "Splashes where the drops land, and water dripping from the edges of roofs and from leaves. Roofs go on dripping for a while after the rain.",
+	"option.rain_splashes.description": "Splashes where the drops land, and water dripping from the edges of roofs and from leaves. Roofs go on dripping for a while after the rain. Without them there are no rings from the drops on water and puddles either.",
 
 	"page.particles": "Leaves and embers",
 	"page.particles.description": "Small things that fly in the air.",

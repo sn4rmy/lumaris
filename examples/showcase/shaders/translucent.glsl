@@ -175,7 +175,7 @@ vec4 shadeWater(vec3 waterColor, vec3 n, vec3 relative, vec2 light, bool fromBel
     vec2 screenUv = screenPoint();
     vec3 v = normalize(relative);
     n = waveNormal(n, relative);
-    if (rainfall() > 0.0 && abs(n.y) > 0.9) {
+    if (rain_splashes && rainfall() > 0.0 && abs(n.y) > 0.9) {
         vec2 rings = rainRings(relative, rainOn(relative, vec3(0.0, 1.0, 0.0), light.y, false, 0.0).x);
         n = normalize(n + vec3(rings.x, 0.0, rings.y));
     }

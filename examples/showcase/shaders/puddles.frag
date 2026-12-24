@@ -15,7 +15,7 @@ void main() {
     vec2 st = screenPoint();
     vec3 relative = viewRelativePosition(st, depth);
     vec2 light = texelFetch(gbufferMaterial, pixel, 0).rg;
-    vec2 slope = rainRings(relative, 1.0);
+    vec2 slope = rain_splashes ? rainRings(relative, 1.0) : vec2(0.0);
     vec3 n = normalize(vec3(slope.x, 1.0, slope.y));
     vec3 v = normalize(relative);
     vec3 r = reflect(v, n);
