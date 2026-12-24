@@ -23,7 +23,9 @@ import static org.lwjgl.vulkan.VK10.*;
  */
 final class IndirectCommands {
 	/** One command per slot: VkDispatchIndirectCommand (12 bytes) or VkDrawIndirectCommand (16). */
-	static final int STRIDE = 16;
+	private static final int COMMAND_BYTES = 16;
+	/** Every slot is bound on its own, and 256 is the most a GPU may ask for as the alignment of that (minStorageBufferOffsetAlignment). */
+	static final int STRIDE = 256;
 	private static final int PUSH_BYTES = 48;
 	private static final String SHADER = """
 		#version 460
@@ -31,7 +33,7 @@ final class IndirectCommands {
 		layout(std430, set = 0, binding = 0) readonly buffer Source { uint words[]; } source;
 		layout(std430, set = 0, binding = 1) writeonly buffer Commands { uint words[]; } commands;
 		layout(push_constant) uniform Args {
-		    uvec4 at;     // x: first word of the counts, y: how many, z: 1 for a draw, w: first word of the command
+		    uvec4 at;     // x: first word of the counts, y: how many, z: 1 for a draw
 		    uvec4 limit;  // the largest value of each count
 		    uvec4 local;  // a dispatch: the workgroup size in x, y and z
 		} args;
@@ -40,17 +42,16 @@ final class IndirectCommands {
 		    for (uint i = 0u; i < args.at.y; i++) {
 		        n[i] = min(source.words[args.at.x + i], args.limit[i]);
 		    }
-		    uint o = args.at.w;
 		    if (args.at.z == 0u) {
 		        uvec3 groups = (n + args.local.xyz - 1u) / args.local.xyz;
-		        commands.words[o] = groups.x;
-		        commands.words[o + 1u] = groups.y;
-		        commands.words[o + 2u] = groups.z;
+		        commands.words[0] = groups.x;
+		        commands.words[1] = groups.y;
+		        commands.words[2] = groups.z;
 		    } else {
-		        commands.words[o] = n.x - n.x % 3u;
-		        commands.words[o + 1u] = n.y;
-		        commands.words[o + 2u] = 0u;
-		        commands.words[o + 3u] = 0u;
+		        commands.words[0] = n.x - n.x % 3u;
+		        commands.words[1] = n.y;
+		        commands.words[2] = 0u;
+		        commands.words[3] = 0u;
 		    }
 		}
 		""";
@@ -129,7 +130,7 @@ final class IndirectCommands {
 				writes.get(0).sType$Default().dstSet(this.sets[slot]).dstBinding(0).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).descriptorCount(1)
 					.pBufferInfo(VkDescriptorBufferInfo.calloc(1, stack).buffer(sources[slot]).offset(0).range(VK_WHOLE_SIZE));
 				writes.get(1).sType$Default().dstSet(this.sets[slot]).dstBinding(1).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).descriptorCount(1)
-					.pBufferInfo(VkDescriptorBufferInfo.calloc(1, stack).buffer(this.buffer).offset(0).range(VK_WHOLE_SIZE));
+					.pBufferInfo(VkDescriptorBufferInfo.calloc(1, stack).buffer(this.buffer).offset(offset(slot)).range(COMMAND_BYTES));
 				vkUpdateDescriptorSets(this.vk, writes, null);
 			}
 		}
@@ -148,12 +149,13 @@ final class IndirectCommands {
 	 * workgroup size of a dispatch, null for a draw. Leaves the compute bind point to the caller to bind again.
 	 */
 	void record(VkCommandBuffer cmd, MemoryStack stack, int slot, Indirect indirect, int @org.jspecify.annotations.Nullable [] local) {
-		// the previous use of this slot (an earlier repetition) has read its command
-		vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, null, null, null);
+		// the previous use of this slot (an earlier repetition) has read its command; its write is available since the barrier below
+		VkMemoryBarrier.Buffer again = VkMemoryBarrier.calloc(1, stack).sType$Default().dstAccessMask(VK_ACCESS_SHADER_WRITE_BIT);
+		vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, again, null, null);
 		vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, this.pipeline);
 		vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, this.pipelineLayout, 0, stack.longs(this.sets[slot]), null);
 		ByteBuffer args = stack.calloc(4, PUSH_BYTES);
-		args.putInt(0, indirect.offset() / 4).putInt(4, indirect.max().size()).putInt(8, local == null ? 1 : 0).putInt(12, slot * STRIDE / 4);
+		args.putInt(0, indirect.offset() / 4).putInt(4, indirect.max().size()).putInt(8, local == null ? 1 : 0);
 		for (int i = 0; i < 3; i++) {
 			args.putInt(16 + 4 * i, i < indirect.max().size() ? indirect.max().get(i) : 1);
 			args.putInt(32 + 4 * i, local == null ? 1 : Math.max(1, local[i]));
