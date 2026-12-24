@@ -1,5 +1,6 @@
 package io.github.sn4rmy.lumaris.pack;
 
+import io.github.sn4rmy.lumaris.Upscaler;
 import io.github.sn4rmy.lumaris.api.LumarisMaterials.Material;
 import io.github.sn4rmy.lumaris.shader.ShaderCompiler;
 import java.util.ArrayList;
@@ -28,6 +29,7 @@ import org.jspecify.annotations.Nullable;
  * @param unwritten resources that only disabled passes write: readers see their clear value
  * @param pages pages of the options screen (docs/FORMAT.md §5.3)
  * @param upscales an upscale pass reaches the screen, so the player may have the world drawn at a smaller size (docs/FORMAT.md §4.18)
+ * @param upscaler what the upscale pass enlarges the picture with, null if it does not run
  * @param displaySized resources written after the upscale pass, that pass's output included: their scale is relative to the display
  */
 public record PackDefinition(
@@ -61,6 +63,7 @@ public record PackDefinition(
 	Set<String> unwritten,
 	List<Page> pages,
 	boolean upscales,
+	@Nullable Upscaler upscaler,
 	Set<String> displaySized
 ) {
 	/** Attach a diagnostic pass after the normal schedule, keeping every existing writer and history update. */
@@ -73,7 +76,7 @@ public record PackDefinition(
 		display.add(output.name);
 		return new PackDefinition(id, name, description, options, profiles, List.copyOf(images), passes, List.copyOf(steps), unusedPasses,
 			output.name, jitter, blockGroups, entityGroups, hide, worldSlot, requires, buffers, voxels, modMaterials, directionalShade, fogCulling, wetnessTime,
-			biomeGroups, sunTilt, dimensions, dimension, disabled, unwritten, pages, upscales, Set.copyOf(display));
+			biomeGroups, sunTilt, dimensions, dimension, disabled, unwritten, pages, upscales, upscaler, Set.copyOf(display));
 	}
 
 	public static final float[] DEFAULT_WETNESS_TIME = {60.0F, 30.0F};

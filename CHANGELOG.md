@@ -6,10 +6,10 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 ## [Unreleased]
 
 ### For players
-- Upscaling with AMD FSR 3.1, on the pack's options screen: the world is drawn smaller than the window and enlarged, for more frames per second. The interface and outlines stay sharp. Off by default, and only for packs that support it; Amber Hour does. Works on graphics cards of any brand.
+- Upscaling, on the pack's options screen: the world is drawn smaller than the window and enlarged, for more frames per second. There are two upscalers to choose from: AMD FSR 3.1, sharper, and a simple stretch, faster and softer. The interface and outlines stay sharp. Off by default, and only for packs that support it; Amber Hour does. Works on graphics cards of any brand.
 
 ### For pack authors
-- The `upscale` pass (`docs/FORMAT.md` §4.18) and `frame.displaySize`. Resources written after the pass have the window's size on their own. The condition `upscaling` and the macro `LUMARIS_UPSCALING` tell a pack that it is on, and it can give the pass a `reactive` mask of what moves on its own and `motion` vectors of its own, for glass or leaves that sway.
+- The `upscale` pass (`docs/FORMAT.md` §4.18) and `frame.displaySize`. Resources written after the pass have the window's size on their own. The condition `upscaling` and the macro `LUMARIS_UPSCALING` tell a pack that it is on, `temporal_upscaling` and `LUMARIS_TEMPORAL_UPSCALING` that the upscaler (FSR) averages frames in place of the pack's own anti-aliasing, and the pack can give the pass a `reactive` mask of what moves on its own and `motion` vectors of its own, for glass or leaves that sway.
 - `motion_vectors` cover the first-person hand too: steps, swings, eating, lagging behind a turn. They were zero there before.
 
 ### Amber Hour

@@ -608,7 +608,7 @@ For history sampled with jitter, use `uv + velocity + (frame.jitter.zw - frame.j
 The sky follows camera rotation. First frame, reset and points behind the previous camera return zero.
 
 The first-person hand has its own motion where the pack draws it (a hand program in the terrain pass, §4.7): steps, swings, eating and lagging
-behind a turn, vertex by vertex. The hand is not jittered (except while upscaling), so its history is at `uv + velocity`. Its motion is zero
+behind a turn, vertex by vertex. The hand is not jittered (except with FSR, §4.18), so its history is at `uv + velocity`. Its motion is zero
 where the game draws the hand, for its translucent parts, and for one frame after the item in it changed.
 
 When the terrain pass takes entities, Lumaris also tracks rigid translation of up to 512 moving models per frame, using the last rendered
@@ -909,7 +909,7 @@ Where the gbuffer is empty there is no terrain: the pack draws its own sky there
 
 Without world mode (no terrain pass) `scene_color` is the game's full image, and the pack works on top of it.
 
-The hand moves with the camera and is not jittered (except while upscaling, §4.18), so temporal passes should not reproject it like the world: use the current colour where `hand_depth > 0`, leave hand pixels out of neighbourhood clamping, and mark them in the history (for example in alpha) so that the world does not pull the hand's old colour out of the history when the hand moves.
+The hand moves with the camera and is not jittered (except with FSR, §4.18), so temporal passes should not reproject it like the world: use the current colour where `hand_depth > 0`, leave hand pixels out of neighbourhood clamping, and mark them in the history (for example in alpha) so that the world does not pull the hand's old colour out of the history when the hand moves.
 
 ### 4.4 Block groups
 
@@ -964,7 +964,7 @@ The hand is always on top, as in the game: water, particles, clouds and rain tha
 
 The program uses `<lumaris_entity.glsl>` (§6.3) exactly like the entity program, so the same shaders can serve both. The differences:
 
-- `entityPass.projection` is the hand's projection (`frame.handProjectionMatrix`): its own field of view, the near plane at 0.05, not jittered except while upscaling (§4.18). `entityClipPosition` applies it.
+- `entityPass.projection` is the hand's projection (`frame.handProjectionMatrix`): its own field of view, the near plane at 0.05, not jittered except with FSR (§4.18). `entityClipPosition` applies it.
 - `EntityVertex.position` and `normal` are still relative to the camera in world axes (view bobbing included), as if the hand were in the world right in front of the camera, so it can be lit with the same lights and shadow map as the world.
 - Skins are drawn as cutout (`entityAlphaCutout` 0.1): semi-transparent skin pixels become opaque or vanish.
 - Models carry the id of the player's entity type (§4.6), so `entity_groups` can give the hand a material.
@@ -1096,6 +1096,7 @@ Treating the outputs of one program differently needs the GPU feature `independe
 | `dimension == nether`, `dimension != default` | the dimension group (below) |
 | `feature.geometry_shaders` | an optional GPU feature (§6.5) that is on |
 | `upscaling` | the world is drawn smaller than the window and enlarged (§4.18); an option of the pack with this id wins |
+| `temporal_upscaling` | the same, and the upscaler averages frames itself, so the pack's own temporal anti-aliasing should not (§4.18) |
 | `!a`, `a && b`, `a \|\| b`, `( )` | not, and, or; `&&` binds tighter than `\|\|` |
 
 Conditions are evaluated at load time. Changing an option used in a condition reloads the pack. Dynamic options are invalid in conditions. Disabled passes are removed before scheduling and their shaders are skipped. The parser still checks the complete manifest. A pack may have several `terrain`, `shadow`, `translucent` or `sky` passes as long as at most one of each is enabled at a time.
@@ -1365,14 +1366,27 @@ interface, entity outlines and the passes after that point keep the window's ful
 "final": "screen"
 ```
 
-The pass has no shaders: it runs AMD's FSR 3.1, which builds the window's picture from this frame and what it kept of earlier ones, smooths
-edges on the way and sharpens the result. `color` is the lit picture, before bloom and tone mapping: an image of the pack with `scale` 1.0 and a format
+The pass has no shaders: the player chooses what it runs.
+
+| Upscaler | What it does | The pack's temporal anti-aliasing |
+|---|---|---|
+| Simple | A plain bilinear stretch. Hardly costs anything and runs on every GPU, but the picture is soft. | stays on, at the smaller size |
+| FSR 3.1 | Builds the window's picture from this frame and what it kept of earlier ones, smooths edges on the way and sharpens the result. | off, FSR averages the frames |
+
+`color` is the lit picture, before bloom and tone mapping: an image of the pack with `scale` 1.0 and a format
 that holds colours. The output is another such image, without `history`, `clear` and `mipmaps`. A pack has at most one upscale pass.
-Lumaris adds what else FSR needs, the depth and the [motion vectors](#37-motion-vectors-v1-draft) of the world and the hand, and the exposure is worked out from
+For FSR Lumaris adds what else it needs, the depth and the [motion vectors](#37-motion-vectors-v1-draft) of the world and the hand, and the exposure is worked out from
 the picture. History starts over when `frame.historyValid` is 0.
 
-**What a pack should do while upscaling is on.** The condition `upscaling` (§4.11) and the macro `LUMARIS_UPSCALING` in every shader say that it is.
-Both are about what really happens: they are false when the player's mode is off, the GPU cannot run FSR or the upscale pass does not run.
+**What a pack should do while FSR runs.** Two conditions (§4.11), each with a macro in every shader, say what happens in this frame:
+
+| Condition | Macro | True when |
+|---|---|---|
+| `upscaling` | `LUMARIS_UPSCALING` | the world is drawn smaller and enlarged, whatever by |
+| `temporal_upscaling` | `LUMARIS_TEMPORAL_UPSCALING` | the upscaler averages frames itself: FSR does, the simple one does not |
+
+Both are false when the player has upscaling off or the upscale pass does not run. The simple upscaler asks nothing of a pack: it reads
+`color` alone, and the jitter, the mip levels and the pack's anti-aliasing work as without upscaling. For FSR:
 
 - **Leave out the pack's own temporal anti-aliasing.** FSR averages the frames itself, and two such filters in a row blur. The jitter is on by
   itself, whatever `jitter` in pack.json says, with `8 * (window / world)²` offsets instead of 8, and it includes the hand. The matrices in the
@@ -1389,8 +1403,8 @@ Both are about what really happens: they are false when the player's mode is off
 - Nothing about textures: Lumaris picks sharper mip levels of the block atlas in terrain and translucent passes by itself.
 
 ```json
-"taa":      { "enabled": "taa && !upscaling", "bypass": { "taa": "lit" }, "inputs": ["lit", "prev:taa", "scene_depth"], "outputs": ["taa"] },
-"reactive": { "enabled": "upscaling", "inputs": ["translucent"], "outputs": ["mask"] },
+"taa":      { "enabled": "taa && !temporal_upscaling", "bypass": { "taa": "lit" }, "inputs": ["lit", "prev:taa", "scene_depth"], "outputs": ["taa"] },
+"reactive": { "enabled": "temporal_upscaling", "inputs": ["translucent"], "outputs": ["mask"] },
 "upscale":  { "type": "upscale", "inputs": { "color": "taa", "reactive": "mask" }, "outputs": ["upscaled"] }
 ```
 
@@ -1406,10 +1420,10 @@ vec2 surfaceMotion(float depth) {
 }
 ```
 
-**The player decides.** The mode is on the pack's options screen (off, 1.5, 1.7, 2 or 3 times smaller per side) and is the same for every
-pack; it is off until the player turns it on. While it is off the pass does not run and costs nothing: whoever reads its output, `final`
-included, gets `color` instead. An upscale pass with a false `enabled` does the same, and then the player has nothing to choose (in its own `enabled`, `upscaling` is always true). The same goes for a
-GPU that cannot run FSR, which the options screen says; `feature.fsr` (§6.5) tells the pack. For a pack
+**The player decides.** The upscaler (off, simple, FSR 3.1) and the mode (1.5, 1.7, 2 or 3 times smaller per side) are on the pack's options
+screen and are the same for every pack; upscaling is off until the player turns it on. While it is off the pass does not run and costs nothing: whoever reads its output, `final`
+included, gets `color` instead. An upscale pass with a false `enabled` does the same, and then the player has nothing to choose (in its own `enabled`, `upscaling` and `temporal_upscaling` are always true). A
+GPU that cannot run FSR has only the simple upscaler to choose, which the options screen says; `feature.fsr` (§6.5) tells the pack. For a pack
 without an upscale pass, or one whose output does not reach the screen, the world is always drawn at the window's size.
 
 **Sizes.** Nothing has to be declared twice:
@@ -1890,7 +1904,7 @@ Some things a pack may want are optional in Vulkan. Lumaris asks the game to tur
 | `storage_read_without_format`, `storage_write_without_format` | Storage images declared without a format qualifier. |
 | `clip_distance`, `cull_distance` | `gl_ClipDistance`, `gl_CullDistance`. |
 | `float64`, `int64`, `int16` | `double`, 64-bit and 16-bit integer types. |
-| `fsr` | The upscaler of the `upscale` pass (§4.18) can run. It says nothing about whether the player turned it on: that is the condition `upscaling`. |
+| `fsr` | FSR 3.1, one of the upscalers of the `upscale` pass (§4.18), can run. It says nothing about whether the player turned it on: that is the condition `temporal_upscaling`. |
 
 - Every shader has `#define LUMARIS_FEATURE_<NAME>` (upper case: `LUMARIS_FEATURE_FRAGMENT_STORES`) for each feature that is on, so a pack can keep a path for GPUs without it.
 - `"requires"` in pack.json (§2) lists features the pack cannot do without; the pack is refused on a GPU that lacks one.

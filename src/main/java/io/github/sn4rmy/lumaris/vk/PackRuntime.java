@@ -9,6 +9,7 @@ import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
 import com.mojang.renderpearl.backend.vulkan.VulkanGpuTexture;
 import com.mojang.renderpearl.backend.vulkan.VulkanGpuTextureView;
 import io.github.sn4rmy.lumaris.LumarisClient;
+import io.github.sn4rmy.lumaris.Upscaler;
 import io.github.sn4rmy.lumaris.game.GameCapture;
 import io.github.sn4rmy.lumaris.pack.PackDefinition;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.GameCategory;
@@ -110,7 +111,7 @@ public final class PackRuntime {
 	/** Samplers of pack inputs by filter and wrap ({@link #samplerKey}); they reach every mip level. */
 	private final Map<Integer, Long> inputSamplers = new HashMap<>();
 	private final boolean jitter;
-	/** What the upscale pass runs; null without one. */
+	/** What the upscale pass runs; null without one, and when it is a plain stretch. */
 	private @Nullable Fsr fsr;
 	private @Nullable TerrainDraw terrain;
 	private @Nullable TerrainDraw shadow;
@@ -437,7 +438,9 @@ public final class PackRuntime {
 				PassObjects objects = new PassObjects(pass);
 				this.passes.add(objects);
 				if (pass.type() == PassType.UPSCALE) {
-					this.fsr = new Fsr(device, format(pass.outputs().getFirst()).glsl(), this.staticDestroyers);
+					if (pack.upscaler() == Upscaler.FSR) {
+						this.fsr = new Fsr(device, format(pass.outputs().getFirst()).glsl(), this.staticDestroyers);
+					}
 					continue;
 				}
 				if (pass.update() != null) {
@@ -726,13 +729,13 @@ public final class PackRuntime {
 		return !opaque.isEmpty() && this.hand != null;
 	}
 
-	/** Whether the world is drawn with a sub-pixel jitter: the pack asked for it (with its options as configured), or the upscaler needs it. */
+	/** Whether the world is drawn with a sub-pixel jitter: the pack asked for it (with its options as configured), or FSR needs it. */
 	public boolean jitter() {
 		return this.jitter || this.fsr != null;
 	}
 
-	/** An upscale pass runs: the hand is jittered too, and the jitter has more phases. */
-	public boolean upscales() {
+	/** The upscale pass runs FSR: the hand is jittered too, and the jitter has more phases. */
+	public boolean fsr() {
 		return this.fsr != null;
 	}
 
@@ -942,6 +945,7 @@ public final class PackRuntime {
 	 * substitute that can (logged). A resource this GPU cannot filter linearly is read with nearest filtering instead.
 	 */
 	private void chooseFormats() throws PackError {
+		Pass stretch = this.pack.upscaler() == Upscaler.SIMPLE ? this.pack.scheduled(PassType.UPSCALE) : null;
 		for (Resource r : this.pack.resources()) {
 			if (!this.usedResources.contains(r.name())) {
 				continue;
@@ -956,8 +960,11 @@ public final class PackRuntime {
 			if (this.storageResources.contains(r.name())) {
 				features |= VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT;
 			}
-			if (r.name().equals(this.pack.finalResource())) {
+			if (r.name().equals(this.pack.finalResource()) || stretch != null && r.name().equals(stretch.inputs().getFirst().resource())) {
 				features |= VK_FORMAT_FEATURE_BLIT_SRC_BIT;
+			}
+			if (stretch != null && stretch.outputs().contains(r.name())) {
+				features |= VK_FORMAT_FEATURE_BLIT_DST_BIT;
 			}
 			if (r.mipmaps() == Mipmaps.AUTO) {
 				features |= VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
@@ -1665,8 +1672,10 @@ public final class PackRuntime {
 
 		for (PassObjects p : this.passes) {
 			if (p.def.type() == PassType.UPSCALE) {
-				Fsr.Views[] views = {upscaleViews(p.def, 0, sceneColorView, sceneDepthView), upscaleViews(p.def, 1, sceneColorView, sceneDepthView)};
-				this.fsr.resize(w, h, display.width, display.height, views, this.sizedDestroyers);
+				if (this.fsr != null) {
+					Fsr.Views[] views = {upscaleViews(p.def, 0, sceneColorView, sceneDepthView), upscaleViews(p.def, 1, sceneColorView, sceneDepthView)};
+					this.fsr.resize(w, h, display.width, display.height, views, this.sizedDestroyers);
+				}
 				continue;
 			}
 			for (int i = 0; i < p.bindings.length; i++) {
@@ -2144,6 +2153,13 @@ public final class PackRuntime {
 	}
 
 	private void recordUpscale(VkCommandBuffer cmd, MemoryStack stack, PassObjects p, FrameData frame) {
+		if (this.fsr == null) {
+			String from = p.def.inputs().getFirst().resource();
+			GpuImage src = image(from, this.parity);
+			GpuImage dst = image(p.def.outputs().getFirst(), this.parity);
+			blit(cmd, stack, src.sync, src.image, src.width, src.height, dst.sync, dst.image, this.nearestOnly.contains(from));
+			return;
+		}
 		for (Input input : p.def.inputs()) {
 			this.barriers.read(syncOf(input.resource(), this.parity, 0), VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
 		}

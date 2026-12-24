@@ -115,7 +115,7 @@
 	"value.tonemap.reinhard": "Reinhard",
 	"value.tonemap.none": "Нет",
 	"option.taa": "Сглаживание (TAA)",
-	"option.taa.description": "Сглаживает края и мерцание, собирая картинку из нескольких кадров. При включённом апскейлинге это делает апскейлер.",
+	"option.taa.description": "Сглаживает края и мерцание, собирая картинку из нескольких кадров. При включённом FSR это делает он.",
 	"option.bloom": "Свечение",
 	"option.bloom.description": "Ореол вокруг ярких мест.",
 	"option.bloom_strength": "Сила свечения",

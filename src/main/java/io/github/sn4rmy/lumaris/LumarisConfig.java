@@ -18,13 +18,14 @@ import java.util.List;
 import net.fabricmc.loader.api.FabricLoader;
 import org.jspecify.annotations.Nullable;
 
-/** config/lumaris.json: the selected pack, per-pack option overrides and the upscaling mode. Render thread only. */
+/** config/lumaris.json: the selected pack, per-pack option overrides and the upscaling. Render thread only. */
 public final class LumarisConfig {
 	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().serializeNulls().create();
 
 	private @Nullable String pack;
 	private final JsonObject options;
 	private Upscaling upscaling = Upscaling.OFF;
+	private Upscaler upscaler = Upscaler.FSR;
 	/** The file on disk could not be read, and this config is empty because of it: {@link #save} puts the file aside first. */
 	private boolean unreadable;
 
@@ -63,6 +64,14 @@ public final class LumarisConfig {
 					LumarisClient.LOGGER.warn("[Lumaris] Ignoring invalid value {} for 'upscaling' in {}", obj.get("upscaling"), path);
 				} else {
 					config.upscaling = mode;
+				}
+			}
+			if (obj.has("upscaler")) {
+				Upscaler upscaler = obj.get("upscaler").isJsonPrimitive() ? Upscaler.byId(obj.get("upscaler").getAsString()) : null;
+				if (upscaler == null) {
+					LumarisClient.LOGGER.warn("[Lumaris] Ignoring invalid value {} for 'upscaler' in {}", obj.get("upscaler"), path);
+				} else {
+					config.upscaler = upscaler;
 				}
 			}
 			return config;
@@ -122,6 +131,7 @@ public final class LumarisConfig {
 			root.addProperty("pack", this.pack);
 		}
 		root.addProperty("upscaling", this.upscaling.id);
+		root.addProperty("upscaler", this.upscaler.id);
 		root.add("options", this.options);
 		try {
 			Path path = path();
@@ -161,6 +171,14 @@ public final class LumarisConfig {
 
 	public void setUpscaling(Upscaling upscaling) {
 		this.upscaling = upscaling;
+	}
+
+	public Upscaler upscaler() {
+		return this.upscaler;
+	}
+
+	public void setUpscaler(Upscaler upscaler) {
+		this.upscaler = upscaler;
 	}
 
 	/**

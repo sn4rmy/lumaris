@@ -43,7 +43,7 @@ world back. Results from different worlds can't be compared: make a new baseline
 | `measure_seconds` | length of the measurement |
 | `chunks` | render distances |
 | `packs` | pack ids, `null` for no pack |
-| `packs` entry as an object | `{"pack": "showcase", "name": "showcase-high", "options": {"cloud_quality": "high"}}`: a pack with other settings, named `name` in the results. `"upscaling": "quality"` sets that too |
+| `packs` entry as an object | `{"pack": "showcase", "name": "showcase-high", "options": {"cloud_quality": "high"}}`: a pack with other settings, named `name` in the results. `"upscaling": "quality"` sets that too, with `"upscaler": "simple"` for the plain stretch in place of FSR |
 | `sizes` | optional window sizes, `[[1920, 1080], [2560, 1440]]`; the scene column then says the size the window really got (it cannot grow past the screen) |
 | `scenes` | `name`, position, `yaw`, `pitch` and `time` (ticks of the day); optional `commands`, run when the chunks are there |
 | scene `fly` | optional `[x, y, z]` blocks per tick: the camera moves from the scene's place while warming up and measuring. A first flight that is not recorded loads the chunks along the way. Besides the still picture, each pack gets one taken in flight, `<scene>-moving-…`, to look for trails and noise |

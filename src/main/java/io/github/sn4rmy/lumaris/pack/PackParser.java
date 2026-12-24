@@ -24,6 +24,7 @@ import java.util.function.Function;
 import java.util.regex.Pattern;
 import io.github.sn4rmy.lumaris.shader.ShaderCompiler;
 import io.github.sn4rmy.lumaris.vk.FrameData;
+import io.github.sn4rmy.lumaris.Upscaler;
 import io.github.sn4rmy.lumaris.vk.GpuFeatures;
 import org.jspecify.annotations.Nullable;
 
@@ -85,15 +86,16 @@ public final class PackParser {
 	 * @param optionValues the configured values of the pack's options
 	 * @param dimension id of the dimension the player is in, null for no world
 	 * @param features ids of the optional GPU features that are on
-	 * @param upscaling the player has the world drawn at a smaller size
+	 * @param upscaler what enlarges the picture, null if the world is drawn at the window's size
 	 */
-	public record Environment(Function<List<Option>, List<Object>> optionValues, @Nullable String dimension, Collection<String> features, boolean upscaling) {
+	public record Environment(Function<List<Option>, List<Object>> optionValues, @Nullable String dimension, Collection<String> features,
+		@Nullable Upscaler upscaler) {
 		/** Default option values, no world, every GPU feature: for reading a pack without running it. */
 		public static final Environment DEFAULT = new Environment(options -> options.stream().map(Option::defaultValue).toList(), null,
 			Arrays.stream(GpuFeatures.Feature.values()).map(GpuFeatures.Feature::id).toList());
 
 		public Environment(Function<List<Option>, List<Object>> optionValues, @Nullable String dimension, Collection<String> features) {
-			this(optionValues, dimension, features, false);
+			this(optionValues, dimension, features, null);
 		}
 	}
 
@@ -107,7 +109,7 @@ public final class PackParser {
 	/** The pack as it runs in {@code environment}: passes and programs that are not enabled there are left out. */
 	public static PackDefinition parse(PackSource source, Environment environment) throws PackError {
 		PackDefinition pack = read(source, environment);
-		if (environment.upscaling() && !pack.upscales()) {
+		if (environment.upscaler() != null && !pack.upscales()) {
 			// nothing enlarges the picture, so the world is drawn at full size and "upscaling" is false
 			return read(source, new Environment(environment.optionValues(), environment.dimension(), environment.features()));
 		}
@@ -142,7 +144,7 @@ public final class PackParser {
 		List<String> dimensionNames = new ArrayList<>(List.of(PackDefinition.DEFAULT_DIMENSION));
 		dimensions.forEach(group -> dimensionNames.add(group.name()));
 		List<Object> values = environment.optionValues().apply(options);
-		Conditions conditions = new Conditions(options, values, dimensionNames, dimension, environment.features(), environment.upscaling());
+		Conditions conditions = new Conditions(options, values, dimensionNames, dimension, environment.features(), environment.upscaler());
 		List<PackDefinition.Profile> profiles = shorthand.in("profiles", () -> parseProfiles(obj.fields().get("profiles"), options));
 		List<PackDefinition.Buffer> buffers = new ArrayList<>();
 		List<Resource> resources = parseResources(obj.fields().get("resources"), options, source, buffers);
@@ -255,10 +257,12 @@ public final class PackParser {
 		Set<String> displaySized = displaySized(passes, resources);
 		boolean upscales = !displaySized.isEmpty() && (finalResource != null ? displaySized.contains(finalResource)
 			: passes.stream().anyMatch(p -> p.outputs().contains(PackDefinition.SCENE_COLOR) && readsAny(p, displaySized)));
-		if (!environment.upscaling() || !upscales) {
+		Upscaler upscaler = upscales ? environment.upscaler() : null;
+		if (upscaler == null) {
 			finalResource = withoutUpscale(passes, resources, finalResource);
 		} else {
-			passes.replaceAll(pass -> pass.type() == PassType.UPSCALE ? withWorldInputs(pass) : pass);
+			passes.replaceAll(pass -> pass.type() != PassType.UPSCALE ? pass
+				: upscaler == Upscaler.FSR ? withWorldInputs(pass) : pass.withInputs(pass.inputs().subList(0, 1)));
 		}
 		// nothing writes them now, so they keep the value they are cleared to
 		Set<String> unwritten = new HashSet<>();
@@ -289,7 +293,7 @@ public final class PackParser {
 			!obj.fields().containsKey("directional_shade") || bool(obj.fields().get("directional_shade"), "directional_shade"),
 			obj.fields().containsKey("fog_culling") && bool(obj.fields().get("fog_culling"), "fog_culling"),
 			parseWetnessTime(obj.fields().get("wetness_time")), List.copyOf(biomeGroups), sunTilt,
-			List.copyOf(dimensions), dimension, List.copyOf(disabled), Set.copyOf(unwritten), pages, upscales, displaySized);
+			List.copyOf(dimensions), dimension, List.copyOf(disabled), Set.copyOf(unwritten), pages, upscales, upscaler, displaySized);
 	}
 
 	private static float[] parseWetnessTime(Json.@Nullable Value v) throws PackError {
@@ -340,7 +344,7 @@ public final class PackParser {
 			"the upscale pass", resources, finalResource);
 	}
 
-	/** An upscale pass that runs also reads the depth of the world and the hand, and their motion if the pack gives no motion of its own. */
+	/** An upscale pass that runs FSR also reads the depth of the world and the hand, and their motion if the pack gives no motion of its own. */
 	private static Pass withWorldInputs(Pass upscale) {
 		List<Input> inputs = new ArrayList<>(upscale.inputs());
 		if (upscale.upscaleInput("motion") == null) {

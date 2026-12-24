@@ -1,5 +1,6 @@
 package io.github.sn4rmy.lumaris.pack;
 
+import io.github.sn4rmy.lumaris.Upscaler;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.Option;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.OptionType;
 import io.github.sn4rmy.lumaris.vk.GpuFeatures;
@@ -22,21 +23,22 @@ final class Conditions {
 	private final List<String> dimensions;
 	private final String dimension;
 	private final Collection<String> features;
-	private final boolean upscaling;
+	private final @Nullable Upscaler upscaler;
 
 	/** {@code dimensions}: names of the pack's dimension groups, {@code dimension}: the current one. */
-	Conditions(List<Option> options, List<Object> values, List<String> dimensions, String dimension, Collection<String> features, boolean upscaling) {
+	Conditions(List<Option> options, List<Object> values, List<String> dimensions, String dimension, Collection<String> features,
+		@Nullable Upscaler upscaler) {
 		this.options = options;
 		this.values = values;
 		this.dimensions = dimensions;
 		this.dimension = dimension;
 		this.features = features;
-		this.upscaling = upscaling;
+		this.upscaler = upscaler;
 	}
 
 	/** The same with the world drawn smaller than the window: what the upscale pass itself goes by, which does not run otherwise. */
 	Conditions whileUpscaling() {
-		return new Conditions(this.options, this.values, this.dimensions, this.dimension, this.features, true);
+		return new Conditions(this.options, this.values, this.dimensions, this.dimension, this.features, Upscaler.FSR);
 	}
 
 	/** The {@code enabled} of a pass or program. */
@@ -141,7 +143,7 @@ final class Conditions {
 		}
 
 		private boolean comparison() throws PackError {
-			String name = word("an option, 'dimension', 'upscaling' or 'feature.<name>'");
+			String name = word("an option, 'dimension', 'upscaling', 'temporal_upscaling' or 'feature.<name>'");
 			if (name.equals("true") || name.equals("false")) {
 				return name.equals("true");
 			}
@@ -167,7 +169,10 @@ final class Conditions {
 				}
 			}
 			if (index < 0 && name.equals("upscaling")) {
-				return Conditions.this.upscaling;
+				return Conditions.this.upscaler != null;
+			}
+			if (index < 0 && name.equals("temporal_upscaling")) {
+				return Conditions.this.upscaler != null && Conditions.this.upscaler.temporal;
 			}
 			if (index < 0) {
 				throw error("there is no option '" + name + "'");

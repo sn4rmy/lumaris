@@ -358,6 +358,9 @@ public final class Bench implements ClientModInitializer {
 		if (pack.upscaling() != null) {
 			root.addProperty("upscaling", pack.upscaling());
 		}
+		if (pack.upscaler() != null) {
+			root.addProperty("upscaler", pack.upscaler());
+		}
 		try {
 			Files.createDirectories(io.github.sn4rmy.lumaris.LumarisConfig.path().getParent());
 			Files.writeString(io.github.sn4rmy.lumaris.LumarisConfig.path(), root.toString());

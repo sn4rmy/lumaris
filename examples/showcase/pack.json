@@ -361,7 +361,7 @@
 			"inputs": ["translucent_depth", "hand_depth"], "outputs": ["translucent"], "blend": "add"
 		},
 		"taa": {
-			"enabled": "!upscaling",
+			"enabled": "!temporal_upscaling",
 			"inputs": {
 				"litColor": "lit",
 				"translucentLayer": "translucent",
@@ -378,7 +378,7 @@
 		},
 		// takes the place of taa: the frame for the upscaler, and where it changes in a way the motion of the world does not explain
 		"upscale_input": {
-			"enabled": "upscaling",
+			"enabled": "temporal_upscaling",
 			"inputs": {
 				"litColor": "lit", "translucentLayer": "translucent", "translucentMask": "translucent_mask", "sceneColor": "scene_color",
 				"velocity": "motion_vectors", "sceneDepth": "scene_depth", "translucentDepth": "translucent_depth", "handDepth": "hand_depth"

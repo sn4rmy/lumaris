@@ -28,8 +28,8 @@ record Scenario(double warmupSeconds, double measureSeconds, List<Integer> chunk
 	record Scene(String name, double x, double y, double z, float yaw, float pitch, int time, @Nullable List<String> commands, @Nullable List<Double> fly,
 		@Nullable List<String> only, @Nullable Boolean thirdPerson) {}
 
-	/** {@code name}: how results and pictures call it. {@code upscaling}: a mode as in config/lumaris.json, null for off. */
-	record Pack(@Nullable String id, String name, @Nullable JsonObject options, @Nullable String upscaling) {}
+	/** {@code name}: how results and pictures call it. {@code upscaling}, {@code upscaler}: as in config/lumaris.json, null for off and FSR. */
+	record Pack(@Nullable String id, String name, @Nullable JsonObject options, @Nullable String upscaling, @Nullable String upscaler) {}
 
 	/** {@code recorded}: false for the flight before the others, which loads the chunks along the way. */
 	record Step(Scene scene, int chunks, Pack pack, int width, int height, boolean recorded) {
@@ -52,15 +52,15 @@ record Scenario(double warmupSeconds, double measureSeconds, List<Integer> chunk
 		List<Pack> out = new ArrayList<>();
 		for (JsonElement e : this.packs) {
 			if (e == null || e.isJsonNull()) {
-				out.add(new Pack(null, "none", null, null));
+				out.add(new Pack(null, "none", null, null, null));
 			} else if (e.isJsonPrimitive()) {
-				out.add(new Pack(e.getAsString(), e.getAsString(), null, null));
+				out.add(new Pack(e.getAsString(), e.getAsString(), null, null, null));
 			} else {
 				JsonObject o = e.getAsJsonObject();
 				String id = o.has("pack") && !o.get("pack").isJsonNull() ? o.get("pack").getAsString() : null;
 				String name = o.has("name") ? o.get("name").getAsString() : id == null ? "none" : id;
 				out.add(new Pack(id, name, o.has("options") ? o.getAsJsonObject("options") : null,
-					o.has("upscaling") ? o.get("upscaling").getAsString() : null));
+					o.has("upscaling") ? o.get("upscaling").getAsString() : null, o.has("upscaler") ? o.get("upscaler").getAsString() : null));
 			}
 		}
 		return out;

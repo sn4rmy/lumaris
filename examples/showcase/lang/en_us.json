@@ -115,7 +115,7 @@
 	"value.tonemap.reinhard": "Reinhard",
 	"value.tonemap.none": "None",
 	"option.taa": "Anti-aliasing (TAA)",
-	"option.taa.description": "Smooths edges and flicker by building the picture from several frames. While upscaling is on, the upscaler does this instead.",
+	"option.taa.description": "Smooths edges and flicker by building the picture from several frames. With FSR on, it does this instead.",
 	"option.bloom": "Bloom",
 	"option.bloom.description": "A glow around bright things.",
 	"option.bloom_strength": "Bloom strength",

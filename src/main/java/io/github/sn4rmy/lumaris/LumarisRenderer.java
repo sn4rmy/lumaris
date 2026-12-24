@@ -89,6 +89,7 @@ public final class LumarisRenderer {
 	private static final Projection handProjection = new Projection();
 	/** The player's choice the loaded pack was read with. */
 	private static Upscaling upscaling = Upscaling.OFF;
+	private static @Nullable Upscaler upscaler;
 	private static boolean projectionCaptured;
 	private static long startNanos;
 	private static long lastNanos;
@@ -232,26 +233,25 @@ public final class LumarisRenderer {
 		return isActive() && runtime.pack().upscales() ? upscaling : Upscaling.OFF;
 	}
 
-	/** The GPU can run the upscaler. */
-	public static boolean canUpscale() {
+	/** The GPU can run FSR. */
+	public static boolean canFsr() {
 		VulkanDevice device = VkBridge.device();
 		return device != null && Fsr.supported(device);
 	}
 
-	/** The player's choice, off where the GPU cannot do it. */
-	private static Upscaling chosenUpscaling(LumarisConfig config) {
-		return canUpscale() ? config.upscaling() : Upscaling.OFF;
+	/** The player's choice, null for no upscaling. Where the GPU cannot run FSR the plain stretch takes its place. */
+	public static @Nullable Upscaler chosenUpscaler(LumarisConfig config) {
+		return config.upscaling() == Upscaling.OFF ? null : canFsr() ? config.upscaler() : Upscaler.SIMPLE;
 	}
 
 	/** The player changed settings of the pack or the upscaling, and they are saved. */
 	public static void applyOptions(PackDefinition pack, List<Object> values) {
 		PackRuntime active = runtime;
-		Upscaling mode = chosenUpscaling(LumarisConfig.load());
-		// between modes only sizes change; on or off is a different set of passes
-		boolean samePasses = (mode == Upscaling.OFF) == (upscaling == Upscaling.OFF);
-		if (samePasses && active != null && active.pack().id().equals(pack.id()) && active.pack().options().equals(pack.options())
+		LumarisConfig config = LumarisConfig.load();
+		// between modes only sizes change; another upscaler, or none, is a different set of passes
+		if (chosenUpscaler(config) == upscaler && active != null && active.pack().id().equals(pack.id()) && active.pack().options().equals(pack.options())
 			&& active.applyDynamicOptions(values)) {
-			upscaling = mode;
+			upscaling = config.upscaling();
 			LumarisClient.LOGGER.info("[Lumaris] Updated dynamic options for '{}' in place", pack.id());
 			return;
 		}
@@ -393,7 +393,7 @@ public final class LumarisRenderer {
 		if (active == null || !active.jitter() || target.width <= 0 || target.height <= 0) {
 			return projection;
 		}
-		int samples = active.upscales() ? Fsr.jitterPhases(target.width, RenderScale.display(Minecraft.getInstance().gameRenderer).width) : JITTER_SAMPLES;
+		int samples = active.fsr() ? Fsr.jitterPhases(target.width, RenderScale.display(Minecraft.getInstance().gameRenderer).width) : JITTER_SAMPLES;
 		int sample = frameIndex % samples + 1;
 		jitterX = halton(sample, 2) - 0.5F;
 		jitterY = halton(sample, 3) - 0.5F;
@@ -402,10 +402,10 @@ public final class LumarisRenderer {
 		return new Matrix4f(drawnProjection);
 	}
 
-	/** The projection to draw the first-person hand with instead of the game's, or null. The upscaler takes every pixel for jittered. */
+	/** The projection to draw the first-person hand with instead of the game's, or null. FSR takes every pixel for jittered. */
 	public static @Nullable Matrix4f handProjection(Projection projection) {
 		PackRuntime active = runtime;
-		return active != null && active.upscales() ? jitter.mul(projection.getMatrix(new Matrix4f()), new Matrix4f()) : null;
+		return active != null && active.fsr() ? jitter.mul(projection.getMatrix(new Matrix4f()), new Matrix4f()) : null;
 	}
 
 	private static float halton(int index, int base) {
@@ -462,10 +462,10 @@ public final class LumarisRenderer {
 			Path location = PackCatalog.find(id);
 			PackSource source = PackSource.open(location);
 			List<String> features = new ArrayList<>(GpuFeatures.enabled(device).stream().map(GpuFeatures.Feature::id).toList());
-			if (canUpscale()) {
+			if (canFsr()) {
 				features.add(Fsr.FEATURE);
 			}
-			Upscaling mode = chosenUpscaling(config);
+			Upscaler chosen = chosenUpscaler(config);
 			// read once, so that a wrong value in the config is reported once
 			List<Object> optionValues = new ArrayList<>();
 			PackDefinition pack = PackParser.parse(source, new PackParser.Environment(options -> {
@@ -473,7 +473,7 @@ public final class LumarisRenderer {
 					optionValues.addAll(config.optionValues(id, options));
 				}
 				return optionValues;
-			}, dimensionId(), features, mode != Upscaling.OFF));
+			}, dimensionId(), features, chosen));
 			String terrainProblem = TerrainSupport.problem();
 			if (terrainProblem != null && (pack.hasTerrain() || pack.translucentPass() != null || pack.scheduled(PackDefinition.PassType.SHADOW) != null)) {
 				throw new PackError(null, terrainProblem + ". This pack draws the world itself (terrain, translucent or shadow passes) and "
@@ -504,7 +504,8 @@ public final class LumarisRenderer {
 			GameCapture.install(gameCategories);
 			WorldFrame.install(pack.biomeGroups(), pack.wetnessTime());
 			runtime = loaded;
-			upscaling = mode;
+			upscaling = config.upscaling();
+			upscaler = chosen;
 			if (!pack.unusedPasses().isEmpty()) {
 				LumarisClient.LOGGER.info("[Lumaris] Pack '{}': skipping passes that do not reach the screen: {}", id,
 					pack.unusedPasses().stream().map(PackDefinition.Pass::name).toList());
@@ -923,7 +924,7 @@ public final class LumarisRenderer {
 		WindowRenderState window = mc.gameRenderer.gameRenderState().windowRenderState;
 		handProjection.setupPerspective(0.05F, camera.depthFar, camera.hudFov, window.width, window.height);
 		handProjection.getMatrix(frame.handProjection);
-		frame.drawHandProjection.set(active != null && active.upscales() ? jitter.mul(frame.handProjection, new Matrix4f()) : frame.handProjection);
+		frame.drawHandProjection.set(active != null && active.fsr() ? jitter.mul(frame.handProjection, new Matrix4f()) : frame.handProjection);
 		frame.fogRange.set(camera.fogData.renderDistanceStart, camera.fogData.renderDistanceEnd, camera.fogData.environmentalStart,
 			camera.fogData.environmentalEnd);
 		frame.fogEnd.set(camera.fogData.skyEnd, camera.fogData.cloudEnd, 0.0F, 0.0F);
