@@ -1,0 +1,65 @@
+#version 460
+#include <lumaris.glsl>
+#include <lumaris_voxels.glsl>
+
+// What the rain falls on in every column of the voxel volume: the highest block that lets no water through, leaves and glass included.
+// A torch or a flower does not count, nor does the air under them. rain_map turns this into the map described in rain.glsl.
+// In dry weather nothing reads it, so the columns are not searched; the first drops make the pass run again ("update": "weather").
+
+layout(local_size_x = 8, local_size_y = 8) in;
+uniform writeonly image2D rain_tops;
+
+// Height of the surface in the cell (x) and whether it is level all over (y): a slab is, a stair or a fence is not.
+vec2 surfaceOf(ivec3 block) {
+#ifdef LUMARIS_VOXEL_SHAPE
+    uint shape = worldVoxelShape(block);
+    if (shape == SHAPE_WHOLE) return vec2(1.0, 1.0);
+    const ivec2 AT[5] = ivec2[](ivec2(8, 8), ivec2(1, 1), ivec2(14, 1), ivec2(1, 14), ivec2(14, 14));
+    int top = -1;
+    bool level = true;
+    for (int i = 0; i < 5; i++) {
+        int y = 15;
+        while (y >= 0 && !voxelShapeSolid(shape, ivec3(AT[i].x, y, AT[i].y))) y--;
+        if (i > 0 && y != top) level = false;
+        top = max(top, y);
+    }
+    return top < 0 ? vec2(1.0, 0.0) : vec2(float(top + 1) / 16.0, level ? 1.0 : 0.0);
+#else
+    return vec2(1.0, 1.0);
+#endif
+}
+
+void main() {
+    ivec2 column = ivec2(gl_GlobalInvocationID.xy);
+    ivec3 size = worldVoxelSize();
+    if (any(greaterThanEqual(column, min(size.xz, imageSize(rain_tops))))) return;
+    vec4 found = vec4(0.0);  // unknown
+    if (max(frame.rain, frame.wetness) > 0.001) {
+        ivec3 origin = worldVoxelOrigin();
+        for (int y = size.y - 1; y >= 0; y--) {
+            ivec3 block = origin + ivec3(column.x, y, column.y);
+            WorldVoxel v = worldVoxel(block);
+            if ((v.flags & VOXEL_BLOCK) == 0u) continue;
+            int group = int(v.groupId);
+            bool leaves = group == block_leaves;
+            bool pane = group == block_glass || group == block_stained_glass;
+            if (!leaves && !pane && (v.flags & (VOXEL_OCCLUDER | VOXEL_FLUID | VOXEL_TRANSLUCENT)) == 0u) continue;
+            float top = float(block.y + 1);
+            bool solid = (v.flags & VOXEL_OCCLUDER) != 0u;
+            if (leaves) {
+                found = vec4(top, 0.0, 1.0, 3.0);
+            } else if (!solid && (v.flags & VOXEL_FLUID) != 0u) {
+                found = vec4(top, 0.0, 0.89, v.emission == 0u ? 4.0 : 2.0);
+            } else if (group == block_snow) {
+                found = vec4(top, 0.0, 1.0, 5.0);
+            } else if (pane || !solid) {
+                found = vec4(top, 0.0, 1.0, 2.0);
+            } else {
+                vec2 surface = surfaceOf(block);
+                found = vec4(top, 0.0, surface.x, surface.y > 0.5 ? 1.0 : 2.0);
+            }
+            break;
+        }
+    }
+    imageStore(rain_tops, column, found);
+}

@@ -1,0 +1,38 @@
+#version 460
+#include <lumaris.glsl>
+
+// Where water gathers, four texels to a block: on level ground, how the columns around lie. Higher ones feed it, lower ones drain it. See rain.glsl.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+uniform sampler2D tops;  // rain_tops
+uniform writeonly image2D rain_map;
+
+void main() {
+    ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(texel, imageSize(rain_map)))) return;
+    ivec2 size = textureSize(tops, 0);
+    ivec2 column = texel / 4;
+    vec2 inside = (vec2(texel % 4) + 0.5) / 4.0 - 0.5;
+    vec4 own = texelFetch(tops, column, 0);
+    if (own.w == 1.0) {
+        float height = own.x + own.z;
+        float sum = 0.0;
+        float total = 0.0;
+        for (int z = -2; z <= 2; z++) {
+            for (int x = -2; x <= 2; x++) {
+                ivec2 at = column + ivec2(x, z);
+                if ((x == 0 && z == 0) || any(lessThan(at, ivec2(0))) || any(greaterThanEqual(at, size))) continue;
+                vec4 other = texelFetch(tops, at, 0);
+                vec2 d = vec2(x, z) - inside;
+                float w = 1.0 / dot(d, d);
+                total += w;
+                // the ground under a tree is not known, take it as level
+                if (other.w == 0.0 || other.w == 3.0) continue;
+                float rise = other.x + other.z - height;
+                sum += w * clamp(rise < 0.0 ? 3.0 * rise : rise, -3.0, 1.0);  // over an edge the water is gone
+            }
+        }
+        own.y = clamp(0.5 + 0.8 * sum / max(total, 1.0), 0.0, 1.0);
+    }
+    imageStore(rain_map, texel, own);
+}

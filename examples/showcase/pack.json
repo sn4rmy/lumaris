@@ -3,21 +3,24 @@
 	"name": "Amber Hour",
 	"description": "Warm sun shafts, volumetric clouds, lantern light spreading through the blocks, water that reflects the world and, if you turn it on, fog that gathers in the valleys at dawn. A tour of what a Vulkan-native pack can do.",
 	"jitter": "taa",
+	// puddles take a minute or two to fill, and longer to dry up in the sun after the rain
+	"wetness_time": [40, 120],
 	"options": "options.json",
 	"profiles": {
-		"low": { "shadow_cascades": 1, "shadow_resolution": 1024, "shadow_distance": 96, "bloom": false, "shafts": false, "local_light": false, "cloud_quality": "low", "cloud_cycle": 4, "water_reflections": "sky", "water_caustics": false },
+		"low": { "shadow_cascades": 1, "shadow_resolution": 1024, "shadow_distance": 96, "bloom": false, "shafts": false, "local_light": false, "cloud_quality": "low", "cloud_cycle": 4, "water_reflections": "sky", "water_caustics": false, "wet_ground": "wet", "rain_splashes": false },
 		"medium": { "shadow_cascades": 3, "shadow_resolution": 1024, "shadow_distance": 160, "lamp_shadows": false, "cloud_quality": "low", "water_reflections": "screen" },
 		"high": {},
 		"ultra": { "inherits": "high", "shadow_resolution": 4096, "shadow_distance": 384, "cloud_quality": "high", "lamp_shadow_step": 1 }
 	},
 	// first what players change most, then a page per subject; what is only for tuning has a page of its own at the end
 	"pages": {
-		"main": "palette exposure [light] [shadows] [sky] [air] [water] [particles] [camera] [advanced]",
+		"main": "palette exposure [light] [shadows] [sky] [air] [water] [rain] [particles] [camera] [advanced]",
 		"light": "sun_strength ambient_strength block_light_strength lantern_glow local_light glass_light",
 		"shadows": "shadows shadow_softness shadow_resolution shadow_distance shadow_cascades shadow_cascade_fit lamp_shadows lamp_shadow_step",
 		"sky": "cloud_quality cloud_weather cloud_cycle sky_sun_brightness",
 		"air": "fog shafts mist_strength ground_fog fog_glow",
 		"water": "water_reflections water_caustics",
+		"rain": "wet_ground puddle_amount rain_splashes",
 		"particles": "falling_leaves embers",
 		"camera": "tonemap taa bloom bloom_strength vignette vignette_strength",
 		"advanced": "cloud_tiling bloom_threshold taa_blend taa_clamp debug_view"
@@ -26,6 +29,10 @@
 		"leaves": "#leaves",
 		"foliage": "#flowers short_grass tall_grass fern large_fern vine",
 		"water": "water",
+		// what the rain knows by name: panes that stop it but are not solid to light, ground that soaks it up, and snow, which gets no puddles
+		"glass": "glass glass_pane tinted_glass",
+		"soil": "grass_block dirt coarse_dirt rooted_dirt podzol mycelium farmland mud moss_block sand red_sand gravel",
+		"snow": "snow snow_block powder_snow",
 		"emissive": "glowstone torch wall_torch lantern jack_o_lantern shroomlight lava",
 		"azure": "soul_torch soul_wall_torch soul_lantern sea_lantern soul_fire soul_campfire",
 		// colours the light of lamps (glass_light)
@@ -97,6 +104,12 @@
 		"lamp_sum": { "format": "rgba16f", "scale": "1 / lamp_shadow_step" },
 		"lamp_guide": { "format": "rgba16f", "scale": "1 / lamp_shadow_step", "history": true },
 		"lamp_history": { "format": "rgba16f", "scale": "1 / lamp_shadow_step", "history": true },
+		// rain that knows the world (rain.glsl): what it falls on in every column of the voxel volume, and where the water gathers
+		"rain_tops": { "format": "rgba16f", "size": [96, 96] },
+		"rain_map": { "format": "rgba16f", "size": [384, 384] },
+		"rain_ground": { "format": "rg8", "size": [1024, 1024] },
+		"rain_draw": { "buffer": 16, "clear": true },
+		"rain_list": { "buffer": 32768 },
 		"lamp_shadow": { "format": "rgba8", "scale": "1 / lamp_shadow_step" },
 		"mist": ["r16f", 0.5],
 		// volumetric fog (atmosphere.glsl): the grid's cells (light per density, density), averaged over frames, and the grid added up
@@ -238,6 +251,25 @@
 			"invocations": [1024],
 			"storage": [{ "resource": "world_voxels", "access": "read" }, "leaves", "leaf_draw", "leaf_list"]
 		},
+		// rain: what it falls on, when blocks change (only while it is wet); then every frame the splashes and drips, and how many to draw
+		"rain_tops": {
+			"enabled": "wet_ground != off || rain_splashes",
+			"storage": [{ "resource": "world_voxels", "access": "read" }],
+			"outputs": ["rain_tops"],
+			"update": { "world": true, "weather": 0.01 }
+		},
+		"rain_ground": { "enabled": "wet_ground != off || rain_splashes", "outputs": ["rain_ground"], "update": "once" },
+		"rain_map": {
+			"enabled": "wet_ground != off || rain_splashes",
+			"inputs": { "tops": { "resource": "rain_tops", "filter": "nearest" } },
+			"outputs": ["rain_map"],
+			"update": { "world": true, "weather": 0.01 }
+		},
+		"rain_fall": {
+			"enabled": "wet_ground == puddles || rain_splashes",
+			"invocations": [1024],
+			"storage": [{ "resource": "world_voxels", "access": "read" }, { "resource": "rain_map", "access": "read", "as": "rainMap" }, { "resource": "rain_ground", "access": "read", "as": "rainGround" }, "rain_draw", "rain_list"]
+		},
 		// volumetric fog: the ground and the level of the land around only when blocks change or the voxel volume moves; then every frame
 		// the light and density of each cell of the grid, and the grid added up along the view
 		"fog_ground": {
@@ -308,7 +340,8 @@
 				{ "resource": "lamps", "access": "read" }, { "resource": "lamp_cells", "access": "read" }, { "resource": "lamp_casters", "access": "read" },
 				// as images, not as inputs: some GPUs (macOS) allow only 16 inputs, and these are read texel by texel anyway
 				{ "resource": "lamp_shadow", "access": "read", "as": "lampShadow" }, { "resource": "lamp_sum", "access": "read", "as": "lampSum" },
-				{ "resource": "lamp_guide", "access": "read", "as": "lampGuide" }, { "resource": "sky", "access": "read", "as": "skyImage" }
+				{ "resource": "lamp_guide", "access": "read", "as": "lampGuide" }, { "resource": "sky", "access": "read", "as": "skyImage" },
+				{ "resource": "rain_map", "access": "read", "as": "rainMap" }, { "resource": "rain_ground", "access": "read", "as": "rainGround" }
 			],
 			"inputs": {
 				"sceneDepth": "scene_depth",
@@ -337,7 +370,11 @@
 			"hand": "shaders/translucent_hand.frag",
 			"particles": "shaders/game_translucent.frag",
 			"weather": "shaders/game_translucent.frag",
-			"storage": [{ "resource": "world_voxels", "access": "read" }, { "resource": "bolt", "access": "read" }],
+			"generated": { "enabled": "rain_splashes", "vertex": "shaders/rain_drop.vert", "fragment": "shaders/rain_drop.frag", "draw": { "buffer": "rain_draw", "offset": 8, "max": [6, 1024] } },
+			"storage": [
+				{ "resource": "world_voxels", "access": "read" }, { "resource": "bolt", "access": "read" },
+				{ "resource": "rain_map", "access": "read", "as": "rainMap" }, { "resource": "rain_ground", "access": "read", "as": "rainGround" }, { "resource": "rain_list", "access": "read" }
+			],
 			"inputs": {
 				"cloudLayer": "cloud_light",
 				"cloudRange": "cloud_range",
@@ -352,6 +389,28 @@
 				"fogVolume": "fog_volume"
 			},
 			"outputs": { "outColor": "translucent", "outMask": "translucent_mask", "translucent_depth": "translucent_depth" }
+		},
+		// reflections and rings on the puddles the lighting pass left in the alpha of `lit`, put under what the translucent pass has drawn
+		"puddles": {
+			"enabled": "wet_ground == puddles",
+			"draw": { "buffer": "rain_draw", "max": [3] },
+			"storage": [{ "resource": "world_voxels", "access": "read" }, { "resource": "bolt", "access": "read" }, { "resource": "rain_map", "access": "read", "as": "rainMap" }, { "resource": "rain_ground", "access": "read", "as": "rainGround" }],
+			"inputs": {
+				"cloudLayer": "cloud_light",
+				"cloudRange": "cloud_range",
+				"cloudShadow": "cloud_shadow",
+				"litColor": "lit",
+				"sceneDepth": "scene_depth",
+				"gbufferMaterial": { "resource": "gbuffer_material", "filter": "nearest" },
+				"shadowMap": { "resource": "shadow_depth", "compare": true },
+				"skyColor": "sky",
+				"sunDisc": "sun_disc",
+				"shadowMapTranslucent": { "resource": "shadow_depth_translucent", "compare": true },
+				"shadowColor": "shadow_color",
+				"fogVolume": "fog_volume"
+			},
+			"outputs": { "outColor": "translucent", "outMask": "translucent_mask" },
+			"blend": ["one_minus_dst_alpha", "one", "one_minus_dst_alpha", "one"]
 		},
 		// embers: a compute pass packs the visible ones and counts them, the draw takes its instance count from that buffer
 		"embers": { "enabled": "local_light && embers", "invocations": [320], "storage": ["world_voxels", "world_entities", "sparks", "spark_draw"] },

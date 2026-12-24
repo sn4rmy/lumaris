@@ -3,6 +3,10 @@
 #include <lumaris_game.glsl>
 #include "shaders/translucent.glsl"
 
+float rainfall() {
+    return frame.rain * frame.climate.z;
+}
+
 // Particles, rain and snow in the translucent layer.
 
 in vec4 color;
@@ -22,6 +26,12 @@ void main() {
     }
     if (albedo.a < (element == GAME_WEATHER ? 0.004 : 0.1)) {
         discard;
+    }
+    // The game's rain and its splashes are a deep blue; drops of water have the colour of the light around them. Particles do not say what
+    // they are, so while it rains the ones as blue as water are taken for it.
+    float grey = max(albedo.g, 0.5 * (albedo.r + albedo.b));
+    if (element == GAME_WEATHER || (rainfall() > 0.0 && albedo.b > 1.35 * albedo.g && albedo.g > albedo.r)) {
+        albedo.rgb = mix(vec3(grey) * vec3(1.02, 1.12, 1.22), albedo.rgb, 0.12);
     }
     // particles and rain face the camera: light them from both sides like thin glass
     vec3 n = dot(normal, normal) > 0.0 ? normal : -normalize(position);

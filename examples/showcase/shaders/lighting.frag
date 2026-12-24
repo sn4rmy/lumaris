@@ -24,6 +24,9 @@ uniform sampler2D mist;
 #include <lumaris_voxels.glsl>
 #include "shaders/waves.glsl"
 #include "shaders/lamp_light.glsl"
+uniform readonly image2D rainMap;     // rain_map
+uniform readonly image2D rainGround;  // rain_ground
+#include "shaders/rain.glsl"
 
 uniform readonly image2D lampShadow;  // lamp_shadow: how much of the light of the lamps arrives, in each of the channels of lamps.glsl
 uniform readonly image2D lampSum;     // lamp_sum: their light without shadows
@@ -127,8 +130,15 @@ float caustics(vec3 relative, float depth) {
     return broad * mix(1.0, 0.5 + 1.8 * causticNet(p, frame.time), strength);
 }
 
+// A wet surface is darker and richer in colour: water fills its pores, and light bounces around in them before it comes out. The bottom
+// of a puddle is darker still, and muddy.
+vec3 wetColour(vec3 base, float wet, float puddle, bool soaks) {
+    vec3 c = base * mix(vec3(1.0), sqrt(sqrt(base)) * (soaks ? 0.68 : 0.78), wet);
+    return mix(c, 0.42 * mix(c, vec3(luminance(c)), 0.35), puddle);
+}
+
 in vec2 uv;
-out vec4 outColor;  // linear colour
+out vec4 outColor;  // rgb: linear colour, a: how much water stands on the ground, for the puddles pass
 
 void main() {
     ivec2 pixel = ivec2(gl_FragCoord.xy);
@@ -138,10 +148,11 @@ void main() {
     if (albedo.a == 0.0 || debug_view == debug_view_scene) {
         vec3 sky = skyBehindClouds(clearSky, texelFetch(sunDisc, pixel, 0).rgb, clouds);
         vec4 fogNear = fogInFront(vec3(0.0), uv, true);
-        outColor = vec4(sky * fogNear.a + fogNear.rgb, 1.0);
+        outColor = vec4(sky * fogNear.a + fogNear.rgb, 0.0);
         return;
     }
-    vec3 n = normalize(texelFetch(gbufferNormal, pixel, 0).xyz);
+    vec4 normal = texelFetch(gbufferNormal, pixel, 0);
+    vec3 n = normalize(normal.xyz);
     vec4 material = texelFetch(gbufferMaterial, pixel, 0);
     float blockLight = material.r;
     float skyLight = material.g;
@@ -161,6 +172,16 @@ void main() {
     vec3 lightDir = frame.shadowLightDirection.xyz;
     float hand = texelFetch(handDepth, pixel, 0).r;
     vec3 relative = hand > 0.0 ? handRelativePosition(uv, hand) : viewRelativePosition(uv, texelFetch(sceneDepth, pixel, 0).r);
+
+    float wet = 0.0;
+    float puddle = 0.0;
+    if (wet_ground != wet_ground_off && hand == 0.0 && normal.a < 0.5 && blockId != block_snow && groundWetness() > 0.001) {
+        bool plant = blockId == block_foliage || blockId == block_leaves;
+        vec2 rain = rainOn(relative, n, skyLight, wet_ground == wet_ground_puddles && n.y > 0.95 && !plant, sqrt(luminance(base)));
+        wet = rain.x * groundWetness() * (plant ? 0.5 : mix(0.55, 1.0, max(n.y, 0.0)));
+        puddle = rain.y * (blockId == block_soil ? 0.9 : 1.0);
+        base = wetColour(base, wet, puddle, blockId == block_soil);
+    }
 
     float ndl = max(dot(n, lightDir), 0.0);
     if (blockId == block_foliage || blockId == block_leaves) {
@@ -224,7 +245,14 @@ void main() {
         vec3 dir = relative / max(dist, 0.001);
         lit += near * (base + 0.07) * frame.options.lantern_glow * nearFade * spread;
         float glint = pow(max(0.0, dot(reflect(dir, n), lightDir)), 48.0);
-        lit += surface.reflectivity * glint * visibility * sunColor();
+        // a wet surface shines too: a film of water mirrors the horizon at a flat angle, and the sun when it is back
+        float film = wet * (1.0 - puddle) * (blockId == block_soil ? 0.22 : 1.0) * mix(0.3, 1.0, max(n.y, 0.0));
+        lit += (surface.reflectivity + 0.3 * film) * glint * visibility * sunColor();
+        if (film > 0.0) {
+            float grazing = 1.0 - max(dot(-dir, n), 0.0);
+            grazing *= grazing;
+            lit += film * skyLight * skyLight * (0.03 + 0.36 * grazing * grazing) * clearSky;
+        }
         surfaceColor = applyHaze(lit, relative, smoothstep(0.0, 0.6, skyLight));
         if (shafts && shadows && fog != fog_volumetric) {
             surfaceColor += vec3(1.0, 0.72, 0.38) * textureLod(mist, uv, 0.0).r * frame.options.mist_strength;
@@ -236,5 +264,5 @@ void main() {
     } else {
         surfaceColor = applyFog(lit, relative, clearSky);
     }
-    outColor = vec4(surfaceColor, 1.0);
+    outColor = vec4(surfaceColor, puddle);
 }

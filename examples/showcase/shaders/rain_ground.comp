@@ -1,0 +1,34 @@
+#version 460
+#include <lumaris.glsl>
+
+// The unevenness of the ground, made once: 64 blocks that repeat, 16 texels to a block like the game's own textures.
+// r: how low a place lies, for the puddles; g: how the edge between wet and dry wanders.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+uniform writeonly image2D rain_ground;
+
+float corner(ivec2 c, int cells) {
+    uvec2 v = uvec2((c + cells) % cells);
+    uint h = v.x * 0x9E3779B1u ^ v.y * 0x85EBCA77u ^ uint(cells) * 0xC2B2AE3Du;
+    h ^= h >> 15; h *= 0x2C1B3C6Du;
+    h ^= h >> 12; h *= 0x297A2D39u;
+    h ^= h >> 15;
+    return float(h >> 8) / 16777216.0;
+}
+
+float noise(vec2 p, int cells) {
+    vec2 q = p * float(cells);
+    ivec2 b = ivec2(floor(q));
+    vec2 f = q - vec2(b);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(corner(b, cells), corner(b + ivec2(1, 0), cells), f.x),
+               mix(corner(b + ivec2(0, 1), cells), corner(b + ivec2(1, 1), cells), f.x), f.y);
+}
+
+void main() {
+    ivec2 at = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(rain_ground);
+    if (any(greaterThanEqual(at, size))) return;
+    vec2 p = (vec2(at) + 0.5) / vec2(size);
+    imageStore(rain_ground, at, vec4(0.56 * noise(p, 12) + 0.32 * noise(p, 31) + 0.12 * noise(p, 83), noise(p, 97), 0.0, 0.0));
+}

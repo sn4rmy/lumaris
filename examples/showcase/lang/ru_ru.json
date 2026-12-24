@@ -100,6 +100,18 @@
 	"option.water_caustics": "Каустика",
 	"option.water_caustics.description": "Солнечный свет, который волны собирают на дне. С глубиной свет теряет красный цвет.",
 
+	"page.rain": "Дождь",
+	"page.rain.description": "Мокрая земля, лужи, брызги. В сухую погоду ничего не стоят.",
+	"option.wet_ground": "Земля в дождь",
+	"option.wet_ground.description": "Лужи: земля намокает, вода собирается в низинах, отражает мир и покрывается кругами от капель. Мокрая: только темнеет и блестит. Под крышами, мостами и деревьями остаётся сухо. После дождя всё понемногу высыхает.",
+	"value.wet_ground.off": "Сухая",
+	"value.wet_ground.wet": "Мокрая",
+	"value.wet_ground.puddles": "Лужи",
+	"option.puddle_amount": "Размер луж",
+	"option.puddle_amount.description": "Сколько воды стоит на земле в сильный дождь.",
+	"option.rain_splashes": "Брызги и капель",
+	"option.rain_splashes.description": "Брызги там, куда падают капли, и капель с краёв крыш и с листвы. С крыш капает ещё немного после дождя.",
+
 	"page.particles": "Листья и искры",
 	"page.particles.description": "Мелочи, которые летают в воздухе.",
 	"option.falling_leaves": "Падающие листья",

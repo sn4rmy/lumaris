@@ -100,6 +100,18 @@
 	"option.water_caustics": "Caustics",
 	"option.water_caustics.description": "Sunlight focused by the waves onto the ground under water, which also loses its red with depth.",
 
+	"page.rain": "Rain",
+	"page.rain.description": "Wet ground, puddles, splashes. Free while the weather is dry.",
+	"option.wet_ground": "Ground in the Rain",
+	"option.wet_ground.description": "Puddles: the ground gets wet, water gathers in the hollows, reflects the world and shows a ring for every drop. Wet: it only turns darker and shiny. Under roofs, bridges and trees it stays dry. After the rain everything dries bit by bit.",
+	"value.wet_ground.off": "Dry",
+	"value.wet_ground.wet": "Wet",
+	"value.wet_ground.puddles": "Puddles",
+	"option.puddle_amount": "Puddle Size",
+	"option.puddle_amount.description": "How much water stands on the ground in heavy rain.",
+	"option.rain_splashes": "Splashes and Drips",
+	"option.rain_splashes.description": "Splashes where the drops land, and water dripping from the edges of roofs and from leaves. Roofs go on dripping for a while after the rain.",
+
 	"page.particles": "Leaves and embers",
 	"page.particles.description": "Small things that fly in the air.",
 	"option.falling_leaves": "Falling leaves",

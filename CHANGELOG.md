@@ -15,6 +15,9 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 ### Amber Hour
 - Volumetric fog: distant mountains keep their colours instead of fading to white, while the mist in the valleys and over water stays as it was.
 - Volumetric fog: torches, lanterns and campfires have a visible halo at night, in mist and in caves. "Lamp halos" still sets how strong it is.
+- Rain changes the ground: it gets wet and dark, puddles gather in the hollows, reflect the world and show a ring for every drop, and it all dries up slowly afterwards. Under roofs, bridges and trees it stays dry.
+- Rain splashes where it lands and drips from the edges of roofs and from leaves, for a while after the rain too. Rain itself has the colour of water instead of deep blue.
+- New page "Rain" in the settings: dry, wet or puddles, the size of the puddles, splashes. Low only gets wet ground. In dry weather it costs next to nothing.
 
 ## [0.1.0-alpha.1] - unreleased
 

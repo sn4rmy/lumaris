@@ -1,0 +1,130 @@
+#version 460
+#include <lumaris.glsl>
+#include <lumaris_trace.glsl>
+uniform readonly image2D rainMap;
+uniform readonly image2D rainGround;
+#include "shaders/rain.glsl"
+#include "shaders/rain_drops.glsl"
+// Splashes and drips of the rain. Nothing is remembered from frame to frame: every slot lives by the clock, and each of its turns falls on
+// a place that comes from a hash. Places repeat every 32 blocks of the world, so they stay where they are while the camera moves.
+// This pass also turns the puddles pass on: its draw has no vertices while the ground is dry.
+layout(local_size_x = 64) in;
+layout(std430) buffer rain_draw { uint puddleVertices; uint puddleInstances; uint dropVertices; uint dropInstances; };
+layout(std430) buffer rain_list { RainDrop rainDrops[]; };
+
+const float SPLASH_SECONDS = 0.24;
+const float GRAVITY = 18.0;  // blocks per second squared
+
+// A place on the ground around the camera, x and z in blocks from the camera's block.
+vec2 placeOf(uint h) {
+    vec2 r = vec2(h & 0xffffu, h >> 16) / 2048.0;  // 0..32
+    ivec2 block = ((ivec2(r) - frame.cameraBlock.xz + 16) & 31) - 16;
+    return vec2(block) + fract(r);
+}
+
+void show(vec3 p, float seed, float time, float size, ivec3 air) {
+    vec3 relative = p - frame.cameraFract.xyz;
+    if (length(relative) > 22.0 || (frame.viewMatrix * vec4(relative, 1.0)).z > 0.5) return;
+    WorldVoxel v = worldVoxel(air);
+    uint slot = atomicAdd(dropInstances, 1u);
+    rainDrops[slot] = RainDrop(vec4(relative, seed), vec4(time, size, float(v.blockLight) / 15.0, float(v.skyLight) / 15.0));
+}
+
+void splash(uint i) {
+    float t = frame.time / 0.42 + rainRandom(uvec3(i, 3u, 5u));
+    uint turn = uint(floor(t));
+    float time = fract(t) * 0.42 / SPLASH_SECONDS;
+    if (time >= 1.0) return;
+    uint h = rainHash(uvec3(i, turn, 11u));
+    if (rainRandom(uvec3(h, 1u, 2u)) >= rainfall()) return;
+    vec2 place = placeOf(h);
+    vec4 ground = rainColumn(ivec2(floor(place)));
+    // where snow lies it snows, whatever the weather is at the camera
+    if (ground.w == RAIN_UNKNOWN || ground.w == RAIN_LEAVES || ground.w == RAIN_SNOW) return;
+    float y = ground.x - 1.0 + ground.z - float(frame.cameraBlock.y);
+    vec3 p = vec3(place.x, y, place.y);
+    if (ground.w == RAIN_UNEVEN) {
+        // a stair, a fence: where exactly the drop meets it
+        p.y = ground.x - float(frame.cameraBlock.y) + 0.02;
+        WorldHit hit;
+        if (!traceWorldShapes(p - frame.cameraFract.xyz, vec3(0.0, -1.0, 0.0), 1.1, VOXEL_OCCLUDER, hit)) return;
+        p.y -= hit.distance;
+    }
+    float seed = rainRandom(uvec3(h, 7u, 2u));
+    show(p, seed, time, 0.10 + 0.07 * seed, frame.cameraBlock.xyz + ivec3(floor(p + vec3(0.0, 0.3, 0.0))));
+}
+
+void drip(uint i) {
+    const float TURN = 2.4;
+    float t = frame.time / TURN + rainRandom(uvec3(i, 23u, 5u));
+    uint turn = uint(floor(t));
+    float time = fract(t) * TURN;
+    // roofs and trees go on dripping for a while after the rain
+    float rate = frame.climate.z * max(frame.rain, 0.8 * smoothstep(0.1, 0.8, frame.wetness));
+    if (rainRandom(uvec3(i, turn, 29u)) >= rate) return;
+    for (uint attempt = 0u; attempt < 8u; attempt++) {
+        uint h = rainHash(uvec3(i, turn, 31u + attempt));
+        vec2 place = placeOf(h);
+        ivec2 column = ivec2(floor(place));
+        vec4 roof = rainColumn(column);
+        if (roof.w == RAIN_UNKNOWN || roof.w == RAIN_WATER || roof.w == RAIN_SNOW) continue;
+        bool leaves = roof.w == RAIN_LEAVES;
+        if (!leaves) {
+            // the edge towards a random side, if it goes down there
+            uint side = rainHash(uvec3(h, 41u, 3u)) & 3u;
+            ivec2 d = side == 0u ? ivec2(1, 0) : side == 1u ? ivec2(-1, 0) : side == 2u ? ivec2(0, 1) : ivec2(0, -1);
+            vec4 next = rainColumn(column + d);
+            if (next.w == RAIN_UNKNOWN || next.x > roof.x - 1.5) continue;
+            vec2 middle = vec2(column) + 0.5;
+            place = mix(place, middle + 0.46 * vec2(d), vec2(abs(d)));
+        }
+        // down through the roof to the air under it
+        ivec3 cell = ivec3(column.x + frame.cameraBlock.x, int(roof.x) - 2, column.y + frame.cameraBlock.z);
+        int thick = leaves ? 8 : 2;
+        bool open = false;
+        for (int k = 0; k < thick && !open; k++) {
+            WorldVoxel v = worldVoxel(cell);
+            if ((v.flags & VOXEL_LOADED) == 0u) break;
+            open = (v.flags & (VOXEL_OCCLUDER | VOXEL_FLUID)) == 0u && int(v.groupId) != block_leaves;
+            if (!open) cell.y--;
+        }
+        if (!open) continue;
+        vec3 from = vec3(place.x, float(cell.y - frame.cameraBlock.y) + 0.98, place.y);
+        WorldHit hit;
+        if (!leaves && traceWorldShapes(from - vec3(0.0, 0.1, 0.0) - frame.cameraFract.xyz, vec3(0.0, 1.0, 0.0), 1.1, VOXEL_OCCLUDER, hit)) {
+            from.y += hit.distance - 0.12;  // an upper slab hangs higher than its cell
+        }
+        if (!traceWorldShapes(from - frame.cameraFract.xyz, vec3(0.0, -1.0, 0.0), 20.0, VOXEL_OCCLUDER | VOXEL_FLUID, hit) || hit.distance < 0.8) continue;
+        float seed = rainRandom(uvec3(h, 7u, 2u));
+        const float HANGS = 0.45;
+        float falls = sqrt(2.0 * hit.distance / GRAVITY);
+        ivec3 air = ivec3(cell.x, frame.cameraBlock.y + int(floor(from.y - 0.3)), cell.z);
+        if (time < HANGS) {
+            show(from, seed, -0.05, 0.022 * time / HANGS, air);
+        } else if (time < HANGS + falls) {
+            float s = time - HANGS;
+            float down = 0.5 * GRAVITY * s * s;
+            show(from - vec3(0.0, down, 0.0), seed, -(0.05 + 0.022 * GRAVITY * s), 0.016, air - ivec3(0, int(down), 0));
+        } else if (time < HANGS + falls + SPLASH_SECONDS) {
+            vec3 p = from - vec3(0.0, hit.distance, 0.0);
+            show(p, seed, (time - HANGS - falls) / SPLASH_SECONDS, 0.13, frame.cameraBlock.xyz + ivec3(floor(p + vec3(0.0, 0.3, 0.0))));
+        }
+        return;
+    }
+}
+
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    bool wet = groundWetness() > 0.001;
+    if (i == 0u) {
+        puddleVertices = wet ? 3u : 0u;
+        puddleInstances = 1u;
+        dropVertices = 6u;
+    }
+    if (!rain_splashes || !(wet || rainfall() > 0.0)) return;
+    if (i < uint(RAIN_SPLASHES)) {
+        splash(i);
+    } else if (i < uint(RAIN_SPLASHES + RAIN_DRIPS)) {
+        drip(i);
+    }
+}

@@ -41,6 +41,9 @@ vec4 shadeTranslucent(vec3 base, float alpha, vec3 n, vec3 relative, vec2 light)
 #ifdef AMBER_WATER
 #include <lumaris_trace.glsl>
 #include "shaders/waves.glsl"
+uniform readonly image2D rainMap;     // rain_map
+uniform readonly image2D rainGround;  // rain_ground
+#include "shaders/rain.glsl"
 
 // The sky seen along direction r: the sky pass's image with its clouds where r points into the screen, the game's sky and fog colours
 // elsewhere.
@@ -71,10 +74,10 @@ vec3 onScreen(vec3 point) {
 // The lit world reflected along r from `origin`, found on the screen: the ray goes out in steps that grow with distance until it
 // passes behind the opaque depth, then the crossing is narrowed down. a: how far to trust it (0 when nothing was found; fades out at
 // the edges of the screen).
-vec4 screenReflection(vec3 origin, vec3 r, float noise) {
+vec4 screenReflection(vec3 origin, vec3 r, float noise, int steps) {
     float t = 0.0;
     float stride = 0.4 + 0.5 * noise;
-    for (int i = 0; i < 22; i++) {
+    for (int i = 0; i < steps; i++) {
         float last = t;
         t += stride;
         vec3 q = onScreen(origin + r * t);
@@ -118,20 +121,48 @@ vec3 reflectedBlock(WorldHit hit, vec3 point) {
     return c;
 }
 
+// Trees and hills seen in a puddle, where the short voxel ray found nothing: it goes through leaves, and ends before a far slope. The rain
+// map holds the height of the land and of the crowns, and a few steps over it find what hides the sky along r. a: 1 where something does.
+vec4 landReflection(vec3 relative, vec3 r) {
+    const float AT[6] = float[](2.5, 5.0, 8.5, 13.0, 21.0, 34.0);
+    float shift = 0.75 + 0.4 * pixelNoise();
+    for (int i = 0; i < 6; i++) {
+        vec3 p = relative + frame.cameraFract.xyz + r * (AT[i] * shift);
+        ivec2 column = ivec2(floor(p.xz));
+        vec4 c = rainColumn(column);
+        float under = c.x - float(frame.cameraBlock.y) - p.y;
+        if (c.w == RAIN_UNKNOWN || under < 0.0 || (c.w == RAIN_LEAVES && under > 5.0)) continue;
+#ifdef LUMARIS_VOXEL_COLOUR
+        vec3 albedo = srgbToLinear(worldVoxelColour(ivec3(frame.cameraBlock.x + column.x, int(c.x) - 1, frame.cameraBlock.z + column.y)).rgb);
+#else
+        vec3 albedo = vec3(0.10, 0.20, 0.05);
+#endif
+        // a side or an underside: the light of the sky, and a little of the sun
+        return vec4(albedo * incomingLight(0.15, vec3(1.0), vec3(0.0, -1.0, 0.0), 0.0, 0.8, 1.0), 1.0);
+    }
+    return vec4(0.0);
+}
+
 // What the water reflects along r: the lit world where the screen shows it; elsewhere, with "world" reflections, the blocks the ray
 // meets in the voxels around the camera (a cliff, a roof, the far shore just off screen) instead of the sky they hide.
-vec3 waterReflection(vec3 relative, vec3 r, float skyLight) {
-    vec4 found = water_reflections != water_reflections_sky ? screenReflection(relative, r, pixelNoise()) : vec4(0.0);
+// `lift`: how far above the water the voxel ray starts, to leave the block the water is in; `reach`: how far it goes (0: not at all; below 48 for
+// puddles, which ask the rain map for trees and hills then).
+vec3 waterReflection(vec3 relative, vec3 r, float skyLight, float lift, float reach) {
+    vec4 found = water_reflections != water_reflections_sky ? screenReflection(relative, r, pixelNoise(), reach < 48.0 ? 13 : 22) : vec4(0.0);
     vec3 other;
     if (found.a >= 1.0) {
         return found.rgb;
     }
     WorldHit hit;
-    if (water_reflections == water_reflections_world && traceWorld(relative + vec3(0.0, 0.12, 0.0), r, 48.0, VOXEL_OCCLUDER, hit)) {
+    if (water_reflections == water_reflections_world && reach > 0.0 && traceWorld(relative + vec3(0.0, lift, 0.0), r, reach, VOXEL_OCCLUDER, hit)) {
         other = reflectedBlock(hit, relative + r * hit.distance);
     } else {
         // under a roof the sky is not what the water sees; the voxels tell that apart, sky light only roughly
         other = skyReflection(r) * (water_reflections == water_reflections_world ? mix(1.0, skyLight * skyLight, 0.4) : skyLight * skyLight);
+        if (reach < 48.0 && dot(relative.xz, relative.xz) < 40.0 * 40.0) {
+            vec4 land = landReflection(relative, r);
+            other = mix(other, land.rgb, land.a);
+        }
     }
     return mix(other, found.rgb, found.a);
 }
@@ -144,6 +175,10 @@ vec4 shadeWater(vec3 waterColor, vec3 n, vec3 relative, vec2 light, bool fromBel
     vec2 screenUv = screenPoint();
     vec3 v = normalize(relative);
     n = waveNormal(n, relative);
+    if (rainfall() > 0.0 && abs(n.y) > 0.9) {
+        vec2 rings = rainRings(relative, rainOn(relative, vec3(0.0, 1.0, 0.0), light.y, false, 0.0).x);
+        n = normalize(n + vec3(rings.x, 0.0, rings.y));
+    }
     vec3 visibility = sunVisibility(relative, n, light.y);
     vec3 scatter = waterColor * incomingLight(0.5, visibility, vec3(0.0, 1.0, 0.0), light.x, light.y, 1.0) * 0.3;
 
@@ -174,7 +209,7 @@ vec4 shadeWater(vec3 waterColor, vec3 n, vec3 relative, vec2 light, bool fromBel
     vec3 r = reflect(v, n);
     r.y = abs(r.y);  // waves can tip a grazing reflection below the surface
     float fresnel = 0.02 + 0.98 * pow(1.0 - cosine, 5.0);
-    vec3 reflection = waterReflection(relative, r, light.y);
+    vec3 reflection = waterReflection(relative, r, light.y, 0.12, 48.0);
     vec3 glint = sunColor() * pow(max(dot(r, frame.shadowLightDirection.xyz), 0.0), 400.0) * 6.0 * visibility;
     // The water's own light (scattered inside, reflected, the glint) goes through the air in front of the surface. What is seen
     // through it is the lit world, which went through the air already. The light of that air (haze, a cloud the camera is in) reaches
