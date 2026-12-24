@@ -210,7 +210,7 @@ vec4 shadeWater(vec3 waterColor, vec3 n, vec3 relative, vec2 light, bool fromBel
     r.y = abs(r.y);  // waves can tip a grazing reflection below the surface
     float fresnel = 0.02 + 0.98 * pow(1.0 - cosine, 5.0);
     vec3 reflection = waterReflection(relative, r, light.y, 0.12, 48.0);
-    vec3 glint = sunColor() * pow(max(dot(r, frame.shadowLightDirection.xyz), 0.0), 400.0) * 6.0 * visibility;
+    vec3 glint = sunGlint(r) * visibility;
     // The water's own light (scattered inside, reflected, the glint) goes through the air in front of the surface. What is seen
     // through it is the lit world, which went through the air already. The light of that air (haze, a cloud the camera is in) reaches
     // the eye without passing the water, so the water must not tint it.

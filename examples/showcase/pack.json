@@ -29,8 +29,9 @@
 		"leaves": "#leaves",
 		"foliage": "#flowers short_grass tall_grass fern large_fern vine",
 		"water": "water",
-		// what the rain knows by name: panes that stop it but are not solid to light, ground that soaks it up, and snow, which gets no puddles
-		"glass": "glass glass_pane tinted_glass",
+		// what the rain knows by name: glass that stops it but is not solid to light, what it falls past, ground that soaks it up, and snow, which gets no puddles
+		"glass": "glass tinted_glass",
+		"thin": "#fences #fence_gates #walls #doors glass_pane iron_bars",
 		"soil": "grass_block dirt coarse_dirt rooted_dirt podzol mycelium farmland mud moss_block sand red_sand gravel",
 		"snow": "snow snow_block powder_snow",
 		"emissive": "glowstone torch wall_torch lantern jack_o_lantern shroomlight lava",

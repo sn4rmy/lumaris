@@ -51,7 +51,7 @@ vec4 rainColumn(ivec2 offset) {
 
 // What the rain does to a surface. x: how much of it gets there, 1 under the open sky, 0 under a roof, with a ragged edge between.
 // y: how much water stands there, 0..1, only with `pools` (level ground). `texel`: how bright the texture is there; water fills its dark
-// cracks first. One look at the map answers both.
+// cracks first. One look at the map answers both, two under a roof.
 vec2 rainOn(vec3 relative, vec3 n, float skyLight, bool pools, float texel) {
     if (n.y < -0.1 || skyLight <= 0.0) return vec2(0.0);
     vec3 p = relative + frame.cameraFract.xyz;
@@ -61,11 +61,14 @@ vec2 rainOn(vec3 relative, vec3 n, float skyLight, bool pools, float texel) {
     float away = max(abs(p.x), abs(p.z));
     if (away < 40.0) {
         // a wall gets the rain that falls in front of it
-        vec4 column = rainAt(p.xz + 0.5 * n.xz + 0.5 * (ground.g - 0.5));
+        vec2 at = p.xz + 0.5 * n.xz;
+        vec4 column = rainAt(at);
         if (column.w != RAIN_UNKNOWN) {
             float y = float(frame.cameraBlock.y) + p.y;
             float far = smoothstep(32.0, 40.0, away);
-            reaches = mix(y + 0.98 > column.x ? smoothstep(0.0, 0.3, skyLight) : 0.0, reaches, far);
+            // under the edge of a roof some rain blows in, here more and there less; what lies open is wet up to the foot of a wall
+            bool open = y + 0.98 > column.x || y + 0.98 > rainAt(at + 0.8 * (ground.g - 0.5)).x;
+            reaches = mix(open ? smoothstep(0.0, 0.3, skyLight) : 0.0, reaches, far);
             bool level = column.w == RAIN_FLAT && abs(column.x - 1.0 + column.z - y) < 0.1;
             pool = level ? mix(column.y, 0.5, far) : -1.0;
         }

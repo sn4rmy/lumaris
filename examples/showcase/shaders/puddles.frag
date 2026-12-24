@@ -27,7 +27,7 @@ void main() {
     // looking down into a puddle, or far away, what the screen does not show would hardly be seen in it
     float reach = water * fresnel > 0.1 ? 12.0 * (1.0 - smoothstep(20.0, 32.0, length(relative))) : 0.0;
     vec3 reflection = waterReflection(relative, r, light.y, inCell < 0.1 ? 0.12 : 1.05 - inCell, reach);
-    vec3 glint = sunColor() * pow(max(dot(r, frame.shadowLightDirection.xyz), 0.0), 400.0) * 6.0;
+    vec3 glint = sunGlint(r);
     if (dot(glint, glint) > 1e-6) glint *= sunVisibility(relative, vec3(0.0, 1.0, 0.0), light.y);
     float coverage = water * fresnel;
     vec4 air = airInFront(relative, smoothstep(0.0, 0.6, light.y), clearSkyAt(pixel), cloudsAt(st), st);

@@ -247,7 +247,7 @@ void main() {
         float glint = pow(max(0.0, dot(reflect(dir, n), lightDir)), 48.0);
         // a wet surface shines too: a film of water mirrors the horizon at a flat angle, and the sun when it is back
         float film = wet * (1.0 - puddle) * (blockId == block_soil ? 0.22 : 1.0) * mix(0.3, 1.0, max(n.y, 0.0));
-        lit += (surface.reflectivity + 0.3 * film) * glint * visibility * sunColor();
+        lit += (surface.reflectivity + 0.3 * film * (1.0 - frame.rain)) * glint * visibility * sunColor();
         if (film > 0.0) {
             float grazing = 1.0 - max(dot(-dir, n), 0.0);
             grazing *= grazing;

@@ -13,6 +13,11 @@ vec3 sunColor() {
     return mix(vec3(0.10, 0.12, 0.20), vec3(1.00, 0.82, 0.59), frame.dayFactor) * frame.options.sun_strength * (1.0 - 0.75 * frame.rain);
 }
 
+// The sun or moon mirrored in water: rain clouds hide it, though some of its light still comes through them.
+vec3 sunGlint(vec3 r) {
+    return sunColor() * (pow(max(dot(r, frame.shadowLightDirection.xyz), 0.0), 400.0) * 6.0 * (1.0 - frame.rain));
+}
+
 // Henyey-Greenstein phase function, 1 for isotropic scattering.
 float hgPhase(float cosine, float g) {
     float a = 1.0 + g * g - 2.0 * g * cosine;
