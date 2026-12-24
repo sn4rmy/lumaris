@@ -33,12 +33,8 @@ uniform readonly image2D lampShadow;  // lamp_shadow: how much of the light of t
 uniform readonly image2D lampSum;     // lamp_sum: their light without shadows
 uniform readonly image2D lampGuide;   // lamp_guide: normal and distance of the pixels these were made for
 
-const float LAMP_POWER = 3.4;
-const float LAMP_LIMIT = 2.4;  // many lamps together come near this, so a hall full of torches does not burn out
-const float SKY_KEPT = 0.15;    // the part of the game's sky light that stays under the bounced light, so closed rooms are not black
-const float DIM_LIFT = 0.4;
-const float BOUNCE_AO = 0.6;    // how much of the game's corner shading stays with it: the cells know of whole blocks only
 const float LAMP_BOUNCE = 0.35;  // what the walls and the air pass on: the part of the old, shadowless lamplight that stays
+const float LAMP_KEPT = 0.3;     // the same where bounced light tells what the walls pass on; less where that is a lot
 
 // Light of the lamps with their shadows (rgb) and how much of the game's block light here comes from them (a); the rest is from lamps
 // this pack does not follow: lava, lamps beyond the volume or past the length of the list.
@@ -87,9 +83,7 @@ vec4 lampLight(ivec2 pixel, vec3 relative, vec3 n, bool thin, float blockLight) 
             }
         }
     }
-    float all_ = LAMP_POWER * lampStrength(sum.rgb);
-    if (all_ <= 1e-4) return vec4(0.0, 0.0, 0.0, sum.a);
-    vec3 lit = sum.rgb * arrives * (LAMP_POWER * LAMP_LIMIT * (1.0 - exp(-all_ / LAMP_LIMIT)) / all_);
+    vec3 lit = sum.rgb * arrives * lampGain(sum.rgb);
     return vec4(lampColour(lit) * frame.options.block_light_strength, sum.a);
 }
 
@@ -227,32 +221,25 @@ void main() {
             if (glass_light != glass_light_off) nearGlass = textureLod(glowGlass, p / 64.0 + 0.5, 0.0);
         }
     }
-    vec3 lit = base * incomingLight(ndl, visibility, n, blockLight, skyLight, ao);
+    vec3 soft = skyOn(n, skyLight) * ao;
+    float cells = 0.0;
     if (bounced_light) {
-        // takes the place of the sky's part of that
-        vec3 at = frame.cameraFract.xyz;
-        vec3 way = n;
-        if (hand == 0.0) {
-            // blades of grass and flowers stand in the light of the ground they grow on
-            if (blockId == block_foliage) way = vec3(0.0, 1.0, 0.0);
-            at += relative + 0.5 * way;
-        }
-        vec4 bounced = bouncedLight(at, way);
-        float share = bounced.a * (hand == 0.0 ? bounceFade(relative) : 1.0);
-        vec3 plain = skyOn(n, skyLight);
-        // the eye gets used to a dim room, this picture does not: what is darker than open ground is lifted
-        float dim = clamp(luminance(bounced.rgb) / luminance(skyAmbient()), 0.004, 1.0);
-        vec3 soft = mix(bounced.rgb * pow(dim, -DIM_LIFT), plain, SKY_KEPT) * mix(1.0, ao, BOUNCE_AO);
-        lit += base * share * (soft - plain * ao);
-        if (debug_view == debug_view_bounced) { outColor = vec4(mix(plain * ao, soft, share), 1.0); return; }
+        // blades of grass and flowers stand in the light of the ground they grow on
+        vec3 way = blockId == block_foliage && hand == 0.0 ? vec3(0.0, 1.0, 0.0) : n;
+        vec3 at = frame.cameraFract.xyz + (hand == 0.0 ? relative + 0.5 * way : vec3(0.0));
+        vec4 bounced = softLight(at, way, skyOn(n, skyLight), skyLight, ao, hand == 0.0 ? bounceFade(relative) : 1.0);
+        soft = bounced.rgb;
+        cells = bounced.a;
+        if (debug_view == debug_view_bounced) { outColor = vec4(soft, 1.0); return; }
     }
+    vec3 lit = base * incomingLight(ndl, visibility, soft, blockLight, ao);
     vec3 torch = torchLight(blockLight);  // is in there already
     vec3 torchHere = glassTorchLight(blockLight, nearGlass, nearFade);
     float spread = 1.0;  // how much of the shadowless lamplight stays
     if (local_light && lamp_shadows && hand == 0.0) {
         vec4 lamps_ = lampLight(pixel, relative, n, blockId == block_foliage || blockId == block_leaves, blockLight);
         // the lamps themselves stay as bright as they are
-        spread = blockId == block_emissive || blockId == block_azure ? 1.0 : mix(1.0, LAMP_BOUNCE, lamps_.a);
+        spread = blockId == block_emissive || blockId == block_azure ? 1.0 : mix(1.0, mix(LAMP_BOUNCE, LAMP_KEPT / (1.0 + 3.0 * luminance(soft)), cells), lamps_.a);
         lit += base * lamps_.rgb * mix(1.0, ao, 0.6);
     }
     lit += base * ao * (torchHere * spread - torch);

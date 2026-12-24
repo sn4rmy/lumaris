@@ -1,22 +1,29 @@
 #ifndef AMBER_BOUNCE_GLSL
 #define AMBER_BOUNCE_GLSL
 #include <lumaris_voxels.glsl>
-// Bounced light: the light of the sky and what the sunlit blocks around pass on. It is kept in the world, not on the screen: every block of
-// air within 48 blocks of the camera that touches something solid is a cell, which knows how much light arrives on each of its six sides.
+#include "shaders/atmosphere.glsl"
+// Bounced light: the light of the sky, and what the blocks around pass on of the light of the sun and of lamps. It is kept in the world, not
+// on the screen: every block of air within 48 blocks of the camera that touches something solid or water is a cell, which knows how much
+// light arrives on each of its six sides.
 // `bounce_ask` notes the cells the screen looks at, `bounce_ring` adds some of the others in turns, `bounce_light` sends 16 rays from up to
 // 2048 cells a frame and mixes what they see into what the cells know. A ray that hits a block takes the light of the cell in front of it
-// from last time, so light goes on from block to block for as long as it lasts. The lighting pass looks its cells up (bouncedLight).
+// from last time, so light goes on from block to block for as long as it lasts. `bounce_far` keeps the mean of the cells in the open, for
+// what is too far away to have cells. Whatever is lit asks softLight or airyLight (bounce_read.glsl).
 //
 // A cell is 8 uints at its block's position modulo 96, so nothing moves when the camera does:
 //   0: which block it is (12 bits, else the place still holds one that is 96 blocks away), how many times it was updated (6 bits, 0: not
 //      yet), the next of its 16 sets of directions (4), its brightness as it was lately, to notice changes (10)
 //   1: the frame in which it was last asked for
 //   2..7: the light on the sides -x +x -y +y -z +z
+// After the cells come the six sides of a block in the open, three floats each, as parts of openLight(), and how many cells they are the
+// mean of; then the last four lamps that went out: where, and in which frame.
 const int BOUNCE_SIZE = 96;
 const uint BOUNCE_SETS = 16u;
 const uint BOUNCE_RAYS = 16u;
 const uint BOUNCE_LIST = 4096u;
 const uint BOUNCE_MEMORY = 32u;  // updates a cell averages over
+const uint BOUNCE_FAR = 8u * 96u * 96u * 96u;
+const uint BOUNCE_GONE = BOUNCE_FAR + 20u;
 
 // where the cell of a block is in the buffer; tag: which of the blocks that share the place
 uint bounceCell(ivec3 block, out uint tag) {
@@ -48,6 +55,12 @@ vec3 unpackLight(uint v) {
 // Room for light: air, water, and blocks that do not fill their cell.
 bool bounceOpen(ivec3 block, WorldVoxel v) {
     return (v.flags & VOXEL_LOADED) != 0u && ((v.flags & VOXEL_BLOCK) == 0u || worldVoxelShape(block) != SHAPE_WHOLE);
+}
+
+// The light there is outside: that of the open cells is kept as a part of it, so it stays right when night falls while the camera is in a
+// cave and sees none of them.
+vec3 openLight() {
+    return max(skyAmbient() + sunColor() * max(frame.shadowLightDirection.y, 0.05), vec3(1e-4));
 }
 
 uint bounceHash(uint x) {  // PCG

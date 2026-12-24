@@ -27,7 +27,7 @@
 	"option.lantern_glow": "Lamp bounce",
 	"option.lantern_glow.description": "The coloured light that spreads from lamps through the rooms near the camera and lights up the fog. Needs voxel lighting.",
 	"option.bounced_light": "Bounced light",
-	"option.bounced_light.description": "Light of the sky and the sun bounces off blocks and takes their colour: a patch of sun lights up a room, a red wall gives a red glow, and it is darker deep in a forest and under roofs. Works within 40 blocks of the camera, behind you too. Off: the light of the sky is the same from all sides.",
+	"option.bounced_light.description": "Light of the sky, the sun and lamps bounces off blocks and takes their colour: a patch of sun or a torch lights up the whole room, a red wall gives a red glow, and it is darker deep in a forest and under roofs. Works within 40 blocks of the camera, behind you too. Off: the light of the sky is the same from all sides.",
 	"option.local_light": "Voxel lighting",
 	"option.local_light.description": "Warm torches, cool soul lights and lights carried by players and mobs spread through open blocks near the camera. Lamp shadows, lamp halos and embers need it.",
 	"option.glass_light": "Light through glass",

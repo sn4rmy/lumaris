@@ -16,7 +16,7 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - `motion_vectors` cover the first-person hand too: steps, swings, eating, lagging behind a turn. They were zero there before.
 
 ### Amber Hour
-- Bounced light: the light of the sky and the sun bounces off the blocks around you and takes their colour. A patch of sun lights up a room, a green wall gives a green glow, the shade under autumn trees is warm. On in High and Ultra, off in Low and Medium; the switch is on the page "Light".
+- Bounced light: the light of the sky, the sun, lamps and lava bounces off the blocks around you and takes their colour. A patch of sun or a lantern lights up a room and the shadows in it, a green wall gives a green glow, the shade under autumn trees is warm. What you hold, water, glass and smoke get it too. On in High and Ultra, off in Low and Medium; the switch is on the page "Light".
 - Volumetric fog: distant mountains keep their colours instead of fading to white, while the mist in the valleys and over water stays as it was.
 - Volumetric fog: torches, lanterns and campfires have a visible halo at night, in mist and in caves. "Lamp halos" still sets how strong it is.
 - Rain changes the ground: it gets wet and dark, puddles gather in the hollows, reflect the world and show a ring for every drop, and it all dries up slowly afterwards. Under roofs, bridges and trees it stays dry.

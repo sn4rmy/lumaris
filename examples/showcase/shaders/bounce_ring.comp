@@ -1,8 +1,10 @@
 #version 460
 #include <lumaris.glsl>
+#include <lumaris_changes.glsl>
 #include "shaders/bounce.glsl"
-// The other cells of bounced light (bounce.glsl), one block of the volume in 24 every frame: those that touch something solid and that the
-// light of the sky can reach. What was a cell and is filled now is forgotten.
+// The other cells of bounced light (bounce.glsl), one block of the volume in 24 every frame: those that touch something solid or water
+// and that the light of the sky or of a lamp can reach. What was a cell and is filled now is forgotten.
+// The first invocation notes lamps that went out.
 layout(local_size_x = 64) in;
 layout(std430) buffer bounce { uint bounceCells[]; };
 layout(std430) buffer bounce_work { uint askedCount; uint ringCount; uint asked[BOUNCE_LIST]; uint ring[BOUNCE_LIST]; };
@@ -13,8 +15,22 @@ bool solid(ivec3 block) {
     return (worldVoxel(block).flags & VOXEL_BLOCK) != 0u;
 }
 
+void noteLampsGone() {
+    uint news = min(worldChangeHead - worldChangeFrameStart, 1024u);
+    for (uint i = worldChangeHead - news; i != worldChangeHead; i++) {
+        WorldChange c = worldChange(i);
+        if (c.kind != CHANGE_LIGHT_REMOVED || c.emission < 4u) continue;
+        uint at = BOUNCE_GONE + 4u * (i & 3u);
+        bounceCells[at] = uint(c.position.x);
+        bounceCells[at + 1u] = uint(c.position.y);
+        bounceCells[at + 2u] = uint(c.position.z);
+        bounceCells[at + 3u] = uint(frame.frameIndex);
+    }
+}
+
 void main() {
     uint i = gl_GlobalInvocationID.x;
+    if (i == 0u) noteLampsGone();
     uint at = TURNS * i + (uint(frame.frameIndex) + 7u * i) % TURNS;
     if (at >= uint(BOUNCE_SIZE * BOUNCE_SIZE * BOUNCE_SIZE)) return;
     uvec3 p = uvec3(at % 96u, at / 9216u, (at / 96u) % 96u);
@@ -26,7 +42,8 @@ void main() {
         if (bounceCells[cell] != 0u) bounceCells[cell] = 0u;
         return;
     }
-    if (v.skyLight == 0u) return;
+    // the game's light does not know of the torch in a hand: in the dark, those around the camera
+    if (v.skyLight == 0u && v.blockLight == 0u && any(greaterThan(abs(block - frame.cameraBlock.xyz), ivec3(12)))) return;
     if (bounceCells[cell + 1u] == uint(frame.frameIndex) + 1u) return;  // the screen has asked for it already
     if ((v.flags & VOXEL_BLOCK) == 0u && !solid(block - ivec3(0, 1, 0)) && !solid(block + ivec3(0, 1, 0)) && !solid(block - ivec3(1, 0, 0))
         && !solid(block + ivec3(1, 0, 0)) && !solid(block - ivec3(0, 0, 1)) && !solid(block + ivec3(0, 0, 1))) return;

@@ -15,6 +15,7 @@ uniform sampler2D sunDisc;   // the sun alone
 
 #include "shaders/common.glsl"
 #include "shaders/shading.glsl"
+#include "shaders/bounce_read.glsl"
 
 out vec4 outColor;
 // r: 1 on translucent parts of the hand (TAA takes no history there); g: how much of the pixel moves on its own, for the upscaler
@@ -30,12 +31,16 @@ vec3 clearSkyAt(ivec2 pixel) {
 
 // Glass, ice, slime, translucent mobs, particles and rain, blended over the world. Most of their colour is light passing through
 // them, so they are lit from both sides (like the foliage in the lighting pass), not only on the side facing the sun.
-vec4 shadeTranslucent(vec3 base, float alpha, vec3 n, vec3 relative, vec2 light) {
+vec4 shadeTranslucent(vec3 base, float alpha, vec3 n, vec3 relative, vec2 light, vec3 soft) {
     float ndl = 0.5 + 0.5 * abs(dot(n, frame.shadowLightDirection.xyz));
-    vec3 c = base * incomingLight(ndl, sunVisibility(relative, n, light.y), n, light.x, light.y, 1.0) * alpha;
+    vec3 c = base * incomingLight(ndl, sunVisibility(relative, n, light.y), soft, light.x, 1.0) * alpha;
     vec2 st = screenPoint();
     c = throughAir(c, alpha, airInFront(relative, smoothstep(0.0, 0.6, light.y), clearSkyAt(ivec2(gl_FragCoord.xy)), cloudsAt(st), st));
     return vec4(c, alpha);
+}
+
+vec4 shadeTranslucent(vec3 base, float alpha, vec3 n, vec3 relative, vec2 light) {
+    return shadeTranslucent(base, alpha, n, relative, light, airyLight(relative, n, light.y, true));
 }
 
 #ifdef AMBER_WATER
@@ -116,7 +121,9 @@ vec3 reflectedBlock(WorldHit hit, vec3 point) {
 #endif
     float ndl = max(dot(n, frame.shadowLightDirection.xyz), 0.0);
     vec3 visibility = ndl > 0.0 ? sunVisibility(point, n, skyLight) : vec3(0.0);
-    vec3 c = albedo * incomingLight(ndl, visibility, n, blockLight, skyLight, 1.0);
+    vec3 soft = skyOn(n, skyLight);
+    if (bounced_light) soft = softLight(point + frame.cameraFract.xyz + 0.5 * n, n, soft, skyLight, 1.0, bounceFade(point)).rgb;
+    vec3 c = albedo * incomingLight(ndl, visibility, soft, blockLight, 1.0);
     if (group == block_emissive || group == block_azure) c += vec3(1.0, 0.55, 0.25) * float(hit.voxel.emission) / 15.0;
     return c;
 }
@@ -138,7 +145,7 @@ vec4 landReflection(vec3 relative, vec3 r) {
         vec3 albedo = vec3(0.10, 0.20, 0.05);
 #endif
         // a side or an underside: the light of the sky, and a little of the sun
-        return vec4(albedo * incomingLight(0.15, vec3(1.0), vec3(0.0, -1.0, 0.0), 0.0, 0.8, 1.0), 1.0);
+        return vec4(albedo * incomingLight(0.15, vec3(1.0), airyLight(p, vec3(0.0, -1.0, 0.0), 0.8, false), 0.0, 1.0), 1.0);
     }
     return vec4(0.0);
 }
@@ -180,7 +187,10 @@ vec4 shadeWater(vec3 waterColor, vec3 n, vec3 relative, vec2 light, bool fromBel
         n = normalize(n + vec3(rings.x, 0.0, rings.y));
     }
     vec3 visibility = sunVisibility(relative, n, light.y);
-    vec3 scatter = waterColor * incomingLight(0.5, visibility, vec3(0.0, 1.0, 0.0), light.x, light.y, 1.0) * 0.3;
+    vec3 up = vec3(0.0, 1.0, 0.0);
+    vec3 soft = skyOn(up, light.y);
+    if (bounced_light) soft = softLight(relative + frame.cameraFract.xyz + 0.5 * up, up, soft, light.y, 1.0, bounceFade(relative)).rgb;
+    vec3 scatter = waterColor * incomingLight(0.5, visibility, soft, light.x, 1.0) * 0.3;
 
     vec2 bentUv = screenUv + n.xz * 0.03 / max(1.0, length(relative) * 0.15);
     float behind = textureLod(sceneDepth, bentUv, 0.0).r;

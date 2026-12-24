@@ -20,37 +20,6 @@ float gradientNoise(vec2 p) {
     return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
 }
 
-// A point of the lamp to look at from p. The light of a full block comes out of its open sides: the point is a little in front of one
-// of them, past a carpet or in the gap under a raised slab.
-vec3 pointOn(vec3 at, ivec4 block, vec3 p, vec2 u) {
-    if ((block.w & LAMP_WHOLE) == 0) {
-        vec3 to = normalize(p - at);
-        vec3 a = normalize(abs(to.y) < 0.9 ? vec3(to.z, 0.0, -to.x) : vec3(0.0, to.z, -to.y));
-        vec3 b = cross(to, a);
-        float r = float(block.w) / 256.0 * sqrt(u.x), t = 6.2831853 * u.y;
-        return at + a * (r * cos(t)) + b * (r * sin(t));
-    }
-    vec3 centre = vec3(block.xyz) + 0.5;
-    vec3 to = normalize(p - centre);
-    int best = 0;
-    float sum = 0.0;
-    for (int s = 0; s < 6; s++) {
-        if ((block.w & (0x10000 << s)) == 0) continue;
-        float w = max(dot(vec3(SIDE[s]), to), 0.0) + 0.01;
-        sum += w;
-        float share = w / sum;
-        if (u.x < share) {
-            best = s;
-            u.x /= share;
-        } else {
-            u.x = (u.x - share) / max(1.0 - share, 1e-4);
-        }
-    }
-    vec3 side = vec3(SIDE[best]);
-    vec3 a = side.yzx, b = side.zxy;
-    return centre + side * 0.8 + (a * (u.x - 0.5) + b * (u.y - 0.5)) * 0.9;
-}
-
 bool boxHit(vec3 o, vec3 d, float reach, vec3 low, vec3 high) {
     vec3 inverse = 1.0 / mix(d, vec3(1e-6), lessThan(abs(d), vec3(1e-6)));
     vec3 a = (low - o) * inverse, b = (high - o) * inverse;
@@ -96,7 +65,7 @@ bool bodyHit(int k, vec3 o, vec3 d, float reach) {
 
 // 1 when the light of lamp i arrives at p (in blocks from worldVoxelOrigin()).
 float sees(int i, vec3 p, vec3 n, bool thin, bool onEntity, vec2 u) {
-    ivec4 block = i < LAMPS ? lampBlock[i] : carriedBlock[i - LAMPS];
+    ivec4 block = lampPlace(i);
     vec3 camera = cameraInVolume();
     vec3 start = p;
     vec3 target = pointOn(lampOf(i).xyz, block, p, u);
@@ -104,13 +73,7 @@ float sees(int i, vec3 p, vec3 n, bool thin, bool onEntity, vec2 u) {
     float reach = length(d);
     d /= max(reach, 1e-4);
     vec3 o = start - camera;
-    float open = reach;  // the ray for the blocks ends in front of the lamp's own block: a torch does not shade itself
-    if ((block.w & LAMP_WHOLE) == 0) {
-        vec3 inverse = 1.0 / mix(d, vec3(1e-6), lessThan(abs(d), vec3(1e-6)));
-        vec3 a = (vec3(block.xyz) - p) * inverse;
-        vec3 nearest = min(a, a + inverse);
-        open = max(nearest.x, max(nearest.y, nearest.z)) - 0.002;
-    }
+    float open = beforeLamp(block, p, d, reach);
     for (uint m = casterMask[i]; m != 0u; m &= m - 1u) {
         int k = findLSB(m);
         vec3 low = casterBox[2 * k].xyz, high = casterBox[2 * k + 1].xyz;

@@ -184,19 +184,10 @@ vec3 sunVisibility(vec3 relative, vec3 n, float skyLight) {
     return mix(vec3(skyVisibility), shadow.rgb * smoothstep(0.0, 0.3, skyLight), shadow.a) * cloudSun(relative);
 }
 
-// The game's block light, which spreads around corners and casts no shadows.
-vec3 torchLight(float blockLight) {
-    return TORCH_COLOUR * pow(blockLight, 2.2) * frame.options.block_light_strength;
-}
-
-// The light of the sky on a surface with normal n, by the game's sky light.
-vec3 skyOn(vec3 n, float skyLight) {
-    return skyAmbient() * (0.8 + 0.2 * n.y) * skyLight * skyLight;
-}
-
-// Light arriving at a surface with normal n: sun, sky and block light. `ndl` is the sun term (callers may soften it).
-vec3 incomingLight(float ndl, vec3 visibility, vec3 n, float blockLight, float skyLight, float ao) {
-    return sunColor() * ndl * visibility + (skyOn(n, skyLight) + torchLight(blockLight)) * ao + 0.004;
+// Light arriving at a surface: the sun, the soft light (skyOn, or what bounce_read.glsl makes of it) and block light. `ndl` is the sun
+// term (callers may soften it).
+vec3 incomingLight(float ndl, vec3 visibility, vec3 soft, float blockLight, float ao) {
+    return sunColor() * ndl * visibility + soft + torchLight(blockLight) * ao + 0.004;
 }
 
 // How much of the game's fog applies at `relative`: x environmental fog (water, lava, blindness) towards the fog colour, y the

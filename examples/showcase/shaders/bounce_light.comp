@@ -5,6 +5,7 @@
 #include "shaders/atmosphere.glsl"
 #include "shaders/cloud_shade.glsl"
 #include "shaders/bounce.glsl"
+#include "shaders/lamp_light.glsl"
 // Bounced light (bounce.glsl): 16 rays from each cell on the lists, an invocation for each ray, four cells in a workgroup. The directions
 // are fixed, 256 for a cell in 16 sets that take turns, so the light of a scene that stands still comes to rest.
 layout(local_size_x = 64) in;
@@ -23,6 +24,7 @@ shared vec3 rayWay[64];
 shared vec3 rayLight[64];
 shared vec3 sideWas[32];     // eight for each cell, six used
 shared vec4 sideAround[32];  // the same side of the cells next to it
+shared bool lampGone[4];
 
 // The n-th cell of this frame, 0 for none: up to half of them are kept free for each list. A list that does not fit is cut at another
 // place every time.
@@ -55,6 +57,16 @@ vec3 lookout(ivec3 block, uint set) {
         if (!voxelShapeSolid(shape, ivec3(spots[i] * 16.0))) return spots[i];
     }
     return vec3(0.5);
+}
+
+// Did a lamp near this block go out a moment ago? White walls would hand its light to each other for seconds: for a few updates the cells
+// there forget fast and take little from each other.
+bool lampWentOut(ivec3 block) {
+    for (uint i = BOUNCE_GONE; i < BOUNCE_GONE + 16u; i += 4u) {
+        ivec3 d = block - ivec3(bounceCells[i], bounceCells[i + 1u], bounceCells[i + 2u]);
+        if (uint(frame.frameIndex) - bounceCells[i + 3u] < 24u && dot(d, d) < 20 * 20) return true;
+    }
+    return false;
 }
 
 // The light on side s of the block of air at `block`: what its cell knows, else what the game's sky light says.
@@ -97,13 +109,53 @@ vec4 around(ivec3 block, uint side) {
     return vec4(sum.rgb / max(sum.a, 1.0), 0.25 * sum.a);
 }
 
+// The light of the lamps on a surface: how strong they are together, in the colour of one of them, picked as often as it counts, if a ray
+// to it arrives. u is the same every time for the same ray of the same cell, so this comes to rest too. Of lava and lamps too far away the
+// game's block light is all there is.
+vec3 lampsOn(vec3 relative, vec3 n, float blockLight, vec2 u) {
+    vec3 camera = cameraInVolume();
+    vec3 p = relative + camera + 0.02 * n;
+    int near = lampsNear(p);
+    vec3 sum = vec3(0.0), colour = vec3(0.0);
+    float all_ = 0.0, explained = 0.0;
+    int pick = -1;
+    for (int k = 0, i; (i = nextLamp(near, k)) >= 0;) {
+        vec4 lamp = lampOf(i);
+        if (explained < 1.0) explained = max(explained, lampExplains(lamp, p, blockLight, camera));
+        float w = lampOn(lamp, p, n, false, camera);
+        if (w <= 0.0) continue;
+        vec3 light = w * lampChannels(i, lamp, p);
+        float strength = lampStrength(light);
+        sum += light;
+        all_ += strength;
+        float share = strength / all_;
+        if (u.x < share) {
+            pick = i;
+            colour = light / strength;
+            u.x /= share;
+        } else {
+            u.x = (u.x - share) / max(1.0 - share, 1e-4);
+        }
+    }
+    vec3 light = torchLight(blockLight) * (1.0 - explained);
+    if (pick < 0 || all_ < 0.002) return light;
+    ivec4 block = lampPlace(pick);
+    vec3 d = pointOn(lampOf(pick).xyz, block, p, u) - p;
+    float reach = length(d);
+    d /= max(reach, 1e-4);
+    float open = beforeLamp(block, p, d, reach);
+    WorldHit hit;
+    bool seen = open <= 0.0 || !traceWorldShapes(p - camera, d, open, VOXEL_BLOCK, hit) || all(equal(hit.block, block.xyz + worldVoxelOrigin()));
+    return seen ? light + lampColour(colour * (all_ * lampGain(sum))) * frame.options.block_light_strength : light;
+}
+
 // How much of the light of the sky and the sun is left at a depth of water.
 vec3 throughWater(float depth) {
     return exp(-depth * vec3(0.18, 0.042, 0.03));
 }
 
 // The light that comes along a ray.
-vec3 lightFrom(vec3 origin, vec3 way, float skyHere, bool inWater) {
+vec3 lightFrom(vec3 origin, vec3 way, float skyHere, bool inWater, bool gone, vec2 u) {
     WorldHit hit;
     if (!traceWorldShapes(origin, way, REACH, VOXEL_BLOCK | (inWater ? 0u : VOXEL_FLUID), hit)) {
         // out of the volume or far away: the sky, if the air there sees it, and under the horizon the land that goes on there
@@ -122,12 +174,16 @@ vec3 lightFrom(vec3 origin, vec3 way, float skyHere, bool inWater) {
     }
     vec3 surface = origin + way * hit.distance;
     ivec3 front = frame.cameraBlock.xyz + ivec3(floor(surface + frame.cameraFract.xyz + 0.51 * n));
-    float sky = float(worldVoxel(front).skyLight) / 15.0;
+    WorldVoxel air = worldVoxel(front);
+    float sky = float(air.skyLight) / 15.0;
     uint side = n.x != 0.0 ? (n.x > 0.0 ? 1u : 0u) : n.y != 0.0 ? (n.y > 0.0 ? 3u : 2u) : (n.z > 0.0 ? 5u : 4u);
-    vec3 light = lightOnSide(front, side, sky);
+    vec3 light = lightOnSide(front, side, sky) * (gone ? 0.35 : 1.0);
     float ndl = dot(n, frame.shadowLightDirection.xyz);
     if (ndl > 0.0 && sky > 0.0) light += sunColor() * (ndl * cloudSun(surface) * smoothstep(0.0, 0.3, sky)) * sunOn(surface, n);
     vec3 colour = pow(worldVoxelColour(hit.block).rgb, vec3(2.2));
+    // Without shadows of lamps the lighting pass has all of their light from the game, and no part of it to make room for this one.
+    // White walls would pass it on many times: a lamp made for dark caves would burn such a room out.
+    if (local_light && lamp_shadows) light += lampsOn(surface, n, float(air.blockLight) / 15.0, u) * (1.0 - 0.7 * luminance(colour));
     if (!inWater && (hit.voxel.flags & VOXEL_FLUID) != 0u && hit.voxel.emission == 0u) {
         // water gives back little of what falls in, and mirrors some of the sky
         return light * (0.3 * colour + 0.04);
@@ -153,7 +209,10 @@ void main() {
         bool water = (v.flags & VOXEL_FLUID) != 0u;
         vec3 way = direction(ray, set, float(bounceHash(cell) >> 24) / 256.0);
         vec3 origin = vec3(block - frame.cameraBlock.xyz) + lookout(block, set) - frame.cameraFract.xyz;
-        vec3 light = lightFrom(origin, way, sky, water);
+        uint random = bounceHash(16u * (16u * cell + set) + ray);
+        bool gone = lampWentOut(block);
+        if (ray == 0u) lampGone[group] = gone;
+        vec3 light = lightFrom(origin, way, sky, water, gone, vec2(random & 65535u, random >> 16) / 65536.0);
         if (water) {
             float depth = 0.5;
             for (int i = 1; i <= 12 && (worldVoxel(block + ivec3(0, i, 0)).flags & VOXEL_FLUID) != 0u; i++) depth += 1.0;
@@ -181,10 +240,11 @@ void main() {
     float held = 0.0;
     for (uint s = 0u; s < 6u; s++) held += luminance(sideWas[8u * group + s]) / 6.0;
     float lately = count > 0u ? exp2(float(state >> 22) / 64.0 - 12.0) : held;
-    lately = mix(lately, fresh, 0.125);
+    bool gone = lampGone[group];
+    lately = mix(lately, fresh, gone ? 0.5 : 0.125);
     float apart = abs(lately - held) / (max(lately, held) + 0.004);
-    float changed = smoothstep(0.15, 0.5, apart);
-    float memory = mix(float(BOUNCE_MEMORY), 3.0, changed);
+    float changed = gone ? 1.0 : smoothstep(0.15, 0.5, apart);
+    float memory = gone ? 1.0 : mix(float(BOUNCE_MEMORY), 3.0, changed);
     float n = min(float(count) + 1.0, memory);
     float random = float(bounceHash(cell + ray + bounceHash(uint(frame.frameIndex))) & 65535u) / 65536.0;
     if (ray == 6u) {
@@ -199,9 +259,11 @@ void main() {
         sum += w * rayLight[i];
         total += w;
     }
+    // where it gets darker, light would go on from wall to wall long after its source is gone: a step further than what the rays say
+    if (fresh < held) sum *= mix(1.0, fresh / held, changed);
     // a small bright spot is hit by one ray more or less from cell to cell: the neighbours even that out, though
     // after a change they would only hold it up
     vec4 beside = sideAround[8u * group + ray];
-    vec3 now = mix(sum / total, beside.rgb, mix(0.65, 0.15, changed) * beside.a);
+    vec3 now = mix(sum / total, beside.rgb, (gone ? 0.0 : mix(0.65, 0.15, changed)) * beside.a);
     bounceCells[cell + 2u + ray] = packLight(mix(sideWas[8u * group + ray], now, 1.0 / (n + 1.0)), random);
 }

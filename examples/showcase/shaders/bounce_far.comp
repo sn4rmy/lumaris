@@ -1,0 +1,43 @@
+#version 460
+#include <lumaris.glsl>
+#include "shaders/bounce.glsl"
+// The mean of the cells of bounced light under the open sky (bounce.glsl), 64 of this frame's list at a time: the soft light on land that is
+// too far away for cells of its own, so the shade there has the colour of the land around too. One workgroup.
+layout(local_size_x = 64) in;
+layout(std430) buffer bounce { uint bounceCells[]; };
+layout(std430) readonly buffer bounce_work { uint askedCount; uint ringCount; uint asked[BOUNCE_LIST]; uint ring[BOUNCE_LIST]; };
+const float WINDOW = 6400.0;
+shared vec4 lights[6 * 64];
+
+void main() {
+    uint i = gl_LocalInvocationIndex;
+    uint listed = min(ringCount, BOUNCE_LIST);
+    bool found = false;
+    uint cell = 0u;
+    if (listed > 0u) {
+        uint item = ring[bounceHash(i + 64u * uint(frame.frameIndex)) % listed];
+        ivec3 block = worldVoxelOrigin() + ivec3((uvec3(item) >> uvec3(0, 8, 16)) & 127u);
+        WorldVoxel v = worldVoxel(block);
+        uint tag;
+        cell = bounceCell(block, tag);
+        // not those beside a lamp: far away there is none
+        found = bounceKnown(bounceCells[cell], tag) && v.skyLight == 15u && v.blockLight < 4u && (v.flags & VOXEL_FLUID) == 0u;
+    }
+    for (uint s = 0u; s < 6u; s++) lights[64u * s + i] = found ? vec4(unpackLight(bounceCells[cell + 2u + s]), 1.0) : vec4(0.0);
+    // after a jump to another place the old mean counts for little
+    float before = min(uintBitsToFloat(bounceCells[BOUNCE_FAR + 18u]), frame.historyValid == 0 ? 64.0 : WINDOW - 64.0);
+    barrier();
+    if (i > 6u) return;
+    vec4 sum = vec4(0.0);
+    for (uint k = 0u; k < 64u; k++) sum += lights[64u * min(i, 5u) + k];
+    if (sum.a == 0.0) return;
+    if (i == 6u) {
+        bounceCells[BOUNCE_FAR + 18u] = floatBitsToUint(before + sum.a);
+        return;
+    }
+    vec3 part = sum.rgb / (sum.a * openLight());
+    for (uint c = 0u; c < 3u; c++) {
+        uint at = BOUNCE_FAR + 3u * i + c;
+        bounceCells[at] = floatBitsToUint(mix(uintBitsToFloat(bounceCells[at]), part[c], sum.a / (before + sum.a)));
+    }
+}

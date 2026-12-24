@@ -128,8 +128,8 @@
 		"lamp_sum": { "format": "rgba16f", "scale": "1 / lamp_shadow_step" },
 		"lamp_guide": { "format": "rgba16f", "scale": "1 / lamp_shadow_step", "history": true },
 		"lamp_history": { "format": "rgba16f", "scale": "1 / lamp_shadow_step", "history": true },
-		// bounced light (bounce.glsl): 32 bytes for each block of the voxel volume, and this frame's list of blocks to work on
-		"bounce": { "buffer": "28311552 * bounced_light" },
+		// bounced light (bounce.glsl): 32 bytes for each block of the voxel volume, the mean of those in the open, and this frame's list of blocks
+		"bounce": { "buffer": "28311696 * bounced_light" },
 		"bounce_work": { "buffer": 32776, "clear": true },
 		// rain that knows the world (rain.glsl): what it falls on in every column of the voxel volume, and where the water gathers
 		"rain_tops": { "format": "rgba16f", "size": [96, 96] },
@@ -382,7 +382,7 @@
 		"bounce_ring": {
 			"enabled": "bounced_light",
 			"invocations": [36864],
-			"storage": [{ "resource": "world_voxels", "access": "read" }, "bounce", "bounce_work"]
+			"storage": [{ "resource": "world_voxels", "access": "read" }, "world_changes", "bounce", "bounce_work"]
 		},
 		"bounce_light": {
 			"enabled": "bounced_light",
@@ -393,6 +393,14 @@
 				"glassColor": "shadow_color",
 				"cloudShadow": "cloud_shadow"
 			},
+			"storage": [
+				{ "resource": "world_voxels", "access": "read" }, "bounce", { "resource": "bounce_work", "access": "read" },
+				{ "resource": "lamps", "access": "read" }, { "resource": "lamp_cells", "access": "read" }, { "resource": "lamp_casters", "access": "read" }
+			]
+		},
+		"bounce_far": {
+			"enabled": "bounced_light",
+			"workgroups": [1],
 			"storage": [{ "resource": "world_voxels", "access": "read" }, "bounce", { "resource": "bounce_work", "access": "read" }]
 		},
 		"lighting": {
@@ -434,7 +442,7 @@
 			"weather": "shaders/game_translucent.frag",
 			"generated": { "enabled": "rain_splashes", "vertex": "shaders/rain_drop.vert", "fragment": "shaders/rain_drop.frag", "draw": { "buffer": "rain_draw", "offset": 8, "max": [6, 1024] } },
 			"storage": [
-				{ "resource": "world_voxels", "access": "read" }, { "resource": "bolt", "access": "read" },
+				{ "resource": "world_voxels", "access": "read" }, { "resource": "bolt", "access": "read" }, { "resource": "bounce", "access": "read" },
 				{ "resource": "rain_map", "access": "read", "as": "rainMap" }, { "resource": "rain_ground", "access": "read", "as": "rainGround" }, { "resource": "rain_list", "access": "read" }
 			],
 			"inputs": {
@@ -456,7 +464,10 @@
 		"puddles": {
 			"enabled": "wet_ground == puddles",
 			"draw": { "buffer": "rain_draw", "max": [3] },
-			"storage": [{ "resource": "world_voxels", "access": "read" }, { "resource": "bolt", "access": "read" }, { "resource": "rain_map", "access": "read", "as": "rainMap" }, { "resource": "rain_ground", "access": "read", "as": "rainGround" }],
+			"storage": [
+				{ "resource": "world_voxels", "access": "read" }, { "resource": "bolt", "access": "read" }, { "resource": "bounce", "access": "read" },
+				{ "resource": "rain_map", "access": "read", "as": "rainMap" }, { "resource": "rain_ground", "access": "read", "as": "rainGround" }
+			],
 			"inputs": {
 				"cloudLayer": "cloud_light",
 				"cloudRange": "cloud_range",
@@ -484,7 +495,7 @@
 		"smoke_move": {
 			"enabled": "soft_smoke",
 			"invocations": [2048],
-			"storage": [{ "resource": "world_voxels", "access": "read" }, { "resource": "bolt", "access": "read" }, "puffs", "puff_free", "puff_draw", "puff_order", "puff_look"],
+			"storage": [{ "resource": "world_voxels", "access": "read" }, { "resource": "bolt", "access": "read" }, { "resource": "bounce", "access": "read" }, "puffs", "puff_free", "puff_draw", "puff_order", "puff_look"],
 			"inputs": {
 				"shadowMap": { "resource": "shadow_depth", "compare": true },
 				"shadowMapTranslucent": { "resource": "shadow_depth_translucent", "compare": true },
@@ -553,6 +564,7 @@
 	},
 	"final": "composite",
 	"world_voxels": { "radius": [48, 48, 48], "lights": 1024, "colour": "falling_leaves || bounced_light || water_reflections == world || (local_light && glass_light != off)", "shape": "local_light || bounced_light || fog == volumetric || block_chips || hot_sparks || soft_smoke" },
+	"world_changes": 4096,
 	"world_particles": 1024,
 	"world_entities": 96,
 	"mod_materials": true

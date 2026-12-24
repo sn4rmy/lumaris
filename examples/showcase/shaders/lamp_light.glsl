@@ -14,8 +14,15 @@ layout(std430) readonly buffer lamp_casters {
     uint casterMask[];
 };
 
+const float LAMP_POWER = 3.4;
+const float LAMP_LIMIT = 2.4;  // many lamps together come near this, so a hall full of torches does not burn out
+
 vec4 lampOf(int i) {
     return i < LAMPS ? lampAt[i] : carriedAt[i - LAMPS];
+}
+
+ivec4 lampPlace(int i) {
+    return i < LAMPS ? lampBlock[i] : carriedBlock[i - LAMPS];
 }
 
 // Where lamp_cells keeps the lamps of the cell around p (in blocks from worldVoxelOrigin()), -1 outside the volume.
@@ -91,5 +98,51 @@ float lampExplains(vec4 lamp, vec3 p, float blockLight, vec3 camera) {
     vec3 d = abs(lamp.xyz - p);
     float level = floor(abs(lamp.w)) - (d.x + d.y + d.z) - 15.0 * blockLight;
     return level > -3.5 ? lampFade(lamp.xyz, camera) * smoothstep(-3.5, -1.0, level) : 0.0;
+}
+
+// What makes light of the sum of what the lamps give, in those channels.
+float lampGain(vec3 sum) {
+    float all_ = LAMP_POWER * lampStrength(sum);
+    return all_ > 1e-4 ? LAMP_POWER * LAMP_LIMIT * (1.0 - exp(-all_ / LAMP_LIMIT)) / all_ : 0.0;
+}
+
+// A point of the lamp to look at from p. The light of a full block comes out of its open sides: the point is a little in front of one
+// of them, past a carpet or in the gap under a raised slab.
+vec3 pointOn(vec3 at, ivec4 block, vec3 p, vec2 u) {
+    if ((block.w & LAMP_WHOLE) == 0) {
+        vec3 to = normalize(p - at);
+        vec3 a = normalize(abs(to.y) < 0.9 ? vec3(to.z, 0.0, -to.x) : vec3(0.0, to.z, -to.y));
+        vec3 b = cross(to, a);
+        float r = float(block.w) / 256.0 * sqrt(u.x), t = 6.2831853 * u.y;
+        return at + a * (r * cos(t)) + b * (r * sin(t));
+    }
+    vec3 centre = vec3(block.xyz) + 0.5;
+    vec3 to = normalize(p - centre);
+    int best = 0;
+    float sum = 0.0;
+    for (int s = 0; s < 6; s++) {
+        if ((block.w & (0x10000 << s)) == 0) continue;
+        float w = max(dot(vec3(SIDE[s]), to), 0.0) + 0.01;
+        sum += w;
+        float share = w / sum;
+        if (u.x < share) {
+            best = s;
+            u.x /= share;
+        } else {
+            u.x = (u.x - share) / max(1.0 - share, 1e-4);
+        }
+    }
+    vec3 side = vec3(SIDE[best]);
+    vec3 a = side.yzx, b = side.zxy;
+    return centre + side * 0.8 + (a * (u.x - 0.5) + b * (u.y - 0.5)) * 0.9;
+}
+
+// How far a ray from p along d has to look for blocks: it ends in front of the lamp's own, a torch does not shade itself.
+float beforeLamp(ivec4 block, vec3 p, vec3 d, float reach) {
+    if ((block.w & LAMP_WHOLE) != 0) return reach;
+    vec3 inverse = 1.0 / mix(d, vec3(1e-6), lessThan(abs(d), vec3(1e-6)));
+    vec3 a = (vec3(block.xyz) - p) * inverse;
+    vec3 nearest = min(a, a + inverse);
+    return max(nearest.x, max(nearest.y, nearest.z)) - 0.002;
 }
 #endif

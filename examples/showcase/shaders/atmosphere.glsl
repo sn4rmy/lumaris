@@ -18,6 +18,16 @@ vec3 skyAmbient() {
     return mix(vec3(0.03, 0.035, 0.05), vec3(0.28, 0.41, 0.56), frame.dayFactor) * frame.options.ambient_strength;
 }
 
+// The light of the sky on a surface with normal n, by the game's sky light.
+vec3 skyOn(vec3 n, float skyLight) {
+    return skyAmbient() * (0.8 + 0.2 * n.y) * skyLight * skyLight;
+}
+
+// The game's block light, which spreads around corners and casts no shadows.
+vec3 torchLight(float blockLight) {
+    return TORCH_COLOUR * pow(blockLight, 2.2) * frame.options.block_light_strength;
+}
+
 // The sun or moon mirrored in water: rain clouds hide it, though some of its light still comes through them.
 vec3 sunGlint(vec3 r) {
     return sunColor() * (pow(max(dot(r, frame.shadowLightDirection.xyz), 0.0), 400.0) * 6.0 * (1.0 - frame.rain));
