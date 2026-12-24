@@ -1,20 +1,22 @@
 #version 460
 #include <lumaris.glsl>
-// What the upscaler has to know of each pixel. Only while upscaling.
+#include "shaders/common.glsl"
+// What the upscaler has to know of each pixel. Only while upscaling, in place of taa.comp.
+//
+// color: the frame with all its layers.
 //
 // reactive: how little of earlier frames the upscaler should keep, per pixel: things that move on their own (particles, rain, waves, embers),
 // which have no motion vectors.
 //
 // motion: where it was last frame. The runtime's motion vectors are those of the opaque world; where glass or water hides more than half
 // of it, the pixel moves with the glass, or its edges turn into steps when the camera goes past.
-uniform sampler2D litColor;
-uniform sampler2D translucentLayer;
+#include "shaders/frame_color.glsl"
 uniform sampler2D translucentMask;
-uniform sampler2D sceneColor;  // the game's overlay
 uniform sampler2D velocity;    // motion_vectors
 uniform sampler2D sceneDepth;
 uniform sampler2D translucentDepth;
 uniform sampler2D handDepth;
+out vec3 color;
 out float reactive;
 out vec2 motion;
 
@@ -28,6 +30,8 @@ vec2 surfaceMotion(float depth) {
 
 void main() {
     ivec2 p = ivec2(gl_FragCoord.xy);
+    color = frameColor(p);
+
     vec4 layer = texelFetch(translucentLayer, p, 0);
     vec2 mask = texelFetch(translucentMask, p, 0).rg;
     float amount = max(mask.g, 0.5 * texelFetch(sceneColor, p, 0).a);

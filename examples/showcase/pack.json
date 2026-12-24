@@ -361,6 +361,7 @@
 			"inputs": ["translucent_depth", "hand_depth"], "outputs": ["translucent"], "blend": "add"
 		},
 		"taa": {
+			"enabled": "!upscaling",
 			"inputs": {
 				"litColor": "lit",
 				"translucentLayer": "translucent",
@@ -375,14 +376,14 @@
 			},
 			"outputs": { "result": "taa" }
 		},
-		// tells the upscaler where the picture changes in a way the motion of the world does not explain
-		"reactive": {
+		// takes the place of taa: the frame for the upscaler, and where it changes in a way the motion of the world does not explain
+		"upscale_input": {
 			"enabled": "upscaling",
 			"inputs": {
 				"litColor": "lit", "translucentLayer": "translucent", "translucentMask": "translucent_mask", "sceneColor": "scene_color",
 				"velocity": "motion_vectors", "sceneDepth": "scene_depth", "translucentDepth": "translucent_depth", "handDepth": "hand_depth"
 			},
-			"outputs": ["reactive", "motion"]
+			"outputs": { "color": "taa", "reactive": "reactive", "motion": "motion" }
 		},
 		"upscale": { "type": "upscale", "inputs": { "color": "taa", "reactive": "reactive", "motion": "motion" }, "outputs": ["upscaled"] },
 		"bloom_prefilter": { "inputs": { "sceneColor": "upscaled" }, "outputs": ["bloom_chain"], "enabled": "bloom" },

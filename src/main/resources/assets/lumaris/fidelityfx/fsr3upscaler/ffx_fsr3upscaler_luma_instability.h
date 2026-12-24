@@ -26,7 +26,7 @@ struct LumaInstabilityFactorData
     FfxFloat32 fLumaInstabilityFactor;
 };
 
-LumaInstabilityFactorData ComputeLumaInstabilityFactor(LumaInstabilityFactorData data, FfxFloat32 fCurrentFrameLuma, FfxFloat32 fFarthestDepthInMeters)
+LumaInstabilityFactorData ComputeLumaInstabilityFactor(LumaInstabilityFactorData data, FfxFloat32 fCurrentFrameLuma)
 {
     const FfxInt32 N_MINUS_1 = 0;
     const FfxInt32 N_MINUS_2 = 1;
@@ -66,48 +66,31 @@ LumaInstabilityFactorData ComputeLumaInstabilityFactor(LumaInstabilityFactorData
     return data;
 }
 
-void LumaInstability(FfxInt32x2 iPxPos)
+// Lumaris: called at the end of prepare_reactivity, which has the motion and the masks at hand, instead of being a pass of its own
+void LumaInstability(FfxInt32x2 iPxPos, FfxFloat32x2 fDilatedMotionVector, FfxFloat32x4 fDilatedReactiveMasks)
 {
     LumaInstabilityFactorData data;
     data.fLumaInstabilityFactor = 0.0f;
     data.fLumaHistory = FfxFloat32x4(0.0f, 0.0f, 0.0f, 0.0f);
 
-    const FfxFloat32x2 fDilatedMotionVector = LoadDilatedMotionVector(iPxPos);
     const FfxFloat32x2 fUv = (iPxPos + 0.5f) / RenderSize();
     const FfxFloat32x2 fUvCurrFrameJittered = fUv + Jitter() / RenderSize();
     const FfxFloat32x2 fUvPrevFrameJittered = fUv + PreviousFrameJitter() / PreviousFrameRenderSize();
     const FfxFloat32x2 fReprojectedUv = fUvPrevFrameJittered + fDilatedMotionVector;
 
-    if (IsUvInside(fReprojectedUv))
+    if (IsUvInside(fReprojectedUv) && fDilatedReactiveMasks[ACCUMULAION] > 0.9f)
     {
-        const FfxFloat32x2 fUvReactive_HW = ClampUv(fUvCurrFrameJittered, RenderSize(), MaxRenderSize());
+        const FfxFloat32x2 fUv_HW = ClampUv(fUvCurrFrameJittered, RenderSize(), MaxRenderSize());
+        const FfxFloat32 fCurrentFrameLuma = SampleCurrentLuma(fUv_HW) * Exposure();
 
-        const FfxFloat32x4 fDilatedReactiveMasks = SampleDilatedReactiveMasks(fUvReactive_HW);
-        const FfxFloat32 fReactiveMask = ffxSaturate(fDilatedReactiveMasks[REACTIVE]);
-        const FfxFloat32 fDisocclusion = ffxSaturate(fDilatedReactiveMasks[DISOCCLUSION]);
-        const FfxFloat32 fShadingChange = ffxSaturate(fDilatedReactiveMasks[SHADING_CHANGE]);
-        const FfxFloat32 fAccumulation = ffxSaturate(fDilatedReactiveMasks[ACCUMULAION]);
+        const FfxFloat32x2 fReprojectedUv_HW = ClampUv(fReprojectedUv, PreviousFrameRenderSize(), MaxRenderSize());
+        data.fLumaHistory                    = SampleLumaHistory(fReprojectedUv_HW) * DeltaPreExposure() * Exposure();
 
-        const FfxBoolean bAccumulationFactor = fAccumulation > 0.9f;
+        data = ComputeLumaInstabilityFactor(data, fCurrentFrameLuma);
 
-        const FfxBoolean bComputeInstability = bAccumulationFactor;
-
-        if (bComputeInstability) {
-
-            const FfxFloat32x2 fUv_HW = ClampUv(fUvCurrFrameJittered, RenderSize(), MaxRenderSize());
-            const FfxFloat32 fCurrentFrameLuma = SampleCurrentLuma(fUv_HW) * Exposure();
-
-            const FfxFloat32x2 fReprojectedUv_HW = ClampUv(fReprojectedUv, PreviousFrameRenderSize(), MaxRenderSize());
-            data.fLumaHistory                    = SampleLumaHistory(fReprojectedUv_HW) * DeltaPreExposure() * Exposure();
-
-            const FfxFloat32x2 fFarthestDepthUv_HW = ClampUv(fUvCurrFrameJittered, RenderSize() / 2, GetFarthestDepthMip1ResourceDimensions());
-            const FfxFloat32 fFarthestDepthInMeters = SampleFarthestDepthMip1(fFarthestDepthUv_HW);
-
-            data = ComputeLumaInstabilityFactor(data, fCurrentFrameLuma, fFarthestDepthInMeters);
-
-            const FfxFloat32 fVelocityWeight = 1.0f - ffxSaturate(Get4KVelocity(fDilatedMotionVector) / 20.0f);
-            data.fLumaInstabilityFactor *= fVelocityWeight * (1.0f - fDisocclusion) * (1.0f - fReactiveMask) * (1.0f - fShadingChange);
-        }
+        const FfxFloat32 fVelocityWeight = 1.0f - ffxSaturate(Get4KVelocity(fDilatedMotionVector) / 20.0f);
+        data.fLumaInstabilityFactor *= fVelocityWeight * (1.0f - fDilatedReactiveMasks[DISOCCLUSION]) * (1.0f - fDilatedReactiveMasks[REACTIVE])
+            * (1.0f - fDilatedReactiveMasks[SHADING_CHANGE]);
     }
 
     StoreLumaHistory(iPxPos, data.fLumaHistory);

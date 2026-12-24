@@ -30,22 +30,11 @@ void ReconstructPrevDepth(FfxInt32x2 iPxPos, FfxFloat32 fDepth, FfxFloat32x2 fMo
 
     const FfxFloat32x2 fUv = (iPxPos + FfxFloat32(0.5)) / RenderSize();
     const FfxFloat32x2 fReprojectedUv = fUv + fMotionVector;
-    const BilinearSamplingData bilinearInfo = GetBilinearSamplingData(fReprojectedUv, RenderSize());
 
-    // Project current depth into previous frame locations.
-    // Push to all pixels having some contribution if reprojection is using bilinear logic.
-    for (FfxInt32 iSampleIndex = 0; iSampleIndex < 4; iSampleIndex++) {
-        
-        const FfxInt32x2 iOffset = bilinearInfo.iOffsets[iSampleIndex];
-        const FfxFloat32 fWeight = bilinearInfo.fWeights[iSampleIndex];
-
-        if (fWeight > fReconstructedDepthBilinearWeightThreshold) {
-
-            const FfxInt32x2 iStorePos = bilinearInfo.iBasePos + iOffset;
-            if (IsOnScreen(iStorePos, RenderSize())) {
-                StoreReconstructedDepth(iStorePos, fDepth);
-            }
-        }
+    // Lumaris: only the nearest pixel, not all four around the place
+    const FfxInt32x2 iStorePos = FfxInt32x2(floor(fReprojectedUv * RenderSize()));
+    if (IsOnScreen(iStorePos, RenderSize())) {
+        StoreReconstructedDepth(iStorePos, fDepth);
     }
 }
 

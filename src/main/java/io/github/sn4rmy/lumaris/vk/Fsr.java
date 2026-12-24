@@ -84,9 +84,8 @@ public final class Fsr {
 			List.of(Slot.ATOMIC, Slot.MIP_0, Slot.MIP_1, Slot.MIP_2, Slot.MIP_3, Slot.MIP_4, Slot.MIP_5), Constants.SPD),
 		SHADING_CHANGE(List.of(Slot.MIPS), List.of(Slot.SHADING_CHANGE), Constants.NONE),
 		PREPARE_REACTIVITY(List.of(Slot.PREVIOUS_DEPTH, Slot.DILATED_MOTION, Slot.DILATED_DEPTH, Slot.REACTIVE, Slot.ZERO, Slot.LAST_ACCUMULATION,
-			Slot.SHADING_CHANGE, Slot.LUMA, Slot.FRAME_INFO), List.of(Slot.REACTIVE_MASKS, Slot.LOCKS, Slot.NEXT_ACCUMULATION), Constants.NONE),
-		LUMA_INSTABILITY(List.of(Slot.FRAME_INFO, Slot.REACTIVE_MASKS, Slot.DILATED_MOTION, Slot.FRAME_INFO, Slot.LAST_LUMA_HISTORY, Slot.FARTHEST_DEPTH_HALF,
-			Slot.LUMA), List.of(Slot.NEXT_LUMA_HISTORY, Slot.INSTABILITY), Constants.NONE),
+			Slot.SHADING_CHANGE, Slot.LUMA, Slot.FRAME_INFO, Slot.LAST_LUMA_HISTORY),
+			List.of(Slot.REACTIVE_MASKS, Slot.LOCKS, Slot.NEXT_ACCUMULATION, Slot.NEXT_LUMA_HISTORY, Slot.INSTABILITY), Constants.NONE),
 		// the fifth input is a table for the Lanczos filter, which only another way of filtering reads
 		ACCUMULATE(List.of(Slot.FRAME_INFO, Slot.REACTIVE_MASKS, Slot.DILATED_MOTION, Slot.LAST_UPSCALED, Slot.ZERO, Slot.FARTHEST_DEPTH_HALF, Slot.LUMA,
 			Slot.INSTABILITY, Slot.COLOR), List.of(Slot.NEXT_UPSCALED, Slot.OUTPUT, Slot.LOCKS), Constants.NONE),

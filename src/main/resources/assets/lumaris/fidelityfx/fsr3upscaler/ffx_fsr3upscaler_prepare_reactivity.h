@@ -273,7 +273,9 @@ void PrepareReactivity(FfxInt32x2 iPxPos)
     fOutput[SHADING_CHANGE] = fShadingChange;
     fOutput[ACCUMULAION]    = fAccumulation;
 
+    fOutput = ffxSaturate(fOutput);
     StoreDilatedReactiveMasks(iPxPos, fOutput);
+    LumaInstability(iPxPos, fMotionVector, fOutput); // Lumaris: was the pass after this one
 
     const FfxFloat32 fLockStrength = ComputeThinFeatureConfidence(iPxPos);
     if (fLockStrength > (1.0f / 100.0f))

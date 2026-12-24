@@ -34,15 +34,19 @@
 #define FSR3UPSCALER_BIND_SRV_SHADING_CHANGE                                6
 #define FSR3UPSCALER_BIND_SRV_CURRENT_LUMA                                  7
 #define FSR3UPSCALER_BIND_SRV_INPUT_EXPOSURE                                8
+#define FSR3UPSCALER_BIND_SRV_LUMA_HISTORY                                  9 // Lumaris
 
-#define FSR3UPSCALER_BIND_UAV_DILATED_REACTIVE_MASKS                        9
-#define FSR3UPSCALER_BIND_UAV_NEW_LOCKS                                     10
-#define FSR3UPSCALER_BIND_UAV_ACCUMULATION                                  11
+#define FSR3UPSCALER_BIND_UAV_DILATED_REACTIVE_MASKS                        10
+#define FSR3UPSCALER_BIND_UAV_NEW_LOCKS                                     11
+#define FSR3UPSCALER_BIND_UAV_ACCUMULATION                                  12
+#define FSR3UPSCALER_BIND_UAV_LUMA_HISTORY                                  13 // Lumaris
+#define FSR3UPSCALER_BIND_UAV_LUMA_INSTABILITY                              14 // Lumaris
 
-#define FSR3UPSCALER_BIND_CB_FSR3UPSCALER                                   12
+#define FSR3UPSCALER_BIND_CB_FSR3UPSCALER                                   15
 
 #include "fsr3upscaler/ffx_fsr3upscaler_callbacks_glsl.h"
 #include "fsr3upscaler/ffx_fsr3upscaler_common.h"
+#include "fsr3upscaler/ffx_fsr3upscaler_luma_instability.h" // Lumaris
 #include "fsr3upscaler/ffx_fsr3upscaler_prepare_reactivity.h"
 
 #ifndef FFX_FSR3UPSCALER_THREAD_GROUP_WIDTH
