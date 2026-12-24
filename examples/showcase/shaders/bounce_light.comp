@@ -1,0 +1,207 @@
+#version 460
+#include <lumaris.glsl>
+#include <lumaris_trace.glsl>
+#include <lumaris_shadow.glsl>
+#include "shaders/atmosphere.glsl"
+#include "shaders/cloud_shade.glsl"
+#include "shaders/bounce.glsl"
+// Bounced light (bounce.glsl): 16 rays from each cell on the lists, an invocation for each ray, four cells in a workgroup. The directions
+// are fixed, 256 for a cell in 16 sets that take turns, so the light of a scene that stands still comes to rest.
+layout(local_size_x = 64) in;
+uniform sampler2DArrayShadow sunDepth;             // shadow_depth
+uniform sampler2DArrayShadow sunDepthTranslucent;  // shadow_depth_translucent: stained glass
+uniform sampler2DArray glassColor;                 // shadow_color
+layout(std430) buffer bounce { uint bounceCells[]; };
+layout(std430) readonly buffer bounce_work { uint askedCount; uint ringCount; uint asked[BOUNCE_LIST]; uint ring[BOUNCE_LIST]; };
+
+const uint CELLS = 2048u;
+const float REACH = 48.0;
+const vec3 LAND = vec3(0.11, 0.13, 0.07);  // of the ground beyond the voxels
+const vec3 SIDES[6] = vec3[](vec3(-1, 0, 0), vec3(1, 0, 0), vec3(0, -1, 0), vec3(0, 1, 0), vec3(0, 0, -1), vec3(0, 0, 1));
+
+shared vec3 rayWay[64];
+shared vec3 rayLight[64];
+shared vec3 sideWas[32];     // eight for each cell, six used
+shared vec4 sideAround[32];  // the same side of the cells next to it
+
+// The n-th cell of this frame, 0 for none: up to half of them are kept free for each list. A list that does not fit is cut at another
+// place every time.
+uint cellOnList(uint n) {
+    uint a = min(askedCount, BOUNCE_LIST), r = min(ringCount, BOUNCE_LIST);
+    uint takeA = min(a, CELLS - min(r, CELLS / 2u));
+    uint takeR = min(r, CELLS - takeA);
+    uint random = bounceHash(uint(frame.frameIndex));
+    if (n < takeA) return asked[(n + (a > takeA ? random % a : 0u)) % a] | 0x80000000u;
+    n -= takeA;
+    if (n < takeR) return ring[(n + (r > takeR ? random % r : 0u)) % r] | 0x80000000u;
+    return 0u;
+}
+
+vec3 direction(uint ray, uint set, float around) {
+    float turn = float(bitfieldReverse(set) >> 28) / 16.0;
+    float y = 1.0 - 2.0 * (float(ray) + turn + 0.03125) / 16.0;
+    float angle = 2.39996323 * float(ray) + 6.2831853 * fract(float(set) * 0.7548777 + around);
+    return vec3(sqrt(1.0 - y * y) * vec2(cos(angle), sin(angle)), y).xzy;
+}
+
+// Where in its block the cell looks around from: all over the middle of an empty one, in an open corner of a stair or a fence.
+vec3 lookout(ivec3 block, uint set) {
+    uint shape = worldVoxelShape(block);
+    vec3 at = 0.5 + 0.6 * (fract(float(set) * vec3(0.8191725, 0.6710436, 0.5497005) + 0.5) - 0.5);
+    if (shape == SHAPE_EMPTY || !voxelShapeSolid(shape, ivec3(at * 16.0))) return at;
+    const vec3 spots[9] = vec3[](vec3(0.5), vec3(0.5, 0.9, 0.5), vec3(0.5, 0.1, 0.5), vec3(0.9, 0.9, 0.9), vec3(0.1, 0.9, 0.1), vec3(0.9, 0.9, 0.1),
+                                 vec3(0.1, 0.9, 0.9), vec3(0.9, 0.1, 0.9), vec3(0.1, 0.1, 0.1));
+    for (int i = 0; i < 9; i++) {
+        if (!voxelShapeSolid(shape, ivec3(spots[i] * 16.0))) return spots[i];
+    }
+    return vec3(0.5);
+}
+
+// The light on side s of the block of air at `block`: what its cell knows, else what the game's sky light says.
+vec3 lightOnSide(ivec3 block, uint side, float skyLight) {
+    uint tag;
+    uint cell = bounceCell(block, tag);
+    if (bounceKnown(bounceCells[cell], tag)) return unpackLight(bounceCells[cell + 2u + side]);
+    return skyAmbient() * (0.8 + 0.2 * SIDES[side].y) * skyLight * skyLight;
+}
+
+// How much of the sun reaches a surface: the shadow map where there is one, a ray through the blocks elsewhere (the maps cover what the
+// camera sees).
+vec3 sunOn(vec3 relative, vec3 n) {
+    vec3 light = frame.shadowLightDirection.xyz;
+    int cascade = shadowCascadeFor(relative, 0.004);
+    if (cascade < 0) {
+        WorldHit hit;
+        return traceWorldShapes(relative + 0.03 * n, light, 40.0, VOXEL_BLOCK, hit) ? vec3(0.0) : vec3(1.0);
+    }
+    float texel = shadowCascadeTexel(cascade);
+    vec3 s = shadowCascadeCoord(relative + n * texel * 1.5, cascade);
+    vec4 at = vec4(s.xy, float(cascade), s.z - texel * 1.5 * shadowCascadeDepthPerBlock(cascade));
+    float lit = texture(sunDepth, at);
+    if (lit == 0.0) return vec3(0.0);
+    float behindGlass = 1.0 - texture(sunDepthTranslucent, at);
+    vec3 glass = behindGlass > 0.0 ? textureLod(glassColor, vec3(s.xy, float(cascade)), 0.0).rgb : vec3(1.0);
+    return lit * mix(vec3(1.0), glass, behindGlass);
+}
+
+// The mean light on this side of the four cells beside it that face the same way (rgb), and how many of them there are, 0..1 (a).
+vec4 around(ivec3 block, uint side) {
+    vec4 sum = vec4(0.0);
+    for (int i = 0; i < 4; i++) {
+        ivec3 o = ivec3(0);
+        o[(int(side >> 1) + 1 + (i >> 1)) % 3] = 2 * (i & 1) - 1;
+        uint tag;
+        uint cell = bounceCell(block + o, tag);
+        if (bounceKnown(bounceCells[cell], tag)) sum += vec4(unpackLight(bounceCells[cell + 2u + side]), 1.0);
+    }
+    return vec4(sum.rgb / max(sum.a, 1.0), 0.25 * sum.a);
+}
+
+// How much of the light of the sky and the sun is left at a depth of water.
+vec3 throughWater(float depth) {
+    return exp(-depth * vec3(0.18, 0.042, 0.03));
+}
+
+// The light that comes along a ray.
+vec3 lightFrom(vec3 origin, vec3 way, float skyHere, bool inWater) {
+    WorldHit hit;
+    if (!traceWorldShapes(origin, way, REACH, VOXEL_BLOCK | (inWater ? 0u : VOXEL_FLUID), hit)) {
+        // out of the volume or far away: the sky, if the air there sees it, and under the horizon the land that goes on there
+        vec3 p = vec3(frame.cameraBlock.xyz - worldVoxelOrigin()) + frame.cameraFract.xyz + origin;
+        vec3 leave = (mix(vec3(0.0), vec3(worldVoxelSize()), greaterThan(way, vec3(0.0))) - p) / mix(way, vec3(1e-6), equal(way, vec3(0.0)));
+        float end = min(REACH, min(leave.x, min(leave.y, leave.z))) - 0.05;
+        WorldVoxel v = worldVoxel(worldVoxelOrigin() + ivec3(floor(p + way * end)));
+        float sky = (v.flags & VOXEL_LOADED) != 0u ? float(v.skyLight) / 15.0 : skyHere;
+        vec3 land = LAND * (skyAmbient() + sunColor() * max(frame.shadowLightDirection.y, 0.0));
+        return mix(land, skyAmbient(), smoothstep(-0.12, 0.02, way.y)) * sky * sky;
+    }
+    vec3 n = hit.normal;
+    if (dot(n, n) == 0.0) {
+        vec3 a = abs(way);
+        n = -sign(way) * vec3(a.x >= a.y && a.x >= a.z, a.y > a.x && a.y >= a.z, a.z > a.x && a.z > a.y);
+    }
+    vec3 surface = origin + way * hit.distance;
+    ivec3 front = frame.cameraBlock.xyz + ivec3(floor(surface + frame.cameraFract.xyz + 0.51 * n));
+    float sky = float(worldVoxel(front).skyLight) / 15.0;
+    uint side = n.x != 0.0 ? (n.x > 0.0 ? 1u : 0u) : n.y != 0.0 ? (n.y > 0.0 ? 3u : 2u) : (n.z > 0.0 ? 5u : 4u);
+    vec3 light = lightOnSide(front, side, sky);
+    float ndl = dot(n, frame.shadowLightDirection.xyz);
+    if (ndl > 0.0 && sky > 0.0) light += sunColor() * (ndl * cloudSun(surface) * smoothstep(0.0, 0.3, sky)) * sunOn(surface, n);
+    vec3 colour = pow(worldVoxelColour(hit.block).rgb, vec3(2.2));
+    if (!inWater && (hit.voxel.flags & VOXEL_FLUID) != 0u && hit.voxel.emission == 0u) {
+        // water gives back little of what falls in, and mirrors some of the sky
+        return light * (0.3 * colour + 0.04);
+    }
+    return light * colour;
+}
+
+void main() {
+    uint group = gl_LocalInvocationIndex >> 4, ray = gl_LocalInvocationIndex & 15u;
+    uint item = cellOnList(4u * gl_WorkGroupID.x + group);
+    uint cell = 0u, state = 0u, tag = 0u, count = 0u, set = 0u;
+    ivec3 block = ivec3(0);
+    float sky = 0.0;
+    if (item != 0u) {
+        block = worldVoxelOrigin() + ivec3((uvec3(item) >> uvec3(0, 8, 16)) & 127u);
+        cell = bounceCell(block, tag);
+        state = bounceCells[cell];
+        count = bounceKnown(state, tag) ? (state >> 12) & 63u : 0u;
+        // the cells start at different sets, so what little is left of the turns is not in step
+        set = count > 0u ? (state >> 18) & 15u : bounceHash(cell) & 15u;
+        WorldVoxel v = worldVoxel(block);
+        sky = float(v.skyLight) / 15.0;
+        bool water = (v.flags & VOXEL_FLUID) != 0u;
+        vec3 way = direction(ray, set, float(bounceHash(cell) >> 24) / 256.0);
+        vec3 origin = vec3(block - frame.cameraBlock.xyz) + lookout(block, set) - frame.cameraFract.xyz;
+        vec3 light = lightFrom(origin, way, sky, water);
+        if (water) {
+            float depth = 0.5;
+            for (int i = 1; i <= 12 && (worldVoxel(block + ivec3(0, i, 0)).flags & VOXEL_FLUID) != 0u; i++) depth += 1.0;
+            light *= throughWater(depth);
+        }
+        rayWay[gl_LocalInvocationIndex] = way;
+        rayLight[gl_LocalInvocationIndex] = light;
+        if (ray < 6u) {
+            sideWas[8u * group + ray] = count > 0u ? unpackLight(bounceCells[cell + 2u + ray]) : skyAmbient() * (0.8 + 0.2 * SIDES[ray].y) * sky * sky;
+            sideAround[8u * group + ray] = around(block, ray);
+        }
+    }
+    barrier();
+    if (item == 0u || ray > 6u) return;
+
+    // brightness as it was lately against what the cell holds: when they part, something has changed and the past counts for less
+    float fresh = 0.0, weights = 0.0;
+    uint from = 16u * group;
+    for (uint i = from; i < from + 16u; i++) {
+        float w = dot(abs(rayWay[i]), vec3(1.0));
+        fresh += w * luminance(rayLight[i]);
+        weights += w;
+    }
+    fresh /= weights;
+    float held = 0.0;
+    for (uint s = 0u; s < 6u; s++) held += luminance(sideWas[8u * group + s]) / 6.0;
+    float lately = count > 0u ? exp2(float(state >> 22) / 64.0 - 12.0) : held;
+    lately = mix(lately, fresh, 0.125);
+    float apart = abs(lately - held) / (max(lately, held) + 0.004);
+    float changed = smoothstep(0.15, 0.5, apart);
+    float memory = mix(float(BOUNCE_MEMORY), 3.0, changed);
+    float n = min(float(count) + 1.0, memory);
+    float random = float(bounceHash(cell + ray + bounceHash(uint(frame.frameIndex))) & 65535u) / 65536.0;
+    if (ray == 6u) {
+        uint bright = uint(clamp((log2(max(lately, 1e-5)) + 12.0) * 64.0 + random, 0.0, 1023.0));
+        bounceCells[cell] = tag | uint(n) << 12 | ((set + 1u) & 15u) << 18 | bright << 22;
+        return;
+    }
+    vec3 sum = vec3(0.0);
+    float total = 0.0;
+    for (uint i = from; i < from + 16u; i++) {
+        float w = max(dot(rayWay[i], SIDES[ray]), 0.0);
+        sum += w * rayLight[i];
+        total += w;
+    }
+    // a small bright spot is hit by one ray more or less from cell to cell: the neighbours even that out, though
+    // after a change they would only hold it up
+    vec4 beside = sideAround[8u * group + ray];
+    vec3 now = mix(sum / total, beside.rgb, mix(0.65, 0.15, changed) * beside.a);
+    bounceCells[cell + 2u + ray] = packLight(mix(sideWas[8u * group + ray], now, 1.0 / (n + 1.0)), random);
+}

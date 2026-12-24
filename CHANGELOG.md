@@ -12,9 +12,11 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - The `upscale` pass (`docs/FORMAT.md` §4.18) and `frame.displaySize`. Resources written after the pass have the window's size on their own. The condition `upscaling` and the macro `LUMARIS_UPSCALING` tell a pack that it is on, `temporal_upscaling` and `LUMARIS_TEMPORAL_UPSCALING` that the upscaler (FSR) averages frames in place of the pack's own anti-aliasing, and the pack can give the pass a `reactive` mask of what moves on its own and `motion` vectors of its own, for glass or leaves that sway.
 - `particle_groups` (§4.9): shaders can tell kinds of particles apart, and which block a crumb is from, and `hide` can turn off one kind.
 - `world_particles` (§3.5): a list of the particles the game has just made, for compute shaders that move and draw their own.
+- Calculations with options (§5.4) take `bool` options too, as 1 or 0, so a buffer can shrink to nothing while the effect that needs it is off.
 - `motion_vectors` cover the first-person hand too: steps, swings, eating, lagging behind a turn. They were zero there before.
 
 ### Amber Hour
+- Bounced light: the light of the sky and the sun bounces off the blocks around you and takes their colour. A patch of sun lights up a room, a green wall gives a green glow, the shade under autumn trees is warm. On in High and Ultra, off in Low and Medium; the switch is on the page "Light".
 - Volumetric fog: distant mountains keep their colours instead of fading to white, while the mist in the valleys and over water stays as it was.
 - Volumetric fog: torches, lanterns and campfires have a visible halo at night, in mist and in caves. "Lamp halos" still sets how strong it is.
 - Rain changes the ground: it gets wet and dark, puddles gather in the hollows, reflect the world and show a ring for every drop, and it all dries up slowly afterwards. Under roofs, bridges and trees it stays dry.

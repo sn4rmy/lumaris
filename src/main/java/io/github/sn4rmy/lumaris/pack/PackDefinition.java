@@ -525,7 +525,7 @@ public record PackDefinition(
 			return Arithmetic.evaluate(this.option, id -> {
 				for (int i = 0; i < options.size(); i++) {
 					if (options.get(i).id().equals(id)) {
-						return ((Number) values.get(i)).doubleValue();
+						return values.get(i) instanceof Boolean on ? (on ? 1.0 : 0.0) : ((Number) values.get(i)).doubleValue();
 					}
 				}
 				throw new IllegalArgumentException("unknown option '" + id + "'");

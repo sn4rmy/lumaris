@@ -4,7 +4,7 @@ import java.util.function.ToDoubleFunction;
 
 /**
  * Numbers in pack.json that follow options: {@code "1 / pixel_size"}, {@code "volume_size * 2"}. Numbers, option ids, + - * / and
- * parentheses. An id is looked up by the caller, which also checks that it is a number option.
+ * parentheses. An id is looked up by the caller, which also checks that it is a number or a bool option (1 or 0).
  */
 public final class Arithmetic {
 	private final String text;

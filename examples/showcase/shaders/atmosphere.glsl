@@ -13,6 +13,11 @@ vec3 sunColor() {
     return mix(vec3(0.10, 0.12, 0.20), vec3(1.00, 0.82, 0.59), frame.dayFactor) * frame.options.sun_strength * (1.0 - 0.75 * frame.rain);
 }
 
+// The light of the whole sky on open, level ground.
+vec3 skyAmbient() {
+    return mix(vec3(0.03, 0.035, 0.05), vec3(0.28, 0.41, 0.56), frame.dayFactor) * frame.options.ambient_strength;
+}
+
 // The sun or moon mirrored in water: rain clouds hide it, though some of its light still comes through them.
 vec3 sunGlint(vec3 r) {
     return sunColor() * (pow(max(dot(r, frame.shadowLightDirection.xyz), 0.0), 400.0) * 6.0 * (1.0 - frame.rain));

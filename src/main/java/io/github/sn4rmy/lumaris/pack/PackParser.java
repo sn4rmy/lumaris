@@ -1762,8 +1762,8 @@ public final class PackParser {
 				Arithmetic.evaluate(s.value(), id -> {
 					for (Option option : options) {
 						if (option.id().equals(id)) {
-							if (option.type() != OptionType.INT && option.type() != OptionType.FLOAT) {
-								throw new IllegalArgumentException("'" + id + "' is not an int or float option");
+							if (option.type() == OptionType.ENUM) {
+								throw new IllegalArgumentException("'" + id + "' is an enum option, a calculation takes bool, int and float options");
 							}
 							if (option.dynamic()) {
 								throw new IllegalArgumentException("'" + id + "' is a dynamic option");

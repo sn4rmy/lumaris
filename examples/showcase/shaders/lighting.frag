@@ -24,6 +24,7 @@ uniform sampler2D mist;
 #include <lumaris_voxels.glsl>
 #include "shaders/waves.glsl"
 #include "shaders/lamp_light.glsl"
+#include "shaders/bounce_read.glsl"
 uniform readonly image2D rainMap;     // rain_map
 uniform readonly image2D rainGround;  // rain_ground
 #include "shaders/rain.glsl"
@@ -34,6 +35,9 @@ uniform readonly image2D lampGuide;   // lamp_guide: normal and distance of the 
 
 const float LAMP_POWER = 3.4;
 const float LAMP_LIMIT = 2.4;  // many lamps together come near this, so a hall full of torches does not burn out
+const float SKY_KEPT = 0.15;    // the part of the game's sky light that stays under the bounced light, so closed rooms are not black
+const float DIM_LIFT = 0.4;
+const float BOUNCE_AO = 0.6;    // how much of the game's corner shading stays with it: the cells know of whole blocks only
 const float LAMP_BOUNCE = 0.35;  // what the walls and the air pass on: the part of the old, shadowless lamplight that stays
 
 // Light of the lamps with their shadows (rgb) and how much of the game's block light here comes from them (a); the rest is from lamps
@@ -224,6 +228,24 @@ void main() {
         }
     }
     vec3 lit = base * incomingLight(ndl, visibility, n, blockLight, skyLight, ao);
+    if (bounced_light) {
+        // takes the place of the sky's part of that
+        vec3 at = frame.cameraFract.xyz;
+        vec3 way = n;
+        if (hand == 0.0) {
+            // blades of grass and flowers stand in the light of the ground they grow on
+            if (blockId == block_foliage) way = vec3(0.0, 1.0, 0.0);
+            at += relative + 0.5 * way;
+        }
+        vec4 bounced = bouncedLight(at, way);
+        float share = bounced.a * (hand == 0.0 ? bounceFade(relative) : 1.0);
+        vec3 plain = skyOn(n, skyLight);
+        // the eye gets used to a dim room, this picture does not: what is darker than open ground is lifted
+        float dim = clamp(luminance(bounced.rgb) / luminance(skyAmbient()), 0.004, 1.0);
+        vec3 soft = mix(bounced.rgb * pow(dim, -DIM_LIFT), plain, SKY_KEPT) * mix(1.0, ao, BOUNCE_AO);
+        lit += base * share * (soft - plain * ao);
+        if (debug_view == debug_view_bounced) { outColor = vec4(mix(plain * ao, soft, share), 1.0); return; }
+    }
     vec3 torch = torchLight(blockLight);  // is in there already
     vec3 torchHere = glassTorchLight(blockLight, nearGlass, nearFade);
     float spread = 1.0;  // how much of the shadowless lamplight stays

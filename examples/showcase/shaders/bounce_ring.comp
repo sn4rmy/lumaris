@@ -1,0 +1,35 @@
+#version 460
+#include <lumaris.glsl>
+#include "shaders/bounce.glsl"
+// The other cells of bounced light (bounce.glsl), one block of the volume in 24 every frame: those that touch something solid and that the
+// light of the sky can reach. What was a cell and is filled now is forgotten.
+layout(local_size_x = 64) in;
+layout(std430) buffer bounce { uint bounceCells[]; };
+layout(std430) buffer bounce_work { uint askedCount; uint ringCount; uint asked[BOUNCE_LIST]; uint ring[BOUNCE_LIST]; };
+
+const uint TURNS = 24u;
+
+bool solid(ivec3 block) {
+    return (worldVoxel(block).flags & VOXEL_BLOCK) != 0u;
+}
+
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    uint at = TURNS * i + (uint(frame.frameIndex) + 7u * i) % TURNS;
+    if (at >= uint(BOUNCE_SIZE * BOUNCE_SIZE * BOUNCE_SIZE)) return;
+    uvec3 p = uvec3(at % 96u, at / 9216u, (at / 96u) % 96u);
+    ivec3 block = worldVoxelOrigin() + ivec3(p);
+    WorldVoxel v = worldVoxel(block);
+    uint tag;
+    uint cell = bounceCell(block, tag);
+    if (!bounceOpen(block, v)) {
+        if (bounceCells[cell] != 0u) bounceCells[cell] = 0u;
+        return;
+    }
+    if (v.skyLight == 0u) return;
+    if (bounceCells[cell + 1u] == uint(frame.frameIndex) + 1u) return;  // the screen has asked for it already
+    if ((v.flags & VOXEL_BLOCK) == 0u && !solid(block - ivec3(0, 1, 0)) && !solid(block + ivec3(0, 1, 0)) && !solid(block - ivec3(1, 0, 0))
+        && !solid(block + ivec3(1, 0, 0)) && !solid(block - ivec3(0, 0, 1)) && !solid(block + ivec3(0, 0, 1))) return;
+    uint n = atomicAdd(ringCount, 1u);
+    if (n < BOUNCE_LIST) ring[n] = p.x | p.y << 8 | p.z << 16;
+}

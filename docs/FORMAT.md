@@ -1641,7 +1641,8 @@ The first screen shows a button for every page that no other page links to, then
 
 ### 5.4 Calculations with options
 
-Wherever pack.json takes "a number or the id of an option" (sizes, `scale`, `invocations`, `repeat`, shadow settings, `update`, buffer sizes, ...), it also takes a short calculation in a string: numbers, ids of `int` and `float` options, `+ - * /` and parentheses.
+Wherever pack.json takes "a number or the id of an option" (sizes, `scale`, `invocations`, `repeat`, shadow settings, `update`, buffer sizes, ...), it also takes a short calculation in a string: numbers, ids of `bool`, `int` and `float` options, `+ - * /` and parentheses. A `bool` counts as 1 or 0, so a big buffer can
+shrink to nothing while the effect that needs it is off: `"buffer": "33554432 * bounced_light"`.
 
 ```json
 "options": { "pixel_size": { "values": [1, 2, 3, 4, 6, 8] }, "fog_quality": [64, 16, 128] },

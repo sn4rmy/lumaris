@@ -7,15 +7,15 @@
 	"wetness_time": [40, 120],
 	"options": "options.json",
 	"profiles": {
-		"low": { "shadow_cascades": 1, "shadow_resolution": 1024, "shadow_distance": 96, "bloom": false, "shafts": false, "local_light": false, "cloud_quality": "low", "cloud_cycle": 4, "water_reflections": "sky", "water_caustics": false, "wet_ground": "wet", "rain_splashes": false, "block_chips": false, "hot_sparks": false, "soft_smoke": false },
-		"medium": { "shadow_cascades": 3, "shadow_resolution": 1024, "shadow_distance": 160, "lamp_shadows": false, "cloud_quality": "low", "water_reflections": "screen" },
+		"low": { "shadow_cascades": 1, "shadow_resolution": 1024, "shadow_distance": 96, "bloom": false, "shafts": false, "bounced_light": false, "local_light": false, "cloud_quality": "low", "cloud_cycle": 4, "water_reflections": "sky", "water_caustics": false, "wet_ground": "wet", "rain_splashes": false, "block_chips": false, "hot_sparks": false, "soft_smoke": false },
+		"medium": { "shadow_cascades": 3, "shadow_resolution": 1024, "shadow_distance": 160, "bounced_light": false, "lamp_shadows": false, "cloud_quality": "low", "water_reflections": "screen" },
 		"high": {},
 		"ultra": { "inherits": "high", "shadow_resolution": 4096, "shadow_distance": 384, "cloud_quality": "high", "lamp_shadow_step": 1 }
 	},
 	// first what players change most, then a page per subject; what is only for tuning has a page of its own at the end
 	"pages": {
 		"main": "palette exposure [light] [shadows] [sky] [air] [water] [rain] [particles] [camera] [advanced]",
-		"light": "sun_strength ambient_strength block_light_strength lantern_glow local_light glass_light",
+		"light": "sun_strength ambient_strength bounced_light block_light_strength lantern_glow local_light glass_light",
 		"shadows": "shadows shadow_softness shadow_resolution shadow_distance shadow_cascades shadow_cascade_fit lamp_shadows lamp_shadow_step",
 		"sky": "cloud_quality cloud_weather cloud_cycle sky_sun_brightness",
 		"air": "fog shafts mist_strength ground_fog fog_glow",
@@ -128,6 +128,9 @@
 		"lamp_sum": { "format": "rgba16f", "scale": "1 / lamp_shadow_step" },
 		"lamp_guide": { "format": "rgba16f", "scale": "1 / lamp_shadow_step", "history": true },
 		"lamp_history": { "format": "rgba16f", "scale": "1 / lamp_shadow_step", "history": true },
+		// bounced light (bounce.glsl): 32 bytes for each block of the voxel volume, and this frame's list of blocks to work on
+		"bounce": { "buffer": "28311552 * bounced_light" },
+		"bounce_work": { "buffer": 32776, "clear": true },
 		// rain that knows the world (rain.glsl): what it falls on in every column of the voxel volume, and where the water gathers
 		"rain_tops": { "format": "rgba16f", "size": [96, 96] },
 		"rain_map": { "format": "rgba16f", "size": [384, 384] },
@@ -364,8 +367,37 @@
 			"generated": { "enabled": "falling_leaves || block_chips", "vertex": "shaders/litter.vert", "fragment": "shaders/litter.frag", "draw": { "buffer": "leaf_draw", "max": [6, 7168] } },
 			"outputs": { "outAlbedo": "gbuffer_albedo", "outNormal": "gbuffer_normal", "outMaterial": "gbuffer_material" }
 		},
+		// bounced light: the blocks of air whose light the screen shows, some of the others in turns, and the rays from both
+		"bounce_ask": {
+			"enabled": "bounced_light",
+			"inputs": {
+				"sceneDepth": "scene_depth",
+				"handDepth": "hand_depth",
+				"gbufferAlbedo": { "resource": "gbuffer_albedo", "filter": "nearest" },
+				"gbufferNormal": { "resource": "gbuffer_normal", "filter": "nearest" }
+			},
+			"storage": [{ "resource": "world_voxels", "access": "read" }, "bounce", "bounce_work"],
+			"invocations": [240, 136]
+		},
+		"bounce_ring": {
+			"enabled": "bounced_light",
+			"invocations": [36864],
+			"storage": [{ "resource": "world_voxels", "access": "read" }, "bounce", "bounce_work"]
+		},
+		"bounce_light": {
+			"enabled": "bounced_light",
+			"workgroups": [512],
+			"inputs": {
+				"sunDepth": { "resource": "shadow_depth", "compare": true },
+				"sunDepthTranslucent": { "resource": "shadow_depth_translucent", "compare": true },
+				"glassColor": "shadow_color",
+				"cloudShadow": "cloud_shadow"
+			},
+			"storage": [{ "resource": "world_voxels", "access": "read" }, "bounce", { "resource": "bounce_work", "access": "read" }]
+		},
 		"lighting": {
 			"storage": [
+				{ "resource": "bounce", "access": "read" },
 				{ "resource": "world_voxels", "access": "read" }, { "resource": "bolt", "access": "read" },
 				{ "resource": "lamps", "access": "read" }, { "resource": "lamp_cells", "access": "read" }, { "resource": "lamp_casters", "access": "read" },
 				// as images, not as inputs: some GPUs (macOS) allow only 16 inputs, and these are read texel by texel anyway
@@ -520,7 +552,7 @@
 		"composite": { "inputs": { "sceneColor": "upscaled", "bloomTexture": "bloom_chain[0]" }, "outputs": ["composite"] }
 	},
 	"final": "composite",
-	"world_voxels": { "radius": [48, 48, 48], "lights": 1024, "colour": "falling_leaves || water_reflections == world || (local_light && glass_light != off)", "shape": "local_light || fog == volumetric || block_chips || hot_sparks || soft_smoke" },
+	"world_voxels": { "radius": [48, 48, 48], "lights": 1024, "colour": "falling_leaves || bounced_light || water_reflections == world || (local_light && glass_light != off)", "shape": "local_light || bounced_light || fog == volumetric || block_chips || hot_sparks || soft_smoke" },
 	"world_particles": 1024,
 	"world_entities": 96,
 	"mod_materials": true
