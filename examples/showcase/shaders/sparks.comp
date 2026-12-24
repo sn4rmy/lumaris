@@ -1,0 +1,97 @@
+#version 460
+#include <lumaris.glsl>
+#include <lumaris_trace.glsl>
+#include <lumaris_particles.glsl>
+#include "shaders/debris.glsl"
+#include "shaders/sparks.glsl"
+// Sparks that fly, bounce off blocks and burn out: three for each drop of lava the game throws up from lava and campfires (it draws none
+// of those itself then), and one for each spark of a firework, falling out of the burst in its colour.
+layout(local_size_x = 64) in;
+struct Hot {
+    ivec4 block;     // xyz: the block it is in, w: colour (RGB 8) and strength (8)
+    vec4  offset;    // xyz: place inside that block, w: age in seconds
+    vec4  velocity;  // xyz: blocks per second, w: how long it burns (0: free)
+};
+layout(std430) buffer spark_slots { uvec4 sparkHead; Hot hotSlots[]; };
+layout(std430) buffer sparks { Spark points[]; };
+layout(std430) buffer spark_draw { uint vertexCount; uint instanceCount; };
+
+const uint FROM_LAVA = 0u;  // strength of a firework's spark is never 0
+
+// Leaves `spark` alone when it returns false: the slot goes on with what it had.
+bool startSpark(WorldParticle p, uint which, uint seed, inout Hot spark) {
+    uint state = debrisHash(seed);
+    ivec3 block;
+    vec3 offset;
+    debrisPlace(p.position, block, offset);
+    if (int(p.groupId) == particle_lava) {
+        vec3 velocity = p.velocity * 20.0;
+        // the first goes where the game's would, which leaves smoke behind it
+        if (which > 0u) velocity = velocity * (0.55 + 0.5 * debrisRandom(state)) + 1.6 * debrisDirection(state);
+        spark.block = ivec4(block, 0);
+        spark.offset = vec4(offset, 0.0);
+        spark.velocity = vec4(velocity, (which == 0u ? 1.3 : 0.7) + 1.2 * debrisRandom(state));
+        return true;
+    }
+    // sparks a trail leaves behind stand still; those stay the game's alone
+    if (int(p.groupId) != particle_fireworks || which > 0u || dot(p.velocity, p.velocity) < 1e-4) return false;
+    spark.block = ivec4(block, int(packUnorm4x8(vec4(p.colour.rgb, 1.0))));
+    spark.offset = vec4(offset, 0.0);
+    spark.velocity = vec4(p.velocity * 20.0 * (0.5 + 0.35 * debrisRandom(state)), 1.6 + 1.6 * debrisRandom(state));
+    return true;
+}
+
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    uint turnOf = uint(frame.frameIndex) & 1u;
+    uint head = sparkHead[turnOf];
+    uint born = 3u * uint(worldParticleCount);
+    if (i == 0u) {
+        vertexCount = 6u;
+        sparkHead[1u - turnOf] = (head + born) & uint(SPARK_SLOTS - 1);
+    }
+    if (i >= uint(SPARK_SLOTS)) return;
+    Hot spark = hotSlots[i];
+    uint mine = (i - head) & uint(SPARK_SLOTS - 1);
+    bool fresh = mine < born && startSpark(worldParticles[mine / 3u], mine % 3u, i * 7919u + uint(frame.frameIndex), spark);
+    if (!fresh && spark.velocity.w <= 0.0) return;
+    vec4 colour = unpackUnorm4x8(uint(spark.block.w));
+    bool lava = uint(spark.block.w) >> 24 == FROM_LAVA;
+    if (!fresh) {
+        float dt = min(frame.deltaTime, 0.05);
+        spark.offset.w += dt;
+        spark.velocity.y -= (lava ? 12.0 : 7.0) * dt;
+        spark.velocity.xyz *= exp(-(lava ? 0.1 : 1.1) * dt);
+        vec3 velocity = spark.velocity.xyz;
+        int met = debrisFly(spark.block.xyz, spark.offset.xyz, velocity, dt, 0.5, 0.75, spark.offset.w < 0.4);  // out of the campfire it starts in
+        spark.velocity.xyz = velocity;
+        if (met == MET_GROUND || met == MET_WALL) spark.offset.w += 0.12;
+        // out in water, and gone in lava
+        bool drowned = spark.offset.w > 0.15 && (worldVoxel(spark.block.xyz).flags & VOXEL_FLUID) != 0u;
+        if (drowned || (met == INSIDE_BLOCK && spark.offset.w > 0.4) || spark.offset.w >= spark.velocity.w) spark.velocity.w = 0.0;
+    }
+    hotSlots[i] = spark;
+    vec3 relative = debrisRelative(spark.block.xyz, spark.offset.xyz) + vec3(0.0, 0.015, 0.0);
+    float dist = length(relative);
+    if (spark.velocity.w <= 0.0 || dist < 0.2 || dist > 160.0 || (frame.viewMatrix * vec4(relative, 1.0)).z > 0.5) return;
+    float left = 1.0 - spark.offset.w / spark.velocity.w;
+    vec3 tint;
+    if (lava) {
+        // yellow-white when it leaves, dark red at the end
+        tint = mix(vec3(1.3, 0.16, 0.02), vec3(7.5, 3.4, 0.9), left * left);
+    } else {
+        vec3 c = colour.rgb * colour.rgb;
+        tint = 5.0 * (c + 0.12 * max(c.r, max(c.g, c.b)));
+    }
+    float flicker = 0.8 + 0.2 * sin(40.0 * spark.offset.w + float(i));
+    uint state = debrisHash(i * 131u);
+    float radius = (lava ? 0.055 : 0.05) * (0.7 + 0.6 * debrisRandom(state)) * (0.6 + 0.4 * left);
+    // never thinner than a pixel or so; a wider one is as much fainter
+    float shown = max(radius, 0.0022 * dist);
+    vec3 streak = spark.velocity.xyz * 0.011;
+    streak *= min(1.0, 0.22 / max(length(streak), 1e-4));
+    uint slot = atomicAdd(instanceCount, 1u);
+    if (slot < uint(points.length())) {
+        points[slot] = Spark(vec4(relative, shown), vec4(tint, flicker * smoothstep(0.0, 0.25, left) * radius / shown), vec4(streak, 1.0));
+    }
+}

@@ -7,7 +7,7 @@
 	"wetness_time": [40, 120],
 	"options": "options.json",
 	"profiles": {
-		"low": { "shadow_cascades": 1, "shadow_resolution": 1024, "shadow_distance": 96, "bloom": false, "shafts": false, "local_light": false, "cloud_quality": "low", "cloud_cycle": 4, "water_reflections": "sky", "water_caustics": false, "wet_ground": "wet", "rain_splashes": false },
+		"low": { "shadow_cascades": 1, "shadow_resolution": 1024, "shadow_distance": 96, "bloom": false, "shafts": false, "local_light": false, "cloud_quality": "low", "cloud_cycle": 4, "water_reflections": "sky", "water_caustics": false, "wet_ground": "wet", "rain_splashes": false, "block_chips": false, "hot_sparks": false },
 		"medium": { "shadow_cascades": 3, "shadow_resolution": 1024, "shadow_distance": 160, "lamp_shadows": false, "cloud_quality": "low", "water_reflections": "screen" },
 		"high": {},
 		"ultra": { "inherits": "high", "shadow_resolution": 4096, "shadow_distance": 384, "cloud_quality": "high", "lamp_shadow_step": 1 }
@@ -21,7 +21,7 @@
 		"air": "fog shafts mist_strength ground_fog fog_glow",
 		"water": "water_reflections water_caustics",
 		"rain": "wet_ground puddle_amount rain_splashes",
-		"particles": "falling_leaves embers",
+		"particles": "block_chips hot_sparks embers falling_leaves",
 		"camera": "tonemap taa bloom bloom_strength vignette vignette_strength",
 		"advanced": "cloud_tiling bloom_threshold taa_blend taa_clamp debug_view"
 	},
@@ -56,7 +56,14 @@
 		"glowing": "blaze magma_cube",
 		"lightning": "lightning_bolt"
 	},
-	"hide": ["entity_shadows", "clouds"],
+	// the game's crumbs and drops of lava make room for the pack's own; firework stars glow, drops of water lose their deep blue
+	"particle_groups": {
+		"crumbs": "block dust_pillar",
+		"lava": "lava",
+		"fireworks": "firework",
+		"drops": "rain splash falling_water dripping_water falling_dripstone_water dripping_dripstone_water"
+	},
+	"hide": { "entity_shadows": true, "clouds": true, "particle_crumbs": "block_chips", "particle_lava": "hot_sparks" },
 	"resources": {
 		"gbuffer_albedo": "rgba8",
 		"gbuffer_normal": "rgba16f",
@@ -69,7 +76,8 @@
 		"translucent_mask": "rgba8",
 		"taa": { "format": "rgba16f", "history": true },
 		"bloom_chain": { "format": "rgba16f", "scale": 0.5, "mipmaps": "manual" },
-		"sparks": { "buffer": 10240 },
+		"sparks": { "buffer": 113664 },
+		"spark_slots": { "buffer": 98320 },
 		"spark_draw": { "buffer": 8, "clear": true },
 		"cloud_noise": { "format": "rgba8", "size": [64, 64, 64] },
 		"weather_map": { "format": "rgba8", "size": [512, 512] },
@@ -96,6 +104,9 @@
 		"leaves": { "buffer": 32768 },
 		"leaf_draw": { "buffer": 8, "clear": true },
 		"leaf_list": { "buffer": 32768 },
+		// chips of blocks (chips.glsl): 96 bytes each, and which ones to draw
+		"chips": { "buffer": 196624 },
+		"chip_list": { "buffer": 8196, "clear": true },
 		"glow_age": { "buffer": 8192 },
 		// shadows of lamps (lamps.glsl): the lamps, 32 bytes for each 4-block cell of the voxel volume, carried lights and the bodies in the way
 		"lamps": { "buffer": 14296 },
@@ -252,6 +263,12 @@
 			"invocations": [1024],
 			"storage": [{ "resource": "world_voxels", "access": "read" }, "leaves", "leaf_draw", "leaf_list"]
 		},
+		// chips of blocks: started from the crumbs the game has just made, drawn together with the leaves
+		"chips": {
+			"enabled": "block_chips",
+			"invocations": [2048],
+			"storage": [{ "resource": "world_voxels", "access": "read" }, "world_particles", "chips", "chip_list", "leaf_draw"]
+		},
 		// rain: what it falls on, when blocks change (only while it is wet); then every frame the splashes and drips, and how many to draw
 		"rain_tops": {
 			"enabled": "wet_ground != off || rain_splashes",
@@ -321,8 +338,8 @@
 			"cascade_fit": "shadow_cascade_fit",
 			"cascade_intervals": [1, 1, 2, 4],
 			"translucent": { "vertex": "shaders/shadow_translucent.vert", "fragment": "shaders/shadow_translucent.frag", "blend": "multiply" },
-			"storage": [{ "resource": "leaf_list", "access": "read" }],
-			"generated": { "enabled": "falling_leaves", "vertex": "shaders/leaf.vert", "draw": { "buffer": "leaf_draw", "max": [6, 1024] } }
+			"storage": [{ "resource": "leaf_list", "access": "read" }, { "resource": "chips", "access": "read" }, { "resource": "chip_list", "access": "read" }],
+			"generated": { "enabled": "falling_leaves || block_chips", "vertex": "shaders/litter_shadow.vert", "fragment": "shaders/litter_shadow.frag", "writes": [], "draw": { "buffer": "leaf_draw", "max": [6, 7168] } }
 		},
 		"sky": { "type": "sky", "outputs": { "outSky": "sky", "outSun": "sun_disc" } },
 		"gbuffer": {
@@ -331,8 +348,8 @@
 			"fragment": "shaders/gbuffer_terrain.frag",
 			"entities": "shaders/gbuffer_entity.frag",
 			"hand": "shaders/gbuffer_entity.frag",
-			"storage": [{ "resource": "leaf_list", "access": "read" }],
-			"generated": { "enabled": "falling_leaves", "vertex": "shaders/leaf.vert", "fragment": "shaders/leaf.frag", "draw": { "buffer": "leaf_draw", "max": [6, 1024] } },
+			"storage": [{ "resource": "leaf_list", "access": "read" }, { "resource": "chips", "access": "read" }, { "resource": "chip_list", "access": "read" }],
+			"generated": { "enabled": "falling_leaves || block_chips", "vertex": "shaders/litter.vert", "fragment": "shaders/litter.frag", "draw": { "buffer": "leaf_draw", "max": [6, 7168] } },
 			"outputs": { "outAlbedo": "gbuffer_albedo", "outNormal": "gbuffer_normal", "outMaterial": "gbuffer_material" }
 		},
 		"lighting": {
@@ -415,10 +432,12 @@
 		},
 		// embers: a compute pass packs the visible ones and counts them, the draw takes its instance count from that buffer
 		"embers": { "enabled": "local_light && embers", "invocations": [320], "storage": ["world_voxels", "world_entities", "sparks", "spark_draw"] },
+		// and the sparks of lava, campfires and fireworks, which fly and bounce, in the same list
+		"sparks": { "enabled": "hot_sparks", "invocations": [2048], "storage": [{ "resource": "world_voxels", "access": "read" }, "world_particles", "spark_slots", "sparks", "spark_draw"] },
 		"fireflies": {
-			"enabled": "local_light && embers", "draw": { "buffer": "spark_draw", "max": [6, 320] },
+			"enabled": "(local_light && embers) || hot_sparks", "draw": { "buffer": "spark_draw", "max": [6, 2368] },
 			"storage": [{ "resource": "sparks", "access": "read" }],
-			"inputs": ["translucent_depth", "hand_depth"], "outputs": ["translucent"], "blend": "add"
+			"inputs": ["translucent_depth", "hand_depth"], "outputs": { "light": "translucent", "mask": "translucent_mask" }, "blend": "add"
 		},
 		"taa": {
 			"enabled": "!temporal_upscaling",
@@ -441,7 +460,8 @@
 			"enabled": "temporal_upscaling",
 			"inputs": {
 				"litColor": "lit", "translucentLayer": "translucent", "translucentMask": "translucent_mask", "sceneColor": "scene_color",
-				"velocity": "motion_vectors", "sceneDepth": "scene_depth", "translucentDepth": "translucent_depth", "handDepth": "hand_depth"
+				"velocity": "motion_vectors", "sceneDepth": "scene_depth", "translucentDepth": "translucent_depth", "handDepth": "hand_depth",
+				"gbufferNormal": { "resource": "gbuffer_normal", "filter": "nearest" }
 			},
 			"outputs": { "color": "taa", "reactive": "reactive", "motion": "motion" }
 		},
@@ -452,7 +472,8 @@
 		"composite": { "inputs": { "sceneColor": "upscaled", "bloomTexture": "bloom_chain[0]" }, "outputs": ["composite"] }
 	},
 	"final": "composite",
-	"world_voxels": { "radius": [48, 48, 48], "lights": 1024, "colour": "falling_leaves || water_reflections == world || (local_light && glass_light != off)", "shape": "local_light || fog == volumetric" },
+	"world_voxels": { "radius": [48, 48, 48], "lights": 1024, "colour": "falling_leaves || water_reflections == world || (local_light && glass_light != off)", "shape": "local_light || fog == volumetric || block_chips || hot_sparks" },
+	"world_particles": 1024,
 	"world_entities": 96,
 	"mod_materials": true
 }

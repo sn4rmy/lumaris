@@ -21,6 +21,10 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - Rain splashes where it lands and drips from the edges of roofs and from leaves, for a while after the rain too. Rain itself has the colour of water instead of deep blue.
 - New page "Rain" in the settings: dry, wet or puddles, the size of the puddles, splashes with drips and rings. Low only gets wet ground. In dry weather it costs next to nothing.
 - Water no longer shows the glint of the sun while it rains.
+- Broken blocks fall apart into real little pieces: they tumble, bounce, sink in water and lie on the ground for a while, with light and shadows like any block. Pieces of glowstone glow.
+- Lava and campfires throw glowing sparks that bounce and burn out, and fireworks shine and rain sparks in their colours.
+- Both can be turned off on the settings page "Particles" (Leaves and Embers before). Low keeps the game's own particles. They cost next to nothing while nothing flies.
+- Drops of water have the colour of the light around them in any weather, and blue flames no longer turn pale in the rain.
 
 ## [0.1.0-alpha.1] - unreleased
 

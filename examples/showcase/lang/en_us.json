@@ -112,8 +112,12 @@
 	"option.rain_splashes": "Splashes and Drips",
 	"option.rain_splashes.description": "Splashes where the drops land, and water dripping from the edges of roofs and from leaves. Roofs go on dripping for a while after the rain. Without them there are no rings from the drops on water and puddles either.",
 
-	"page.particles": "Leaves and embers",
+	"page.particles": "Particles",
 	"page.particles.description": "Small things that fly in the air.",
+	"option.block_chips": "Block Chips",
+	"option.block_chips.description": "Broken blocks fall apart into little pieces that bounce, roll, sink in water and lie on the ground for a while, with shadows. Off: the game's flat crumbs.",
+	"option.hot_sparks": "Flying Sparks",
+	"option.hot_sparks.description": "Lava and campfires throw glowing sparks that bounce off blocks, and fireworks burn bright and rain sparks. Off: the game's own.",
 	"option.falling_leaves": "Falling leaves",
 	"option.falling_leaves.description": "Leaves drift down from the trees around you, lit and shadowed like the world. Made and drawn entirely on the GPU.",
 	"option.embers": "Embers",

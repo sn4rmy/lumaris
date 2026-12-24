@@ -1,18 +1,18 @@
 #version 460
 #include <lumaris_trace.glsl>
 #include <lumaris_entities.glsl>
+#include "shaders/sparks.glsl"
 // Embers rising from light sources (the light list of world_voxels) and from burning or glowing entities (world_entities), hidden
 // where the voxels block the view from the camera. The visible ones are packed at the front of `sparks`, and their number becomes the
 // instance count of the fireflies draw: no slots drawn off screen, nothing read back.
 layout(local_size_x = 32) in;
-struct Spark { vec4 position; vec4 tint; };
 buffer sparks { Spark points[]; };
 layout(std430) buffer spark_draw { uint vertexCount; uint instanceCount; };
 
 void main() {
     int i = int(gl_GlobalInvocationID.x);
     if (i == 0) vertexCount = 6u;
-    if (i >= 320) return;
+    if (i >= EMBERS) return;
     vec3 p;
     float phase;
     vec3 tint = vec3(3.2, 1.05, 0.23);
@@ -43,6 +43,6 @@ void main() {
     if (traceWorldShapes(vec3(0), p, dist, VOXEL_OCCLUDER, hit)) return;
     uint slot = atomicAdd(instanceCount, 1u);
     if (slot < uint(points.length())) {
-        points[slot] = Spark(vec4(p, 0.045 + 0.003 * dist), vec4(tint, sin(3.14159 * t) * (1.0 - smoothstep(18.0, 32.0, dist))));
+        points[slot] = Spark(vec4(p, 0.045 + 0.003 * dist), vec4(tint, sin(3.14159 * t) * (1.0 - smoothstep(18.0, 32.0, dist))), vec4(0.0));
     }
 }

@@ -3,10 +3,6 @@
 #include <lumaris_game.glsl>
 #include "shaders/translucent.glsl"
 
-float rainfall() {
-    return frame.rain * frame.climate.z;
-}
-
 // Particles, rain and snow in the translucent layer.
 
 in vec4 color;
@@ -14,6 +10,7 @@ in vec2 uv;
 in vec2 light;
 in vec3 position;
 in vec3 normal;
+flat in int particleId;
 
 void main() {
     int element = gameElement();
@@ -27,10 +24,16 @@ void main() {
     if (albedo.a < (element == GAME_WEATHER ? 0.004 : 0.1)) {
         discard;
     }
-    // The game's rain and its splashes are a deep blue; drops of water have the colour of the light around them. Particles do not say what
-    // they are, so while it rains the ones as blue as water are taken for it.
+    if (hot_sparks && particleId == particle_fireworks) {
+        // burning stars, not coloured paper
+        vec3 c = srgbToLinear(albedo.rgb);
+        outColor = vec4(2.2 * (c + 0.01 * max(c.r, max(c.g, c.b))) * albedo.a, albedo.a);
+        outMask = vec4(0.0, albedo.a, 0.0, 0.0);
+        return;
+    }
+    // The game's rain and its drops are a deep blue; drops of water have the colour of the light around them.
     float grey = max(albedo.g, 0.5 * (albedo.r + albedo.b));
-    if (element == GAME_WEATHER || (rainfall() > 0.0 && albedo.b > 1.35 * albedo.g && albedo.g > albedo.r)) {
+    if (element == GAME_WEATHER || particleId == particle_drops) {
         albedo.rgb = mix(vec3(grey) * vec3(1.02, 1.12, 1.22), albedo.rgb, 0.12);
     }
     // particles and rain face the camera: light them from both sides like thin glass

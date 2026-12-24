@@ -2,7 +2,7 @@
 #define AMBER_LEAVES_GLSL
 // Falling leaves: leaf_fall.comp keeps up to 1024 of them in `leaves` and lists those alive in `leaf_list`, with their number as the
 // instance count of the draws in leaf_draw. The terrain pass draws them into the gbuffer and the shadow pass into the shadow map
-// (their `generated` programs), so they are lit, shadowed and hidden like blocks.
+// (their `generated` programs, litter.glsl), so they are lit, shadowed and hidden like blocks.
 
 const int LEAF_SLOTS = 1024;
 

@@ -11,6 +11,8 @@
 	"lamp_shadows": true,
 	"lamp_shadow_step": { "values": [1, 2], "default": 2 },
 	"embers": true,
+	"block_chips": true,
+	"hot_sparks": true,
 	"falling_leaves": true,
 	"cloud_quality": { "values": ["off", "low", "medium", "high"], "default": "medium" },
 	"cloud_cycle": { "values": [1, 2, 4], "default": 2 },

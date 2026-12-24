@@ -5,7 +5,7 @@
 //
 // color: the frame with all its layers.
 //
-// reactive: how little of earlier frames the upscaler should keep, per pixel: things that move on their own (particles, rain, waves, embers),
+// reactive: how little of earlier frames the upscaler should keep, per pixel: things that move on their own (particles, rain, waves, embers, chips),
 // which have no motion vectors.
 //
 // motion: where it was last frame. The runtime's motion vectors are those of the opaque world; where glass or water hides more than half
@@ -16,6 +16,7 @@ uniform sampler2D velocity;    // motion_vectors
 uniform sampler2D sceneDepth;
 uniform sampler2D translucentDepth;
 uniform sampler2D handDepth;
+uniform sampler2D gbufferNormal;
 out vec3 color;
 out float reactive;
 out vec2 motion;
@@ -39,6 +40,10 @@ void main() {
         // embers only add light
         float glow = dot(layer.rgb, vec3(1.0));
         amount = max(amount, glow / (glow + dot(texelFetch(litColor, p, 0).rgb, vec3(1.0)) + 1e-4));
+    }
+    if (block_chips) {
+        float kind = texelFetch(gbufferNormal, p, 0).a;
+        if (kind > 0.2 && kind < 0.3) amount = max(amount, 0.8);
     }
     // more than this makes the picture flicker
     reactive = min(amount, 0.9);

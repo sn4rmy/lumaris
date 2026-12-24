@@ -10,7 +10,7 @@ in float ao;
 flat in int blockId;
 
 out vec4 outAlbedo;    // rgb: albedo (sRGB-encoded), a: 1 where terrain was drawn
-out vec4 outNormal;    // xyz: world-space normal, a: 0 on terrain, 1 on entities
+out vec4 outNormal;    // xyz: world-space normal, a: 0 on terrain, 0.25 on flying chips, 1 on entities
 out vec4 outMaterial;  // r: block light, g: sky light, b: ambient occlusion, a: block id / 65535
 
 void main() {
