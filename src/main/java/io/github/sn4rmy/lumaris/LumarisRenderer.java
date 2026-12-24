@@ -24,6 +24,8 @@ import io.github.sn4rmy.lumaris.pack.PackParser;
 import io.github.sn4rmy.lumaris.pack.ResourceView;
 import io.github.sn4rmy.lumaris.ui.ResourceScreen;
 import io.github.sn4rmy.lumaris.pack.PackSource;
+import io.github.sn4rmy.lumaris.particle.NewParticles;
+import io.github.sn4rmy.lumaris.particle.ParticleIds;
 import io.github.sn4rmy.lumaris.perf.GpuProfiler;
 import io.github.sn4rmy.lumaris.shader.ShaderCompiler;
 import io.github.sn4rmy.lumaris.shadow.ShadowEntities;
@@ -192,6 +194,7 @@ public final class LumarisRenderer {
 		}
 		if (Minecraft.getInstance().level == null) {
 			active.leaveWorld();
+			NewParticles.clear();
 			return;
 		}
 		if (active.atlasChanged()) {
@@ -489,7 +492,7 @@ public final class LumarisRenderer {
 			havePrevious = false;
 			frameDataReady = false;
 			LumarisClient.LOGGER.info("[Lumaris] Loaded pack '{}' ({}) from {} in {} ms", id, pack.name(), location, (System.nanoTime() - start) / 1_000_000);
-			installMeshData(pack.hasTerrain() || loaded.voxels() != null || pack.scheduled(PackDefinition.PassType.SHADOW) != null ? pack.blockGroups() : List.of(), pack.hasTerrain() || pack.scheduled(PackDefinition.PassType.SHADOW) != null,
+			installMeshData(pack.hasTerrain() || loaded.voxels() != null || loaded.readsNewParticles() || pack.scheduled(PackDefinition.PassType.SHADOW) != null ? pack.blockGroups() : List.of(), pack.hasTerrain() || pack.scheduled(PackDefinition.PassType.SHADOW) != null,
 				!pack.hasTerrain() || pack.directionalShade());
 			PackDefinition.Pass translucent = pack.translucentPass();
 			EntityMotion.install(pack.drawsEntities() && pack.reads(PackDefinition.MOTION));
@@ -502,6 +505,8 @@ public final class LumarisRenderer {
 				}
 			}
 			GameCapture.install(gameCategories);
+			ParticleIds.install(pack.particleGroups(), pack.hide(), gameCategories.contains(GameCategory.PARTICLES));
+			NewParticles.install(loaded.readsNewParticles());
 			WorldFrame.install(pack.biomeGroups(), pack.wetnessTime());
 			runtime = loaded;
 			upscaling = config.upscaling();
@@ -577,6 +582,8 @@ public final class LumarisRenderer {
 		EntityMotion.install(false);
 		EntityTags.install(List.of(), Takes.NONE, false);
 		GameCapture.install(Set.of());
+		ParticleIds.install(List.of(), Set.of(), false);
+		NewParticles.install(false);
 	}
 
 	/**

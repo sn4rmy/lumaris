@@ -13,6 +13,7 @@ For a pack that lights the world itself, read these first, in this order, and lo
 | Install and configure a pack | [Layout](#1-location-and-layout), [manifest](#2-packjson), [short forms](#21-short-forms), [options](#5-options), [translations](#52-translations), [pages](#53-pages) |
 | Allocate and inspect data | [Resources](#3-resources), [images and material maps](#33-texture-files), [buffers](#34-storage-buffers), [world voxels](#35-world-voxels-v1-draft), [F8](#36-inspecting-resources) |
 | Find lights, obstacles and moving objects | [Light sources](#light-sources), [block shapes](#block-shapes), [tracing blocks](#tracing-blocks), [nearby entities](#nearby-entities), [what changed in the world](#what-changed-in-the-world) |
+| Tell smoke from sparks, or replace the game's particles with my own | [Kinds of particles](#kinds-of-particles-v1-draft), [new particles](#new-particles) |
 | Draw grass or particles | [Drawing geometry from compute buffers](#415-drawing-geometry-from-compute-buffers-v1-draft), [generated geometry in the world passes](#generated-geometry-in-the-world-passes) |
 | Spend less GPU time | [Passes that do not run every frame](#417-passes-that-do-not-run-every-frame-v1-draft), [counts from the GPU](#416-counts-from-the-gpu-v1-draft) |
 | Know what an update can change | [Changes within version 1](#22-changes-within-version-1) |
@@ -89,10 +90,12 @@ This complete manifest expects a fragment shader at `shaders/grade.frag`. The [g
 | `jitter` | bool or string | no | Sub-pixel jitter of the world for temporal anti-aliasing, §4.2. `true`, `false` (default) or the id of a `bool` option that turns it on. |
 | `world_voxels` | object | no | Half extents of the streamed world volume, §3.5. |
 | `world_entities` | number or string | no | Maximum number of nearby entities to expose, or an option or a calculation (§5.4), §3.5. |
+| `world_particles` | number or string | no | Maximum number of new particles to list each frame, or an option or a calculation (§5.4), §3.5. |
 | `mod_materials` | bool | no | Append materials registered by client mods, §3.8. |
 | `block_groups` | object | no | Named groups of blocks whose id terrain shaders can read, §4.4. |
 | `entity_groups` | object | no | Named groups of entity and block entity types whose id entity shaders can read, §4.6. |
-| `hide` | array of strings or object | no | Game elements the pack replaces and the game should not draw, as a list or with a condition (§4.11) for each: `"hide": { "clouds": "clouds != game", "entity_shadows": true }`. There are `"entity_shadows"` (the round shadow under mobs), `"clouds"`, `"weather"` (rain and snow), `"vignette"` (the dark corners the game puts over the picture in dark places; its red warning at the world border stays), `"water_overlay"` (the water texture over the screen while the camera is under water). |
+| `particle_groups` | object | no | Named groups of kinds of particles, which shaders can tell apart and `hide` can turn off, §4.9. |
+| `hide` | array of strings or object | no | Game elements the pack replaces and the game should not draw, as a list or with a condition (§4.11) for each: `"hide": { "clouds": "clouds != game", "entity_shadows": true }`. There are `"entity_shadows"` (the round shadow under mobs), `"clouds"`, `"weather"` (rain and snow), `"vignette"` (the dark corners the game puts over the picture in dark places; its red warning at the world border stays), `"water_overlay"` (the water texture over the screen while the camera is under water), and `"particle_<name>"` for a group in `particle_groups` (§4.9). |
 | `requires` | array of strings | no | Optional GPU features (§6.5) the pack cannot do without. On a GPU that lacks one, the pack is refused with a message naming it. |
 | `biome_groups` | object | no | Named groups of biomes whose share at the camera shaders can read, §4.12. |
 | `sun_tilt` | number or string | no | Degrees (-90 to 90, or an `int`/`float` option) by which the path of the sun, the moon and the stars is tilted, so that the noon sun is not straight above and shadows get a direction. Moves `sunDirection`, `moonDirection`, the shadow light and the sun and moon the game draws. Like `sunPathRotation` in OptiFine, with the same sign. Default 0. |
@@ -124,7 +127,7 @@ Sections of named things are objects: the key is the name (or the `id` of an opt
 - Ids are separated by spaces, in one string or a list of strings. Without a namespace they are the game's.
 - A pass without `type` is `compute` if it has a `compute` shader (or there is a file `shaders/<name>.comp`), else `fullscreen`.
 - A pass without any shader path uses `shaders/<name>.frag`, and `shaders/<name>.vert` if there is one, or `shaders/<name>.comp`.
-- `options`, `profiles`, `pages`, `block_groups`, `entity_groups` and `biome_groups` may be the path of a JSON file in the pack that holds the section: `"options": "options.json"`. Errors name that file and its line.
+- `options`, `profiles`, `pages`, `block_groups`, `entity_groups`, `particle_groups` and `biome_groups` may be the path of a JSON file in the pack that holds the section: `"options": "options.json"`. Errors name that file and its line.
 
 ### 2.2 Changes within version 1
 
@@ -546,6 +549,41 @@ The `uint flags` bits are `ENTITY_CAMERA`, `ENTITY_ON_FIRE`, `ENTITY_GLOWING`, `
 dropped item), `ENTITY_LIVING` (mobs, animals and players), `ENTITY_IN_WATER` and `ENTITY_ON_GROUND`. Further bits may be added
 later; test the ones you need. An entry is 80 bytes. F8 shows one tile per entry with the centre in RGB (grey at the camera, ±32
 blocks) and flags in alpha.
+
+#### New particles
+
+To replace the game's particles with some of the pack's own, or to add to them, a compute shader has to know when the game makes one: a block breaks,
+lava spits, a firework bursts. Add `"world_particles": 256` at the top level (1–4096) and list `"world_particles"` in a pass's `storage`
+(read-only, keeps its name). Every frame it holds the particles the game has made since the last one, each of them once. It costs
+nothing without a scheduled reader.
+
+```glsl
+#include <lumaris_particles.glsl>
+int i = int(gl_GlobalInvocationID.x);
+if (i >= worldParticleCount) return;
+WorldParticle p = worldParticles[i];
+if (p.groupId == particle_crumbs) startChip(p.position, p.velocity, p.uv, p.colour.rgb);
+```
+
+| Field | Meaning |
+|---|---|
+| `vec3 position` | Relative to the camera. |
+| `vec3 velocity` | Blocks per tick (a twentieth of a second), as the game starts it. |
+| `float size`, `float lifetime` | Half the side of the game's quad in blocks, 0 for a particle without a picture, and how many ticks the game keeps it. |
+| `vec4 colour` | What the game multiplies the picture with: the dye of a firework, the biome's green of a crumb of grass. |
+| `vec4 uv` | The picture in its atlas, smallest corner in `xy`, largest in `zw`. With `PARTICLE_BLOCK_ATLAS` in `flags` that is the block atlas (`terrainAtlas`, §6.1), with `PARTICLE_ITEM_ATLAS` the items', otherwise the particles'. |
+| `uint groupId` | `particle_<name>` of the first group with its kind (§4.9), 0 for none. |
+| `uint blockId` | For a piece of a block (crumbs, falling dust) `block_<name>` of the block's group (§4.4), otherwise 0. |
+| `particleLight(p)` | Block and sky light where it starts, 0..1; flames, lava and other glowing kinds have block light 1 or close to it. |
+
+`worldParticleCount` is how many there are, `worldParticleTotal` how many there would be without the limit; when they do not fit, the nearest to
+the camera are listed. Both are `int`. Entries follow one another in no particular order and have no number to find them by later: copy what you need.
+The count is the buffer's first number, so the pass may take its size from it: `"invocations": { "buffer": "world_particles", "max": [256] }`
+(§4.16). A list lasts one frame. A pass with `update` (§4.17) misses those of the frames it skips.
+
+The list has everything the game makes, on screen or not, also kinds the pack hides, and *emitters*, particles without a picture that
+make others: one `explosion_emitter` is one big explosion. What the player turns off with the game's own setting "Particles" is never made and
+is not listed. A particle that another mod adds without the game's usual way has `groupId` 0.
 
 #### What changed in the world
 
@@ -1042,6 +1080,30 @@ They are drawn into the translucent pass's outputs with the same premultiplied "
 
 To draw clouds in a pass of the pack's own instead, keep the game's out with `hide` (§2). With a condition the player can choose: `"hide": { "clouds": "clouds != game" }`.
 
+#### Kinds of particles (v1 draft)
+
+```json
+"particle_groups": {
+  "smoke": "smoke large_smoke campfire_cosy_smoke campfire_signal_smoke",
+  "fire": "flame soul_fire_flame lava",
+  "water": "splash rain falling_water dripping_water"
+},
+"hide": { "particle_smoke": "own_smoke" }
+```
+
+Entries are particle ids as in the game's `/particle` command, with `minecraft:` left out where you like. A kind belongs to the first group that has it.
+Unknown ids are logged and ignored, so a pack can list particles from mods that may be missing. At most 255 groups. Every shader gets a constant
+per group, `const int particle_<name> = <id>;`.
+
+In the `particles` program `GameVertex.particleId` (§6.4) is the id of the particle's group, 0 for none, and `GameVertex.blockId` the block group (§4.4) of the
+block it is a piece of. With the built-in vertex shader they are `flat in int particleId` and `flat in int blockId`. The crumbs of a block that is mined
+or broken are the kind `block`. The two ids share 16 bits: `(particle groups + 1) × (block groups + 1)` up to 65536 always fits, and block
+groups past that read as 0.
+
+`"particle_<name>"` in `hide` keeps the group out of the picture, whether the game or the pack draws the particles. The game still moves them, and an emitter
+still makes its particles, but their quads are neither built nor drawn: cheaper than `discard`. Together with the
+list of [new particles](#new-particles) that is how a pack replaces a kind with its own.
+
 Not covered: particles drawn as models (item pickups, the elder guardian), block-breaking cracks, the world border, beacon beams, and the glint of enchanted items, which stay with the game.
 
 ### 4.10 What a program writes, and blending
@@ -1289,7 +1351,7 @@ Give an object instead of the array:
 
 | Field | Meaning |
 |---|---|
-| `buffer` | A buffer of the pack (§3.4), or `world_entities` (its first number is the count of entries). |
+| `buffer` | A buffer of the pack (§3.4), or `world_entities` or `world_particles` (their first number is the count of entries). |
 | `offset` | Byte offset of the first count, a multiple of 4. Default 0. |
 | `max` | The largest value of each count, a number, the id of an `int` option or a calculation (§5.4). Its length says how many `uint`s are read: for `invocations` and `workgroups` 1 to 3 (x, y, z, the missing ones are 1), for `draw` 1 or 2 (vertices, instances; one instance when missing). |
 
@@ -1643,7 +1705,7 @@ A file included everywhere may declare more than a pass has. Only a name that th
 | fullscreen | `vec2 uv` |
 | terrain, the translucent pass's own program, the shadow pass's `translucent` | the fields of `TerrainVertex` (§6.1): `vec3 position`, `vec3 normal`, `vec3 tint`, `float shade`, `vec2 uv`, `vec2 midUv`, `vec2 light`, `flat int blockId`, `float visibility` |
 | `entities`, `hand` | the fields of `EntityVertex` (§6.3): `vec3 position`, `vec3 normal`, `vec4 color`, `vec2 uv`, `vec2 light`, `flat ivec2 overlay`, `flat int entityId` |
-| sky, `particles`, `weather`, `clouds` | the fields of `GameVertex` (§6.4): `vec3 position`, `vec4 color` (times `gameDraw.colorModulator`), `vec2 uv`, `vec2 light`, `vec3 normal` |
+| sky, `particles`, `weather`, `clouds` | the fields of `GameVertex` (§6.4): `vec3 position`, `vec4 color` (times `gameDraw.colorModulator`), `vec2 uv`, `vec2 light`, `vec3 normal`, `flat int particleId`, `flat int blockId` |
 
 A shadow pass needs no fragment shader either: the built-in one writes depth and cuts out the gaps in leaves and plants, without colours. `"entities": true` does the same for models.
 
@@ -1856,6 +1918,8 @@ struct GameVertex {
     vec2 uv;        // coordinates in gameTexture, or 0
     vec2 light;     // x: block light, y: sky light, 0..1 (particles, rain and snow; 1, 1 otherwise)
     vec3 normal;    // clouds: the face's normal; 0 otherwise
+    int particleId; // particles: the group of their kind (particle_<name>, §4.9), or 0
+    int blockId;    // pieces of a block: the block's group (block_<name>), or 0
 };
 
 GameVertex gameVertex();               // the current vertex
@@ -1916,7 +1980,7 @@ Most desktop GPUs have the first five; which of the others are there varies (App
 
 Set 0 binding 0 is the frame. Set 0 binding 1 is reserved for a scene TLAS. It has no descriptor today.
 Set 1 holds sampled inputs and set 2 is pass-specific. Set 3 holds storage buffers and images in the order of `storage`.
-`world_voxels`, `world_entities` and `world_changes` take their place in that list like any buffer, are read-only, and
+`world_voxels`, `world_entities`, `world_particles` and `world_changes` take their place in that list like any buffer, are read-only, and
 their headers find them by name.
 
 `feature.dlss`, `feature.ray_query`, `feature.bindless`, `feature.async_compute` and `feature.mesh_shaders`

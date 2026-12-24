@@ -130,8 +130,8 @@ public final class PackParser {
 			throw err(versionValue, "unsupported format_version " + version + " (this version of Lumaris reads format " + FORMAT_VERSION + ")");
 		}
 		checkMinLumaris(obj.fields().get("min_lumaris"));
-		allowFields(obj, "format_version", "min_lumaris", "name", "description", "options", "profiles", "resources", "passes", "final", "jitter", "block_groups", "entity_groups", "hide",
-			"requires", "dimensions", "biome_groups", "pages", "option_macros", "sun_tilt", "fog_culling", "directional_shade", "wetness_time", "world_voxels", "world_entities", "world_changes", "mod_materials");
+		allowFields(obj, "format_version", "min_lumaris", "name", "description", "options", "profiles", "resources", "passes", "final", "jitter", "block_groups", "entity_groups", "particle_groups", "hide",
+			"requires", "dimensions", "biome_groups", "pages", "option_macros", "sun_tilt", "fog_culling", "directional_shade", "wetness_time", "world_voxels", "world_entities", "world_particles", "world_changes", "mod_materials");
 
 		String name = string(required(obj, "name"), "name");
 		String description = obj.fields().containsKey("description") ? string(obj.fields().get("description"), "description") : "";
@@ -187,6 +187,12 @@ public final class PackParser {
 			int bytes = PackDefinition.ENTITY_HEADER_BYTES + PackDefinition.ENTITY_STRIDE * limit;
 			buffers.add(new PackDefinition.Buffer(PackDefinition.WORLD_ENTITIES, new PackDefinition.Setting(bytes, null), false, entities.line()));
 		}
+		Json.Value particles = obj.fields().get(PackDefinition.WORLD_PARTICLES);
+		if (particles != null) {
+			int limit = whole(particles, "world_particles", 1, 4096, options, values);
+			int bytes = PackDefinition.PARTICLE_HEADER_BYTES + PackDefinition.PARTICLE_STRIDE * limit;
+			buffers.add(new PackDefinition.Buffer(PackDefinition.WORLD_PARTICLES, new PackDefinition.Setting(bytes, null), false, particles.line()));
+		}
 		Json.Value changes = obj.fields().get(PackDefinition.WORLD_CHANGES);
 		if (changes != null) {
 			int capacity = integer(changes, "world_changes");
@@ -231,6 +237,7 @@ public final class PackParser {
 		String jitter = parseJitter(obj.fields().get("jitter"), options);
 		List<PackDefinition.BlockGroup> blockGroups = shorthand.in("block_groups", () -> parseBlockGroups(obj.fields().get("block_groups"), constants));
 		List<PackDefinition.EntityGroup> entityGroups = shorthand.in("entity_groups", () -> parseEntityGroups(obj.fields().get("entity_groups"), constants));
+		List<PackDefinition.ParticleGroup> particleGroups = shorthand.in("particle_groups", () -> parseParticleGroups(obj.fields().get("particle_groups"), constants));
 		boolean modMaterials = obj.fields().containsKey("mod_materials") && bool(obj.fields().get("mod_materials"), "mod_materials");
 		if (modMaterials) {
 			materialGroups(false).forEach((material, ids) -> blockGroups.add(new PackDefinition.BlockGroup("", List.copyOf(ids), material)));
@@ -245,7 +252,7 @@ public final class PackParser {
 		List<PackDefinition.BiomeGroup> biomeGroups = shorthand.in("biome_groups", () -> parseBiomeGroups(obj.fields().get("biome_groups"), constants));
 		PackDefinition.Setting sunTilt = obj.fields().containsKey("sun_tilt")
 			? setting(obj.fields().get("sun_tilt"), "sun_tilt", 0.0, -MAX_SUN_TILT, MAX_SUN_TILT, false, options) : null;
-		Set<String> hide = parseHide(obj.fields().get("hide"), conditions);
+		Set<String> hide = parseHide(obj.fields().get("hide"), conditions, particleGroups);
 		List<String> requires = parseRequires(obj.fields().get("requires"));
 		Set<String> fileResources = new HashSet<>();
 		for (Resource r : resources) {
@@ -288,7 +295,7 @@ public final class PackParser {
 		}
 		RenderGraph.Result graph = RenderGraph.build(passes, finalResource, ready);
 		return new PackDefinition(source.id(), name, description, List.copyOf(options), List.copyOf(profiles), List.copyOf(resources), List.copyOf(passes),
-			graph.schedule(), graph.unused(), finalResource, jitter, List.copyOf(blockGroups), List.copyOf(entityGroups), Set.copyOf(hide), graph.worldSlot(),
+			graph.schedule(), graph.unused(), finalResource, jitter, List.copyOf(blockGroups), List.copyOf(entityGroups), List.copyOf(particleGroups), Set.copyOf(hide), graph.worldSlot(),
 			requires, List.copyOf(buffers), voxels, modMaterials,
 			!obj.fields().containsKey("directional_shade") || bool(obj.fields().get("directional_shade"), "directional_shade"),
 			obj.fields().containsKey("fog_culling") && bool(obj.fields().get("fog_culling"), "fog_culling"),
@@ -585,6 +592,41 @@ public final class PackParser {
 		return groups;
 	}
 
+	/** The id of a particle's group shares 16 bits of its vertices with the block group of a crumb ({@code particle.ParticleIds}). */
+	private static final int MAX_PARTICLE_GROUPS = 255;
+
+	private static List<PackDefinition.ParticleGroup> parseParticleGroups(Json.@Nullable Value value, Map<String, String> constants) throws PackError {
+		List<PackDefinition.ParticleGroup> groups = new ArrayList<>();
+		if (value == null) {
+			return groups;
+		}
+		Set<String> names = new HashSet<>();
+		Json.Arr items = array(value, "particle_groups");
+		if (items.items().size() > MAX_PARTICLE_GROUPS) {
+			throw err(value, "at most " + MAX_PARTICLE_GROUPS + " particle groups");
+		}
+		for (Json.Value item : items.items()) {
+			Json.Obj o = object(item, "particle group");
+			allowFields(o, "name", "particles");
+			Json.Value nameValue = required(o, "name");
+			String name = string(nameValue, "name");
+			checkName(nameValue, name, "particle group name");
+			if (!names.add(name)) {
+				throw err(nameValue, "duplicate particle group '" + name + "'");
+			}
+			declare(constants, nameValue, "particle_" + name, "particle group '" + name + "'");
+			List<String> particles = new ArrayList<>();
+			for (Json.Str entry : ids(required(o, "particles"), "particles")) {
+				if (!BLOCK_ID.matcher(entry.value()).matches()) {
+					throw err(entry, "'" + entry.value() + "' is not the id of a particle (namespace:path), like minecraft:flame");
+				}
+				particles.add(entry.value());
+			}
+			groups.add(new PackDefinition.ParticleGroup(name, List.copyOf(particles)));
+		}
+		return groups;
+	}
+
 	private static List<PackDefinition.BiomeGroup> parseBiomeGroups(Json.@Nullable Value value, Map<String, String> constants) throws PackError {
 		List<PackDefinition.BiomeGroup> groups = new ArrayList<>();
 		if (value == null) {
@@ -692,14 +734,16 @@ public final class PackParser {
 	}
 
 	/** {@code ["clouds"]}, or {@code {"clouds": "clouds != game"}} with a condition for each. */
-	private static Set<String> parseHide(Json.@Nullable Value value, Conditions conditions) throws PackError {
+	private static Set<String> parseHide(Json.@Nullable Value value, Conditions conditions, List<PackDefinition.ParticleGroup> particles) throws PackError {
 		Set<String> hide = new HashSet<>();
+		Set<String> known = new java.util.TreeSet<>(PackDefinition.HIDEABLE);
+		particles.forEach(group -> known.add(PackDefinition.HIDE_PARTICLES + group.name()));
 		if (value == null) {
 			return hide;
 		}
 		if (value instanceof Json.Obj o) {
 			for (Map.Entry<String, Json.Value> entry : o.fields().entrySet()) {
-				String element = hideable(entry.getValue(), entry.getKey());
+				String element = hideable(entry.getValue(), entry.getKey(), known);
 				if (conditions.test(entry.getValue(), "hide." + element)) {
 					hide.add(element);
 				}
@@ -710,14 +754,14 @@ public final class PackParser {
 			throw err(value, "'hide' must be an array of game elements, or an object with a condition for each: { \"clouds\": \"my_clouds\" }");
 		}
 		for (Json.Value entry : list.items()) {
-			hide.add(hideable(entry, string(entry, "hide entry")));
+			hide.add(hideable(entry, string(entry, "hide entry"), known));
 		}
 		return hide;
 	}
 
-	private static String hideable(Json.Value at, String element) throws PackError {
-		if (!PackDefinition.HIDEABLE.contains(element)) {
-			throw err(at, "cannot hide '" + element + "' (known: " + String.join(", ", PackDefinition.HIDEABLE.stream().sorted().toList()) + ")");
+	private static String hideable(Json.Value at, String element, Set<String> known) throws PackError {
+		if (!known.contains(element)) {
+			throw err(at, "cannot hide '" + element + "' (known: " + String.join(", ", known) + ", and 'particle_' with the name of a group in 'particle_groups')");
 		}
 		return element;
 	}

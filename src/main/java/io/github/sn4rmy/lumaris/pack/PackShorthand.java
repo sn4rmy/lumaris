@@ -13,7 +13,7 @@ import java.util.Map;
  */
 final class PackShorthand {
 	/** Sections that may be the path of a JSON file. */
-	private static final List<String> FILE_SECTIONS = List.of("options", "profiles", "pages", "block_groups", "entity_groups", "biome_groups");
+	private static final List<String> FILE_SECTIONS = List.of("options", "profiles", "pages", "block_groups", "entity_groups", "particle_groups", "biome_groups");
 
 	private final PackSource source;
 	/** The file of each section that has one. */
@@ -53,6 +53,7 @@ final class PackShorthand {
 		expand(fields, "resources", "name", this::resource);
 		expand(fields, "block_groups", "name", (name, value) -> group("blocks", value));
 		expand(fields, "entity_groups", "name", (name, value) -> group("types", value));
+		expand(fields, "particle_groups", "name", (name, value) -> group("particles", value));
 		expand(fields, "biome_groups", "name", (name, value) -> group("biomes", value));
 		expand(fields, "passes", "name", (name, value) -> value);
 		return new Json.Obj(fields, root.keyLines(), root.line());

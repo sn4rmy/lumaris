@@ -10,6 +10,8 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 
 ### For pack authors
 - The `upscale` pass (`docs/FORMAT.md` §4.18) and `frame.displaySize`. Resources written after the pass have the window's size on their own. The condition `upscaling` and the macro `LUMARIS_UPSCALING` tell a pack that it is on, `temporal_upscaling` and `LUMARIS_TEMPORAL_UPSCALING` that the upscaler (FSR) averages frames in place of the pack's own anti-aliasing, and the pack can give the pass a `reactive` mask of what moves on its own and `motion` vectors of its own, for glass or leaves that sway.
+- `particle_groups` (§4.9): shaders can tell kinds of particles apart, and which block a crumb is from, and `hide` can turn off one kind.
+- `world_particles` (§3.5): a list of the particles the game has just made, for compute shaders that move and draw their own.
 - `motion_vectors` cover the first-person hand too: steps, swings, eating, lagging behind a turn. They were zero there before.
 
 ### Amber Hour

@@ -46,6 +46,7 @@ public record PackDefinition(
 	@Nullable String jitter,
 	List<BlockGroup> blockGroups,
 	List<EntityGroup> entityGroups,
+	List<ParticleGroup> particleGroups,
 	Set<String> hide,
 	Set<String> worldSlot,
 	List<String> requires,
@@ -75,7 +76,7 @@ public record PackDefinition(
 		Set<String> display = new HashSet<>(displaySized);
 		display.add(output.name);
 		return new PackDefinition(id, name, description, options, profiles, List.copyOf(images), passes, List.copyOf(steps), unusedPasses,
-			output.name, jitter, blockGroups, entityGroups, hide, worldSlot, requires, buffers, voxels, modMaterials, directionalShade, fogCulling, wetnessTime,
+			output.name, jitter, blockGroups, entityGroups, particleGroups, hide, worldSlot, requires, buffers, voxels, modMaterials, directionalShade, fogCulling, wetnessTime,
 			biomeGroups, sunTilt, dimensions, dimension, disabled, unwritten, pages, upscales, upscaler, Set.copyOf(display));
 	}
 
@@ -84,8 +85,9 @@ public record PackDefinition(
 	/** The group of every dimension that the pack does not name. */
 	public static final String DEFAULT_DIMENSION = "default";
 
-	/** Game elements a pack can turn off with {@code hide}. */
+	/** Game elements a pack can turn off with {@code hide}, besides its particle groups ({@link #HIDE_PARTICLES} and the name). */
 	public static final Set<String> HIDEABLE = Set.of("entity_shadows", "clouds", "weather", "vignette", "water_overlay");
+	public static final String HIDE_PARTICLES = "particle_";
 
 	public static final String MOTION = "motion_vectors";
 	public static final String MOTION_PASS = "<lumaris:motion>";
@@ -289,12 +291,15 @@ public record PackDefinition(
 	public static final String WORLD_VOXELS = "world_voxels";
 	public static final String WORLD_ENTITIES = "world_entities";
 	public static final String WORLD_CHANGES = "world_changes";
+	public static final String WORLD_PARTICLES = "world_particles";
 	public static final int ENTITY_HEADER_BYTES = 16;
 	public static final int ENTITY_STRIDE = 80;
+	public static final int PARTICLE_HEADER_BYTES = 16;
+	public static final int PARTICLE_STRIDE = 80;
 	public static final int CHANGES_HEADER_BYTES = 32;
 
 	public static boolean isWorldBuffer(String name) {
-		return name.equals(WORLD_VOXELS) || name.equals(WORLD_ENTITIES) || name.equals(WORLD_CHANGES);
+		return name.equals(WORLD_VOXELS) || name.equals(WORLD_ENTITIES) || name.equals(WORLD_CHANGES) || name.equals(WORLD_PARTICLES);
 	}
 
 	/**
@@ -398,6 +403,9 @@ public record PackDefinition(
 	 * Entries are type ids ({@code minecraft:zombie}, {@code minecraft:chest}) or entity type tags ({@code #minecraft:skeletons}).
 	 */
 	public record EntityGroup(String name, List<String> types, @Nullable Material material) {}
+
+	/** A named set of kinds of particles, by their ids ({@code minecraft:flame}); shaders see {@code index + 1} (0 for all others). */
+	public record ParticleGroup(String name, List<String> particles) {}
 
 	/**
 	 * A program of a pass: the pass's own or one for a kind of geometry (entities, hand...).

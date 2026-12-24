@@ -190,6 +190,34 @@ public final class ShaderCompiler {
 		#endif
 		""";
 
+	private static final String WORLD_PARTICLES_HEADER = """
+		#ifndef LUMARIS_WORLD_PARTICLES
+		#define LUMARIS_WORLD_PARTICLES
+		const uint PARTICLE_BLOCK_ATLAS = 1u, PARTICLE_ITEM_ATLAS = 2u;
+		// A particle the game has made since the last frame.
+		struct WorldParticle {
+		    vec3 position;   // relative to the camera
+		    float size;      // half the side of the game's quad, in blocks; 0 for a particle without a picture
+		    vec3 velocity;   // blocks per tick
+		    float lifetime;  // ticks
+		    vec4 colour;     // what the game multiplies the picture with
+		    vec4 uv;         // the picture in its atlas: min in xy, max in zw
+		    uint groupId;    // particle_<name>, 0 if the kind is in no group
+		    uint blockId;    // block_<name> of the block it is a piece of, or 0
+		    uint flags;
+		    uint light;
+		};
+		// Block and sky light, 0..1.
+		vec2 particleLight(WorldParticle p) { return vec2(p.light & 0xffu, (p.light >> 16) & 0xffu) / 240.0; }
+		layout(std430) readonly buffer world_particles {
+		    int worldParticleCount;
+		    int worldParticleTotal;
+		    ivec2 lumarisParticlePadding;
+		    WorldParticle worldParticles[];
+		};
+		#endif
+		""";
+
 	private static final String TRACE_HEADER = """
 		#ifndef LUMARIS_TRACE
 		#define LUMARIS_TRACE
@@ -569,6 +597,8 @@ public final class ShaderCompiler {
 		    vec2 uv;        // coordinates in gameTexture (0 if the format has none)
 		    vec2 light;     // x: block light, y: sky light, 0..1 (particles and weather; 1, 1 for others)
 		    vec3 normal;    // clouds: the face's normal; (0, 0, 0) for everything else
+		    int particleId; // particles: particle_<name> of the pack's particle_groups, 0 if the kind is in none
+		    int blockId;    // particles that are pieces of a block: block_<name> of the pack's block_groups, or 0
 		};
 
 		#ifdef LUMARIS_VERTEX_SHADER
@@ -577,6 +607,11 @@ public final class ShaderCompiler {
 		layout(location = 1) in vec4 lumaris_Color;
 		layout(location = 2) in vec2 lumaris_UV0;
 		layout(location = 3) in ivec2 lumaris_UV2;
+
+		// how many ids of particles there are, 0 included: the rest of the number in the light's spare bits is the block's
+		#ifndef LUMARIS_PARTICLE_IDS
+		#define LUMARIS_PARTICLE_IDS 1
+		#endif
 
 		vec3 lumaris_worldRelative(vec3 local) {
 		    vec3 view = (gameDraw.modelView * vec4(local, 1.0)).xyz;
@@ -605,6 +640,8 @@ public final class ShaderCompiler {
 		    v.uv = vec2(0.0);
 		    v.light = vec2(1.0);
 		    v.normal = normals[direction] * (inside ? -1.0 : 1.0);
+		    v.particleId = 0;
+		    v.blockId = 0;
 		    return v;
 		}
 
@@ -617,8 +654,11 @@ public final class ShaderCompiler {
 		    v.position = lumaris_worldRelative(lumaris_Position);
 		    v.color = (flags & 1) != 0 ? lumaris_Color : vec4(1.0);
 		    v.uv = (flags & 2) != 0 ? lumaris_UV0 : vec2(0.0);
-		    v.light = (flags & 4) != 0 ? clamp(vec2(lumaris_UV2) / 240.0, 0.0, 1.0) : vec2(1.0);
+		    v.light = (flags & 4) != 0 ? clamp(vec2(lumaris_UV2 & 0xff) / 240.0, 0.0, 1.0) : vec2(1.0);
 		    v.normal = vec3(0.0);
+		    int id = ((lumaris_UV2.x >> 8) & 0xff) | (lumaris_UV2.y & 0xff00);
+		    v.particleId = id % LUMARIS_PARTICLE_IDS;
+		    v.blockId = id / LUMARIS_PARTICLE_IDS;
 		    return v;
 		}
 		#endif
@@ -919,6 +959,8 @@ public final class ShaderCompiler {
 			out vec2 uv;
 			out vec2 light;
 			out vec3 normal;
+			flat out int particleId;
+			flat out int blockId;
 			void main() {
 			    GameVertex v = gameVertex();
 			    gl_Position = gameClipPosition(v.position);
@@ -927,6 +969,8 @@ public final class ShaderCompiler {
 			    uv = v.uv;
 			    light = v.light;
 			    normal = v.normal;
+			    particleId = v.particleId;
+			    blockId = v.blockId;
 			}
 			""",
 		BUILTIN_TERRAIN_SHADOW, """
@@ -1001,7 +1045,7 @@ public final class ShaderCompiler {
 	public ShaderCompiler(PackSource source, PackDefinition pack, String terrainHeader, Collection<String> features, List<Object> optionValues) {
 		this.source = source;
 		this.optionPreamble = buildFeaturePreamble(features) + buildOptionPreamble(pack.options(), optionValues) + buildBlockGroupPreamble(pack.blockGroups())
-			+ buildEntityGroupPreamble(pack.entityGroups()) + buildBiomeGroupPreamble(pack.biomeGroups()) + buildDimensionPreamble(pack) + materialPreamble(pack)
+			+ buildEntityGroupPreamble(pack.entityGroups()) + buildParticleGroupPreamble(pack.particleGroups()) + buildBiomeGroupPreamble(pack.biomeGroups()) + buildDimensionPreamble(pack) + materialPreamble(pack)
 			+ (pack.reads(PackDefinition.MOTION) && pack.drawsEntities() ? "#define LUMARIS_ENTITY_MOTION 1\n" : "")
 			+ (pack.upscaler() != null ? "#define LUMARIS_UPSCALING 1\n" : "")
 			+ (pack.upscaler() != null && pack.upscaler().temporal ? "#define LUMARIS_TEMPORAL_UPSCALING 1\n" : "") + buildAgePreamble(pack.agedPasses())
@@ -1300,6 +1344,10 @@ public final class ShaderCompiler {
 					name = "<" + requested + ">";
 					text = WORLD_ENTITIES_HEADER;
 				}
+				case "lumaris_particles.glsl" -> {
+					name = "<" + requested + ">";
+					text = WORLD_PARTICLES_HEADER;
+				}
 				case "lumaris_changes.glsl" -> {
 					name = "<" + requested + ">";
 					text = WORLD_CHANGES_HEADER;
@@ -1499,6 +1547,17 @@ public final class ShaderCompiler {
 				continue;
 			}
 			sb.append("const int entity_").append(groups.get(i).name()).append(" = ").append(i + 1).append(";\n");
+		}
+		return sb.toString();
+	}
+
+	static String buildParticleGroupPreamble(List<PackDefinition.ParticleGroup> groups) {
+		if (groups.isEmpty()) {
+			return "";
+		}
+		StringBuilder sb = new StringBuilder("#define LUMARIS_PARTICLE_IDS ").append(groups.size() + 1).append('\n');
+		for (int i = 0; i < groups.size(); i++) {
+			sb.append("const int particle_").append(groups.get(i).name()).append(" = ").append(i + 1).append(";\n");
 		}
 		return sb.toString();
 	}

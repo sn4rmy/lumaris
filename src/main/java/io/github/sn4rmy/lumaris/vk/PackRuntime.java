@@ -89,11 +89,17 @@ public final class PackRuntime {
 	private final Map<String, StorageBuffer> buffers = new LinkedHashMap<>();
 	private @Nullable WorldVoxels voxels;
 	private @Nullable WorldEntities worldEntities;
+	private @Nullable WorldParticles worldParticles;
 	/** Commands of indirect dispatches and draws (docs/FORMAT.md §4.16); null when no pass takes its counts from a buffer. */
 	private @Nullable IndirectCommands indirect;
 
 	public @Nullable WorldVoxels voxels() {
 		return this.voxels;
+	}
+
+	/** A pass reads the list of new particles. */
+	public boolean readsNewParticles() {
+		return this.worldParticles != null;
 	}
 
 	/** The game shows no world: nothing here may keep the last one in memory. */
@@ -1389,6 +1395,8 @@ public final class PackRuntime {
 					this.voxels = new WorldVoxels(this.pack.voxels(), created.buffer());
 				} else if (b.name().equals(PackDefinition.WORLD_ENTITIES)) {
 					this.worldEntities = new WorldEntities(created.buffer(), (int) size);
+				} else if (b.name().equals(PackDefinition.WORLD_PARTICLES)) {
+					this.worldParticles = new WorldParticles(created.buffer(), (int) size);
 				}
 			}
 		}
@@ -1960,6 +1968,9 @@ public final class PackRuntime {
 			}
 			if (this.worldEntities != null) {
 				this.worldEntities.update(cmd, frame);
+			}
+			if (this.worldParticles != null) {
+				this.worldParticles.update(cmd, frame);
 			}
 			frame.width = this.screenWidth;
 			frame.height = this.screenHeight;
