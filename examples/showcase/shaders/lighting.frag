@@ -31,7 +31,6 @@ uniform readonly image2D rainGround;  // rain_ground
 #ifdef LUMARIS_RAYS
 #include "shaders/sun_rays.glsl"
 uniform readonly image2D sunShadow;  // sun_shadow: how much of the sun the rays saw
-
 #endif
 
 uniform readonly image2D lampShadow;  // lamp_shadow: how much of the light of the lamps arrives, in each of the channels of lamps.glsl

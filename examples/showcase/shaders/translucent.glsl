@@ -132,9 +132,8 @@ vec3 reflectedBlock(WorldHit hit, vec3 point) {
 }
 
 #ifdef LUMARIS_RAYS
-// What a ray met that the screen does not show: the block as the lighting pass would light it, with the sun if a second ray finds it. The
-// ray came along r from `relative`.
-vec3 reflectedHit(RayHit hit, vec3 r) {
+// What a ray met that the screen does not show: the block as the lighting pass would light it, with the sun if a second ray finds it.
+vec3 reflectedHit(RayHit hit) {
     vec3 n = hit.normal;
     float ao = clamp(hit.shade / gameFaceShade(n), 0.0, 1.0);
     // waves bend each ray differently: far away the average of the texture is enough
@@ -143,10 +142,10 @@ vec3 reflectedHit(RayHit hit, vec3 r) {
     vec3 light = frame.shadowLightDirection.xyz;
     float ndl = max(dot(n, light), 0.0);
     if (thin) ndl = mix(ndl, 0.5 + 0.5 * abs(dot(n, light)), 0.7);
-    vec3 visibility = vec3(0.0);
-    if (ndl > 0.0 && hit.light.y > 0.0 && !rayBlocked(hit.position + n * (hit.blockId == block_foliage && dot(n, light) < 0.0 ? -0.02 : 0.02), light, sunRayReach(hit.position), RAYS_TERRAIN)) {
-        visibility = vec3(smoothstep(0.0, 0.3, hit.light.y) * cloudSun(hit.position));
-    }
+    vec3 start = hit.position + n * (hit.blockId == block_foliage && dot(n, light) < 0.0 ? -0.02 : 0.02);  // blades have two sides
+    float sun = shadows ? smoothstep(0.0, 0.3, hit.light.y) : hit.light.y * hit.light.y * hit.light.y * hit.light.y;
+    if (ndl <= 0.0 || sun <= 0.0 || shadows && rayBlocked(start, light, sunRayReach(hit.position), RAYS_TERRAIN)) sun = 0.0;
+    vec3 visibility = vec3(sun > 0.0 ? sun * cloudSun(hit.position) : 0.0);
     vec3 soft = skyOn(n, hit.light.y) * ao;
     if (bounced_light) soft = softLight(hit.position + frame.cameraFract.xyz + 0.5 * n, n, skyOn(n, hit.light.y), hit.light.y, ao, bounceFade(hit.position)).rgb;
     vec3 c = albedo * (incomingLight(ndl, visibility, soft, hit.light.x, ao) + blockMaterial(hit.blockId).emission);
@@ -178,7 +177,7 @@ vec4 landReflection(vec3 relative, vec3 r) {
 }
 
 // What the water reflects along r: the lit world where the screen shows it; elsewhere, with "rays", what a ray through the real geometry
-// meets, and with "world" the blocks a ray
+// meets, and with "world" the blocks the ray
 // meets in the voxels around the camera (a cliff, a roof, the far shore just off screen) instead of the sky they hide.
 // `lift`: how far above the water the voxel ray starts, to leave the block the water is in; `reach`: how far it goes (0: not at all; below 48 for
 // puddles, which ask the rain map for trees and hills then).
@@ -195,7 +194,7 @@ vec3 waterReflection(vec3 relative, vec3 r, float skyLight, float lift, float re
         // towards the end of the scene hills fade into the sky behind them
         other = skyReflection(r);
         if (traceRay(relative + vec3(0.0, 0.02, 0.0), r, far, RAYS_TERRAIN, met)) {
-            other = mix(reflectedHit(met, r), other, smoothstep(0.75 * far, 0.95 * far, length(met.position)));
+            other = mix(reflectedHit(met), other, smoothstep(0.75 * far, 0.95 * far, length(met.position)));
         }
         return mix(other, found.rgb, found.a);
     }
