@@ -24,7 +24,7 @@ import static org.lwjgl.vulkan.VK12.*;
  */
 final class RayMemory {
 	/** Memory is taken in blocks of this size: the scene grows and shrinks with the player's way through the world. */
-	private static final long BLOCK = 64L << 20;
+	private static final long BLOCK = 16L << 20;
 
 	record Buffer(long handle, long allocation, long address, long size) {}
 
