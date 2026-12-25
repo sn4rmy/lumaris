@@ -659,6 +659,8 @@ public final class LumarisRenderer {
 		VkCommandBuffer cmd = null;
 		FeatureRenderDispatcher.PreparedFrame features = EntityCapture.levelFrame();
 		try {
+			// the game has only asked for the quad indices its terrain needs, and makes room for them after this slot
+			RenderSystem.resizeAllAutoStorageIndexBuffers();
 			prepareFrameData(mc);
 			TextureTarget sky = active.skyTarget(scene.width, scene.height);
 			if (sky != null || active.drawsSky()) {
