@@ -31,7 +31,7 @@ abstract class ClientLevelMixin {
 	private void lumaris$load(ChunkPos pos, CallbackInfo ci) {
 		WorldVoxels world = LumarisRenderer.voxels();
 		if (world != null) {
-			world.column(pos.x(), pos.z());
+			world.loaded(pos.x(), pos.z());
 		}
 	}
 
@@ -39,7 +39,7 @@ abstract class ClientLevelMixin {
 	private void lumaris$unload(LevelChunk chunk, CallbackInfo ci) {
 		WorldVoxels world = LumarisRenderer.voxels();
 		if (world != null) {
-			world.column(chunk.getPos().x(), chunk.getPos().z());
+			world.unloaded(chunk.getPos().x(), chunk.getPos().z());
 		}
 	}
 

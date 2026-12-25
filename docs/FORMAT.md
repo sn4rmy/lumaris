@@ -423,7 +423,7 @@ Each source occupies four extra bytes on the GPU. A block with nonzero emission 
 Light received from neighbours does not count. A source needs at least one open face: a neighbour that neither fills its cell
 (stone, but not a carpet, slab, stair or fence) nor is an emitter at least as bright. Buried blocks, the inside of a glowstone
 cluster and the inside of a lava lake stay out; the surface of a lava lake still counts, and so does glowstone hidden under a carpet.
-A neighbour in a chunk that is not loaded counts as open.
+A neighbour in a chunk that is not loaded counts as open until it arrives.
 
 The list follows section upload priority, then block order within a section, so the nearest sections win when it is full.
 Indices can change. When enabled, `worldLightTotal()` counts sources before truncation. Only index up to
@@ -611,7 +611,7 @@ my_state.tail = worldChangeHead;
 
 | Kind | `position` | Meaning |
 |---|---|---|
-| `CHANGE_SECTION` | section (block / 16) | The section's voxels are new: it loaded, entered the volume, its blocks changed or its light changed. `boxMin` and `boxMax` (0–15, inclusive) bound the blocks that changed; for loads, light changes and sections entering the volume they cover the whole section. The voxels already hold the new contents when the record appears. |
+| `CHANGE_SECTION` | section (block / 16) | The section's voxels are new: it loaded, a chunk beside it did, it entered the volume, its blocks changed or its light changed. `boxMin` and `boxMax` (0–15, inclusive) bound the blocks that changed; for loads, light changes and sections entering the volume they cover the whole section. The voxels already hold the new contents when the record appears. |
 | `CHANGE_REMOVED` | section | The section is gone: it unloaded or left the volume when the volume moved. Its voxels read as zeros. |
 | `CHANGE_LIGHT_ADDED` | block | A light source of the light list (§3.5) appeared, with `emission` and `groupId`. |
 | `CHANGE_LIGHT_REMOVED` | block | A light source disappeared, with the `emission` and `groupId` it had. A source whose emission or group changes (a lamp turned on, more candles) is removed and added again. |

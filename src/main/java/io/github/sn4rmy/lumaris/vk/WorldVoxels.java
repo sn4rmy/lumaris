@@ -46,6 +46,8 @@ public final class WorldVoxels {
 	private @Nullable WorldChanges changes;
 	/** Blocks changed in each slot since its upload, 4 bits per coordinate (min x, y, z, max x, y, z), or -1. */
 	private final int[] box;
+	/** The chunks each slot's upload looked into for its light list and the biomes of its colours, by {@link #chunkBit}. */
+	private final short[] asked;
 	/** Words per section: 4096 voxels, then with "colour" 4096 colours, then with "shape" 4096 shapes of 16 bits. */
 	private final int pageWords;
 	private final boolean colour;
@@ -87,6 +89,7 @@ public final class WorldVoxels {
 		Arrays.fill(this.held, NONE);
 		this.box = new int[count];
 		Arrays.fill(this.box, -1);
+		this.asked = new short[count];
 		this.lights = volume.lights() == 0 ? null : new Lights(count, volume.lights(), volume.lightMin(), volume.lightExclude());
 		this.table = ByteBuffer.allocateDirect(HEADER + 4 * (count + volume.lights())).order(ByteOrder.nativeOrder());
 		table.putInt(16, nx * 16).putInt(20, ny * 16).putInt(24, nz * 16);
@@ -116,7 +119,7 @@ public final class WorldVoxels {
 		return Math.floorMod(sx, nx) + nx * (Math.floorMod(sz, nz) + nz * Math.floorMod(sy, ny));
 	}
 
-	/** Anything in the section may have changed: a chunk loaded or unloaded, or its light. */
+	/** Anything in the section may have changed: this chunk or one beside it loaded, it unloaded, or its light changed. */
 	public void dirty(int sx, int sy, int sz) {
 		if (inside(sx, sy, sz)) {
 			int slot = slot(sx, sy, sz);
@@ -160,11 +163,31 @@ public final class WorldVoxels {
 		}
 	}
 
-	public void column(int sx, int sz) {
+	public void unloaded(int sx, int sz) {
 		for (int sy = y; sy < y + ny; sy++) {
 			dirty(sx, sy, sz);
 		}
 	}
+
+	/** A chunk arrived, or another one in its place: sections around it that looked into it have to look again. */
+	public void loaded(int sx, int sz) {
+		for (int dz = -1; dz <= 1; dz++) {
+			for (int dx = -1; dx <= 1; dx++) {
+				for (int sy = y; sy < y + ny; sy++) {
+					if (dx == 0 && dz == 0 || (asked[slot(sx + dx, sy, sz + dz)] & chunkBit(-dx, -dz)) != 0) {
+						dirty(sx + dx, sy, sz + dz);
+					}
+				}
+			}
+		}
+	}
+
+	/** The chunk itself is 0, 0. */
+	private static int chunkBit(int dx, int dz) {
+		return 1 << (dx + 1 + 3 * (dz + 1));
+	}
+
+	private static final int ALL_CHUNKS = 0x1ff;
 
 	private int generation;
 
@@ -264,10 +287,13 @@ public final class WorldVoxels {
 					LevelChunk chunk = level != null && sy >= level.getMinSectionY() && sy <= level.getMaxSectionY()
 						? level.getChunkSource().getChunk(sx, sz, ChunkStatus.FULL, false) : null;
 					if (chunk != null) {
-						fill(level, chunk.getSection(sy - level.getMinSectionY()), sx, sy, sz);
+						int chunks = fill(level, chunk.getSection(sy - level.getMinSectionY()), sx, sy, sz) ? ALL_CHUNKS : 0;
 						if (lights != null) {
-							lights.scan(slot, page, closed, new Neighbours(level, sx, sy, sz));
+							Neighbours neighbours = new Neighbours(level, sx, sy, sz);
+							lights.scan(slot, page, closed, neighbours);
+							chunks |= neighbours.chunks;
 						}
+						asked[slot] = (short) chunks;
 						if (shapes != null) {
 							newShapes += shapes.upload(cmd);
 						}
@@ -355,6 +381,8 @@ public final class WorldVoxels {
 		private final int sx, sy, sz;
 		private final LevelChunkSection[] sections = new LevelChunkSection[6];
 		private final boolean[] looked = new boolean[6];
+		/** Where it looked, by {@link #chunkBit}. */
+		private int chunks;
 
 		Neighbours(ClientLevel level, int sx, int sy, int sz) {
 			this.level = level;
@@ -371,6 +399,7 @@ public final class WorldVoxels {
 				int nx = sx + (side == 0 ? -1 : side == 1 ? 1 : 0);
 				int ny = sy + (side == 2 ? -1 : side == 3 ? 1 : 0);
 				int nz = sz + (side == 4 ? -1 : side == 5 ? 1 : 0);
+				chunks |= chunkBit(nx - sx, nz - sz);
 				if (ny >= level.getMinSectionY() && ny <= level.getMaxSectionY()) {
 					LevelChunk chunk = level.getChunkSource().getChunk(nx, nz, ChunkStatus.FULL, false);
 					if (chunk != null) {
@@ -487,7 +516,8 @@ public final class WorldVoxels {
 		}
 	}
 
-	private void fill(ClientLevel level, LevelChunkSection section, int sx, int sy, int sz) {
+	/** Returns whether a colour depends on the biomes around. */
+	private boolean fill(ClientLevel level, LevelChunkSection section, int sx, int sy, int sz) {
 		SectionPos sectionPos = SectionPos.of(sx, sy, sz);
 		DataLayer blockLight = level.getLightEngine().getLayerListener(LightLayer.BLOCK).getDataLayerData(sectionPos);
 		DataLayer skyLight = level.getLightEngine().getLayerListener(LightLayer.SKY).getDataLayerData(sectionPos);
@@ -525,6 +555,7 @@ public final class WorldVoxels {
 			}
 		}
 		page.position(4 * pageWords).flip();
+		return colours != null && colours.tinted();
 	}
 
 	private static int[] skyColumns(ClientLevel level, int sx, int sy, int sz) {

@@ -15,6 +15,7 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - `world_rays` (§3.9): ray tracing in hardware, for exact shadows, reflections and bounced light. Rays see the faces the game draws, with holes and textures, in any shader of a pack. On graphics cards that cannot do it, or when the player turns it off, the same pass goes on without them. With `entities` the rays meet mobs, items, chests and the player too, also those out of view.
 - Calculations with options (§5.4) take `bool` options too, as 1 or 0, so a buffer can shrink to nothing while the effect that needs it is off. GPU features (`feature.ray_query`) count the same way, and there are `min` and `max`.
 - `motion_vectors` cover the first-person hand too: steps, swings, eating, lagging behind a turn. They were zero there before.
+- `world_voxels` (§3.5) notices when a chunk arrives beside one it already has: after a teleport or a portal, buried lights at chunk borders no longer stay in the light list, and colours there are of the right biome.
 
 ### Amber Hour
 - Bounced light: the light of the sky, the sun, lamps and lava bounces off the blocks around you and takes their colour. A patch of sun or a lantern lights up a room and the shadows in it, a green wall gives a green glow, the shade under autumn trees is warm. What you hold, water, glass and smoke get it too. On in High and Ultra, off in Low and Medium; the switch is on the page "Light".

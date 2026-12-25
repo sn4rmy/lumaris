@@ -73,6 +73,7 @@ public final class BlockColours {
 		/** The tint depends on the place only (biome), not on the block's properties (redstone power, stem age). */
 		private boolean placeOnly;
 		private int lastColour;
+		private boolean tinted;
 
 		/** RGBA8 with red in the lowest byte, 0 for air. {@code pos} is the block's position, {@code index} its place in the section. */
 		public int colour(BlockState state, BlockAndTintGetter level, BlockPos pos, int index) {
@@ -91,6 +92,7 @@ public final class BlockColours {
 			if (source == null || lastColour == 0) {
 				return lastColour;
 			}
+			tinted = true;
 			int tint;
 			if (placeOnly) {
 				int[] cells = tints.computeIfAbsent(source, s -> new int[64]);
@@ -104,6 +106,11 @@ public final class BlockColours {
 				tint = source.colorInWorld(state, level, pos);
 			}
 			return pack(lastBase, tint);
+		}
+
+		/** Whether a colour came from the level, which mixes the biomes of the blocks around, those of the next chunks too. */
+		public boolean tinted() {
+			return tinted;
 		}
 	}
 
