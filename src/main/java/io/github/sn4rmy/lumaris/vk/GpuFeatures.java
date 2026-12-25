@@ -87,9 +87,13 @@ public final class GpuFeatures {
 		Set.of("VK_KHR_acceleration_structure", "VK_KHR_ray_query", "VK_KHR_deferred_host_operations"), Set.of(
 			new VulkanFeature(new VulkanPNextStruct(VkPhysicalDeviceAccelerationStructureFeaturesKHR.class), "accelerationStructure"),
 			new VulkanFeature(new VulkanPNextStruct(VkPhysicalDeviceRayQueryFeaturesKHR.class), "rayQuery"),
-			new VulkanFeature(VulkanFeatureSets.VK12_FEATURES_STRUCT, "bufferDeviceAddress")));
+			new VulkanFeature(VulkanFeatureSets.VK12_FEATURES_STRUCT, "bufferDeviceAddress"),
+			// each ray may meet a model with another texture
+			new VulkanFeature(VulkanFeatureSets.VK12_FEATURES_STRUCT, "shaderSampledImageArrayNonUniformIndexing")));
 	/** PhysicalStorageBufferAddresses: the ray header reads what was hit through addresses. */
 	private static final int CAPABILITY_BUFFER_ADDRESSES = 5347;
+	private static final int CAPABILITY_NON_UNIFORM = 5301;
+	private static final int CAPABILITY_NON_UNIFORM_TEXTURES = 5307;
 	private static @Nullable Set<Feature> enabled;
 
 	private GpuFeatures() {
@@ -137,6 +141,8 @@ public final class GpuFeatures {
 			}
 			if (feature == Feature.RAY_QUERY) {
 				out.put(CAPABILITY_BUFFER_ADDRESSES, feature.id());
+				out.put(CAPABILITY_NON_UNIFORM, feature.id());
+				out.put(CAPABILITY_NON_UNIFORM_TEXTURES, feature.id());
 			}
 		}
 		return out;

@@ -20,6 +20,7 @@ import io.github.sn4rmy.lumaris.pack.PackDefinition.Mipmaps;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.Pass;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.PassType;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.Program;
+import io.github.sn4rmy.lumaris.pack.PackDefinition.RayVolume;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.Resource;
 import io.github.sn4rmy.lumaris.pack.PackError;
 import io.github.sn4rmy.lumaris.pack.PackParser;
@@ -33,10 +34,12 @@ import io.github.sn4rmy.lumaris.shader.SpirvInfo;
 import io.github.sn4rmy.lumaris.entity.EntityCapture;
 import io.github.sn4rmy.lumaris.entity.EntityPipelines.Takes;
 import io.github.sn4rmy.lumaris.shadow.ShadowCascades;
+import io.github.sn4rmy.lumaris.shadow.ShadowEntities;
 import io.github.sn4rmy.lumaris.shadow.ShadowFrustum;
 import io.github.sn4rmy.lumaris.shadow.ShadowVolume;
 import java.nio.ByteBuffer;
 import java.nio.LongBuffer;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumMap;
@@ -162,6 +165,11 @@ public final class PackRuntime {
 	/** More models for the shadow pass only: those the camera does not see, and the player skins it does. */
 	private List<EntityCapture.Draw> shadowOnlyDraws = List.of();
 	private List<EntityCapture.Draw> shadowSkinDraws = List.of();
+	/** For rays: all models of the frame, seen or not, and the camera's own entity in first person. */
+	private List<EntityCapture.Draw> rayDraws = List.of();
+	private List<EntityCapture.Draw> raySelfDraws = List.of();
+	/** Sets 0 the GPU is done with: with models in the scene for rays every frame has its own, for their textures. */
+	private final ArrayDeque<Long> freeFrameSets = new ArrayDeque<>();
 	/** The game's translucent models of this frame (level, hand), drawn by the translucent pass. */
 	private List<EntityCapture.Draw> translucentDraws = List.of();
 	private List<EntityCapture.Draw> handDraws = List.of();
@@ -702,9 +710,23 @@ public final class PackRuntime {
 		return this.shadowEntityDistance;
 	}
 
-	/** Models of this frame that the camera does not see (ShadowEntities); call before {@link #recordWorld}. */
-	public void setShadowOnlyDraws(List<EntityCapture.Draw> draws) {
-		this.shadowOnlyDraws = draws;
+	/** How far from the camera models outside its view are in the scene for rays, 0 if the scene has no models. */
+	public int rayEntityDistance() {
+		return this.rays != null ? this.pack.rays().entities() : 0;
+	}
+
+	/** Models of this frame that the camera does not see (ShadowEntities); call before {@link #beginFrame}. */
+	public void setUnseenDraws(ShadowEntities.Models models) {
+		this.shadowOnlyDraws = models.shadow();
+		this.rayDraws = models.rays();
+		this.raySelfDraws = models.self();
+	}
+
+	/** The level's models for rays; call after {@link #setUnseenDraws} and before {@link #beginFrame}. */
+	public void addRayDraws(List<EntityCapture.Draw> draws) {
+		List<EntityCapture.Draw> all = new ArrayList<>(this.rayDraws);
+		all.addAll(draws);
+		this.rayDraws = all;
 	}
 
 	/** Player skins among the level's models, which the game draws as translucent: opaque casters in the shadow map. */
@@ -1165,10 +1187,12 @@ public final class PackRuntime {
 		}
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			int[] types = {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, KHRAccelerationStructure.VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR,
-				VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER};
-			VkDescriptorSetLayoutBinding.Buffer bindings = VkDescriptorSetLayoutBinding.calloc(types.length, stack);
-			for (int i = 0; i < types.length; i++) {
-				bindings.get(i).binding(i).descriptorType(types[i]).descriptorCount(1).stageFlags(VK_SHADER_STAGE_ALL);
+				VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, VK_DESCRIPTOR_TYPE_SAMPLER};
+			int count = rayEntityDistance() > 0 ? types.length : 3;
+			VkDescriptorSetLayoutBinding.Buffer bindings = VkDescriptorSetLayoutBinding.calloc(count, stack);
+			for (int i = 0; i < count; i++) {
+				bindings.get(i).binding(i).descriptorType(types[i]).descriptorCount(types[i] == VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE ? RayVolume.TEXTURES : 1)
+					.stageFlags(VK_SHADER_STAGE_ALL);
 			}
 			LongBuffer out = stack.mallocLong(1);
 			VkBridge.check(vkCreateDescriptorSetLayout(this.vk, VkDescriptorSetLayoutCreateInfo.calloc(stack).sType$Default().pBindings(bindings), null, out),
@@ -1177,6 +1201,53 @@ public final class PackRuntime {
 			this.staticDestroyers.add(() -> vkDestroyDescriptorSetLayout(this.vk, layout, null));
 			return layout;
 		}
+	}
+
+	private void writeFrameSet(MemoryStack stack) {
+		VkDescriptorBufferInfo.Buffer bufferInfo = VkDescriptorBufferInfo.calloc(1, stack).buffer(this.uniformBuffer).offset(0).range(this.frameBytes.capacity());
+		VkWriteDescriptorSet.Buffer write = VkWriteDescriptorSet.calloc(1, stack);
+		write.get(0).sType$Default().dstSet(this.frameSet).dstBinding(0).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(1).pBufferInfo(bufferInfo);
+		vkUpdateDescriptorSets(this.vk, write, null);
+		if (this.rays != null) {
+			writeRays(stack);
+		}
+	}
+
+	/** A set 0 for this frame, with the textures of its models. Unused places in the array hold the block atlas: none may be empty. */
+	private void nextFrameSet(MemoryStack stack) {
+		Long free = this.freeFrameSets.poll();
+		long set;
+		if (free != null) {
+			set = free;
+		} else {
+			VkDescriptorPoolSize.Buffer sizes = VkDescriptorPoolSize.calloc(5, stack);
+			sizes.get(0).type(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(1);
+			sizes.get(1).type(KHRAccelerationStructure.VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR).descriptorCount(1);
+			sizes.get(2).type(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(1);
+			sizes.get(3).type(VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).descriptorCount(RayVolume.TEXTURES);
+			sizes.get(4).type(VK_DESCRIPTOR_TYPE_SAMPLER).descriptorCount(1);
+			LongBuffer out = stack.mallocLong(1);
+			VkBridge.check(vkCreateDescriptorPool(this.vk, VkDescriptorPoolCreateInfo.calloc(stack).sType$Default().maxSets(1).pPoolSizes(sizes), null, out),
+				"vkCreateDescriptorPool");
+			long pool = out.get(0);
+			this.staticDestroyers.add(() -> vkDestroyDescriptorPool(this.vk, pool, null));
+			VkBridge.check(vkAllocateDescriptorSets(this.vk, VkDescriptorSetAllocateInfo.calloc(stack).sType$Default().descriptorPool(pool)
+				.pSetLayouts(stack.longs(this.frameSetLayout)), out), "vkAllocateDescriptorSets");
+			set = out.get(0);
+		}
+		this.frameSet = set;
+		writeFrameSet(stack);
+		List<Long> textures = this.rays.modelTextures();
+		VkDescriptorImageInfo.Buffer images = VkDescriptorImageInfo.calloc(RayVolume.TEXTURES, stack);
+		for (int i = 0; i < RayVolume.TEXTURES; i++) {
+			images.get(i).imageView(i < textures.size() ? textures.get(i) : RayScene.atlasView()).imageLayout(VK_IMAGE_LAYOUT_GENERAL);
+		}
+		VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(2, stack);
+		writes.get(0).sType$Default().dstSet(set).dstBinding(3).descriptorType(VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).descriptorCount(RayVolume.TEXTURES).pImageInfo(images);
+		writes.get(1).sType$Default().dstSet(set).dstBinding(4).descriptorType(VK_DESCRIPTOR_TYPE_SAMPLER).descriptorCount(1)
+			.pImageInfo(VkDescriptorImageInfo.calloc(1, stack).sampler(this.raySampler));
+		vkUpdateDescriptorSets(this.vk, writes, null);
+		this.rays.later(() -> this.freeFrameSets.add(set));
 	}
 
 	private void writeRays(MemoryStack stack) {
@@ -1253,6 +1324,9 @@ public final class PackRuntime {
 			.outputs(pass.colorOutputs(), pass.colorOutputs().stream().map(this::numbers).toList());
 		if (this.rays != null) {
 			out.accelerationStructure(0, 1, "the scene of world_rays").texture(0, 2, "the block atlas", false, false);
+			if (rayEntityDistance() > 0) {
+				out.textures(0, 3, "the textures of the models rays meet");
+			}
 		}
 		for (int i = 0; i < pass.inputs().size(); i++) {
 			Input input = pass.inputs().get(i);
@@ -1715,13 +1789,9 @@ public final class PackRuntime {
 		this.skyView = sky != null ? ((VulkanGpuTextureView) sky).vkImageView() : 0L;
 		VkBridge.check(vkResetDescriptorPool(this.vk, this.descriptorPool, 0), "vkResetDescriptorPool");
 		try (MemoryStack stack = MemoryStack.stackPush()) {
-			this.frameSet = allocateSet(stack, this.frameSetLayout);
-			VkDescriptorBufferInfo.Buffer bufferInfo = VkDescriptorBufferInfo.calloc(1, stack).buffer(this.uniformBuffer).offset(0).range(this.frameBytes.capacity());
-			VkWriteDescriptorSet.Buffer write = VkWriteDescriptorSet.calloc(1, stack);
-			write.get(0).sType$Default().dstSet(this.frameSet).dstBinding(0).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(1).pBufferInfo(bufferInfo);
-			vkUpdateDescriptorSets(this.vk, write, null);
-			if (this.rays != null) {
-				writeRays(stack);
+			if (rayEntityDistance() == 0) {
+				this.frameSet = allocateSet(stack, this.frameSetLayout);
+				writeFrameSet(stack);
 			}
 		}
 
@@ -2025,8 +2095,14 @@ public final class PackRuntime {
 			resetSyncs();
 			if (this.rays != null) {
 				GpuProfiler.mark(cmd, GpuProfiler.RAYS);
-				this.rays.update(cmd, frame);
+				this.rays.update(cmd, frame, this.rayDraws, this.raySelfDraws);
 				GpuProfiler.mark(cmd, GpuProfiler.RAYS_END);
+				// the game's buffers behind them are only good for this frame
+				this.rayDraws = List.of();
+				this.raySelfDraws = List.of();
+				if (rayEntityDistance() > 0) {
+					nextFrameSet(stack);
+				}
 			}
 			if (this.voxels != null) {
 				this.voxels.update(cmd, frame);

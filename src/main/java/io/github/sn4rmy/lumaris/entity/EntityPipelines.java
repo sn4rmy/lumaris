@@ -45,14 +45,20 @@ public final class EntityPipelines {
 	}
 
 	private static @Nullable Map<RenderPipeline, Kind> taken;
+	/** The same models with the shimmer of an enchantment, which the game draws in one go with them. */
+	private static final Map<RenderPipeline, Kind> ENCHANTED = new IdentityHashMap<>();
 	private static @Nullable RenderPipeline skin;
 
 	private EntityPipelines() {
 	}
 
-	/** What a pack takes from a feature frame (docs/FORMAT.md §4.5–4.8). */
-	public record Takes(boolean opaque, boolean skins, boolean translucent) {
+	/** What a pack takes from a feature frame (docs/FORMAT.md §4.5–4.8). {@code enchanted}: models with a glint too, without the glint. */
+	public record Takes(boolean opaque, boolean skins, boolean translucent, boolean enchanted) {
 		public static final Takes NONE = new Takes(false, false, false);
+
+		public Takes(boolean opaque, boolean skins, boolean translucent) {
+			this(opaque, skins, translucent, false);
+		}
 
 		public boolean any() {
 			return this.opaque || this.skins || this.translucent;
@@ -77,14 +83,19 @@ public final class EntityPipelines {
 	 */
 	public static @Nullable Kind kindOf(RenderPipeline pipeline, Takes takes, boolean translucentPhase) {
 		if (!translucentPhase) {
-			Kind kind = takes.opaque ? kindOf(pipeline) : null;
+			Kind kind = takes.opaque ? kindOf(pipeline, takes) : null;
 			return kind != null && !kind.translucent ? kind : null;
 		}
 		if (takes.skins && pipeline == skin()) {
 			return Kind.CUTOUT;
 		}
-		Kind kind = takes.translucent ? kindOf(pipeline) : null;
+		Kind kind = takes.translucent ? kindOf(pipeline, takes) : null;
 		return kind != null && kind.translucent ? kind : null;
+	}
+
+	private static @Nullable Kind kindOf(RenderPipeline pipeline, Takes takes) {
+		Kind kind = kindOf(pipeline);
+		return kind == null && takes.enchanted ? ENCHANTED.get(pipeline) : kind;
 	}
 
 	/** Whether the pack draws {@code pipeline}'s draws in some phase: their vertices may carry an entity id instead of the overlay. */
@@ -92,7 +103,7 @@ public final class EntityPipelines {
 		if (takes.skins && pipeline == skin()) {
 			return true;
 		}
-		Kind kind = kindOf(pipeline);
+		Kind kind = kindOf(pipeline, takes);
 		return kind != null && (kind.translucent ? takes.translucent : takes.opaque);
 	}
 
@@ -120,7 +131,7 @@ public final class EntityPipelines {
 	private static Map<RenderPipeline, Kind> build() {
 		Map<RenderPipeline, Kind> map = new IdentityHashMap<>();
 		for (EntityRenderPipelineVariant v : EntityRenderPipelineVariant.values()) {
-			if (!DepthStencilState.DEFAULT.equals(v.nonOitDepthStencilState()) || v.hasGlint() || v.isEmissive() || v.applyTextureMatrix() || v.dissolve()
+			if (!DepthStencilState.DEFAULT.equals(v.nonOitDepthStencilState()) || v.isEmissive() || v.applyTextureMatrix() || v.dissolve()
 				|| v.additive()) {
 				continue;
 			}
@@ -131,11 +142,13 @@ public final class EntityPipelines {
 				kind = v.hasBackFaceCulling() ? Kind.TRANSLUCENT_CULL : Kind.TRANSLUCENT;
 			}
 			if (kind != null) {
-				map.put(RenderPipelines.entity(new RenderPipelines.EntityParameters(v, null)), kind);
+				(v.hasGlint() ? ENCHANTED : map).put(RenderPipelines.entity(new RenderPipelines.EntityParameters(v, null)), kind);
 			}
 		}
 		map.put(RenderPipelines.item(new RenderPipelines.ItemParameters(ItemRenderPipelineVariant.CUTOUT, null)), Kind.CUTOUT_CULL);
 		map.put(RenderPipelines.item(new RenderPipelines.ItemParameters(ItemRenderPipelineVariant.TRANSLUCENT, null)), Kind.TRANSLUCENT_CULL);
+		ENCHANTED.put(RenderPipelines.item(new RenderPipelines.ItemParameters(ItemRenderPipelineVariant.CUTOUT_GLINT, null)), Kind.CUTOUT_CULL);
+		ENCHANTED.put(RenderPipelines.item(new RenderPipelines.ItemParameters(ItemRenderPipelineVariant.TRANSLUCENT_GLINT, null)), Kind.TRANSLUCENT_CULL);
 		map.put(RenderPipelines.block(new RenderPipelines.BlockParameters(BlockRenderPipelineVariant.SOLID, null)), Kind.BLOCK_SOLID);
 		map.put(RenderPipelines.block(new RenderPipelines.BlockParameters(BlockRenderPipelineVariant.CUTOUT, null)), Kind.BLOCK_CUTOUT);
 		map.put(RenderPipelines.block(new RenderPipelines.BlockParameters(BlockRenderPipelineVariant.TRANSLUCENT, null)), Kind.BLOCK_TRANSLUCENT);

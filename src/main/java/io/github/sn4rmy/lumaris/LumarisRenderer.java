@@ -613,12 +613,12 @@ public final class LumarisRenderer {
 
 	/**
 	 * Called before the game prepares the level's models, while its feature dispatcher is free: collects the models only the shadow map
-	 * shows (ShadowEntities) if the shadow pass draws entities.
+	 * and rays show (ShadowEntities) if the shadow pass draws entities or the scene for rays has them.
 	 */
 	public static void beforeLevelFeatures(LevelRenderer levelRenderer, FeatureRenderDispatcher dispatcher) {
 		PackRuntime active = runtime;
 		Minecraft mc = Minecraft.getInstance();
-		if (active == null || mc.level == null || !active.drawsShadowEntities()) {
+		if (active == null || mc.level == null || !active.drawsShadowEntities() && active.rayEntityDistance() == 0) {
 			return;
 		}
 		VulkanDevice device = VkBridge.device();
@@ -628,7 +628,8 @@ public final class LumarisRenderer {
 		try {
 			prepareFrameData(mc);
 			active.updateShadowFrustum(frame);
-			active.setShadowOnlyDraws(ShadowEntities.collect(levelRenderer, dispatcher, frame, active.shadowEntityDistance()));
+			active.setUnseenDraws(ShadowEntities.collect(levelRenderer, dispatcher, frame, active.drawsShadowEntities() ? active.shadowEntityDistance() : 0.0F,
+				active.rayEntityDistance()));
 		} catch (RuntimeException e) {
 			failFrame(active, device, e);
 		}
@@ -667,6 +668,9 @@ public final class LumarisRenderer {
 			// player skins are in the game's translucent phase; with improved transparency that phase is not drawn this way
 			active.setShadowSkinDraws(active.drawsShadowEntities() && !mc.gameRenderer.useImprovedTransparency()
 				? EntityCapture.record(features, PLAYER_SKINS) : List.of());
+			if (active.rayEntityDistance() > 0) {
+				active.addRayDraws(EntityCapture.record(features, ShadowEntities.RAY_TAKES));
+			}
 			cmd = encoder.allocateAndBeginTransientCommandBuffer();
 			active.beginFrame(cmd, scene, ((GameRendererAccessor) mc.gameRenderer).lumaris$hud3DTarget(), RenderScale.display(mc.gameRenderer), frame);
 			if (active.hasWorldSlot()) {

@@ -306,17 +306,27 @@ public record PackDefinition(
 			|| name.equals(WORLD_RAYS);
 	}
 
-	/** Chunk sections up to {@code distance} blocks from the camera, as geometry for rays. The buffer says where the data of each mesh is. */
-	public record RayVolume(int distance) {
+	/**
+	 * Chunk sections up to {@code distance} blocks from the camera, as geometry for rays, and with {@code entities} > 0 the models of the
+	 * frame, those out of view up to that many blocks away. The buffer says where the data of each mesh is.
+	 */
+	public record RayVolume(int distance, int entities) {
 		/** The block the scene is relative to, then the alpha from which a texel of a block with holes counts. */
 		public static final int HEADER_BYTES = 32;
 		/** Address of the quads, then where those of each geometry start. */
 		public static final int ENTRY_BYTES = 16;
+		/** Different textures the models of one frame may have: {@code <lumaris_rays.glsl>} reads them from an array. */
+		public static final int TEXTURES = 128;
+
+		/** Meshes before those of the sections: the models, and the camera's own entity while the camera looks through its eyes. */
+		public int models() {
+			return this.entities > 0 ? 2 : 0;
+		}
 
 		/** The most meshes the scene holds: the sections in a ball around the camera, half of them with something translucent too. */
 		public int meshes() {
 			double sections = this.distance / 16.0 + 3.0;
-			return (int) (1.5 * 4.0 / 3.0 * Math.PI * sections * sections * sections);
+			return models() + (int) (1.5 * 4.0 / 3.0 * Math.PI * sections * sections * sections);
 		}
 
 		public int bytes() {

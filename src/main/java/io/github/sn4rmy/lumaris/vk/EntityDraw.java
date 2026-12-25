@@ -176,6 +176,13 @@ final class EntityDraw {
 		return format(kind).getVertexSize();
 	}
 
+	/** The same for {@link io.github.sn4rmy.lumaris.shader.RayShaders#models}: words of a vertex, then where colour, uv, overlay (0: none) and light are. */
+	static int wordLayout(Kind kind) {
+		VertexFormat format = format(kind);
+		int overlay = kind.blockFormat ? 0 : offset(format, "UV1") / 4;
+		return stride(kind) / 4 | offset(format, "Color") / 4 << 4 | offset(format, "UV0") / 4 << 8 | overlay << 12 | offset(format, "UV2") / 4 << 16;
+	}
+
 	private static int offset(VertexFormat format, String name) {
 		return format.getElement(name).offset();
 	}

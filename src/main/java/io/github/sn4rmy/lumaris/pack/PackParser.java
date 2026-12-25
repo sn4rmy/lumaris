@@ -210,12 +210,22 @@ public final class PackParser {
 		if (raysValue != null) {
 			Json.Value distance = raysValue;
 			boolean on = true;
+			int rayEntities = 0;
 			if (raysValue instanceof Json.Obj spec) {
-				allowFields(spec, "distance", "enabled");
+				allowFields(spec, "distance", "entities", "enabled");
 				distance = required(spec, "distance");
 				on = conditions.test(spec.fields().get("enabled"), "world_rays.enabled");
+				Json.Value models = spec.fields().get("entities");
+				boolean modelsOn = models != null;
+				if (models instanceof Json.Obj o) {
+					allowFields(o, "distance", "enabled");
+					models = required(o, "distance");
+					modelsOn = conditions.test(o.fields().get("enabled"), "world_rays.entities.enabled");
+				}
+				int reach = models != null ? whole(models, "world_rays.entities", 0, 128, options, values) : 0;
+				rayEntities = modelsOn ? reach : 0;
 			}
-			PackDefinition.RayVolume volume = new PackDefinition.RayVolume(whole(distance, "world_rays.distance", 32, 512, options, values));
+			PackDefinition.RayVolume volume = new PackDefinition.RayVolume(whole(distance, "world_rays.distance", 32, 512, options, values), rayEntities);
 			rays = on && environment.features().contains(GpuFeatures.Feature.RAY_QUERY.id()) ? volume : null;
 			buffers.add(new PackDefinition.Buffer(PackDefinition.WORLD_RAYS, new PackDefinition.Setting(volume.bytes(), null), false, raysValue.line()));
 		}

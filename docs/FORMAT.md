@@ -675,10 +675,14 @@ whole blocks as in the voxels of §3.5. Use it for exact shadows, reflections an
 
 - `distance`: how many blocks from the camera the scene reaches, 32 to 512, or an option or a calculation (§5.4). Just a number (`"world_rays": 128`) is
   the short form.
+- `entities`: how many blocks from the camera models are in the scene, up to 128: mobs, players, dropped items, chests, signs. 0 or left out: none are. A number, an
+  option or a calculation, or an object with a condition of its own: `"entities": { "distance": 64, "enabled": "ray_reflections" }`. Models out of view
+  are in it too, and the player in first person.
 - `enabled`: a condition (§4.11), true if it is left out. `ray_query` need not be in it: on a GPU without it rays are off anyway.
 
 **When rays are off**, because of the GPU or the condition, `world_rays` drops out of the `storage` of every pass and nothing of the scene is
-made. When they are on, every shader has `#define LUMARIS_RAYS`, with the distance as its value. So one pass serves both:
+made. When they are on, every shader has `#define LUMARIS_RAYS`, with the distance as its value, and with models in the scene `#define LUMARIS_RAY_ENTITIES`,
+with theirs. So one pass serves both:
 
 ```glsl
 #version 460
@@ -702,35 +706,40 @@ A shadow pass or another resource that only the other way needs can have the opp
 | `bool traceRay(vec3 origin, vec3 direction, float reach, uint mask, out RayHit hit)` | The nearest face on the ray. `hit` is only set when it returns true. |
 | `bool rayBlocked(vec3 origin, vec3 direction, float reach, uint mask)` | Whether there is any. Faster: use it for shadows. |
 | `float rayDistance()` | How far around the camera nothing is missing from the scene, in blocks: the distance of `world_rays`, less while it is still being built (a world loads, the camera flies fast). Fade over to a shadow map there. |
-| `vec4 rayTexture(RayHit hit)`, `rayTexture(hit, lod)` | The block's texture at the hit times its biome colour, sRGB-encoded like the atlas, without light. A higher `lod` (mip level) is smoother for what is far away or blurred. |
+| `vec4 rayTexture(RayHit hit)`, `rayTexture(hit, lod)` | The block's texture at the hit times its biome colour, or the model's with its dye and the red flash when it is hurt, sRGB-encoded like the atlas, without light. A higher `lod` (mip level) is smoother for what is far away or blurred. |
 
 `origin` and `hit.position` are relative to the camera, like everywhere else; `direction` needs no unit length, `reach` and `hit.distance` are in blocks. `mask` says what the ray
-may hit: `RAYS_TERRAIN` (blocks, also leaves, plants and plain glass, whose holes let rays through), `RAYS_TRANSLUCENT` (water, stained glass, ice) or `RAYS_ALL`.
+may hit: `RAYS_TERRAIN` (blocks, also leaves, plants and plain glass, whose holes let rays through), `RAYS_TRANSLUCENT` (water, stained glass, ice),
+`RAYS_ENTITIES` (models), `RAYS_SELF` (the player's own model in first person, which the screen does not show), several of them (`RAYS_TERRAIN | RAYS_ENTITIES`) or `RAYS_ALL`.
+A ray that starts at the camera begins inside the player's head: leave `RAYS_SELF` out there. Without `entities` the last two find nothing.
 
 ```glsl
 struct RayHit {
     vec3  position;  // relative to the camera
     float distance;  // from the origin of the ray, in blocks
     vec3  normal;    // of the face, on the side the ray came from
-    vec2  uv;        // block atlas coordinates, for rayAtlas
-    vec3  tint;      // biome / block colour
-    float shade;     // the game's directional shading times ambient occlusion
+    vec2  uv;        // block atlas coordinates, for rayAtlas; of a model, in its own texture: use rayTexture
+    vec3  tint;      // biome / block colour, dye
+    float shade;     // the game's directional shading times ambient occlusion; a model has no occlusion
     vec2  light;     // x: block light, y: sky light, 0..1
-    int   blockId;   // 1 + index into block_groups, 0 if the block is in no group
-    uint  kind;      // RAYS_TERRAIN or RAYS_TRANSLUCENT
+    int   blockId;   // 1 + index into block_groups, 0 if the block is in no group, or it is a model
+    int   entityId;  // 1 + index into entity_groups, 0 if the model is in no group, or it is a block
+    uint  kind;      // RAYS_TERRAIN, RAYS_TRANSLUCENT, RAYS_ENTITIES or RAYS_SELF
 };
 ```
 
 A ray that starts exactly on a face can hit that face: start a little off it, along the normal (0.01 to 0.05 blocks, more for what is far away).
 To trace on behind a pane of glass or a water surface, start again a little behind `hit.position`.
 
-What is not in the scene: entities, the hand, blocks the game draws as models (chests, signs, beds) and particles. Take those from a shadow map or
-the screen. Without Sodium the game builds a section only once the camera has seen it, so what was never in view is missing, as in the shadow map.
+What is not in the scene: the hand, particles, text on signs, name tags, the glint of enchanted things, and without `entities` all models: mobs, but also blocks the game
+draws as models (chests, signs, beds). Take those from a shadow map or the screen. A half transparent model (a slime) counts where its texture is mostly
+opaque. `entityId` needs the pack to draw entities (§4.5) for models in view; without that it is 0. Without Sodium the game builds a section only once the camera has seen it, so what was never in view is missing, as in the shadow map.
 When a block changes, the scene follows as soon as the game has rebuilt the chunk section; when a world loads, it grows from the camera outwards. `rayDistance()` says how far it is.
 
 **Cost.** Nothing is built while neither the camera nor a block moves. A face takes about 160 bytes of video memory in the first frames and
 80 after that: a forest seen 256 blocks far with 12 chunks loaded about 130 MB. The scene never takes more than a quarter of the video
-memory; what is furthest away is then left out. What the rays cost depends on how many there are; most in forests, where every leaf asks
+memory; what is furthest away is then left out. Models move, so `entities` costs something every frame: the GPU builds them anew (about 0.3 ms on an RTX 3060), and
+the CPU poses those nobody would see otherwise (about 0.01 ms each). Ask for them only where rays show them. What the rays cost depends on how many there are; most in forests, where every leaf asks
 for its texture.
 
 ## 4. Passes

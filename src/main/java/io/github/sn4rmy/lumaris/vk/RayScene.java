@@ -4,6 +4,7 @@ import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
 import com.mojang.renderpearl.backend.vulkan.VulkanGpuTextureView;
 import io.github.sn4rmy.lumaris.LumarisClient;
+import io.github.sn4rmy.lumaris.entity.EntityCapture.Draw;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.RayVolume;
 import io.github.sn4rmy.lumaris.pack.PackError;
 import io.github.sn4rmy.lumaris.shader.RayShaders;
@@ -38,7 +39,8 @@ import static org.lwjgl.vulkan.VK10.*;
 /**
  * The chunk sections around the camera as geometry the GPU traces rays through (docs/ARCHITECTURE_NOTES.md §50): for each section a
  * bottom level acceleration structure and 32 bytes for each quad, and one top level structure over all of them. A section is built when
- * its mesh changes, the top level when a section does: a camera that stands still costs nothing.
+ * its mesh changes, the top level when a section does: a camera that stands still costs nothing, unless the pack wants models too
+ * ({@link RayEntities}), which move all the time.
  */
 public final class RayScene {
 	/** How much is built in one frame, so that loading a world does not stop the game. The first section always is. */
@@ -50,6 +52,8 @@ public final class RayScene {
 	private static final int FAR = 256;
 	private static final int KIND_TERRAIN = 1;
 	private static final int KIND_TRANSLUCENT = 2;
+	/** Of the models before the sections: all of them, and the camera's own entity. */
+	private static final int[] KIND_MODELS = {4, 8};
 	private static final int INSTANCE_BYTES = 64;
 	private static final int BUILD_INPUT = VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR;
 
@@ -131,6 +135,10 @@ public final class RayScene {
 	private final long pipeline;
 	private final int scratchAlignment;
 	private final MemoryStack structs = MemoryStack.create(256 * 1024);
+	/** Null if the pack does not want models. */
+	private final @Nullable RayEntities models;
+	private boolean hadModels;
+	private int instanceCount;
 
 	private final RayMemory.Buffer sceneBuffer;
 	private final long scene;
@@ -170,7 +178,7 @@ public final class RayScene {
 		destroyers.add(this.memory::destroy);
 		this.memoryLimit = this.memory.videoMemory() / 4;
 		int capacity = volume.meshes();
-		this.instanceData = MemoryUtil.memCalloc(capacity * INSTANCE_BYTES);
+		this.instanceData = MemoryUtil.memCalloc((capacity - volume.models()) * INSTANCE_BYTES);
 		this.tableData = MemoryUtil.memCalloc(volume.bytes());
 		destroyers.add(() -> {
 			MemoryUtil.memFree(this.instanceData);
@@ -198,9 +206,10 @@ public final class RayScene {
 				"vkCreatePipelineLayout");
 			this.pipelineLayout = out.get(0);
 			destroyers.add(() -> vkDestroyPipelineLayout(this.vk, this.pipelineLayout, null));
-			this.pipeline = createPipeline(stack, out);
+			this.pipeline = createPipeline("<lumaris:rays.comp>", RayShaders.convert(this.meshes.reader()));
 			destroyers.add(() -> vkDestroyPipeline(this.vk, this.pipeline, null));
 		}
+		this.models = volume.entities() > 0 ? new RayEntities(this, this.memory, this.vk, this.pipelineLayout, destroyers) : null;
 		destroyers.add(() -> {
 			this.meshes.stop();
 			clear();
@@ -222,10 +231,11 @@ public final class RayScene {
 		return buffer;
 	}
 
-	private long createPipeline(MemoryStack stack, LongBuffer out) throws PackError {
-		ByteBuffer spirv = ShaderCompiler.compileInternal("<lumaris:rays.comp>", RayShaders.convert(this.meshes.reader()), ShaderCompiler.Stage.COMPUTE);
+	long createPipeline(String name, String shader) throws PackError {
+		ByteBuffer spirv = ShaderCompiler.compileInternal(name, shader, ShaderCompiler.Stage.COMPUTE);
 		long module = 0L;
-		try {
+		try (MemoryStack stack = MemoryStack.stackPush()) {
+			LongBuffer out = stack.mallocLong(1);
 			module = Pipelines.module(this.vk, spirv);
 			VkComputePipelineCreateInfo.Buffer info = VkComputePipelineCreateInfo.calloc(1, stack);
 			info.get(0).sType$Default().layout(this.pipelineLayout).stage(VkPipelineShaderStageCreateInfo.calloc(stack).sType$Default()
@@ -248,11 +258,25 @@ public final class RayScene {
 		return this.scene;
 	}
 
-	/** For tests: sections in the scene, their quads and their bytes on the GPU, and how far from the camera nothing is missing. */
-	public record Stats(int sections, long quads, long bytes, int complete, boolean pending) {}
+	/** For tests: sections in the scene, their quads and their bytes on the GPU, how far from the camera nothing is missing, quads of models. */
+	public record Stats(int sections, long quads, long bytes, int complete, boolean pending, int models) {}
 
 	Stats stats() {
-		return new Stats(this.built, this.quads, this.bytes, this.complete, this.pending);
+		return new Stats(this.built, this.quads, this.bytes, this.complete, this.pending, this.models != null ? this.models.count() : 0);
+	}
+
+	int scratchAlignment() {
+		return this.scratchAlignment;
+	}
+
+	/** Image views of the textures of this frame's models, by their number in the shaders. */
+	List<Long> modelTextures() {
+		return this.models != null ? this.models.textures() : List.of();
+	}
+
+	/** Runs {@code action} when the GPU is done with everything recorded so far. */
+	void later(Runnable action) {
+		this.memory.later(action);
 	}
 
 	static GpuTextureView atlas() {
@@ -263,8 +287,8 @@ public final class RayScene {
 		return ((VulkanGpuTextureView) atlas()).vkImageView();
 	}
 
-	/** Between two full barriers: brings the scene up to date with the chunk meshes and the camera. */
-	void update(VkCommandBuffer cmd, FrameData frame) {
+	/** Between two full barriers: brings the scene up to date with the chunk meshes, the camera and the frame's models. */
+	void update(VkCommandBuffer cmd, FrameData frame, List<Draw> models, List<Draw> self) {
 		ClientLevel now = Minecraft.getInstance().level;
 		if (this.meshes.lost() | !this.started | this.level.get() != now) {
 			this.started = true;
@@ -304,8 +328,14 @@ public final class RayScene {
 			}
 			this.complete = complete();
 		}
-		if (this.sceneChanged || Math.max(Math.abs(x - this.originX), Math.max(Math.abs(y - this.originY), Math.abs(z - this.originZ))) > FAR) {
-			buildScene(cmd, x & ~15, y & ~15, z & ~15);
+		boolean anyModels = false;
+		if (this.models != null) {
+			this.models.update(cmd, models, self);
+			anyModels = this.models.count() > 0;
+		}
+		boolean all = this.sceneChanged || Math.max(Math.abs(x - this.originX), Math.max(Math.abs(y - this.originY), Math.abs(z - this.originZ))) > FAR;
+		if (all) {
+			writeSections(cmd, x & ~15, y & ~15, z & ~15);
 			this.sceneChanged = false;
 		} else if (this.complete != this.toldComplete) {
 			try (MemoryStack stack = MemoryStack.stackPush()) {
@@ -313,6 +343,13 @@ public final class RayScene {
 			}
 		}
 		this.toldComplete = this.complete;
+		if (all || anyModels || this.hadModels) {
+			if (this.models != null) {
+				writeModels(cmd, frame);
+			}
+			buildScene(cmd);
+		}
+		this.hadModels = anyModels;
 	}
 
 	private int complete() {
@@ -422,7 +459,7 @@ public final class RayScene {
 		this.sceneChanged = true;
 	}
 
-	private static long align(long value, long to) {
+	static long align(long value, long to) {
 		return (value + to - 1) / to * to;
 	}
 
@@ -669,7 +706,7 @@ public final class RayScene {
 		}
 	}
 
-	private void buildScene(VkCommandBuffer cmd, int x, int y, int z) {
+	private void writeSections(VkCommandBuffer cmd, int x, int y, int z) {
 		this.originX = x;
 		this.originY = y;
 		this.originZ = z;
@@ -677,40 +714,65 @@ public final class RayScene {
 		this.tableData.clear();
 		this.tableData.putInt(x).putInt(y).putInt(z).putInt(this.complete);
 		this.tableData.putFloat(TerrainRenderPipelineVariant.CUTOUT.alphaCutoutThreshold()).putFloat(0.0F).putFloat(0.0F).putFloat(0.0F);
-		int count = 0;
+		int first = this.volume.models();
+		int count = first;
 		for (Section s : this.sections.values()) {
 			Mesh mesh = s.mesh;
 			if (mesh == null) {
 				continue;
 			}
 			if (mesh.terrain() != 0L && this.instanceData.hasRemaining()) {
-				instance(s, count++, KIND_TERRAIN, mesh.terrainAddress());
+				instance(this.instanceData, s, count++, KIND_TERRAIN, mesh.terrainAddress());
 				this.tableData.putLong(mesh.quads()).putInt(mesh.solid()).putInt(KIND_TERRAIN);
 			}
 			if (mesh.translucent() != 0L && this.instanceData.hasRemaining()) {
-				instance(s, count++, KIND_TRANSLUCENT, mesh.translucentAddress());
+				instance(this.instanceData, s, count++, KIND_TRANSLUCENT, mesh.translucentAddress());
 				this.tableData.putLong(mesh.quads() + (long) mesh.blocks() * RayShaders.QUAD_BYTES).putInt(0).putInt(KIND_TRANSLUCENT);
 			}
 		}
-		VkBridge.updateBuffer(cmd, this.table, 0L, this.tableData.flip());
-		if (count > 0) {
-			VkBridge.updateBuffer(cmd, this.instances.handle(), 0L, this.instanceData.flip());
+		VkBridge.updateBuffer(cmd, this.table, 0L, this.tableData.limit(RayVolume.HEADER_BYTES).position(0));
+		if (count > first) {
+			VkBridge.updateBuffer(cmd, this.table, RayVolume.HEADER_BYTES + (long) first * RayVolume.ENTRY_BYTES,
+				this.tableData.limit(RayVolume.HEADER_BYTES + (count - first) * RayVolume.ENTRY_BYTES).position(RayVolume.HEADER_BYTES));
+			VkBridge.updateBuffer(cmd, this.instances.handle(), (long) first * INSTANCE_BYTES, this.instanceData.flip());
 		}
+		this.instanceCount = count;
+	}
+
+	/** The models' instances and entries come first, so that they can change alone. One without anything in it is skipped by rays. */
+	private void writeModels(VkCommandBuffer cmd, FrameData frame) {
+		try (MemoryStack stack = MemoryStack.stackPush()) {
+			ByteBuffer instances = stack.malloc(16, KIND_MODELS.length * INSTANCE_BYTES), entries = stack.malloc(16, KIND_MODELS.length * RayVolume.ENTRY_BYTES);
+			for (int i = 0; i < KIND_MODELS.length; i++) {
+				instance(instances, (float) (frame.cameraX - this.originX), (float) (frame.cameraY - this.originY), (float) (frame.cameraZ - this.originZ), i,
+					KIND_MODELS[i], this.models.address(i));
+				entries.putLong(this.models.quads(i)).putInt(this.models.solid(i)).putInt(KIND_MODELS[i]);
+			}
+			VkBridge.updateBuffer(cmd, this.instances.handle(), 0L, instances.flip());
+			VkBridge.updateBuffer(cmd, this.table, RayVolume.HEADER_BYTES, entries.flip());
+		}
+	}
+
+	private void buildScene(VkCommandBuffer cmd) {
 		growScratch(0L);
 		VkBridge.fullBarrier(cmd);
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			VkAccelerationStructureBuildGeometryInfoKHR.Buffer info = sceneInfo(VkAccelerationStructureBuildGeometryInfoKHR.calloc(1, stack), stack);
 			info.get(0).dstAccelerationStructure(this.scene).scratchData().deviceAddress(align(this.scratch.address(), this.scratchAlignment));
-			VkAccelerationStructureBuildRangeInfoKHR.Buffer range = VkAccelerationStructureBuildRangeInfoKHR.calloc(1, stack).primitiveCount(count);
+			VkAccelerationStructureBuildRangeInfoKHR.Buffer range = VkAccelerationStructureBuildRangeInfoKHR.calloc(1, stack).primitiveCount(this.instanceCount);
 			vkCmdBuildAccelerationStructuresKHR(cmd, info, stack.pointers(range));
 		}
 	}
 
-	/** VkAccelerationStructureInstanceKHR: moved by whole sections, never turned. */
-	private void instance(Section s, int index, int kind, long structure) {
-		this.instanceData.putFloat(1.0F).putFloat(0.0F).putFloat(0.0F).putFloat(s.x * 16 - this.originX)
-			.putFloat(0.0F).putFloat(1.0F).putFloat(0.0F).putFloat(s.y * 16 - this.originY)
-			.putFloat(0.0F).putFloat(0.0F).putFloat(1.0F).putFloat(s.z * 16 - this.originZ)
+	private void instance(ByteBuffer out, Section s, int index, int kind, long structure) {
+		instance(out, s.x * 16 - this.originX, s.y * 16 - this.originY, s.z * 16 - this.originZ, index, kind, structure);
+	}
+
+	/** VkAccelerationStructureInstanceKHR: moved, never turned. */
+	private static void instance(ByteBuffer out, float x, float y, float z, int index, int kind, long structure) {
+		out.putFloat(1.0F).putFloat(0.0F).putFloat(0.0F).putFloat(x)
+			.putFloat(0.0F).putFloat(1.0F).putFloat(0.0F).putFloat(y)
+			.putFloat(0.0F).putFloat(0.0F).putFloat(1.0F).putFloat(z)
 			.putInt(index | kind << 24).putInt(VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR << 24).putLong(structure);
 	}
 
@@ -723,7 +785,7 @@ public final class RayScene {
 		return info;
 	}
 
-	private long structure(RayMemory.Buffer buffer, long offset, long size, int type) {
+	long structure(RayMemory.Buffer buffer, long offset, long size, int type) {
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			LongBuffer out = stack.mallocLong(1);
 			VkBridge.check(vkCreateAccelerationStructureKHR(this.vk, VkAccelerationStructureCreateInfoKHR.calloc(stack).sType$Default().buffer(buffer.handle())
@@ -732,7 +794,7 @@ public final class RayScene {
 		}
 	}
 
-	private long address(long structure) {
+	long address(long structure) {
 		if (structure == 0L) {
 			return 0L;
 		}

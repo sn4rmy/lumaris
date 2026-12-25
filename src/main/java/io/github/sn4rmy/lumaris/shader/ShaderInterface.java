@@ -156,6 +156,11 @@ public final class ShaderInterface {
 		return slot(set, binding, new Slot(name, "accelerationStructureEXT", null, 0, false));
 	}
 
+	/** An array of 2D textures and the sampler for them, at the next binding. */
+	public ShaderInterface textures(int set, int binding, String name) {
+		return slot(set, binding, new Slot(name, "array of texture2D", null, 0, false)).slot(set, binding + 1, new Slot("the sampler of " + name, "sampler", null, 0, false));
+	}
+
 	/** {@code type}: samplerBuffer, isamplerBuffer or usamplerBuffer. */
 	public ShaderInterface texelBuffer(int set, int binding, String name, String type, boolean vertexOnly) {
 		return slot(set, binding, new Slot(name, type, null, 0, vertexOnly));
