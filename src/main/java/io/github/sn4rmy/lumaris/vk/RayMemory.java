@@ -83,17 +83,17 @@ final class RayMemory {
 		}
 	}
 
-	/** {@code buffer}, or a larger one in its place if it has fewer than {@code size} bytes. */
+	/** {@code buffer}, or a larger one in its place if it has fewer than {@code size} bytes. If this throws, {@code buffer} is still the caller's. */
 	Buffer grow(@Nullable Buffer buffer, long size, int usage) {
 		if (buffer != null && buffer.size() >= size) {
 			return buffer;
 		}
-		if (buffer != null) {
-			later(() -> free(buffer));
-		}
 		Buffer larger = create(Math.max(1L << 20, Long.highestOneBit(size - 1) << 1), usage);
 		if (larger == null) {
 			throw new VkBridge.VulkanException("no video memory left to build the ray tracing scene");
+		}
+		if (buffer != null) {
+			later(() -> free(buffer));
 		}
 		return larger;
 	}

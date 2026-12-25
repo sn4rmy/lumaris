@@ -186,6 +186,7 @@ final class RayEntities {
 			RayMemory.Buffer buffer = model.buffer;
 			this.memory.later(() -> destroy(structure, buffer));
 			model.buffer = null;
+			model.structure = 0L;
 		}
 		model.solidRoom = Math.max(model.solidRoom, room(model.solid));
 		model.holesRoom = Math.max(model.holesRoom, room(model.holes));
