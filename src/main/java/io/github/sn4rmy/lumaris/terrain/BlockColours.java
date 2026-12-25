@@ -3,10 +3,12 @@ package io.github.sn4rmy.lumaris.terrain;
 import com.mojang.blaze3d.platform.NativeImage;
 import io.github.sn4rmy.lumaris.LumarisClient;
 import io.github.sn4rmy.lumaris.mixin.SpriteContentsAccessor;
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.WeakHashMap;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.color.block.BlockTintSource;
 import net.minecraft.client.renderer.block.BlockAndTintGetter;
@@ -42,8 +44,9 @@ public final class BlockColours {
 	private static final int SAMPLES = 32;
 	private static final Map<BlockState, Base> STATES = new IdentityHashMap<>();
 	/** Per sprite: average r, g, b weighted by alpha, and the average alpha. */
-	private static final Map<TextureAtlasSprite, float[]> SPRITES = new IdentityHashMap<>();
-	private static @Nullable Object models;
+	private static final Map<TextureAtlasSprite, float[]> SPRITES = new WeakHashMap<>();
+	/** Weak, as the sprites are: without a pack nobody asks, and models that a resource reload replaced would stay in memory. */
+	private static WeakReference<Object> models = new WeakReference<>(null);
 	private static int biomeBlend;
 	private static int generation;
 	private static boolean warnedOfSprite;
@@ -57,8 +60,8 @@ public final class BlockColours {
 		Minecraft minecraft = Minecraft.getInstance();
 		Object current = minecraft.getModelManager().getBlockStateModelSet();
 		int blend = minecraft.options.biomeBlendRadius().get();
-		if (current != models || blend != biomeBlend) {
-			models = current;
+		if (current != models.get() || blend != biomeBlend) {
+			models = new WeakReference<>(current);
 			biomeBlend = blend;
 			STATES.clear();
 			SPRITES.clear();

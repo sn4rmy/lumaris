@@ -5,11 +5,12 @@ import io.github.sn4rmy.lumaris.LumarisClient;
 import io.github.sn4rmy.lumaris.mixin.SpriteContentsAccessor;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.VoxelVolume;
 import it.unimi.dsi.fastutil.objects.Reference2BooleanOpenHashMap;
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.WeakHashMap;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.model.geom.builders.UVPair;
 import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
@@ -49,9 +50,10 @@ public final class BlockShapes {
 	private static final int CELLS = 4096;
 	private static final byte OUTSIDE = 2;
 	private static final Direction[] SIDES = {Direction.DOWN, Direction.UP, Direction.NORTH, Direction.SOUTH, Direction.WEST, Direction.EAST, null};
-	private static final Map<TextureAtlasSprite, Alpha> SPRITES = new IdentityHashMap<>();
+	private static final Map<TextureAtlasSprite, Alpha> SPRITES = new WeakHashMap<>();
 	private static final Reference2BooleanOpenHashMap<BlockState> SHINES_THROUGH = new Reference2BooleanOpenHashMap<>();
-	private static @Nullable Object models;
+	/** Weak, as the sprites are: without a pack nobody asks, and models that a resource reload replaced would stay in memory. */
+	private static WeakReference<Object> models = new WeakReference<>(null);
 	private static boolean cutoutLeaves;
 	private static int generation;
 	private static boolean warned;
@@ -64,8 +66,8 @@ public final class BlockShapes {
 		Minecraft minecraft = Minecraft.getInstance();
 		Object current = minecraft.getModelManager().getBlockStateModelSet();
 		boolean cutout = minecraft.options.cutoutLeaves().get();
-		if (current != models || cutout != cutoutLeaves) {
-			models = current;
+		if (current != models.get() || cutout != cutoutLeaves) {
+			models = new WeakReference<>(current);
 			cutoutLeaves = cutout;
 			SPRITES.clear();
 			SHINES_THROUGH.clear();
