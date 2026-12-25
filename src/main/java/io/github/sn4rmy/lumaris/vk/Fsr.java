@@ -60,6 +60,8 @@ public final class Fsr {
 	private static final int UNIFORM_BYTES = 768;
 	private static final int CONSTANTS_SIZE = 160;
 	private static final int SMALL_CONSTANTS_SIZE = 32;
+	/** Invocations in a workgroup of the pyramid passes, the largest ones. A GPU has to offer only 128. */
+	private static final int LARGEST_GROUP = 256;
 
 	/** What the passes read and write. Those with "LAST" and "NEXT" are pairs that change places every frame. */
 	private enum Slot {
@@ -130,8 +132,17 @@ public final class Fsr {
 	private boolean fresh;
 	private int frame;
 
-	/** Whether the GPU can write all formats FSR keeps its images in. */
+	/** Whether the GPU can write all formats FSR keeps its images in, enough images in one pass, and has room for its workgroups. */
 	public static boolean supported(VulkanDevice device) {
+		GpuLimits limits = GpuLimits.of(device.vkDevice());
+		if (limits.workgroupSize()[0] < LARGEST_GROUP || limits.workgroupInvocations() < LARGEST_GROUP) {
+			return false;
+		}
+		for (Pass pass : Pass.values()) {
+			if (pass.written.size() > limits.storageImages()) {
+				return false;
+			}
+		}
 		for (int format : new int[] {VK_FORMAT_R8_UNORM, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R16_SFLOAT, VK_FORMAT_R16G16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT}) {
 			if (!VkBridge.hasFormatFeatures(device.vkDevice(), format, VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT)) {
 				return false;
