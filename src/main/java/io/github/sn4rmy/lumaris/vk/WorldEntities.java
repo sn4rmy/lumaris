@@ -59,7 +59,8 @@ final class WorldEntities {
 		data.clear();
 		if (level != null) {
 			for (Entity entity : level.entitiesForRendering()) {
-				if (entity.isRemoved() || entity.isInvisible() || entity.isSpectator()) {
+				// an invisible one in the list would tell where it hides; the game still draws the torch in the player's own hand
+				if (entity.isRemoved() || entity.isSpectator() || entity.isInvisible() && entity != mc.getCameraEntity()) {
 					continue;
 				}
 				total++;
@@ -94,7 +95,7 @@ final class WorldEntities {
 			int ownLight = Math.max(entity.isOnFire() ? 15 : 0, Math.max(mainLight, offLight));
 			int flags = (entity == mc.getCameraEntity() ? 1 : 0) | (entity.isOnFire() ? 2 : 0) | (entity.isCurrentlyGlowing() ? 4 : 0)
 				| (entity instanceof Player ? 8 : 0) | (entity instanceof ItemEntity ? 16 : 0) | (entity instanceof LivingEntity ? 32 : 0)
-				| (entity.isInWater() ? 64 : 0) | (entity.onGround() ? 128 : 0);
+				| (entity.isInWater() ? 64 : 0) | (entity.onGround() ? 128 : 0) | (entity.isInvisible() ? 256 : 0);
 			data.position(ENTITY_HEADER_BYTES + nearest.size() * ENTITY_STRIDE);
 			data.putFloat((float) (box.minX - x)).putFloat((float) (box.minY - y)).putFloat((float) (box.minZ - z)).putInt(entity.getId());
 			data.putFloat((float) (box.maxX - x)).putFloat((float) (box.maxY - y)).putFloat((float) (box.maxZ - z)).putInt(EntityTags.groupId(entity.getType()));

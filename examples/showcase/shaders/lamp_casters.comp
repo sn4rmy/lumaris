@@ -24,10 +24,10 @@ shared vec4 carriedLight[CARRIED];  // where, level
 shared int casterTotal;
 shared int carriedTotal;
 
-// Mobs, players, boats, falling blocks; not items, arrows or sparks.
+// Mobs, players, boats, falling blocks; not items, arrows or sparks, nor the player while invisible.
 bool castsShadow(WorldEntity e) {
     vec3 size = e.boundsMax - e.boundsMin;
-    return (e.flags & ENTITY_ITEM) == 0u && ((e.flags & ENTITY_LIVING) != 0u || min(size.x, min(size.y, size.z)) > 0.5);
+    return (e.flags & (ENTITY_ITEM | ENTITY_INVISIBLE)) == 0u && ((e.flags & ENTITY_LIVING) != 0u || min(size.x, min(size.y, size.z)) > 0.5);
 }
 
 // Where the light an entity carries is: in its hand, unless that is inside a wall; a burning one shines from its middle.

@@ -515,8 +515,9 @@ above. The two functions cost about the same in the open; where a ray crosses pa
 Add `"world_entities": 128` at the top level (1–1024) and list `"world_entities"` by its own name anywhere in
 `storage`. The snapshot is read-only and costs nothing without a scheduled reader. It works with or without voxels,
 entity draws and shadows. Each frame it selects the closest loaded entities by distance from the camera to the current
-entity position, breaking ties by instance ID. It includes off-screen entities and skips removed and invisible entities,
-spectators and block entities.
+entity position, breaking ties by instance ID. It includes off-screen entities and skips removed entities, spectators and
+block entities. Invisible entities are skipped too, so that no pack gives them away, except for the one the camera follows: the
+game still draws what an invisible player holds.
 
 ```glsl
 #include <lumaris_entities.glsl>
@@ -544,11 +545,11 @@ Light. `uint mainHand` and `uint offHand` are the block groups (§4.4) of the bl
 `entityMainHandLight(e)` and `entityOffHandLight(e)` give the light those blocks emit (0–15), `entityLight(e)` the light the entity
 gives as a whole: 15 while it burns, otherwise the brighter of its hands. Vanilla entities give no light to the world, so how far it
 reaches and its colour (for example by `mainHand`) are up to the pack. The entry with `ENTITY_CAMERA` is the player or whatever the
-camera follows: its hands are what a held torch lights.
+camera follows: its hands are what a held torch lights. While it is invisible it has `ENTITY_INVISIBLE` as well: it should cast no shadow then.
 
 The `uint flags` bits are `ENTITY_CAMERA`, `ENTITY_ON_FIRE`, `ENTITY_GLOWING`, `ENTITY_PLAYER` (any player), `ENTITY_ITEM` (a
-dropped item), `ENTITY_LIVING` (mobs, animals and players), `ENTITY_IN_WATER` and `ENTITY_ON_GROUND`. Further bits may be added
-later; test the ones you need. An entry is 80 bytes. F8 shows one tile per entry with the centre in RGB (grey at the camera, ±32
+dropped item), `ENTITY_LIVING` (mobs, animals and players), `ENTITY_IN_WATER`, `ENTITY_ON_GROUND` and `ENTITY_INVISIBLE`. Further bits
+may be added later; test the ones you need. An entry is 80 bytes. F8 shows one tile per entry with the centre in RGB (grey at the camera, ±32
 blocks) and flags in alpha.
 
 #### New particles

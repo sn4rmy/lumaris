@@ -162,7 +162,7 @@ public final class ShaderCompiler {
 		#ifndef LUMARIS_WORLD_ENTITIES
 		#define LUMARIS_WORLD_ENTITIES
 		const uint ENTITY_CAMERA = 1u, ENTITY_ON_FIRE = 2u, ENTITY_GLOWING = 4u, ENTITY_PLAYER = 8u, ENTITY_ITEM = 16u, ENTITY_LIVING = 32u,
-		    ENTITY_IN_WATER = 64u, ENTITY_ON_GROUND = 128u;
+		    ENTITY_IN_WATER = 64u, ENTITY_ON_GROUND = 128u, ENTITY_INVISIBLE = 256u;
 		struct WorldEntity {
 		    vec3 boundsMin;
 		    int id;

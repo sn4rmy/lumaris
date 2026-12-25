@@ -16,7 +16,8 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - `world_rays` (§3.9): ray tracing in hardware, for exact shadows, reflections and bounced light. Rays see the faces the game draws, with holes and textures, in any shader of a pack. On graphics cards that cannot do it, or when the player turns it off, the same pass goes on without them. With `entities` the rays meet mobs, items, chests and the player too, also those out of view.
 - Calculations with options (§5.4) take `bool` options too, as 1 or 0, so a buffer can shrink to nothing while the effect that needs it is off. GPU features (`feature.ray_query`) count the same way, and there are `min` and `max`.
 - `motion_vectors` cover the first-person hand too: steps, swings, eating, lagging behind a turn. They were zero there before.
-- `world_voxels` (§3.5) notices when a chunk arrives beside one it already has: after a teleport or a portal, buried lights at chunk borders no longer stay in the light list, and colours there are of the right biome.
+- `world_voxels` (§3.5) notices when a chunk arrives beside one it already has: after a teleport or a portal, buried lights at chunk borders no longer stay in the light list, and colours there are of the right biome. They follow the game's setting "Biome Blend" as well.
+- `world_entities` (§3.5) lists the player also while invisible, with the new flag `ENTITY_INVISIBLE`: the game still draws the torch in the hand, so it should still shine. Other invisible entities stay out.
 
 ### Amber Hour
 - Bounced light: the light of the sky, the sun, lamps and lava bounces off the blocks around you and takes their colour. A patch of sun or a lantern lights up a room and the shadows in it, a green wall gives a green glow, the shade under autumn trees is warm. What you hold, water, glass and smoke get it too. On in High and Ultra, off in Low and Medium; the switch is on the page "Light".
@@ -34,6 +35,7 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - Explosions are a ball of fire that turns into dark smoke and fills the room or the tunnel it happens in.
 - All three can be turned off on the settings page "Particles" (Leaves and Embers before). Low keeps the game's own particles. They cost next to nothing while nothing flies.
 - Drops of water have the colour of the light around them in any weather, and blue flames no longer turn pale in the rain.
+- The torch in your hand keeps shining after a potion of invisibility.
 
 ## [0.1.0-alpha.1] - unreleased
 
