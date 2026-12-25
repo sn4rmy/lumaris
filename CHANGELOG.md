@@ -19,6 +19,7 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - Calculations with options (§5.4) take `bool` options too, as 1 or 0, so a buffer can shrink to nothing while the effect that needs it is off. GPU features (`feature.ray_query`) count the same way, and there are `min` and `max`.
 - `motion_vectors` cover the first-person hand too: steps, swings, eating, lagging behind a turn. They were zero there before.
 - `world_voxels` (§3.5) notices when a chunk arrives beside one it already has: after a teleport or a portal, buried lights at chunk borders no longer stay in the light list, and colours there are of the right biome. They follow the game's setting "Biome Blend" as well.
+- F7 has room for the times of about 240 passes. From some 55 on, the times of the whole frame and the whole pack were missing.
 - `world_entities` (§3.5) lists the player also while invisible, with the new flag `ENTITY_INVISIBLE`: the game still draws the torch in the hand, so it should still shine. Other invisible entities stay out.
 
 ### Amber Hour

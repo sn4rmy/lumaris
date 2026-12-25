@@ -44,7 +44,8 @@ public final class GpuProfiler {
 	public static final String PASS_PREFIX = "pass:";
 
 	private static final int FRAMES = 4;
-	private static final int SLOTS = 64;
+	/** Marks per frame, one per pass and a dozen more; without room for the last ones the times of the frame and the pack are lost. */
+	private static final int SLOTS = 256;
 	private static final long WINDOW_NANOS = 500_000_000L;
 
 	private static boolean enabled;
