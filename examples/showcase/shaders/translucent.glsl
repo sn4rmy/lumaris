@@ -49,6 +49,9 @@ vec4 shadeTranslucent(vec3 base, float alpha, vec3 n, vec3 relative, vec2 light)
 uniform readonly image2D rainMap;     // rain_map
 uniform readonly image2D rainGround;  // rain_ground
 #include "shaders/rain.glsl"
+#ifdef LUMARIS_RAYS
+#include "shaders/sun_rays.glsl"
+#endif
 
 // The sky seen along direction r: the sky pass's image with its clouds where r points into the screen, the game's sky and fog colours
 // elsewhere.
@@ -128,6 +131,30 @@ vec3 reflectedBlock(WorldHit hit, vec3 point) {
     return c;
 }
 
+#ifdef LUMARIS_RAYS
+// What a ray met that the screen does not show: the block as the lighting pass would light it, with the sun if a second ray finds it. The
+// ray came along r from `relative`.
+vec3 reflectedHit(RayHit hit, vec3 r) {
+    vec3 n = hit.normal;
+    float ao = clamp(hit.shade / gameFaceShade(n), 0.0, 1.0);
+    // waves bend each ray differently: far away the average of the texture is enough
+    vec3 albedo = srgbToLinear(rayTexture(hit, clamp(log2(hit.distance * 0.12), 0.0, 4.0)).rgb);
+    bool thin = hit.blockId == block_foliage || hit.blockId == block_leaves;
+    vec3 light = frame.shadowLightDirection.xyz;
+    float ndl = max(dot(n, light), 0.0);
+    if (thin) ndl = mix(ndl, 0.5 + 0.5 * abs(dot(n, light)), 0.7);
+    vec3 visibility = vec3(0.0);
+    if (ndl > 0.0 && hit.light.y > 0.0 && !rayBlocked(hit.position + n * (hit.blockId == block_foliage && dot(n, light) < 0.0 ? -0.02 : 0.02), light, sunRayReach(hit.position), RAYS_TERRAIN)) {
+        visibility = vec3(smoothstep(0.0, 0.3, hit.light.y) * cloudSun(hit.position));
+    }
+    vec3 soft = skyOn(n, hit.light.y) * ao;
+    if (bounced_light) soft = softLight(hit.position + frame.cameraFract.xyz + 0.5 * n, n, skyOn(n, hit.light.y), hit.light.y, ao, bounceFade(hit.position)).rgb;
+    vec3 c = albedo * (incomingLight(ndl, visibility, soft, hit.light.x, ao) + blockMaterial(hit.blockId).emission);
+    if (hit.blockId == block_emissive || hit.blockId == block_azure) c += albedo * 1.5;
+    return applyHaze(c, hit.position, smoothstep(0.0, 0.6, hit.light.y));
+}
+#endif
+
 // Trees and hills seen in a puddle, where the short voxel ray found nothing: it goes through leaves, and ends before a far slope. The rain
 // map holds the height of the land and of the crowns, and a few steps over it find what hides the sky along r. a: 1 where something does.
 vec4 landReflection(vec3 relative, vec3 r) {
@@ -150,7 +177,8 @@ vec4 landReflection(vec3 relative, vec3 r) {
     return vec4(0.0);
 }
 
-// What the water reflects along r: the lit world where the screen shows it; elsewhere, with "world" reflections, the blocks the ray
+// What the water reflects along r: the lit world where the screen shows it; elsewhere, with "rays", what a ray through the real geometry
+// meets, and with "world" the blocks a ray
 // meets in the voxels around the camera (a cliff, a roof, the far shore just off screen) instead of the sky they hide.
 // `lift`: how far above the water the voxel ray starts, to leave the block the water is in; `reach`: how far it goes (0: not at all; below 48 for
 // puddles, which ask the rain map for trees and hills then).
@@ -160,12 +188,25 @@ vec3 waterReflection(vec3 relative, vec3 r, float skyLight, float lift, float re
     if (found.a >= 1.0) {
         return found.rgb;
     }
+#ifdef LUMARIS_RAYS
+    if (water_reflections == water_reflections_rays && reach > 0.0) {
+        RayHit met;
+        float far = rayDistance();
+        // towards the end of the scene hills fade into the sky behind them
+        other = skyReflection(r);
+        if (traceRay(relative + vec3(0.0, 0.02, 0.0), r, far, RAYS_TERRAIN, met)) {
+            other = mix(reflectedHit(met, r), other, smoothstep(0.75 * far, 0.95 * far, length(met.position)));
+        }
+        return mix(other, found.rgb, found.a);
+    }
+#endif
+    bool blocks = water_reflections == water_reflections_world || water_reflections == water_reflections_rays;  // without the hardware
     WorldHit hit;
-    if (water_reflections == water_reflections_world && reach > 0.0 && traceWorld(relative + vec3(0.0, lift, 0.0), r, reach, VOXEL_OCCLUDER, hit)) {
+    if (blocks && reach > 0.0 && traceWorld(relative + vec3(0.0, lift, 0.0), r, reach, VOXEL_OCCLUDER, hit)) {
         other = reflectedBlock(hit, relative + r * hit.distance);
     } else {
         // under a roof the sky is not what the water sees; the voxels tell that apart, sky light only roughly
-        other = skyReflection(r) * (water_reflections == water_reflections_world ? mix(1.0, skyLight * skyLight, 0.4) : skyLight * skyLight);
+        other = skyReflection(r) * (blocks ? mix(1.0, skyLight * skyLight, 0.4) : skyLight * skyLight);
         if (reach < 48.0 && dot(relative.xz, relative.xz) < 40.0 * 40.0) {
             vec4 land = landReflection(relative, r);
             other = mix(other, land.rgb, land.a);

@@ -16,6 +16,14 @@ float luminance(vec3 c) {
     return dot(c, vec3(0.2126, 0.7152, 0.0722));
 }
 
+// The game darkens faces by direction (up 1.0, down 0.5, north/south 0.8, east/west 0.6) and multiplies ambient occlusion in.
+// Lighting is done by this pack, so divide the directional part back out and keep only the occlusion.
+float gameFaceShade(vec3 n) {
+    if (n.y > 0.5) return 1.0;
+    if (n.y < -0.5) return 0.5;
+    return abs(n.z) > abs(n.x) ? 0.8 : 0.6;
+}
+
 // Narkowicz 2015 fit of the ACES filmic curve
 float acesCurve(float x) {
     return (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14);

@@ -97,7 +97,8 @@
 	"page.water": "Water",
 	"page.water.description": "Reflections and the light on the bottom.",
 	"option.water_reflections": "Reflections",
-	"option.water_reflections.description": "Screen + world: what the screen shows, and the blocks around the camera it does not (from the world voxels). Screen: only what the screen shows. Sky: only the sky.",
+	"option.water_reflections.description": "Rays: what the screen does not show is found by hardware ray tracing, with its textures and light; needs a graphics card that has it (GeForce RTX, Radeon RX 6000, Arc or newer), others show Screen + world. Screen + world: what the screen shows, and the blocks around the camera it does not (from the world voxels). Screen: only what the screen shows. Sky: only the sky.",
+	"value.water_reflections.rays": "Rays",
 	"value.water_reflections.world": "Screen + world",
 	"value.water_reflections.screen": "Screen",
 	"value.water_reflections.sky": "Sky",
@@ -149,6 +150,8 @@
 
 	"page.advanced": "Advanced",
 	"page.advanced.description": "Technical settings. There is usually no need to change them.",
+	"option.ray_distance": "Ray tracing distance",
+	"option.ray_distance.description": "How far from the camera, in blocks, ray traced shadows and reflections see the world. Further takes more video memory; beyond it the shadow map and the sky stand in.",
 	"option.cloud_tiling": "Cloud tiling",
 	"option.cloud_tiling.description": "Find the screen tiles where clouds can show on the GPU and march only those.",
 	"option.bloom_threshold": "Bloom threshold",

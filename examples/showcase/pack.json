@@ -23,9 +23,9 @@
 		"rain": "wet_ground puddle_amount rain_splashes",
 		"particles": "soft_smoke block_chips hot_sparks embers falling_leaves",
 		"camera": "tonemap taa bloom bloom_strength vignette vignette_strength",
-		"advanced": "cloud_tiling bloom_threshold taa_blend taa_clamp debug_view"
+		"advanced": "ray_distance cloud_tiling bloom_threshold taa_blend taa_clamp debug_view"
 	},
-	"world_rays": { "distance": 128, "enabled": "shadows && ray_shadows" },
+	"world_rays": { "distance": "ray_distance", "enabled": "(shadows && ray_shadows) || water_reflections == rays" },
 	"block_groups": {
 		"leaves": "#leaves",
 		"foliage": "#flowers short_grass tall_grass fern large_fern vine",
@@ -471,6 +471,7 @@
 			"weather": "shaders/game_translucent.frag",
 			"generated": { "enabled": "rain_splashes", "vertex": "shaders/rain_drop.vert", "fragment": "shaders/rain_drop.frag", "draw": { "buffer": "rain_draw", "offset": 8, "max": [6, 1024] } },
 			"storage": [
+				"world_rays",
 				{ "resource": "world_voxels", "access": "read" }, { "resource": "bolt", "access": "read" }, { "resource": "bounce", "access": "read" },
 				{ "resource": "rain_map", "access": "read", "as": "rainMap" }, { "resource": "rain_ground", "access": "read", "as": "rainGround" }, { "resource": "rain_list", "access": "read" }
 			],
@@ -494,6 +495,7 @@
 			"enabled": "wet_ground == puddles",
 			"draw": { "buffer": "rain_draw", "max": [3] },
 			"storage": [
+				"world_rays",
 				{ "resource": "world_voxels", "access": "read" }, { "resource": "bolt", "access": "read" }, { "resource": "bounce", "access": "read" },
 				{ "resource": "rain_map", "access": "read", "as": "rainMap" }, { "resource": "rain_ground", "access": "read", "as": "rainGround" }
 			],
@@ -592,7 +594,7 @@
 		"composite": { "inputs": { "sceneColor": "upscaled", "bloomTexture": "bloom_chain[0]" }, "outputs": ["composite"] }
 	},
 	"final": "composite",
-	"world_voxels": { "radius": [48, 48, 48], "lights": 1024, "colour": "falling_leaves || bounced_light || water_reflections == world || (local_light && glass_light != off)", "shape": "local_light || bounced_light || fog == volumetric || block_chips || hot_sparks || soft_smoke" },
+	"world_voxels": { "radius": [48, 48, 48], "lights": 1024, "colour": "falling_leaves || bounced_light || water_reflections == world || water_reflections == rays || (local_light && glass_light != off)", "shape": "local_light || bounced_light || fog == volumetric || block_chips || hot_sparks || soft_smoke" },
 	"world_changes": 4096,
 	"world_particles": 1024,
 	"world_entities": 96,

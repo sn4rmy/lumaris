@@ -196,7 +196,7 @@ void main() {
     float traced = 0.0;
 #ifdef LUMARIS_RAYS
     // pixel by pixel one or the other where the rays hand over to the shadow map
-    if (hand == 0.0 && seen > 0.0 && sunRayShare(relative) > pixelNoise()) {
+    if (shadows && ray_shadows && hand == 0.0 && seen > 0.0 && sunRayShare(relative) > pixelNoise()) {
         seen = imageLoad(sunShadow, pixel).r;
         traced = max(sunRayReach(relative), 0.1);
     }

@@ -97,7 +97,8 @@
 	"page.water": "Вода",
 	"page.water.description": "Отражения и блики на дне.",
 	"option.water_reflections": "Отражения",
-	"option.water_reflections.description": "Экран + мир: видимое на экране и блоки вокруг камеры, которых на экране нет (по вокселям мира). Экран: только видимое. Небо: только небо.",
+	"option.water_reflections.description": "Лучи: то, чего нет на экране, находит аппаратная трассировка лучей, с текстурами и светом; нужна видеокарта с ней (GeForce RTX, Radeon RX 6000, Arc и новее), на других будет «Экран + мир». Экран + мир: видимое на экране и блоки вокруг камеры, которых на экране нет (по вокселям мира). Экран: только видимое. Небо: только небо.",
+	"value.water_reflections.rays": "Лучи",
 	"value.water_reflections.world": "Экран + мир",
 	"value.water_reflections.screen": "Экран",
 	"value.water_reflections.sky": "Небо",
@@ -149,6 +150,8 @@
 
 	"page.advanced": "Тонкая настройка",
 	"page.advanced.description": "Технические настройки. Обычно менять их не нужно.",
+	"option.ray_distance": "Дальность трассировки лучей",
+	"option.ray_distance.description": "На сколько блоков от камеры тени и отражения лучами видят мир. Дальше: больше видеопамяти. За этим расстоянием работают карта теней и небо.",
 	"option.cloud_tiling": "Облака по участкам",
 	"option.cloud_tiling.description": "Видеокарта сама находит участки экрана, где видны облака, и считает только их.",
 	"option.bloom_threshold": "Порог свечения",

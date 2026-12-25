@@ -726,11 +726,12 @@ To trace on behind a pane of glass or a water surface, start again a little behi
 
 What is not in the scene: entities, the hand, blocks the game draws as models (chests, signs, beds) and particles. Take those from a shadow map or
 the screen. Without Sodium the game builds a section only once the camera has seen it, so what was never in view is missing, as in the shadow map.
-After a change of a block the scene follows in the same frame; when a world loads, it grows from the camera outwards over a few seconds at most.
+When a block changes, the scene follows as soon as the game has rebuilt the chunk section; when a world loads, it grows from the camera outwards. `rayDistance()` says how far it is.
 
-**Cost.** Nothing is built while neither the camera nor a block moves. A face takes about 160 bytes of video memory: some 30 to 200 MB at 128 blocks. The
-scene never takes more than a quarter of the video memory; what is furthest away is then left out. What the rays cost depends on how many
-there are; most in forests, where every leaf asks for its texture.
+**Cost.** Nothing is built while neither the camera nor a block moves. A face takes about 160 bytes of video memory in the first frames and
+80 after that: a forest seen 256 blocks far with 12 chunks loaded about 130 MB. The scene never takes more than a quarter of the video
+memory; what is furthest away is then left out. What the rays cost depends on how many there are; most in forests, where every leaf asks
+for its texture.
 
 ## 4. Passes
 
