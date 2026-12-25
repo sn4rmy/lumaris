@@ -725,6 +725,7 @@ struct RayHit {
     int   blockId;   // 1 + index into block_groups, 0 if the block is in no group, or it is a model
     int   entityId;  // 1 + index into entity_groups, 0 if the model is in no group, or it is a block
     uint  kind;      // RAYS_TERRAIN, RAYS_TRANSLUCENT, RAYS_ENTITIES or RAYS_SELF
+    uint  look;      // of a model, for rayTexture: which texture, and its flash when hurt
 };
 ```
 
@@ -737,8 +738,8 @@ opaque. `entityId` needs the pack to draw entities (§4.5) for models in view; w
 When a block changes, the scene follows as soon as the game has rebuilt the chunk section; when a world loads, it grows from the camera outwards. `rayDistance()` says how far it is.
 
 **Cost.** Nothing is built while neither the camera nor a block moves. A face takes about 160 bytes of video memory in the first frames and
-80 after that: a forest seen 256 blocks far with 12 chunks loaded about 130 MB. The scene never takes more than a quarter of the video
-memory; what is furthest away is then left out. Models move, so `entities` costs something every frame: the GPU builds them anew (about 0.3 ms on an RTX 3060), and
+80 after that: a forest seen 256 blocks far with 12 chunks loaded about 130 MB. The chunk sections never take more than a quarter of the video
+memory; what is furthest away is then left out. The models and the buffers of the scene itself come on top. The latter follow from `distance`: 4 MB for 128 blocks, 20 MB for 256, 123 MB for 512. Models move, so `entities` costs something every frame: the GPU builds them anew (about 0.3 ms on an RTX 3060), and
 the CPU poses those nobody would see otherwise (about 0.01 ms each). Ask for them only where rays show them. What the rays cost depends on how many there are; most in forests, where every leaf asks
 for its texture.
 
