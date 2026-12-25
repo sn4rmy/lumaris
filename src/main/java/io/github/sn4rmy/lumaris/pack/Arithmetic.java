@@ -3,8 +3,9 @@ package io.github.sn4rmy.lumaris.pack;
 import java.util.function.ToDoubleFunction;
 
 /**
- * Numbers in pack.json that follow options: {@code "1 / pixel_size"}, {@code "volume_size * 2"}. Numbers, option ids, + - * / and
- * parentheses. An id is looked up by the caller, which also checks that it is a number or a bool option (1 or 0).
+ * Numbers in pack.json that follow options: {@code "1 / pixel_size"}, {@code "min(volume_size * 2, 256)"}. Numbers, option ids,
+ * {@code feature.<name>}, + - * /, {@code min}, {@code max} and parentheses. An id is looked up by the caller, which also checks that it is a
+ * number or a bool option (1 or 0) or a GPU feature.
  */
 public final class Arithmetic {
 	private final String text;
@@ -76,14 +77,27 @@ public final class Arithmetic {
 				throw new IllegalArgumentException("'" + this.text.substring(start, this.at) + "' is not a number");
 			}
 		}
-		while (this.at < this.text.length() && (Character.isLetterOrDigit(this.text.charAt(this.at)) || this.text.charAt(this.at) == '_')) {
+		while (this.at < this.text.length() && (Character.isLetterOrDigit(this.text.charAt(this.at)) || "_.".indexOf(this.text.charAt(this.at)) >= 0)) {
 			this.at++;
 		}
 		if (this.at == start) {
 			throw new IllegalArgumentException(start < this.text.length() ? "unexpected '" + this.text.charAt(start) + "' in '" + this.text + "'"
 				: "'" + this.text + "' ends too early");
 		}
-		return this.lookup.applyAsDouble(this.text.substring(start, this.at));
+		String word = this.text.substring(start, this.at);
+		// without the parenthesis it is an option with that name
+		if ((word.equals("min") || word.equals("max")) && eat('(')) {
+			double a = sum();
+			if (!eat(',')) {
+				throw new IllegalArgumentException("'" + word + "' takes two numbers in '" + this.text + "'");
+			}
+			double b = sum();
+			if (!eat(')')) {
+				throw new IllegalArgumentException("missing ')' in '" + this.text + "'");
+			}
+			return word.equals("min") ? Math.min(a, b) : Math.max(a, b);
+		}
+		return this.lookup.applyAsDouble(word);
 	}
 
 	private boolean eat(char c) {

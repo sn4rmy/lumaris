@@ -13,7 +13,7 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - `particle_groups` (§4.9): shaders can tell kinds of particles apart, and which block a crumb is from, and `hide` can turn off one kind.
 - `world_particles` (§3.5): a list of the particles the game has just made, for compute shaders that move and draw their own.
 - `world_rays` (§3.9): ray tracing in hardware, for exact shadows, reflections and bounced light. Rays see the faces the game draws, with holes and textures, in any shader of a pack. On graphics cards that cannot do it, or when the player turns it off, the same pass goes on without them. With `entities` the rays meet mobs, items, chests and the player too, also those out of view.
-- Calculations with options (§5.4) take `bool` options too, as 1 or 0, so a buffer can shrink to nothing while the effect that needs it is off.
+- Calculations with options (§5.4) take `bool` options too, as 1 or 0, so a buffer can shrink to nothing while the effect that needs it is off. GPU features (`feature.ray_query`) count the same way, and there are `min` and `max`.
 - `motion_vectors` cover the first-person hand too: steps, swings, eating, lagging behind a turn. They were zero there before.
 
 ### Amber Hour

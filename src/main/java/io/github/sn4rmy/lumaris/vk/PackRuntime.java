@@ -963,14 +963,18 @@ public final class PackRuntime {
 	}
 
 	private double settingValue(PackDefinition.Setting setting, List<Object> optionValues) {
-		return setting.resolve(this.pack.options(), optionValues);
+		return setting.resolve(this.pack.options(), optionValues, this::hasFeature);
+	}
+
+	private boolean hasFeature(String id) {
+		GpuFeatures.Feature feature = GpuFeatures.Feature.byId(id);
+		return feature != null ? this.features.contains(feature) : id.equals(Fsr.FEATURE) && Fsr.supported(this.device);
 	}
 
 	private void checkRequired() throws PackError {
 		List<String> missing = new ArrayList<>();
 		for (String id : this.pack.requires()) {
-			GpuFeatures.Feature feature = GpuFeatures.Feature.byId(id);
-			if (feature != null ? !this.features.contains(feature) : !id.equals(Fsr.FEATURE) || !Fsr.supported(this.device)) {
+			if (!hasFeature(id)) {
 				missing.add(id);
 			}
 		}

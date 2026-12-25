@@ -1725,8 +1725,8 @@ The first screen shows a button for every page that no other page links to, then
 
 ### 5.4 Calculations with options
 
-Wherever pack.json takes "a number or the id of an option" (sizes, `scale`, `invocations`, `repeat`, shadow settings, `update`, buffer sizes, ...), it also takes a short calculation in a string: numbers, ids of `bool`, `int` and `float` options, `+ - * /` and parentheses. A `bool` counts as 1 or 0, so a big buffer can
-shrink to nothing while the effect that needs it is off: `"buffer": "33554432 * bounced_light"`.
+Wherever pack.json takes "a number or the id of an option" (sizes, `scale`, `invocations`, `repeat`, shadow settings, `update`, buffer sizes, ...), it also takes a short calculation in a string: numbers, ids of `bool`, `int` and `float` options, `+ - * /`, `min(a, b)`, `max(a, b)` and parentheses. A `bool` counts as 1 or 0, so a big buffer can
+shrink to nothing while the effect that needs it is off: `"buffer": "33554432 * bounced_light"`. So does an optional GPU feature (§6.5), written as in conditions: `feature.ray_query`.
 
 ```json
 "options": { "pixel_size": { "values": [1, 2, 3, 4, 6, 8] }, "fog_quality": [64, 16, 128] },
@@ -1734,6 +1734,12 @@ shrink to nothing while the effect that needs it is off: `"buffer": "33554432 * 
   "lit": ["rgba16f", "1 / pixel_size"],
   "fog": { "format": "rgba16f", "size": ["fog_quality", "fog_quality / 2", "fog_quality"] }
 }
+```
+
+A shadow map of half the size where rays do most of its work, but not below 1024 unless the player chose less:
+
+```json
+"resolution": "max(shadow_resolution / (1 + ray_shadows * feature.ray_query), min(shadow_resolution, 1024))"
 ```
 
 The result is used like a number in that place: rounded where the field takes whole numbers, then clamped to the field's range (a division by zero gives 0). Dynamic options cannot be used, and changing an option a calculation uses reloads the pack. The ranges in the tables are checked only for plain numbers.

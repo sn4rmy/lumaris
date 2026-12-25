@@ -163,7 +163,7 @@ public final class PackParser {
 				allowFields(spec, "limit", "min_emission", "exclude");
 				Json.Value min = spec.fields().get("min_emission");
 				if (min != null) {
-					lightMin = whole(min, "world_voxels.lights.min_emission", 1, 15, options, values);
+					lightMin = whole(min, "world_voxels.lights.min_emission", 1, 15, options, conditions);
 				}
 				if (spec.fields().containsKey("exclude")) {
 					lightExclude = array(spec.fields().get("exclude"), "world_voxels.lights.exclude").items();
@@ -173,23 +173,23 @@ public final class PackParser {
 					throw err(spec, "world_voxels.lights needs 'limit', the most sources to list");
 				}
 			}
-			int lights = limit == null ? 0 : whole(limit, "world_voxels.lights", 0, 8192, options, values);
+			int lights = limit == null ? 0 : whole(limit, "world_voxels.lights", 0, 8192, options, conditions);
 			Json.Value colour = world.fields().get("colour");
 			Json.Value shape = world.fields().get("shape");
-			voxels = new PackDefinition.VoxelVolume(radius(radius.get(0), options, values), radius(radius.get(1), options, values),
-				radius(radius.get(2), options, values), lights, lightMin, List.of(), colour != null && conditions.test(colour, "world_voxels.colour"),
+			voxels = new PackDefinition.VoxelVolume(radius(radius.get(0), options, conditions), radius(radius.get(1), options, conditions),
+				radius(radius.get(2), options, conditions), lights, lightMin, List.of(), colour != null && conditions.test(colour, "world_voxels.colour"),
 				shape != null ? (Boolean) conditions.test(shape, "world_voxels.shape") : null);
 			buffers.add(new PackDefinition.Buffer(PackDefinition.WORLD_VOXELS, new PackDefinition.Setting(voxels.bytes(), null), false, world.line()));
 		}
 		Json.Value entities = obj.fields().get(PackDefinition.WORLD_ENTITIES);
 		if (entities != null) {
-			int limit = whole(entities, "world_entities", 1, 1024, options, values);
+			int limit = whole(entities, "world_entities", 1, 1024, options, conditions);
 			int bytes = PackDefinition.ENTITY_HEADER_BYTES + PackDefinition.ENTITY_STRIDE * limit;
 			buffers.add(new PackDefinition.Buffer(PackDefinition.WORLD_ENTITIES, new PackDefinition.Setting(bytes, null), false, entities.line()));
 		}
 		Json.Value particles = obj.fields().get(PackDefinition.WORLD_PARTICLES);
 		if (particles != null) {
-			int limit = whole(particles, "world_particles", 1, 4096, options, values);
+			int limit = whole(particles, "world_particles", 1, 4096, options, conditions);
 			int bytes = PackDefinition.PARTICLE_HEADER_BYTES + PackDefinition.PARTICLE_STRIDE * limit;
 			buffers.add(new PackDefinition.Buffer(PackDefinition.WORLD_PARTICLES, new PackDefinition.Setting(bytes, null), false, particles.line()));
 		}
@@ -222,10 +222,10 @@ public final class PackParser {
 					models = required(o, "distance");
 					modelsOn = conditions.test(o.fields().get("enabled"), "world_rays.entities.enabled");
 				}
-				int reach = models != null ? whole(models, "world_rays.entities", 0, 128, options, values) : 0;
+				int reach = models != null ? whole(models, "world_rays.entities", 0, 128, options, conditions) : 0;
 				rayEntities = modelsOn ? reach : 0;
 			}
-			PackDefinition.RayVolume volume = new PackDefinition.RayVolume(whole(distance, "world_rays.distance", 32, 512, options, values), rayEntities);
+			PackDefinition.RayVolume volume = new PackDefinition.RayVolume(whole(distance, "world_rays.distance", 32, 512, options, conditions), rayEntities);
 			rays = on && environment.features().contains(GpuFeatures.Feature.RAY_QUERY.id()) ? volume : null;
 			buffers.add(new PackDefinition.Buffer(PackDefinition.WORLD_RAYS, new PackDefinition.Setting(volume.bytes(), null), false, raysValue.line()));
 		}
@@ -237,7 +237,7 @@ public final class PackParser {
 		Json.Value passesValue = required(obj, "passes");
 		List<Pass> disabled = new ArrayList<>();
 		Map<String, Map<String, Json.Value>> bypasses = new HashMap<>();
-		List<Pass> passes = parsePasses(passesValue, resources, resourceNames, buffers, options, values, source, conditions, disabled, bypasses);
+		List<Pass> passes = parsePasses(passesValue, resources, resourceNames, buffers, options, source, conditions, disabled, bypasses);
 		if (passes.isEmpty()) {
 			throw err(passesValue, disabled.isEmpty() ? "'passes' must contain at least one pass" : "every pass is turned off by its 'enabled'");
 		}
@@ -1218,7 +1218,7 @@ public final class PackParser {
 	}
 
 	private static List<Pass> parsePasses(Json.Value value, List<Resource> resources, Set<String> resourceNames, List<PackDefinition.Buffer> buffers,
-		List<Option> options, List<Object> values, PackSource source, Conditions conditions, List<Pass> disabled, Map<String, Map<String, Json.Value>> bypasses) throws PackError {
+		List<Option> options, PackSource source, Conditions conditions, List<Pass> disabled, Map<String, Map<String, Json.Value>> bypasses) throws PackError {
 		List<Pass> passes = new ArrayList<>();
 		Set<String> passNames = new HashSet<>();
 		boolean terrainSeen = false;
@@ -1251,7 +1251,7 @@ public final class PackParser {
 			};
 			// a disabled pass is checked like the others, only the limits of one pass per type do not count it
 			boolean enabled = (type == PassType.UPSCALE ? conditions.whileUpscaling() : conditions).test(o.fields().get("enabled"));
-			Integer repeat = repeat(o.fields().get("repeat"), options, values);
+			Integer repeat = repeat(o.fields().get("repeat"), options, conditions);
 			int count = repeat == null ? 1 : repeat;
 			PackDefinition.Program program = null;
 			PackDefinition.Draw draw = PackDefinition.Draw.TRIANGLE;
@@ -1274,10 +1274,10 @@ public final class PackParser {
 						throw err(at, "pass '" + name + "': 'draw' needs a vertex shader");
 					}
 					if (at instanceof Json.Obj spec) {
-						indirect = indirect(spec, "draw", name, 2, 1 << 24, buffers, options, values);
+						indirect = indirect(spec, "draw", name, 2, 1 << 24, buffers, options, conditions);
 						draw = indirectDraw(spec, indirect);
 					} else {
-						draw = draw(at, options, values);
+						draw = draw(at, options, conditions);
 					}
 				}
 			} else if (type == PassType.TERRAIN) {
@@ -1290,7 +1290,7 @@ public final class PackParser {
 				program = readProgram(o, name, colors, ShaderCompiler.BUILTIN_TERRAIN_VERTEX, null, source);
 				entities = program(o.fields().get("entities"), "entities", name, colors, source, conditions);
 				hand = program(o.fields().get("hand"), "hand", name, colors, source, conditions);
-				generated = generated(o.fields().get("generated"), name, null, colors, source, conditions, buffers, options, values);
+				generated = generated(o.fields().get("generated"), name, null, colors, source, conditions, buffers, options);
 			} else if (type == PassType.TRANSLUCENT) {
 				allowFields(o, "name", "type", "enabled", "bypass", "vertex", "tess_control", "tess_evaluation", "geometry", "fragment", "writes", "blend",
 					"entities", "hand", "particles", "weather", "clouds", "generated", "inputs", "outputs", "storage");
@@ -1303,7 +1303,7 @@ public final class PackParser {
 				program = readProgram(o, name, colors, ShaderCompiler.BUILTIN_TERRAIN_VERTEX, null, source);
 				entities = program(o.fields().get("entities"), "entities", name, colors, source, conditions);
 				hand = program(o.fields().get("hand"), "hand", name, colors, source, conditions);
-				generated = generated(o.fields().get("generated"), name, null, colors, source, conditions, buffers, options, values);
+				generated = generated(o.fields().get("generated"), name, null, colors, source, conditions, buffers, options);
 				for (PackDefinition.GameCategory category : PackDefinition.GameCategory.values()) {
 					PackDefinition.Program game = program(o.fields().get(category.key), category.key, name, colors, source, conditions);
 					if (game != null) {
@@ -1329,7 +1329,7 @@ public final class PackParser {
 				shadowSeen |= enabled;
 				program = readProgram(o, name, colors, ShaderCompiler.BUILTIN_TERRAIN_VERTEX, ShaderCompiler.BUILTIN_TERRAIN_SHADOW, source);
 				entities = program(o.fields().get("entities"), "shadow entities", name, colors, source, conditions);
-				generated = generated(o.fields().get("generated"), name, ShaderCompiler.BUILTIN_GENERATED_SHADOW, colors, source, conditions, buffers, options, values);
+				generated = generated(o.fields().get("generated"), name, ShaderCompiler.BUILTIN_GENERATED_SHADOW, colors, source, conditions, buffers, options);
 				PackDefinition.Program translucent = program(o.fields().get("translucent"), "translucent", name, colors, source, conditions);
 				Json.Value entityDistance = o.fields().get("entity_distance");
 				if (entityDistance != null && !o.fields().containsKey("entities")) {
@@ -1393,7 +1393,7 @@ public final class PackParser {
 				workgroups = o.fields().containsKey("workgroups");
 				String sizeField = workgroups ? "workgroups" : "invocations";
 				if (o.fields().get(sizeField) instanceof Json.Obj spec) {
-					indirect = indirect(spec, sizeField, name, 3, MAX_INVOCATIONS, buffers, options, values);
+					indirect = indirect(spec, sizeField, name, 3, MAX_INVOCATIONS, buffers, options, conditions);
 					invocations = new ArrayList<>();
 					for (int max : indirect.max()) {
 						invocations.add(new PackDefinition.Setting(max, null));
@@ -1801,6 +1801,12 @@ public final class PackParser {
 							return 1.0;
 						}
 					}
+					if (id.startsWith(PackDefinition.Setting.FEATURE)) {
+						if (!GpuFeatures.known(id.substring(PackDefinition.Setting.FEATURE.length()))) {
+							throw new IllegalArgumentException("unknown GPU feature '" + id.substring(PackDefinition.Setting.FEATURE.length()) + "'");
+						}
+						return 1.0;
+					}
 					throw new IllegalArgumentException("there is no option '" + id + "'");
 				});
 			} catch (IllegalArgumentException e) {
@@ -1841,16 +1847,16 @@ public final class PackParser {
 		return v == Math.rint(v) ? Long.toString((long) v) : Double.toString(v);
 	}
 
-	private static @Nullable Integer repeat(Json.@Nullable Value value, List<Option> options, List<Object> values) throws PackError {
+	private static @Nullable Integer repeat(Json.@Nullable Value value, List<Option> options, Conditions conditions) throws PackError {
 		if (value == null) {
 			return null;
 		}
-		return count(value, "repeat", MAX_REPEAT, options, values);
+		return count(value, "repeat", MAX_REPEAT, options, conditions);
 	}
 
 	/** {@code {"buffer": ..., "offset": 0, "max": [...]}}: counts the pass reads from one of the pack's buffers when it runs. */
 	private static PackDefinition.Indirect indirect(Json.Obj o, String field, String pass, int entries, int limit, List<PackDefinition.Buffer> buffers,
-		List<Option> options, List<Object> values) throws PackError {
+		List<Option> options, Conditions conditions) throws PackError {
 		allowFields(o, "buffer", "offset", "max");
 		if (!o.fields().containsKey("buffer") || !o.fields().containsKey("max")) {
 			throw err(o, "pass '" + pass + "': '" + field + "' as an object takes its counts from a buffer: {\"buffer\": name, \"max\": [...]}");
@@ -1874,7 +1880,7 @@ public final class PackParser {
 		}
 		List<Integer> max = new ArrayList<>();
 		for (Json.Value v : maxValue.items()) {
-			max.add(count(v, field + " max", limit, options, values));
+			max.add(count(v, field + " max", limit, options, conditions));
 		}
 		return new PackDefinition.Indirect(buffer, offset, List.copyOf(max));
 	}
@@ -1894,7 +1900,7 @@ public final class PackParser {
 
 	/** {@code "generated"} of a terrain, translucent or shadow pass, or null if it has none or its {@code enabled} turns it off. */
 	private static PackDefinition.@Nullable Generated generated(Json.@Nullable Value value, String pass, @Nullable String ownFragment, List<String> colors,
-		PackSource source, Conditions conditions, List<PackDefinition.Buffer> buffers, List<Option> options, List<Object> values) throws PackError {
+		PackSource source, Conditions conditions, List<PackDefinition.Buffer> buffers, List<Option> options) throws PackError {
 		if (value == null || value instanceof Json.Null) {
 			return null;
 		}
@@ -1907,10 +1913,10 @@ public final class PackParser {
 		PackDefinition.Indirect indirect = null;
 		PackDefinition.Draw draw;
 		if (at instanceof Json.Obj spec) {
-			indirect = indirect(spec, "draw", pass, 2, 1 << 24, buffers, options, values);
+			indirect = indirect(spec, "draw", pass, 2, 1 << 24, buffers, options, conditions);
 			draw = indirectDraw(spec, indirect);
 		} else {
-			draw = draw(at, options, values);
+			draw = draw(at, options, conditions);
 		}
 		PackDefinition.Program program = readProgram(o, pass, colors, null, ownFragment, source);
 		return conditions.test(o.fields().get("enabled")) ? new PackDefinition.Generated(program, draw, indirect) : null;
@@ -1980,14 +1986,14 @@ public final class PackParser {
 		}
 	}
 
-	private static PackDefinition.Draw draw(Json.Value value, List<Option> options, List<Object> values) throws PackError {
+	private static PackDefinition.Draw draw(Json.Value value, List<Option> options, Conditions conditions) throws PackError {
 		List<Json.Value> args = array(value, "draw").items();
 		if (args.isEmpty() || args.size() > 2) {
 			throw err(value, "'draw' needs [vertices] or [vertices, instances]");
 		}
 		int limit = 1 << 24;
-		int vertices = count(args.getFirst(), "draw vertices", limit, options, values);
-		int instances = args.size() == 2 ? count(args.get(1), "draw instances", limit, options, values) : 1;
+		int vertices = count(args.getFirst(), "draw vertices", limit, options, conditions);
+		int instances = args.size() == 2 ? count(args.get(1), "draw instances", limit, options, conditions) : 1;
 		if (vertices % 3 != 0) {
 			throw err(args.getFirst(), "draw vertices must be a multiple of 3");
 		}
@@ -1997,18 +2003,18 @@ public final class PackParser {
 		return new PackDefinition.Draw(vertices, instances);
 	}
 
-	private static int count(Json.Value value, String field, int max, List<Option> options, List<Object> values) throws PackError {
+	private static int count(Json.Value value, String field, int max, List<Option> options, Conditions conditions) throws PackError {
 		PackDefinition.Setting count = setting(value, field, 1, 1, max, true, options);
 		if (count.option() == null) {
 			return (int) count.value();
 		}
-		return (int) Math.clamp(Math.round(count.resolve(options, values)), 1, max);
+		return (int) Math.clamp(Math.round(conditions.value(count)), 1, max);
 	}
 
 	/** A whole number: given as it is, or worked out from the options and clamped to the range. */
-	private static int whole(Json.Value value, String field, int min, int max, List<Option> options, List<Object> values) throws PackError {
+	private static int whole(Json.Value value, String field, int min, int max, List<Option> options, Conditions conditions) throws PackError {
 		PackDefinition.Setting number = setting(value, field, min, min, max, true, options);
-		return number.option() == null ? (int) number.value() : (int) Math.clamp(Math.round(number.resolve(options, values)), min, max);
+		return number.option() == null ? (int) number.value() : (int) Math.clamp(Math.round(conditions.value(number)), min, max);
 	}
 
 	private static Mip mip(Json.Value at, @Nullable Integer repeat) throws PackError {
@@ -2444,8 +2450,8 @@ public final class PackParser {
 		throw err(v, "'" + what + "' must be a number");
 	}
 
-	private static int radius(Json.Value v, List<Option> options, List<Object> values) throws PackError {
-		int blocks = whole(v, "world_voxels.radius", 16, 128, options, values);
+	private static int radius(Json.Value v, List<Option> options, Conditions conditions) throws PackError {
+		int blocks = whole(v, "world_voxels.radius", 16, 128, options, conditions);
 		if (v instanceof Json.Num && blocks % 16 != 0) {
 			throw err(v, "world_voxels.radius must be multiples of 16 from 16 to 128");
 		}

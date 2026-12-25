@@ -8,6 +8,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -544,17 +545,22 @@ public record PackDefinition(
 		}
 	}
 
-	/** A number in pack.json that may instead name an int or float option, whose configured value is then used. */
-	/** A number from pack.json; {@code option} is the id of a number option or an expression over them ({@link Arithmetic}). */
+	/** A number from pack.json; {@code option} is the id of a number option or an expression over options and GPU features ({@link Arithmetic}). */
 	public record Setting(double value, @Nullable String option) {
 		public static final Setting ONE = new Setting(1.0, null);
 
-		/** The number with the given option values (in the order of {@code options}). */
-		public double resolve(List<Option> options, List<Object> values) {
+		/** Starts the name of a GPU feature, as in conditions. */
+		static final String FEATURE = "feature.";
+
+		/** The number with the given option values (in the order of {@code options}); {@code features} tells which GPU features are on. */
+		public double resolve(List<Option> options, List<Object> values, Predicate<String> features) {
 			if (this.option == null) {
 				return this.value;
 			}
 			return Arithmetic.evaluate(this.option, id -> {
+				if (id.startsWith(FEATURE)) {
+					return features.test(id.substring(FEATURE.length())) ? 1.0 : 0.0;
+				}
 				for (int i = 0; i < options.size(); i++) {
 					if (options.get(i).id().equals(id)) {
 						return values.get(i) instanceof Boolean on ? (on ? 1.0 : 0.0) : ((Number) values.get(i)).doubleValue();

@@ -41,6 +41,11 @@ final class Conditions {
 		return new Conditions(this.options, this.values, this.dimensions, this.dimension, this.features, Upscaler.FSR);
 	}
 
+	/** A number that may follow options and GPU features. */
+	double value(PackDefinition.Setting setting) {
+		return setting.resolve(this.options, this.values, this.features::contains);
+	}
+
 	/** The {@code enabled} of a pass or program. */
 	boolean test(Json.@Nullable Value value) throws PackError {
 		return test(value, "enabled");
