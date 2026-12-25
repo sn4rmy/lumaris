@@ -117,7 +117,7 @@ const vec2 SHADOW_DISK[8] = vec2[](vec2(0.2500, 0.0000), vec2(-0.3193, 0.2925), 
                                     vec2(-0.7386, -0.1302), vec2(0.6993, -0.4455), vec2(-0.2333, 0.8707), vec2(-0.4470, -0.8588));
 
 // One lookup in the shadow map. With `traced` > 0 rays have looked for blocks that far towards the light: then only what is further away
-// counts, and models (0 in the alpha of shadow_color), which rays do not see.
+// counts, and models (0 in the alpha of shadow_color), which the rays do not ask for.
 float shadowTap(vec2 st, int cascade, float reference, float traced) {
     float lit = texture(shadowMap, vec4(st, float(cascade), reference));
     if (traced > 0.0 && lit < 1.0) {

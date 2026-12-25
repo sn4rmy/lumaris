@@ -1,8 +1,8 @@
 #version 460
 #include <lumaris.glsl>
 #include <lumaris_entity.glsl>
-// Models in the shadow map: no colour, and in the alpha of shadow_color the mark that this is one (0), for shadows by rays: the scene of the
-// rays has no entities, their shadows come from here.
+// Models in the shadow map: no colour, and in the alpha of shadow_color the mark that this is one (0), for shadows by rays: they
+// only ask for blocks, the shadows of models come from here.
 in vec2 uv;
 in vec4 color;
 

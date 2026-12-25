@@ -25,7 +25,7 @@
 		"camera": "tonemap taa bloom bloom_strength vignette vignette_strength",
 		"advanced": "ray_distance cloud_tiling bloom_threshold taa_blend taa_clamp debug_view"
 	},
-	"world_rays": { "distance": "ray_distance", "enabled": "(shadows && ray_shadows) || water_reflections == rays" },
+	"world_rays": { "distance": "ray_distance", "entities": { "distance": 64, "enabled": "water_reflections == rays" }, "enabled": "(shadows && ray_shadows) || water_reflections == rays" },
 	"block_groups": {
 		"leaves": "#leaves",
 		"foliage": "#flowers short_grass tall_grass fern large_fern vine",

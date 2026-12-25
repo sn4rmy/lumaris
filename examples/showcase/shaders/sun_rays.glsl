@@ -2,7 +2,7 @@
 #define AMBER_SUN_RAYS_GLSL
 #include <lumaris_rays.glsl>
 // Shadows of the sun and the moon by rays, with ray_shadows on a GPU that has them. A ray goes from a surface towards the light as far as
-// the scene of world_rays reaches; the shadow map stands in for what is behind that, and for entities, which are not in the scene.
+// the scene of world_rays reaches; the shadow map stands in for what is behind that, and for entities: these rays only ask for blocks.
 
 const float SUN_RAY_MOST = 96.0;
 
