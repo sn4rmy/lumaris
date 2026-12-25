@@ -55,6 +55,21 @@ public final class ShadowSections {
 		SLOTS.defaultReturnValue(-1);
 	}
 
+	/** Follows the changes of {@link #applyChanges}. */
+	public interface Listener {
+		void changed(SectionRenderDispatcher.RenderSection section, boolean hasMesh);
+	}
+
+	private static @Nullable Listener listener;
+
+	/** Render thread. The sections that have a mesh now are reported first. */
+	public static void listen(@Nullable Listener to) {
+		listener = to;
+		if (to != null) {
+			SECTIONS.forEach(section -> to.changed(section, true));
+		}
+	}
+
 	/** Ints per draw in {@link #draws}: key, index count, first index, texel offset of the faces, texel offset of the baked quads. */
 	private static final int DRAW_INTS = 5;
 
@@ -85,7 +100,11 @@ public final class ShadowSections {
 		// taken out before looking at the mesh: a later change puts the section in again
 		while ((section = CHANGED.poll()) != null) {
 			int slot = SLOTS.getInt(section);
-			if (section.getSectionMesh().hasRenderableLayers()) {
+			boolean hasMesh = section.getSectionMesh().hasRenderableLayers();
+			if (listener != null) {
+				listener.changed(section, hasMesh);
+			}
+			if (hasMesh) {
 				if (slot < 0) {
 					slot = SECTIONS.size();
 					SLOTS.put(section, slot);

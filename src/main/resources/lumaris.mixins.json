@@ -42,6 +42,8 @@
 		"ScreenEffectRendererMixin",
 		"SectionBufferBuilderMixin",
 		"SectionCompilerMixin",
+		"SectionRenderDispatcherAccessor",
+		"SectionUberBuffersAccessor",
 		"SubmitNodeCollectionMixin",
 		"TerrainParticleMixin",
 		"VulkanDeviceAccessor",

@@ -38,6 +38,7 @@ import io.github.sn4rmy.lumaris.vk.FrameData;
 import io.github.sn4rmy.lumaris.vk.Fsr;
 import io.github.sn4rmy.lumaris.vk.GpuFeatures;
 import io.github.sn4rmy.lumaris.vk.PackRuntime;
+import io.github.sn4rmy.lumaris.vk.RayScene;
 import io.github.sn4rmy.lumaris.vk.Pipelines;
 import io.github.sn4rmy.lumaris.vk.WorldVoxels;
 import io.github.sn4rmy.lumaris.vk.VkBridge;
@@ -274,6 +275,12 @@ public final class LumarisRenderer {
 		return runtime != null && Minecraft.getInstance().level != null;
 	}
 
+	/** The ray tracing scene of the active pack, null without one. */
+	public static RayScene.@Nullable Stats rayStats() {
+		PackRuntime active = runtime;
+		return active != null ? active.rayStats() : null;
+	}
+
 	public static @Nullable WorldVoxels voxels() {
 		PackRuntime active = runtime;
 		return active != null ? active.voxels() : null;
@@ -492,7 +499,8 @@ public final class LumarisRenderer {
 			havePrevious = false;
 			frameDataReady = false;
 			LumarisClient.LOGGER.info("[Lumaris] Loaded pack '{}' ({}) from {} in {} ms", id, pack.name(), location, (System.nanoTime() - start) / 1_000_000);
-			installMeshData(pack.hasTerrain() || loaded.voxels() != null || loaded.readsNewParticles() || pack.scheduled(PackDefinition.PassType.SHADOW) != null ? pack.blockGroups() : List.of(), pack.hasTerrain() || pack.scheduled(PackDefinition.PassType.SHADOW) != null,
+			boolean readsMeshes = pack.hasTerrain() || pack.scheduled(PackDefinition.PassType.SHADOW) != null || loaded.tracesRays();
+			installMeshData(readsMeshes || loaded.voxels() != null || loaded.readsNewParticles() ? pack.blockGroups() : List.of(), readsMeshes,
 				!pack.hasTerrain() || pack.directionalShade());
 			PackDefinition.Pass translucent = pack.translucentPass();
 			EntityMotion.install(pack.drawsEntities() && pack.reads(PackDefinition.MOTION));

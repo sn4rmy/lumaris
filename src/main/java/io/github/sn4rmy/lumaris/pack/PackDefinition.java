@@ -30,6 +30,7 @@ import org.jspecify.annotations.Nullable;
  * @param pages pages of the options screen (docs/FORMAT.md §5.3)
  * @param upscales an upscale pass reaches the screen, so the player may have the world drawn at a smaller size (docs/FORMAT.md §4.18)
  * @param upscaler what the upscale pass enlarges the picture with, null if it does not run
+ * @param rays the scene for ray tracing (docs/FORMAT.md §3.9), null without one: the pack has none, turned it off, or the GPU cannot trace rays
  * @param displaySized resources written after the upscale pass, that pass's output included: their scale is relative to the display
  */
 public record PackDefinition(
@@ -52,6 +53,7 @@ public record PackDefinition(
 	List<String> requires,
 	List<Buffer> buffers,
 	@Nullable VoxelVolume voxels,
+	@Nullable RayVolume rays,
 	boolean modMaterials,
 	boolean directionalShade,
 	boolean fogCulling,
@@ -76,7 +78,7 @@ public record PackDefinition(
 		Set<String> display = new HashSet<>(displaySized);
 		display.add(output.name);
 		return new PackDefinition(id, name, description, options, profiles, List.copyOf(images), passes, List.copyOf(steps), unusedPasses,
-			output.name, jitter, blockGroups, entityGroups, particleGroups, hide, worldSlot, requires, buffers, voxels, modMaterials, directionalShade, fogCulling, wetnessTime,
+			output.name, jitter, blockGroups, entityGroups, particleGroups, hide, worldSlot, requires, buffers, voxels, rays, modMaterials, directionalShade, fogCulling, wetnessTime,
 			biomeGroups, sunTilt, dimensions, dimension, disabled, unwritten, pages, upscales, upscaler, Set.copyOf(display));
 	}
 
@@ -292,6 +294,7 @@ public record PackDefinition(
 	public static final String WORLD_ENTITIES = "world_entities";
 	public static final String WORLD_CHANGES = "world_changes";
 	public static final String WORLD_PARTICLES = "world_particles";
+	public static final String WORLD_RAYS = "world_rays";
 	public static final int ENTITY_HEADER_BYTES = 16;
 	public static final int ENTITY_STRIDE = 80;
 	public static final int PARTICLE_HEADER_BYTES = 16;
@@ -299,7 +302,26 @@ public record PackDefinition(
 	public static final int CHANGES_HEADER_BYTES = 32;
 
 	public static boolean isWorldBuffer(String name) {
-		return name.equals(WORLD_VOXELS) || name.equals(WORLD_ENTITIES) || name.equals(WORLD_CHANGES) || name.equals(WORLD_PARTICLES);
+		return name.equals(WORLD_VOXELS) || name.equals(WORLD_ENTITIES) || name.equals(WORLD_CHANGES) || name.equals(WORLD_PARTICLES)
+			|| name.equals(WORLD_RAYS);
+	}
+
+	/** Chunk sections up to {@code distance} blocks from the camera, as geometry for rays. The buffer says where the data of each mesh is. */
+	public record RayVolume(int distance) {
+		/** The block the scene is relative to, then the alpha from which a texel of a block with holes counts. */
+		public static final int HEADER_BYTES = 32;
+		/** Address of the quads, then where those of each geometry start. */
+		public static final int ENTRY_BYTES = 16;
+
+		/** The most meshes the scene holds: the sections in a ball around the camera, half of them with something translucent too. */
+		public int meshes() {
+			double sections = this.distance / 16.0 + 1.5;
+			return (int) (1.5 * 4.0 / 3.0 * Math.PI * sections * sections * sections);
+		}
+
+		public int bytes() {
+			return HEADER_BYTES + ENTRY_BYTES * meshes();
+		}
 	}
 
 	/**
@@ -631,6 +653,22 @@ public record PackDefinition(
 		public Pass withInputs(List<Input> inputs) {
 			return new Pass(this.name, this.type, this.program, this.compute, List.copyOf(inputs), this.outputs, this.storage, this.invocations, this.workgroups, this.shadow,
 				this.entities, this.hand, this.gamePrograms, this.names, this.draw, this.repeat, this.outputMips, this.line, this.indirect, this.generated, this.update);
+		}
+
+		/** The pass without the storage named {@code resource}. */
+		public Pass withoutStorage(String resource) {
+			List<Storage> kept = new ArrayList<>();
+			List<String> shaderNames = new ArrayList<>();
+			for (int i = 0; i < this.storage.size(); i++) {
+				if (!this.storage.get(i).resource().equals(resource)) {
+					kept.add(this.storage.get(i));
+					shaderNames.add(this.names.storage().get(i));
+				}
+			}
+			return kept.size() == this.storage.size() ? this : new Pass(this.name, this.type, this.program, this.compute, this.inputs, this.outputs, List.copyOf(kept),
+				this.invocations, this.workgroups, this.shadow, this.entities, this.hand, this.gamePrograms,
+				new Names(this.names.inputs(), this.names.outputs(), List.copyOf(shaderNames)), this.draw, this.repeat, this.outputMips, this.line, this.indirect,
+				this.generated, this.update);
 		}
 
 		/** An input of an upscale pass by its name, "color", "reactive" or "motion"; null if the pack does not give it. */

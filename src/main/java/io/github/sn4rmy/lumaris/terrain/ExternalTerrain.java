@@ -30,6 +30,9 @@ public interface ExternalTerrain {
 	/** True once the renderer's current meshes were built with the extra data (after the rebuild that follows a request). */
 	boolean extendedMeshesReady();
 
+	/** Where the meshes of the sections are, for the ray tracing scene. */
+	SectionMeshes sectionMeshes();
+
 	/** Layer numbers: {@code 0} solid, {@code 1} cutout, {@code 2} translucent. */
 	int TRANSLUCENT = 2;
 

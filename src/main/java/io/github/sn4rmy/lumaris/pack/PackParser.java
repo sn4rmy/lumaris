@@ -131,7 +131,7 @@ public final class PackParser {
 		}
 		checkMinLumaris(obj.fields().get("min_lumaris"));
 		allowFields(obj, "format_version", "min_lumaris", "name", "description", "options", "profiles", "resources", "passes", "final", "jitter", "block_groups", "entity_groups", "particle_groups", "hide",
-			"requires", "dimensions", "biome_groups", "pages", "option_macros", "sun_tilt", "fog_culling", "directional_shade", "wetness_time", "world_voxels", "world_entities", "world_particles", "world_changes", "mod_materials");
+			"requires", "dimensions", "biome_groups", "pages", "option_macros", "sun_tilt", "fog_culling", "directional_shade", "wetness_time", "world_voxels", "world_entities", "world_particles", "world_changes", "world_rays", "mod_materials");
 
 		String name = string(required(obj, "name"), "name");
 		String description = obj.fields().containsKey("description") ? string(obj.fields().get("description"), "description") : "";
@@ -205,6 +205,20 @@ public final class PackParser {
 			int bytes = PackDefinition.CHANGES_HEADER_BYTES + 16 * capacity;
 			buffers.add(new PackDefinition.Buffer(PackDefinition.WORLD_CHANGES, new PackDefinition.Setting(bytes, null), false, changes.line()));
 		}
+		PackDefinition.RayVolume rays = null;
+		Json.Value raysValue = obj.fields().get(PackDefinition.WORLD_RAYS);
+		if (raysValue != null) {
+			Json.Value distance = raysValue;
+			boolean on = true;
+			if (raysValue instanceof Json.Obj spec) {
+				allowFields(spec, "distance", "enabled");
+				distance = required(spec, "distance");
+				on = conditions.test(spec.fields().get("enabled"), "world_rays.enabled");
+			}
+			PackDefinition.RayVolume volume = new PackDefinition.RayVolume(whole(distance, "world_rays.distance", 32, 512, options, values));
+			rays = on && environment.features().contains(GpuFeatures.Feature.RAY_QUERY.id()) ? volume : null;
+			buffers.add(new PackDefinition.Buffer(PackDefinition.WORLD_RAYS, new PackDefinition.Setting(volume.bytes(), null), false, raysValue.line()));
+		}
 		Set<String> resourceNames = new HashSet<>();
 		for (Resource r : resources) {
 			resourceNames.add(r.name());
@@ -216,6 +230,12 @@ public final class PackParser {
 		List<Pass> passes = parsePasses(passesValue, resources, resourceNames, buffers, options, values, source, conditions, disabled, bypasses);
 		if (passes.isEmpty()) {
 			throw err(passesValue, disabled.isEmpty() ? "'passes' must contain at least one pass" : "every pass is turned off by its 'enabled'");
+		}
+		if (raysValue != null && rays == null) {
+			// no rays now: the passes go without, and their shaders see that LUMARIS_RAYS is missing
+			passes.replaceAll(pass -> pass.withoutStorage(PackDefinition.WORLD_RAYS));
+			disabled.replaceAll(pass -> pass.withoutStorage(PackDefinition.WORLD_RAYS));
+			buffers.removeIf(buffer -> buffer.name().equals(PackDefinition.WORLD_RAYS));
 		}
 		checkUpdates(passes, resources, buffers, voxels, obj);
 
@@ -296,7 +316,7 @@ public final class PackParser {
 		RenderGraph.Result graph = RenderGraph.build(passes, finalResource, ready);
 		return new PackDefinition(source.id(), name, description, List.copyOf(options), List.copyOf(profiles), List.copyOf(resources), List.copyOf(passes),
 			graph.schedule(), graph.unused(), finalResource, jitter, List.copyOf(blockGroups), List.copyOf(entityGroups), List.copyOf(particleGroups), Set.copyOf(hide), graph.worldSlot(),
-			requires, List.copyOf(buffers), voxels, modMaterials,
+			requires, List.copyOf(buffers), voxels, rays, modMaterials,
 			!obj.fields().containsKey("directional_shade") || bool(obj.fields().get("directional_shade"), "directional_shade"),
 			obj.fields().containsKey("fog_culling") && bool(obj.fields().get("fog_culling"), "fog_culling"),
 			parseWetnessTime(obj.fields().get("wetness_time")), List.copyOf(biomeGroups), sunTilt,

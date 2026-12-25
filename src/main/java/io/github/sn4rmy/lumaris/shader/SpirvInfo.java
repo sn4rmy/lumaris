@@ -16,7 +16,7 @@ import org.jspecify.annotations.Nullable;
  * declares but does not use, so everything here matters to the pipeline.
  */
 public final class SpirvInfo {
-	public enum Kind { SAMPLER, STORAGE_IMAGE, TEXEL_BUFFER, UNIFORM_BUFFER, STORAGE_BUFFER, OTHER }
+	public enum Kind { SAMPLER, STORAGE_IMAGE, TEXEL_BUFFER, UNIFORM_BUFFER, STORAGE_BUFFER, ACCELERATION_STRUCTURE, OTHER }
 
 	public enum Scalar {
 		FLOAT("float", "vec", ""), INT("int", "ivec", "i"), UINT("uint", "uvec", "u"), OTHER("value", "values", "");
@@ -68,6 +68,7 @@ public final class SpirvInfo {
 				case STORAGE_IMAGE -> this.image.glsl("image");
 				case UNIFORM_BUFFER -> "uniform block";
 				case STORAGE_BUFFER -> "storage buffer";
+				case ACCELERATION_STRUCTURE -> "accelerationStructureEXT";
 				case OTHER -> "separate texture, sampler or other resource";
 			};
 			return this.count == 1 ? type : "array of " + type;
@@ -103,6 +104,7 @@ public final class SpirvInfo {
 	private static final int OP_VARIABLE = 59;
 	private static final int OP_DECORATE = 71;
 	private static final int OP_MEMBER_DECORATE = 72;
+	private static final int OP_TYPE_ACCELERATION_STRUCTURE = 5341;
 
 	private static final int EXECUTION_MODE_LOCAL_SIZE = 17;
 
@@ -193,7 +195,7 @@ public final class SpirvInfo {
 				case OP_DECORATE -> decorate(w[0], w[1], w.length > 2 ? w[2] : 0);
 				case OP_MEMBER_DECORATE -> decorate(member(w[0], w[1]), w[2], w.length > 3 ? w[3] : 0);
 				case OP_TYPE_INT, OP_TYPE_FLOAT, OP_TYPE_VECTOR, OP_TYPE_MATRIX, OP_TYPE_IMAGE, OP_TYPE_SAMPLED_IMAGE, OP_TYPE_ARRAY, OP_TYPE_RUNTIME_ARRAY,
-					OP_TYPE_STRUCT, OP_TYPE_POINTER -> this.definitions.put(w[0], new Instruction(op, Arrays.copyOfRange(w, 1, w.length)));
+					OP_TYPE_STRUCT, OP_TYPE_POINTER, OP_TYPE_ACCELERATION_STRUCTURE -> this.definitions.put(w[0], new Instruction(op, Arrays.copyOfRange(w, 1, w.length)));
 				// {type, result id, ...}: kept as {type, ...}
 				case OP_CONSTANT, OP_SPEC_CONSTANT, OP_SPEC_CONSTANT_COMPOSITE, OP_VARIABLE -> {
 					int[] operands = new int[w.length - 1];
@@ -332,6 +334,8 @@ public final class SpirvInfo {
 		} else if (storage == UNIFORM) {
 			kind = Kind.UNIFORM_BUFFER;
 			size = (int) size(type);
+		} else if (t != null && t.op == OP_TYPE_ACCELERATION_STRUCTURE) {
+			kind = Kind.ACCELERATION_STRUCTURE;
 		} else if (t != null && (t.op == OP_TYPE_SAMPLED_IMAGE || t.op == OP_TYPE_IMAGE)) {
 			// image: {sampled type, dim, depth, arrayed, multisampled, sampled (1) or storage (2), format}
 			int[] i = t.op == OP_TYPE_SAMPLED_IMAGE ? this.definitions.get(t.operands[0]).operands : t.operands;

@@ -88,10 +88,22 @@ public final class PackRuntime {
 	/** Storage buffers of the pack by name (docs/FORMAT.md §3.4). */
 	private final Map<String, StorageBuffer> buffers = new LinkedHashMap<>();
 	private @Nullable WorldVoxels voxels;
+	private @Nullable RayScene rays;
+	private long raySampler;
+	private @Nullable GpuTextureView boundAtlas;
 	private @Nullable WorldEntities worldEntities;
 	private @Nullable WorldParticles worldParticles;
 	/** Commands of indirect dispatches and draws (docs/FORMAT.md §4.16); null when no pass takes its counts from a buffer. */
 	private @Nullable IndirectCommands indirect;
+
+	public boolean tracesRays() {
+		return this.rays != null;
+	}
+
+	/** Sections, quads and bytes of the ray tracing scene, and whether it is complete; null without one. For the overlay and tests. */
+	public RayScene.@Nullable Stats rayStats() {
+		return this.rays != null ? this.rays.stats() : null;
+	}
 
 	public @Nullable WorldVoxels voxels() {
 		return this.voxels;
@@ -431,7 +443,7 @@ public final class PackRuntime {
 			this.staticDestroyers.add(() -> vkDestroySampler(this.vk, this.samplerShadow, null));
 
 			this.uniformBuffer = createUniformBuffer();
-			this.frameSetLayout = createSetLayout(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_ALL);
+			this.frameSetLayout = createFrameSetLayout();
 
 			int samplerCount = 0;
 			int storageCount = 0;
@@ -1146,6 +1158,37 @@ public final class PackRuntime {
 		}
 	}
 
+	/** Set 0: the frame uniforms, for a pack that traces rays also the scene and the block atlas. */
+	private long createFrameSetLayout() {
+		if (this.rays == null) {
+			return createSetLayout(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_ALL);
+		}
+		try (MemoryStack stack = MemoryStack.stackPush()) {
+			int[] types = {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, KHRAccelerationStructure.VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR,
+				VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER};
+			VkDescriptorSetLayoutBinding.Buffer bindings = VkDescriptorSetLayoutBinding.calloc(types.length, stack);
+			for (int i = 0; i < types.length; i++) {
+				bindings.get(i).binding(i).descriptorType(types[i]).descriptorCount(1).stageFlags(VK_SHADER_STAGE_ALL);
+			}
+			LongBuffer out = stack.mallocLong(1);
+			VkBridge.check(vkCreateDescriptorSetLayout(this.vk, VkDescriptorSetLayoutCreateInfo.calloc(stack).sType$Default().pBindings(bindings), null, out),
+				"vkCreateDescriptorSetLayout");
+			long layout = out.get(0);
+			this.staticDestroyers.add(() -> vkDestroyDescriptorSetLayout(this.vk, layout, null));
+			return layout;
+		}
+	}
+
+	private void writeRays(MemoryStack stack) {
+		VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(2, stack);
+		writes.get(0).sType$Default().dstSet(this.frameSet).dstBinding(1).descriptorType(KHRAccelerationStructure.VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR)
+			.descriptorCount(1).pNext(VkWriteDescriptorSetAccelerationStructureKHR.calloc(stack).sType$Default()
+				.pAccelerationStructures(stack.longs(this.rays.handle())));
+		writes.get(1).sType$Default().dstSet(this.frameSet).dstBinding(2).descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(1)
+			.pImageInfo(VkDescriptorImageInfo.calloc(1, stack).sampler(this.raySampler).imageView(RayScene.atlasView()).imageLayout(VK_IMAGE_LAYOUT_GENERAL));
+		vkUpdateDescriptorSets(this.vk, writes, null);
+	}
+
 	private static final int REPEAT_BYTES = 2 * Integer.BYTES;
 
 	private static int repeatStages(Pass pass) {
@@ -1168,7 +1211,11 @@ public final class PackRuntime {
 
 	private long createDescriptorPool(int sets, int samplers, int storage, int buffers) {
 		try (MemoryStack stack = MemoryStack.stackPush()) {
-			VkDescriptorPoolSize.Buffer sizes = VkDescriptorPoolSize.calloc(4, stack);
+			VkDescriptorPoolSize.Buffer sizes = VkDescriptorPoolSize.calloc(this.rays != null ? 5 : 4, stack);
+			if (this.rays != null) {
+				sizes.get(4).type(KHRAccelerationStructure.VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR).descriptorCount(1);
+				samplers++;
+			}
 			sizes.get(0).type(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(1);
 			sizes.get(1).type(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(Math.max(1, samplers));
 			sizes.get(2).type(VK_DESCRIPTOR_TYPE_STORAGE_IMAGE).descriptorCount(Math.max(1, storage));
@@ -1204,6 +1251,9 @@ public final class PackRuntime {
 			.names(new ShaderNames(this.pack, pass))
 			.uniforms(0, 0, "the frame uniforms", this.frameBytes.capacity())
 			.outputs(pass.colorOutputs(), pass.colorOutputs().stream().map(this::numbers).toList());
+		if (this.rays != null) {
+			out.accelerationStructure(0, 1, "the scene of world_rays").texture(0, 2, "the block atlas", false, false);
+		}
 		for (int i = 0; i < pass.inputs().size(); i++) {
 			Input input = pass.inputs().get(i);
 			out.texture(1, i, "'" + input.resource() + "'", dims(input.baseName()), input.compare(), numbers(input.baseName()));
@@ -1391,7 +1441,11 @@ public final class PackRuntime {
 				StorageBuffer created = new StorageBuffer(buffer.get(0), allocation.get(0), size, b.clear(), new Barriers.State());
 				this.staticDestroyers.add(() -> vmaDestroyBuffer(this.device.vma(), created.buffer(), created.allocation()));
 				this.buffers.put(b.name(), created);
-				if (b.name().equals(PackDefinition.WORLD_VOXELS)) {
+				if (b.name().equals(PackDefinition.WORLD_RAYS)) {
+					this.rays = new RayScene(this.device, this.pack.rays(), created.buffer(), this.staticDestroyers);
+					this.raySampler = VkBridge.createSampler(this.vk, true, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, VK_LOD_CLAMP_NONE);
+					this.staticDestroyers.add(() -> vkDestroySampler(this.vk, this.raySampler, null));
+				} else if (b.name().equals(PackDefinition.WORLD_VOXELS)) {
 					this.voxels = new WorldVoxels(this.pack.voxels(), created.buffer());
 				} else if (b.name().equals(PackDefinition.WORLD_ENTITIES)) {
 					this.worldEntities = new WorldEntities(created.buffer(), (int) size);
@@ -1570,7 +1624,8 @@ public final class PackRuntime {
 		GpuTextureView displayColor = display.getColorTextureView();
 		GpuTextureView handDepth = hand.getDepthTextureView();
 		GpuTextureView sky = this.skyTarget != null ? this.skyTarget.getColorTextureView() : null;
-		if (sceneColor == this.boundSceneColor && sceneDepth == this.boundSceneDepth && handDepth == this.boundHandDepth && sky == this.boundSky
+		GpuTextureView atlas = this.rays != null ? RayScene.atlas() : null;
+		if (atlas == this.boundAtlas && sceneColor == this.boundSceneColor && sceneDepth == this.boundSceneDepth && handDepth == this.boundHandDepth && sky == this.boundSky
 			&& displayColor == this.boundDisplayColor && scene.width == this.screenWidth && scene.height == this.screenHeight
 			&& display.width == this.displayWidth && display.height == this.displayHeight) {
 			return;
@@ -1590,6 +1645,7 @@ public final class PackRuntime {
 		this.boundSceneDepth = null;
 		this.boundHandDepth = null;
 		this.boundSky = null;
+		this.boundAtlas = null;
 		this.hasHistory = false;
 
 		int w = scene.width;
@@ -1664,6 +1720,9 @@ public final class PackRuntime {
 			VkWriteDescriptorSet.Buffer write = VkWriteDescriptorSet.calloc(1, stack);
 			write.get(0).sType$Default().dstSet(this.frameSet).dstBinding(0).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(1).pBufferInfo(bufferInfo);
 			vkUpdateDescriptorSets(this.vk, write, null);
+			if (this.rays != null) {
+				writeRays(stack);
+			}
 		}
 
 		if (this.handCover != null) {
@@ -1749,6 +1808,7 @@ public final class PackRuntime {
 		this.boundSceneDepth = sceneDepth;
 		this.boundHandDepth = handDepth;
 		this.boundSky = sky;
+		this.boundAtlas = atlas;
 		this.needsInit = true;
 		this.parity = 0;
 	}
@@ -1963,6 +2023,11 @@ public final class PackRuntime {
 				this.needsInit = false;
 			}
 			resetSyncs();
+			if (this.rays != null) {
+				GpuProfiler.mark(cmd, GpuProfiler.RAYS);
+				this.rays.update(cmd, frame);
+				GpuProfiler.mark(cmd, GpuProfiler.RAYS_END);
+			}
 			if (this.voxels != null) {
 				this.voxels.update(cmd, frame);
 			}

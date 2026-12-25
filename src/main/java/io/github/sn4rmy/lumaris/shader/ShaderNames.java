@@ -46,6 +46,11 @@ public final class ShaderNames {
 		boolean numbered(String key) {
 			return this.layout.stream().anyMatch(item -> item.matches("(?s)\\s*" + key + "\\s*=.*"));
 		}
+
+		/** The type of a pointer to a buffer, not a buffer. */
+		boolean reference() {
+			return this.layout.stream().anyMatch(item -> item.strip().equals("buffer_reference"));
+		}
 	}
 
 	private record Edit(int start, int end, String text) {}
@@ -148,7 +153,7 @@ public final class ShaderNames {
 				// a file with the samplers of all passes is included by the pass that writes one of them: there the name is the output
 				edits.add(each(text, d, name -> written.contains(name) && find(this.samplers, name) == null && find(this.images, name) == null ? null
 					: opaque(d, name)));
-			} else if (d.storage.equals("buffer") && d.block != null && !d.numbered("binding")) {
+			} else if (d.storage.equals("buffer") && d.block != null && !d.numbered("binding") && !d.reference()) {
 				Bound bound = null;
 				String[] names = d.declarators.isEmpty() ? new String[] {d.type} : new String[] {d.declarators.getFirst()[0], d.type};
 				for (String name : names) {

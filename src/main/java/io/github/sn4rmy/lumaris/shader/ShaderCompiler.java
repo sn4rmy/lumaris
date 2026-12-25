@@ -1044,7 +1044,7 @@ public final class ShaderCompiler {
 	 */
 	public ShaderCompiler(PackSource source, PackDefinition pack, String terrainHeader, Collection<String> features, List<Object> optionValues) {
 		this.source = source;
-		this.optionPreamble = buildFeaturePreamble(features) + buildOptionPreamble(pack.options(), optionValues) + buildBlockGroupPreamble(pack.blockGroups())
+		this.optionPreamble = (pack.rays() != null ? RayShaders.preamble(pack.rays()) : "") + buildFeaturePreamble(features) + buildOptionPreamble(pack.options(), optionValues) + buildBlockGroupPreamble(pack.blockGroups())
 			+ buildEntityGroupPreamble(pack.entityGroups()) + buildParticleGroupPreamble(pack.particleGroups()) + buildBiomeGroupPreamble(pack.biomeGroups()) + buildDimensionPreamble(pack) + materialPreamble(pack)
 			+ (pack.reads(PackDefinition.MOTION) && pack.drawsEntities() ? "#define LUMARIS_ENTITY_MOTION 1\n" : "")
 			+ (pack.upscaler() != null ? "#define LUMARIS_UPSCALING 1\n" : "")
@@ -1339,6 +1339,10 @@ public final class ShaderCompiler {
 				case "lumaris_trace.glsl" -> {
 					name = "<" + requested + ">";
 					text = TRACE_HEADER;
+				}
+				case RayShaders.HEADER_NAME -> {
+					name = "<" + requested + ">";
+					text = RayShaders.HEADER;
 				}
 				case "lumaris_entities.glsl" -> {
 					name = "<" + requested + ">";

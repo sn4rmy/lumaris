@@ -70,7 +70,8 @@ public final class ShaderInterface {
 		Map.entry(55, new Feature("reading images without a format qualifier", "\\b[iu]?image[123]D\\w*\\b", "storage_read_without_format")),
 		Map.entry(56, new Feature("writing images without a format qualifier", "\\b[iu]?image[123]D\\w*\\b", "storage_write_without_format")),
 		Map.entry(4439, new Feature("gl_ViewIndex", "\\bgl_ViewIndex\\b")),
-		Map.entry(4472, new Feature("ray queries", "\\brayQueryEXT\\b")),
+		Map.entry(4472, new Feature("ray queries", "\\brayQueryEXT\\b", "ray_query")),
+		Map.entry(5347, new Feature("buffer addresses", "\\bbuffer_reference\\b", "ray_query")),
 		Map.entry(5301, new Feature("descriptor indexing", "\\bnonuniformEXT\\b")),
 		Map.entry(5379, new Feature("demote", "\\bdemote\\b"))
 	);
@@ -148,6 +149,11 @@ public final class ShaderInterface {
 
 	public ShaderInterface uniforms(int set, int binding, String name, int size) {
 		return slot(set, binding, new Slot(name, "uniform block", null, size, false));
+	}
+
+	/** The scene of {@code world_rays}. */
+	public ShaderInterface accelerationStructure(int set, int binding, String name) {
+		return slot(set, binding, new Slot(name, "accelerationStructureEXT", null, 0, false));
 	}
 
 	/** {@code type}: samplerBuffer, isamplerBuffer or usamplerBuffer. */

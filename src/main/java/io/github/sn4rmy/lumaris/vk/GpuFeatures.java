@@ -4,6 +4,7 @@ import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
 import com.mojang.renderpearl.backend.vulkan.VulkanFeatureSets;
 import com.mojang.renderpearl.backend.vulkan.init.FeatureSet;
 import com.mojang.renderpearl.backend.vulkan.init.VulkanFeature;
+import com.mojang.renderpearl.backend.vulkan.init.VulkanPNextStruct;
 import io.github.sn4rmy.lumaris.mixin.VulkanDeviceAccessor;
 import java.util.ArrayList;
 import java.util.EnumMap;
@@ -14,6 +15,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
+import org.lwjgl.vulkan.VkPhysicalDeviceAccelerationStructureFeaturesKHR;
+import org.lwjgl.vulkan.VkPhysicalDeviceRayQueryFeaturesKHR;
 
 /**
  * Optional GPU features that packs can use (docs/FORMAT.md §6.5). The game does not enable them on its device; Lumaris adds each one to
@@ -21,7 +24,7 @@ import org.jspecify.annotations.Nullable;
  */
 public final class GpuFeatures {
 	/** Names that stand for a part of Lumaris: "fsr" is on where the upscaler can run ({@link Fsr#supported}), the others are not made yet. */
-	public static final Set<String> RESERVED = Set.of("fsr", "dlss", "ray_query", "bindless", "async_compute", "mesh_shaders");
+	public static final Set<String> RESERVED = Set.of("fsr", "dlss", "bindless", "async_compute", "mesh_shaders");
 
 	public static boolean known(String id) {
 		return Feature.byId(id) != null || RESERVED.contains(id);
@@ -40,7 +43,9 @@ public final class GpuFeatures {
 		CULL_DISTANCE("shaderCullDistance", 33),
 		FLOAT64("shaderFloat64", 10),
 		INT64("shaderInt64", 11),
-		INT16("shaderInt16", 22);
+		INT16("shaderInt16", 22),
+		/** Extensions and three features rather than one: {@link #RAY_QUERY_SET}. */
+		RAY_QUERY("rayQuery", 4472);
 
 		/** The member of VkPhysicalDeviceFeatures. */
 		final String vulkanName;
@@ -77,12 +82,23 @@ public final class GpuFeatures {
 	}
 
 	private static final Map<Feature, FeatureSet> SETS = new EnumMap<>(Feature.class);
+	/** What {@link RayScene} needs. Buffer addresses go through the game's own struct: no other may name a Vulkan 1.2 feature next to it. */
+	private static final FeatureSet RAY_QUERY_SET = new FeatureSet("Lumaris: rayQuery",
+		Set.of("VK_KHR_acceleration_structure", "VK_KHR_ray_query", "VK_KHR_deferred_host_operations"), Set.of(
+			new VulkanFeature(new VulkanPNextStruct(VkPhysicalDeviceAccelerationStructureFeaturesKHR.class), "accelerationStructure"),
+			new VulkanFeature(new VulkanPNextStruct(VkPhysicalDeviceRayQueryFeaturesKHR.class), "rayQuery"),
+			new VulkanFeature(VulkanFeatureSets.VK12_FEATURES_STRUCT, "bufferDeviceAddress")));
+	/** PhysicalStorageBufferAddresses: the ray header reads what was hit through addresses. */
+	private static final int CAPABILITY_BUFFER_ADDRESSES = 5347;
 	private static @Nullable Set<Feature> enabled;
 
 	private GpuFeatures() {
 	}
 
 	private static FeatureSet set(Feature feature) {
+		if (feature == Feature.RAY_QUERY) {
+			return RAY_QUERY_SET;
+		}
 		return SETS.computeIfAbsent(feature, f -> new FeatureSet("Lumaris: " + f.vulkanName, Set.of(),
 			Set.of(new VulkanFeature(VulkanFeatureSets.VK10_FEATURES_STRUCT, f.vulkanName))));
 	}
@@ -118,6 +134,9 @@ public final class GpuFeatures {
 		for (Feature feature : features) {
 			if (feature.capability >= 0) {
 				out.put(feature.capability, feature.id());
+			}
+			if (feature == Feature.RAY_QUERY) {
+				out.put(CAPABILITY_BUFFER_ADDRESSES, feature.id());
 			}
 		}
 		return out;

@@ -91,6 +91,7 @@ This complete manifest expects a fragment shader at `shaders/grade.frag`. The [g
 | `world_voxels` | object | no | Half extents of the streamed world volume, §3.5. |
 | `world_entities` | number or string | no | Maximum number of nearby entities to expose, or an option or a calculation (§5.4), §3.5. |
 | `world_particles` | number or string | no | Maximum number of new particles to list each frame, or an option or a calculation (§5.4), §3.5. |
+| `world_rays` | object, number or string | no | How far the blocks around the camera are kept for ray tracing in hardware, §3.9. |
 | `mod_materials` | bool | no | Append materials registered by client mods, §3.8. |
 | `block_groups` | object | no | Named groups of blocks whose id terrain shaders can read, §4.4. |
 | `entity_groups` | object | no | Named groups of entity and block entity types whose id entity shaders can read, §4.6. |
@@ -658,6 +659,77 @@ translucent surfaces and models drawn by the game have no separate motion. Keep 
 
 With `"mod_materials": true`, registered materials extend the block and entity groups. Explicit pack matches win.
 `blockMaterial(id)` and `entityMaterial(id)` return group, emission and reflectivity. See [Mod API](MOD_API.md).
+
+### 3.9 Ray tracing in hardware (v1 draft)
+
+On a GPU that can trace rays (`ray_query`, §6.5: GeForce RTX, Radeon RX 6000 and later, Arc), Lumaris keeps the blocks around the camera as
+geometry that any shader can send rays through: a ray hits the same faces the game draws, with their textures, holes included, not
+whole blocks as in the voxels of §3.5. Use it for exact shadows, reflections and light that bounces.
+
+```json
+"world_rays": { "distance": 128, "enabled": "ray_shadows" },
+"passes": {
+  "shadows": { "storage": ["world_rays"], "inputs": ["scene_depth", "normals"], "outputs": ["shadow"] }
+}
+```
+
+- `distance`: how many blocks from the camera the scene reaches, 32 to 512, or an option or a calculation (§5.4). Just a number (`"world_rays": 128`) is
+  the short form.
+- `enabled`: a condition (§4.11), true if it is left out. `ray_query` need not be in it: on a GPU without it rays are off anyway.
+
+**When rays are off**, because of the GPU or the condition, `world_rays` drops out of the `storage` of every pass and nothing of the scene is
+made. When they are on, every shader has `#define LUMARIS_RAYS`, with the distance as its value. So one pass serves both:
+
+```glsl
+#version 460
+#include <lumaris.glsl>
+#include <lumaris_rays.glsl>
+...
+#ifdef LUMARIS_RAYS
+    bool lit = !rayBlocked(position + normal * 0.02, frame.sunDirection.xyz, 256.0, RAYS_TERRAIN);
+#else
+    bool lit = fromShadowMap(position);
+#endif
+```
+
+A shadow pass or another resource that only the other way needs can have the opposite condition in its own `enabled`:
+`"enabled": "!ray_shadows || !feature.ray_query"`.
+
+`<lumaris_rays.glsl>` works in every stage of a pass that lists `world_rays`:
+
+| Function | |
+|---|---|
+| `bool traceRay(vec3 origin, vec3 direction, float reach, uint mask, out RayHit hit)` | The nearest face on the ray. `hit` is only set when it returns true. |
+| `bool rayBlocked(vec3 origin, vec3 direction, float reach, uint mask)` | Whether there is any. Faster: use it for shadows. |
+| `vec4 rayTexture(RayHit hit)`, `rayTexture(hit, lod)` | The block's texture at the hit times its biome colour, sRGB-encoded like the atlas, without light. A higher `lod` (mip level) is smoother for what is far away or blurred. |
+
+`origin` and `hit.position` are relative to the camera, like everywhere else; `direction` needs no unit length, `reach` and `hit.distance` are in blocks. `mask` says what the ray
+may hit: `RAYS_TERRAIN` (blocks, also leaves, plants and plain glass, whose holes let rays through), `RAYS_TRANSLUCENT` (water, stained glass, ice) or `RAYS_ALL`.
+
+```glsl
+struct RayHit {
+    vec3  position;  // relative to the camera
+    float distance;  // from the origin of the ray, in blocks
+    vec3  normal;    // of the face, on the side the ray came from
+    vec2  uv;        // block atlas coordinates, for rayAtlas
+    vec3  tint;      // biome / block colour
+    float shade;     // the game's directional shading times ambient occlusion
+    vec2  light;     // x: block light, y: sky light, 0..1
+    int   blockId;   // 1 + index into block_groups, 0 if the block is in no group
+    uint  kind;      // RAYS_TERRAIN or RAYS_TRANSLUCENT
+};
+```
+
+A ray that starts exactly on a face can hit that face: start a little off it, along the normal (0.01 to 0.05 blocks, more for what is far away).
+To trace on behind a pane of glass or a water surface, start again a little behind `hit.position`.
+
+What is not in the scene: entities, the hand, blocks the game draws as models (chests, signs, beds) and particles. Take those from a shadow map or
+the screen. Without Sodium the game builds a section only once the camera has seen it, so what was never in view is missing, as in the shadow map.
+After a change of a block the scene follows in the same frame; when a world loads, it grows from the camera outwards over a few seconds at most.
+
+**Cost.** Nothing is built while neither the camera nor a block moves. A face takes about 160 bytes of video memory: some 30 to 200 MB at 128 blocks. The
+scene never takes more than a quarter of the video memory; what is furthest away is then left out. What the rays cost depends on how many
+there are; most in forests, where every leaf asks for its texture.
 
 ## 4. Passes
 
@@ -1717,6 +1789,7 @@ Numbers still work, also next to names, and a declaration that has them is left 
 | Set | Binding | Contents | Stages |
 |---|---|---|---|
 | 0 | 0 | `LumarisFrame` uniform block (§7) | all |
+| 0 | 1, 2 | the scene for rays and the block atlas, declared by `<lumaris_rays.glsl>`, only while rays are on (§3.9) | all |
 | 1 | *i* | `inputs[i]`: `uniform sampler2D` (`usampler2D`, `isampler2D` for integer formats) | all |
 | 2 | *i* | `outputs[i]`: `uniform writeonly image2D` (`uimage2D`, `iimage2D`) with a format qualifier (table in §3) | compute only |
 | 2 | 0–3 | terrain data, declared by `<lumaris_terrain.glsl>` (§6.1) | terrain and shadow passes |
@@ -1969,6 +2042,7 @@ Some things a pack may want are optional in Vulkan. Lumaris asks the game to tur
 | `storage_read_without_format`, `storage_write_without_format` | Storage images declared without a format qualifier. |
 | `clip_distance`, `cull_distance` | `gl_ClipDistance`, `gl_CullDistance`. |
 | `float64`, `int64`, `int16` | `double`, 64-bit and 16-bit integer types. |
+| `ray_query` | Ray tracing in hardware, §3.9: `world_rays` and `<lumaris_rays.glsl>`. |
 | `fsr` | FSR 3.1, one of the upscalers of the `upscale` pass (§4.18), can run. It says nothing about whether the player turned it on: that is the condition `temporal_upscaling`. |
 
 - Every shader has `#define LUMARIS_FEATURE_<NAME>` (upper case: `LUMARIS_FEATURE_FRAGMENT_STORES`) for each feature that is on, so a pack can keep a path for GPUs without it.
@@ -1979,12 +2053,12 @@ Most desktop GPUs have the first five; which of the others are there varies (App
 
 ### 6.6 Reserved interfaces (v1 draft)
 
-Set 0 binding 0 is the frame. Set 0 binding 1 is reserved for a scene TLAS. It has no descriptor today.
+Set 0 binding 0 is the frame. Set 0 bindings 1 and 2 are the scene for rays and the block atlas while rays are on (§3.9), and have no descriptor otherwise.
 Set 1 holds sampled inputs and set 2 is pass-specific. Set 3 holds storage buffers and images in the order of `storage`.
-`world_voxels`, `world_entities`, `world_particles` and `world_changes` take their place in that list like any buffer, are read-only, and
+`world_voxels`, `world_entities`, `world_particles`, `world_changes` and `world_rays` take their place in that list like any buffer, are read-only, and
 their headers find them by name.
 
-`feature.dlss`, `feature.ray_query`, `feature.bindless`, `feature.async_compute` and `feature.mesh_shaders`
+`feature.dlss`, `feature.bindless`, `feature.async_compute` and `feature.mesh_shaders`
 are reserved and currently false. Their `LUMARIS_FEATURE_*` macros are absent. A requirement fails at load.
 These flags describe usable runtime paths. Drivers exposing an extension alone cannot turn them on.
 Use an enabled fallback pass. The parser still validates disabled pass declarations.

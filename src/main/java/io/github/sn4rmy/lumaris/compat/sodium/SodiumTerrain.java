@@ -6,6 +6,7 @@ import io.github.sn4rmy.lumaris.compat.sodium.mixin.SodiumWorldRendererAccessor;
 import io.github.sn4rmy.lumaris.shader.ShaderCompiler;
 import io.github.sn4rmy.lumaris.shadow.ShadowVolume;
 import io.github.sn4rmy.lumaris.terrain.ExternalTerrain;
+import io.github.sn4rmy.lumaris.terrain.SectionMeshes;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import java.util.ArrayList;
 import java.util.Iterator;
@@ -25,6 +26,7 @@ import net.caffeinemc.mods.sodium.client.render.chunk.terrain.DefaultTerrainRend
 import net.caffeinemc.mods.sodium.client.render.chunk.terrain.TerrainRenderPass;
 import net.caffeinemc.mods.sodium.client.util.iterator.ByteIterator;
 import org.joml.Vector3f;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.VkPipelineVertexInputStateCreateInfo;
 import org.lwjgl.vulkan.VkVertexInputAttributeDescription;
@@ -37,7 +39,7 @@ import static org.lwjgl.vulkan.VK10.*;
  * Sodium's region buffers. Needs the meshes in {@link ExtendedChunkVertex}, which Sodium builds while a pack asks for them.
  */
 public final class SodiumTerrain implements ExternalTerrain {
-	private static final TerrainRenderPass[] LAYERS = {DefaultTerrainRenderPasses.SOLID, DefaultTerrainRenderPasses.CUTOUT, DefaultTerrainRenderPasses.TRANSLUCENT};
+	static final TerrainRenderPass[] LAYERS = {DefaultTerrainRenderPasses.SOLID, DefaultTerrainRenderPasses.CUTOUT, DefaultTerrainRenderPasses.TRANSLUCENT};
 
 	private static volatile boolean requested;
 	/** What the current RenderSectionManager was built with: set when Sodium (re)creates it, which is when the format may change. */
@@ -65,11 +67,22 @@ public final class SodiumTerrain implements ExternalTerrain {
 	/** Called when Sodium creates its renderer state (world load, reload): from here on chunks are built in the requested format. */
 	public static void onRendererInit() {
 		latched = requested;
+		SodiumSectionMeshes.restart();
 	}
 
 	/** Whether {@code ChunkMeshFormats.getCurrent()} should be the extended format. */
 	public static boolean extendedLatched() {
 		return latched;
+	}
+
+	@Override
+	public SectionMeshes sectionMeshes() {
+		return SodiumSectionMeshes.INSTANCE;
+	}
+
+	static @Nullable RenderSectionManager manager() {
+		SodiumWorldRenderer renderer = SodiumWorldRenderer.instanceNullable();
+		return renderer != null ? ((SodiumWorldRendererAccessor) renderer).lumaris$renderSectionManager() : null;
 	}
 
 	@Override
@@ -93,11 +106,7 @@ public final class SodiumTerrain implements ExternalTerrain {
 
 	@Override
 	public void collect(int layer, int cameraBlockX, int cameraBlockY, int cameraBlockZ, SectionSink sink) {
-		SodiumWorldRenderer renderer = SodiumWorldRenderer.instanceNullable();
-		if (renderer == null) {
-			return;
-		}
-		RenderSectionManager manager = ((SodiumWorldRendererAccessor) renderer).lumaris$renderSectionManager();
+		RenderSectionManager manager = manager();
 		if (manager == null) {
 			return;
 		}
@@ -145,8 +154,7 @@ public final class SodiumTerrain implements ExternalTerrain {
 		this.regions.clear();
 		this.regionEnds.clear();
 		this.sections.clear();
-		SodiumWorldRenderer renderer = SodiumWorldRenderer.instanceNullable();
-		RenderSectionManager manager = renderer != null ? ((SodiumWorldRendererAccessor) renderer).lumaris$renderSectionManager() : null;
+		RenderSectionManager manager = manager();
 		if (manager == null) {
 			return;
 		}
