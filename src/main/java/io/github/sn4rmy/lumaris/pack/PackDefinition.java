@@ -315,7 +315,7 @@ public record PackDefinition(
 
 		/** The most meshes the scene holds: the sections in a ball around the camera, half of them with something translucent too. */
 		public int meshes() {
-			double sections = this.distance / 16.0 + 1.5;
+			double sections = this.distance / 16.0 + 3.0;
 			return (int) (1.5 * 4.0 / 3.0 * Math.PI * sections * sections * sections);
 		}
 

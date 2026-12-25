@@ -16,7 +16,7 @@
 	"pages": {
 		"main": "palette exposure [light] [shadows] [sky] [air] [water] [rain] [particles] [camera] [advanced]",
 		"light": "sun_strength ambient_strength bounced_light block_light_strength lantern_glow local_light glass_light",
-		"shadows": "shadows shadow_softness shadow_resolution shadow_distance shadow_cascades shadow_cascade_fit lamp_shadows lamp_shadow_step",
+		"shadows": "shadows ray_shadows shadow_softness shadow_resolution shadow_distance shadow_cascades shadow_cascade_fit lamp_shadows lamp_shadow_step",
 		"sky": "cloud_quality cloud_weather cloud_cycle sky_sun_brightness",
 		"air": "fog shafts mist_strength ground_fog fog_glow",
 		"water": "water_reflections water_caustics",
@@ -25,6 +25,7 @@
 		"camera": "tonemap taa bloom bloom_strength vignette vignette_strength",
 		"advanced": "cloud_tiling bloom_threshold taa_blend taa_clamp debug_view"
 	},
+	"world_rays": { "distance": 128, "enabled": "shadows && ray_shadows" },
 	"block_groups": {
 		"leaves": "#leaves",
 		"foliage": "#flowers short_grass tall_grass fern large_fern vine",
@@ -138,6 +139,10 @@
 		"rain_draw": { "buffer": 16, "clear": true },
 		"rain_list": { "buffer": 32768 },
 		"lamp_shadow": { "format": "rgba8", "scale": "1 / lamp_shadow_step" },
+		// shadows of the sun by rays (sun_rays.glsl)
+		"sun_rays": "r8",
+		"sun_history": { "format": "rgba16f", "history": true },
+		"sun_shadow": "r8",
 		"mist": ["r16f", 0.5],
 		// volumetric fog (atmosphere.glsl): the grid's cells (light per density, density), averaged over frames, and the grid added up
 		// along each column (light gathered, what shows through); the ground under the voxel volume and the level mist rises from
@@ -345,7 +350,7 @@
 		},
 		"shadow": {
 			"type": "shadow",
-			"entities": true,
+			"entities": "shaders/shadow_entity.frag",
 			"outputs": ["shadow_depth_translucent", "shadow_depth", "shadow_color"],
 			"resolution": "shadow_resolution",
 			"distance": "shadow_distance",
@@ -354,7 +359,7 @@
 			"cascade_intervals": [1, 1, 2, 4],
 			"translucent": { "vertex": "shaders/shadow_translucent.vert", "fragment": "shaders/shadow_translucent.frag", "blend": "multiply" },
 			"storage": [{ "resource": "leaf_list", "access": "read" }, { "resource": "chips", "access": "read" }, { "resource": "chip_list", "access": "read" }],
-			"generated": { "enabled": "falling_leaves || block_chips", "vertex": "shaders/litter_shadow.vert", "fragment": "shaders/litter_shadow.frag", "writes": [], "draw": { "buffer": "leaf_draw", "max": [6, 7168] } }
+			"generated": { "enabled": "falling_leaves || block_chips", "vertex": "shaders/litter_shadow.vert", "fragment": "shaders/litter_shadow.frag", "draw": { "buffer": "leaf_draw", "max": [6, 7168] } }
 		},
 		"sky": { "type": "sky", "outputs": { "outSky": "sky", "outSun": "sun_disc" } },
 		"gbuffer": {
@@ -366,6 +371,29 @@
 			"storage": [{ "resource": "leaf_list", "access": "read" }, { "resource": "chips", "access": "read" }, { "resource": "chip_list", "access": "read" }],
 			"generated": { "enabled": "falling_leaves || block_chips", "vertex": "shaders/litter.vert", "fragment": "shaders/litter.frag", "draw": { "buffer": "leaf_draw", "max": [6, 7168] } },
 			"outputs": { "outAlbedo": "gbuffer_albedo", "outNormal": "gbuffer_normal", "outMaterial": "gbuffer_material" }
+		},
+		// shadows of the sun by rays in place of the shadow map: a ray per pixel, averaged over frames and smoothed
+		"sun_rays": {
+			"enabled": "shadows && ray_shadows && feature.ray_query",
+			"storage": ["world_rays"],
+			"inputs": {
+				"sceneDepth": "scene_depth",
+				"handDepth": "hand_depth",
+				"gbufferAlbedo": { "resource": "gbuffer_albedo", "filter": "nearest" },
+				"gbufferNormal": { "resource": "gbuffer_normal", "filter": "nearest" },
+				"gbufferMaterial": { "resource": "gbuffer_material", "filter": "nearest" }
+			},
+			"outputs": ["sun_rays"]
+		},
+		"sun_resolve": {
+			"enabled": "shadows && ray_shadows && feature.ray_query",
+			"inputs": { "rays": "sun_rays", "history": "prev:sun_history", "velocity": "motion_vectors", "sceneDepth": "scene_depth" },
+			"outputs": ["sun_history"]
+		},
+		"sun_filter": {
+			"enabled": "shadows && ray_shadows && feature.ray_query",
+			"inputs": { "seen": "sun_history", "gbufferNormal": { "resource": "gbuffer_normal", "filter": "nearest" } },
+			"outputs": ["sun_shadow"]
 		},
 		// bounced light: the blocks of air whose light the screen shows, some of the others in turns, and the rays from both
 		"bounce_ask": {
@@ -405,6 +433,7 @@
 		},
 		"lighting": {
 			"storage": [
+				"world_rays", { "resource": "sun_shadow", "access": "read", "as": "sunShadow" },
 				{ "resource": "bounce", "access": "read" },
 				{ "resource": "world_voxels", "access": "read" }, { "resource": "bolt", "access": "read" },
 				{ "resource": "lamps", "access": "read" }, { "resource": "lamp_cells", "access": "read" }, { "resource": "lamp_casters", "access": "read" },

@@ -116,10 +116,21 @@ float pixelNoise() {
 const vec2 SHADOW_DISK[8] = vec2[](vec2(0.2500, 0.0000), vec2(-0.3193, 0.2925), vec2(0.0487, -0.5569), vec2(0.4027, 0.5248),
                                     vec2(-0.7386, -0.1302), vec2(0.6993, -0.4455), vec2(-0.2333, 0.8707), vec2(-0.4470, -0.8588));
 
+// One lookup in the shadow map. With `traced` > 0 rays have looked for blocks that far towards the light: then only what is further away
+// counts, and models (0 in the alpha of shadow_color), which rays do not see.
+float shadowTap(vec2 st, int cascade, float reference, float traced) {
+    float lit = texture(shadowMap, vec4(st, float(cascade), reference));
+    if (traced > 0.0 && lit < 1.0) {
+        float blocks = textureLod(shadowColor, vec3(st, float(cascade)), 0.0).a;
+        lit = min(max(lit, blocks), texture(shadowMap, vec4(st, float(cascade), reference - traced * shadowCascadeDepthPerBlock(cascade))));
+    }
+    return lit;
+}
+
 // Soft shadow in one cascade, about shadow_softness texels wide. With TAA: eight hardware 2x2 comparisons on a disk that turns every
 // frame and from pixel to pixel, so a few frames together hold far more taps; without it a fixed 4x4 grid. Behind stained glass (in
 // front of the opaque depth, behind the depth with the glass) the light takes the glass's colour.
-vec3 shadowSample(vec3 relative, vec3 n, float ndl, int cascade) {
+vec3 shadowSample(vec3 relative, vec3 n, float ndl, int cascade, float traced) {
     float texelBlocks = shadowCascadeTexel(cascade);
     // normal offset: look up a point slightly off the surface, more at grazing light, so a face does not shadow itself
     vec3 p = relative + n * texelBlocks * (1.0 + 2.0 * (1.0 - ndl));
@@ -131,15 +142,16 @@ vec3 shadowSample(vec3 relative, vec3 n, float ndl, int cascade) {
         float angle = 6.2831853 * pixelNoise();
         mat2 turn = mat2(cos(angle), sin(angle), -sin(angle), cos(angle));
         vec2 radius = frame.shadowMapSize.zw * (2.0 * softness);
-        for (int i = 0; i < 8; i++) {
-            lit += texture(shadowMap, vec4(s.xy + turn * SHADOW_DISK[i] * radius, float(cascade), reference));
+        int skip = traced > 0.0 ? 2 : 1;  // little is left for the map to tell
+        for (int i = 0; i < 8; i += skip) {
+            lit += shadowTap(s.xy + turn * SHADOW_DISK[i] * radius, cascade, reference, traced);
         }
-        lit *= 0.125;
+        lit *= 0.125 * float(skip);
     } else {
         vec2 texelStep = frame.shadowMapSize.zw * softness;
         for (int y = 0; y < 4; y++) {
             for (int x = 0; x < 4; x++) {
-                lit += texture(shadowMap, vec4(s.xy + (vec2(x, y) - 1.5) * texelStep, float(cascade), reference));
+                lit += shadowTap(s.xy + (vec2(x, y) - 1.5) * texelStep, cascade, reference, traced);
             }
         }
         lit *= 0.0625;
@@ -156,32 +168,36 @@ float shadowMargin() {
 
 // rgb: sun (or moon) visibility from the shadow map, 0..1 per channel (stained glass tints it); a: how much to trust it (0 outside the
 // area the maps cover).
-vec4 shadowVisibility(vec3 relative, vec3 n, float ndl) {
+vec4 shadowVisibility(vec3 relative, vec3 n, float ndl, float traced) {
     float margin = shadowMargin();
     int cascade = shadowCascadeFor(relative, margin);
     if (cascade < 0) {
         return vec4(1.0, 1.0, 1.0, 0.0);
     }
-    vec3 lit = shadowSample(relative, n, ndl, cascade);
+    vec3 lit = shadowSample(relative, n, ndl, cascade, traced);
     // near the cascade's edge, fade into the next cascade, or out of the shadow map after the last one
     float fade = shadowCascadeFade(shadowCascadeCoord(relative, cascade), margin, 0.1);
     if (fade > 0.0 && cascade + 1 < frame.shadowCascadeCount) {
-        lit = mix(lit, shadowSample(relative, n, ndl, cascade + 1), fade);
+        lit = mix(lit, shadowSample(relative, n, ndl, cascade + 1, traced), fade);
         fade = 0.0;
     }
     return vec4(lit, 1.0 - fade);
 }
 
-// How much of the sun reaches a point: the shadow map where it reaches, sky light outside it.
-vec3 sunVisibility(vec3 relative, vec3 n, float skyLight) {
+// How much of the sun reaches a point: the shadow map where it reaches, sky light outside it. `traced`: see shadowTap.
+vec3 sunVisibility(vec3 relative, vec3 n, float skyLight, float traced) {
     // outside the shadow map, sky light stands in for "is the sun visible from here"
     float skyVisibility = skyLight * skyLight * skyLight * skyLight;
     if (!shadows) {
         return vec3(skyVisibility * cloudSun(relative));
     }
-    vec4 shadow = shadowVisibility(relative, n, max(dot(n, frame.shadowLightDirection.xyz), 0.0));
+    vec4 shadow = shadowVisibility(relative, n, max(dot(n, frame.shadowLightDirection.xyz), 0.0), traced);
     // a little sky light check as well: keeps caves deeper than the map's reach towards the light dark
     return mix(vec3(skyVisibility), shadow.rgb * smoothstep(0.0, 0.3, skyLight), shadow.a) * cloudSun(relative);
+}
+
+vec3 sunVisibility(vec3 relative, vec3 n, float skyLight) {
+    return sunVisibility(relative, n, skyLight, 0.0);
 }
 
 // Light arriving at a surface: the sun, the soft light (skyOn, or what bounce_read.glsl makes of it) and block light. `ndl` is the sun

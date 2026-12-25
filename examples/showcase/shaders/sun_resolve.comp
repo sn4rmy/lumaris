@@ -1,0 +1,63 @@
+#version 460
+#include <lumaris.glsl>
+#include "shaders/sun_around.glsl"
+// The answers of sun_rays averaged over up to 16 of them, limited by what this frame's rays around the pixel say (as in lamp_resolve).
+layout(local_size_x = 8, local_size_y = 8) in;
+uniform sampler2D rays;      // sun_rays: 0, 1, or in between without an answer (sun_rays.glsl)
+uniform sampler2D history;   // prev:sun_history
+uniform sampler2D velocity;  // motion_vectors
+uniform sampler2D sceneDepth;
+uniform writeonly image2D sun_history;  // r: how much of the sun is seen (-1: nobody asks), g: distance, b: answers in the average, a: 1 / depth
+
+void main() {
+    ivec2 size = imageSize(sun_history);
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(pixel, size))) return;
+    float result = texelFetch(rays, pixel, 0).r;
+    bool answered = abs(result - 0.5) > 0.25;
+    if (!answered && result < 0.5) {
+        imageStore(sun_history, pixel, vec4(-1.0, 0.0, 0.0, 0.0));
+        return;
+    }
+    float sum = answered ? result : 0.0, n = answered ? 1.0 : 0.0;
+    for (int i = 0; i < 4; i++) {
+        vec4 r = textureGather(rays, (vec2(pixel) + AROUND[i]) * frame.screenSize.zw, 0);
+        vec4 says = vec4(greaterThan(abs(r - 0.5), vec4(0.25)));
+        sum += dot(r, says);
+        n += dot(says, vec4(1.0));
+    }
+    float mean = n > 0.0 ? sum / n : 1.0;
+    float spread = sqrt(mean * (1.0 - mean));  // of answers that are 0 or 1
+    if (!answered) result = mean;
+
+    vec2 st = (vec2(pixel) + 0.5) * frame.screenSize.zw;
+    vec4 view = frame.projectionMatrixInverse * vec4((st - frame.jitter.xy * frame.screenSize.zw) * 2.0 - 1.0, texelFetch(sceneDepth, pixel, 0).r, 1.0);
+    view.xyz /= view.w;
+    vec3 relative = mat3(frame.viewMatrixInverse) * view.xyz;
+    float before = length(relative + frame.cameraMotion.xyz);
+    vec2 back = st + texelFetch(velocity, pixel, 0).xy;
+    float old = 0.0, count = 0.0, weight = 0.0;
+    if (frame.historyValid != 0 && all(greaterThan(back, vec2(0.0))) && all(lessThan(back, vec2(1.0)))) {
+        vec2 q = back * frame.screenSize.xy - 0.5;
+        ivec2 b = ivec2(floor(q));
+        vec2 f = q - vec2(b);
+        for (int i = 0; i < 4; i++) {
+            ivec2 o = ivec2(i & 1, i >> 1);
+            vec4 h = texelFetch(history, clamp(b + o, ivec2(0), size - 1), 0);
+            if (h.r < 0.0 || abs(h.g - before) > 0.04 * before + 0.08) continue;
+            float w = (o.x == 1 ? f.x : 1.0 - f.x) * (o.y == 1 ? f.y : 1.0 - f.y) + 1e-4;
+            old += h.r * w;
+            count += h.b * w;
+            weight += w;
+        }
+    }
+    if (weight > 0.01) {
+        old /= weight;
+        float limited = clamp(old, mean - spread * 1.2 - 0.04, mean + spread * 1.2 + 0.04);
+        // history that had to be pulled far is worth less
+        count = count / weight * (1.0 - 0.7 * smoothstep(0.1, 0.5, abs(limited - old)));
+        if (answered) count = min(count + 1.0, 16.0);
+        result = answered ? mix(limited, result, 1.0 / count) : limited;
+    }
+    imageStore(sun_history, pixel, vec4(result, length(relative), max(count, 1.0), -1.0 / view.z));
+}

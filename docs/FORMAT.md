@@ -701,6 +701,7 @@ A shadow pass or another resource that only the other way needs can have the opp
 |---|---|
 | `bool traceRay(vec3 origin, vec3 direction, float reach, uint mask, out RayHit hit)` | The nearest face on the ray. `hit` is only set when it returns true. |
 | `bool rayBlocked(vec3 origin, vec3 direction, float reach, uint mask)` | Whether there is any. Faster: use it for shadows. |
+| `float rayDistance()` | How far around the camera nothing is missing from the scene, in blocks: the distance of `world_rays`, less while it is still being built (a world loads, the camera flies fast). Fade over to a shadow map there. |
 | `vec4 rayTexture(RayHit hit)`, `rayTexture(hit, lod)` | The block's texture at the hit times its biome colour, sRGB-encoded like the atlas, without light. A higher `lod` (mip level) is smoother for what is far away or blurred. |
 
 `origin` and `hit.position` are relative to the camera, like everywhere else; `direction` needs no unit length, `reach` and `hit.distance` are in blocks. `mask` says what the ray

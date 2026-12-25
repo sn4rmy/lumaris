@@ -35,7 +35,7 @@ public final class RayShaders {
 		layout(set = 0, binding = 1) uniform accelerationStructureEXT lumarisScene;
 		layout(set = 0, binding = 2) uniform sampler2D rayAtlas;
 		layout(std430) readonly buffer LumarisRays {
-		    ivec4 origin;   // the block the scene is relative to
+		    ivec4 origin;   // the block the scene is relative to; w: rayDistance()
 		    vec4  cutout;   // x: alpha from which a texel of a block with holes counts
 		    uvec4 meshes[]; // address of the quads, quads before those of geometry 1, kind
 		} world_rays;
@@ -57,6 +57,9 @@ public final class RayShaders {
 		    int   blockId;   // 1 + index into block_groups, 0 if the block is in no group
 		    uint  kind;      // RAYS_TERRAIN or RAYS_TRANSLUCENT
 		};
+
+		// How far around the camera the scene has everything: the distance of world_rays, less while it is still being built.
+		float rayDistance() { return float(world_rays.origin.w); }
 
 		LumarisRayQuads lumarisRayQuad(int mesh, int geometry, int primitive, out uint at) {
 		    uvec4 entry = world_rays.meshes[mesh];

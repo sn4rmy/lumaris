@@ -40,6 +40,8 @@
 	"page.shadows.description": "Тени от солнца, луны и ламп.",
 	"option.shadows": "Тени",
 	"option.shadows.description": "Тени от солнца и луны.",
+	"option.ray_shadows": "Тени трассировкой лучей",
+	"option.ray_shadows.description": "Тени солнца и луны считаются лучами: чёткие у основания стены, мягкие под деревом, без ступенек карты теней. Нужна видеокарта с аппаратной трассировкой лучей (GeForce RTX, Radeon RX 6000, Arc и новее), на других ничего не изменится.",
 	"option.shadow_softness": "Мягкость теней",
 	"option.shadow_softness.description": "Ширина мягкого края тени. 0: жёсткий край.",
 	"option.shadow_resolution": "Разрешение",

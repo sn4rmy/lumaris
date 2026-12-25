@@ -28,6 +28,11 @@ uniform sampler2D mist;
 uniform readonly image2D rainMap;     // rain_map
 uniform readonly image2D rainGround;  // rain_ground
 #include "shaders/rain.glsl"
+#ifdef LUMARIS_RAYS
+#include "shaders/sun_rays.glsl"
+uniform readonly image2D sunShadow;  // sun_shadow: how much of the sun the rays saw
+
+#endif
 
 uniform readonly image2D lampShadow;  // lamp_shadow: how much of the light of the lamps arrives, in each of the channels of lamps.glsl
 uniform readonly image2D lampSum;     // lamp_sum: their light without shadows
@@ -187,7 +192,16 @@ void main() {
         ndl = mix(ndl, 0.5 + 0.5 * abs(dot(n, lightDir)), 0.7);
     }
     // a face turned away from the light gets none of it: no shadow lookups there
-    vec3 visibility = ndl > 0.0 || debug_view == debug_view_cascades ? sunVisibility(relative, n, skyLight) : vec3(0.0);
+    float seen = ndl > 0.0 || debug_view == debug_view_cascades ? 1.0 : 0.0;
+    float traced = 0.0;
+#ifdef LUMARIS_RAYS
+    // pixel by pixel one or the other where the rays hand over to the shadow map
+    if (hand == 0.0 && seen > 0.0 && sunRayShare(relative) > pixelNoise()) {
+        seen = imageLoad(sunShadow, pixel).r;
+        traced = max(sunRayReach(relative), 0.1);
+    }
+#endif
+    vec3 visibility = seen > 0.0 ? seen * sunVisibility(relative, n, skyLight, traced) : vec3(0.0);
     if (debug_view == debug_view_shadow) {
         outColor = vec4(vec3(visibility * ndl), 1.0);
         return;

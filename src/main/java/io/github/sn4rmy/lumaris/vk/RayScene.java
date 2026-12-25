@@ -43,9 +43,8 @@ public final class RayScene {
 	/** How much is built in one frame, so that loading a world does not stop the game. The first section always is. */
 	private static final int SECTIONS_PER_FRAME = 48;
 	private static final int QUADS_PER_FRAME = 40_000;
-	/** Blocks from the middle of a section to its corners, and how much further away it is let go of. */
-	private static final double CORNER = 14.0;
-	private static final double KEEP = 10.0;
+	/** How much further away than the scene reaches a section is let go of. */
+	private static final double KEEP = 16.0;
 	/** Blocks the camera may be away from what the scene is relative to: beyond, positions along a ray lose precision. */
 	private static final int FAR = 256;
 	private static final int KIND_TERRAIN = 1;
@@ -57,6 +56,8 @@ public final class RayScene {
 		final int x, y, z;
 		/** The mesh is another one than what is in the scene. */
 		boolean changed = true;
+		/** The game has not got the mesh ready. */
+		boolean later;
 		@Nullable Mesh mesh;
 		double order;
 
@@ -138,6 +139,9 @@ public final class RayScene {
 	private long quads;
 	private long bytes;
 	private int built;
+	/** How far from the camera nothing is missing, in blocks, and what the shaders were last told. */
+	private int complete;
+	private int toldComplete = -1;
 
 	RayScene(VulkanDevice device, RayVolume volume, long table, List<Runnable> destroyers) throws PackError {
 		this.vk = device.vkDevice();
@@ -274,26 +278,48 @@ public final class RayScene {
 			if (!builds.isEmpty()) {
 				build(cmd, builds);
 			}
+			this.complete = complete();
 		}
 		if (this.sceneChanged || Math.max(Math.abs(x - this.originX), Math.max(Math.abs(y - this.originY), Math.abs(z - this.originZ))) > FAR) {
 			buildScene(cmd, x & ~15, y & ~15, z & ~15);
 			this.sceneChanged = false;
+		} else if (this.complete != this.toldComplete) {
+			try (MemoryStack stack = MemoryStack.stackPush()) {
+				VkBridge.updateBuffer(cmd, this.table, 12L, stack.malloc(4).putInt(0, this.complete));
+			}
 		}
+		this.toldComplete = this.complete;
+	}
+
+	private int complete() {
+		double nearest = this.volume.distance();
+		for (Section s : this.sections.values()) {
+			if (s.mesh == null && !s.later) {
+				nearest = Math.min(nearest, away(s));
+			}
+		}
+		return (int) nearest;
+	}
+
+	/** Blocks between a section and the one the camera is in: what is chosen by this holds until the camera is in another one. */
+	private double away(Section s) {
+		int dx = Math.max(0, Math.abs(s.x - (this.cameraX >> 4)) - 1), dy = Math.max(0, Math.abs(s.y - (this.cameraY >> 4)) - 1),
+			dz = Math.max(0, Math.abs(s.z - (this.cameraZ >> 4)) - 1);
+		return 16.0 * Math.sqrt(dx * dx + dy * dy + dz * dz);
 	}
 
 	/** Lets go of sections that are too far away and picks those to build now: first the changed ones in the scene, then the nearest. */
 	private List<Build> choose() {
-		double near = this.volume.distance() + CORNER;
-		double far = near + KEEP;
 		PriorityQueue<Section> last = new PriorityQueue<>(SECTIONS_PER_FRAME + 1, Comparator.comparingDouble((Section s) -> s.order).reversed());
 		this.pending = false;
 		for (Section s : this.sections.values()) {
-			double dx = s.x * 16 + 8 - this.cameraX, dy = s.y * 16 + 8 - this.cameraY, dz = s.z * 16 + 8 - this.cameraZ;
-			double distance = dx * dx + dy * dy + dz * dz;
-			if (s.mesh != null && distance > far * far) {
+			double away = away(s);
+			if (s.mesh != null && away >= this.volume.distance() + KEEP) {
 				release(s);
 			}
-			if ((s.changed || s.mesh == null) && distance <= near * near) {
+			if ((s.changed || s.mesh == null) && away < this.volume.distance()) {
+				double dx = s.x * 16 + 8 - this.cameraX, dy = s.y * 16 + 8 - this.cameraY, dz = s.z * 16 + 8 - this.cameraZ;
+				double distance = dx * dx + dy * dy + dz * dz;
 				s.order = s.mesh != null ? distance : distance + 1e9;
 				last.add(s);
 				if (last.size() > SECTIONS_PER_FRAME) {
@@ -316,8 +342,12 @@ public final class RayScene {
 				break;
 			}
 			Build build = new Build(s);
+			s.later = false;
 			switch (this.meshes.find(SectionPos.asLong(s.x, s.y, s.z), build)) {
-				case LATER -> this.pending = true;
+				case LATER -> {
+					s.later = true;
+					this.pending = true;
+				}
 				case EMPTY -> {
 					release(s);
 					this.sections.remove(SectionPos.asLong(s.x, s.y, s.z));
@@ -538,7 +568,7 @@ public final class RayScene {
 		this.originZ = z;
 		this.instanceData.clear();
 		this.tableData.clear();
-		this.tableData.putInt(x).putInt(y).putInt(z).putInt(0);
+		this.tableData.putInt(x).putInt(y).putInt(z).putInt(this.complete);
 		this.tableData.putFloat(TerrainRenderPipelineVariant.CUTOUT.alphaCutoutThreshold()).putFloat(0.0F).putFloat(0.0F).putFloat(0.0F);
 		int count = 0;
 		for (Section s : this.sections.values()) {

@@ -40,6 +40,8 @@
 	"page.shadows.description": "Shadows from the sun, the moon and lamps.",
 	"option.shadows": "Shadows",
 	"option.shadows.description": "Shadows from the sun and the moon.",
+	"option.ray_shadows": "Ray traced shadows",
+	"option.ray_shadows.description": "Shadows of the sun and the moon by rays: sharp at the foot of a wall, soft under a tree, without the steps of the shadow map. Needs a graphics card with hardware ray tracing (GeForce RTX, Radeon RX 6000, Arc or newer); on others nothing changes.",
 	"option.shadow_softness": "Shadow softness",
 	"option.shadow_softness.description": "Width of the soft shadow edge. 0 gives hard edges.",
 	"option.shadow_resolution": "Resolution",

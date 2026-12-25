@@ -30,6 +30,7 @@
 	"ambient_strength": { "default": 0.96, "min": 0.0, "max": 4.0, "dynamic": true },
 	"block_light_strength": { "default": 1.18, "min": 0.0, "max": 4.0, "dynamic": true },
 	"shadows": true,
+	"ray_shadows": false,
 	"shadow_resolution": [2048, 512, 4096],
 	"shadow_distance": [256.0, 32.0, 512.0],
 	"shadow_cascades": [4, 1, 4],
