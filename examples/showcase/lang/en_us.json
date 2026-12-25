@@ -45,7 +45,7 @@
 	"option.shadow_softness": "Shadow softness",
 	"option.shadow_softness.description": "Width of the soft shadow edge. 0 gives hard edges.",
 	"option.shadow_resolution": "Resolution",
-	"option.shadow_resolution.description": "Size of the shadow map in texels. Higher is sharper and slower.",
+	"option.shadow_resolution.description": "Size of the shadow map in texels. Higher is sharper and slower. With ray traced shadows a map above 1024 is drawn at half this size.",
 	"option.shadow_distance": "Distance",
 	"option.shadow_distance.description": "How far from the camera shadows are drawn, in blocks.",
 	"option.shadow_cascades": "Cascades",

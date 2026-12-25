@@ -45,7 +45,7 @@
 	"option.shadow_softness": "Мягкость теней",
 	"option.shadow_softness.description": "Ширина мягкого края тени. 0: жёсткий край.",
 	"option.shadow_resolution": "Разрешение",
-	"option.shadow_resolution.description": "Размер карты теней в пикселях. Больше: чётче, но медленнее.",
+	"option.shadow_resolution.description": "Размер карты теней в пикселях. Больше: чётче, но медленнее. С тенями лучами карта больше 1024 рисуется вдвое меньшей.",
 	"option.shadow_distance": "Дальность",
 	"option.shadow_distance.description": "Как далеко от камеры видны тени, в блоках.",
 	"option.shadow_cascades": "Каскады",

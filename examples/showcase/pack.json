@@ -352,7 +352,8 @@
 			"type": "shadow",
 			"entities": "shaders/shadow_entity.frag",
 			"outputs": ["shadow_depth_translucent", "shadow_depth", "shadow_color"],
-			"resolution": "shadow_resolution",
+			// with shadows by rays the map is left with models, fog and what is far away: half the size does, but not below 1024
+			"resolution": "max(shadow_resolution / (1 + ray_shadows * feature.ray_query), min(shadow_resolution, 1024))",
 			"distance": "shadow_distance",
 			"cascades": "shadow_cascades",
 			"cascade_fit": "shadow_cascade_fit",
