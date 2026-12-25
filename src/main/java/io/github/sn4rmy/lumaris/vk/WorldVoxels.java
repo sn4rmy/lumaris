@@ -209,7 +209,6 @@ public final class WorldVoxels {
 			invalidate();
 		}
 		if (colour && BlockColours.generation() != colourGeneration) {
-			// new models (a resource reload): every colour is worked out again
 			colourGeneration = BlockColours.generation();
 			invalidate();
 		}

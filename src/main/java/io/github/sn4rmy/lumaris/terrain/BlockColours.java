@@ -44,6 +44,7 @@ public final class BlockColours {
 	/** Per sprite: average r, g, b weighted by alpha, and the average alpha. */
 	private static final Map<TextureAtlasSprite, float[]> SPRITES = new IdentityHashMap<>();
 	private static @Nullable Object models;
+	private static int biomeBlend;
 	private static int generation;
 	private static boolean warnedOfSprite;
 	private static boolean warnedOfBlock;
@@ -51,11 +52,14 @@ public final class BlockColours {
 	private BlockColours() {
 	}
 
-	/** Changes when the game's models change (a resource reload): colours worked out before are stale then. */
+	/** Changes when colours worked out before are stale: new models (a resource reload), or biomes mixed over another distance. */
 	public static int generation() {
-		Object current = Minecraft.getInstance().getModelManager().getBlockStateModelSet();
-		if (current != models) {
+		Minecraft minecraft = Minecraft.getInstance();
+		Object current = minecraft.getModelManager().getBlockStateModelSet();
+		int blend = minecraft.options.biomeBlendRadius().get();
+		if (current != models || blend != biomeBlend) {
 			models = current;
+			biomeBlend = blend;
 			STATES.clear();
 			SPRITES.clear();
 			generation++;
