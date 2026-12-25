@@ -37,6 +37,7 @@ public final class BlockColours {
 	}
 
 	private static final Base EMPTY = new Base(0, 0, 0, 0, 0, 0, -1, null, 0);
+	private static final Base GREY = new Base(0.5f, 0.5f, 0.5f, 0, 0, 0, -1, null, 1);
 	private static final Direction[] SIDES = {Direction.DOWN, Direction.UP, Direction.NORTH, Direction.SOUTH, Direction.WEST, Direction.EAST, null};
 	private static final int SAMPLES = 32;
 	private static final Map<BlockState, Base> STATES = new IdentityHashMap<>();
@@ -44,7 +45,8 @@ public final class BlockColours {
 	private static final Map<TextureAtlasSprite, float[]> SPRITES = new IdentityHashMap<>();
 	private static @Nullable Object models;
 	private static int generation;
-	private static boolean warned;
+	private static boolean warnedOfSprite;
+	private static boolean warnedOfBlock;
 
 	private BlockColours() {
 	}
@@ -77,6 +79,21 @@ public final class BlockColours {
 
 		/** RGBA8 with red in the lowest byte, 0 for air. {@code pos} is the block's position, {@code index} its place in the section. */
 		public int colour(BlockState state, BlockAndTintGetter level, BlockPos pos, int index) {
+			try {
+				return lookUp(state, level, pos, index);
+			} catch (RuntimeException e) {
+				// a model or a tint of another mod that fails: grey until the models change
+				if (!warnedOfBlock) {
+					warnedOfBlock = true;
+					LumarisClient.LOGGER.warn("[Lumaris] Block colours for world_voxels: cannot work out the colour of {}, using grey", state, e);
+				}
+				STATES.put(state, GREY);
+				last = null;
+				return pack(GREY, -1);
+			}
+		}
+
+		private int lookUp(BlockState state, BlockAndTintGetter level, BlockPos pos, int index) {
 			if (state != last) {
 				// runs of the same block are the rule: look it up once per run
 				last = state;
@@ -205,8 +222,8 @@ public final class BlockColours {
 				return a > 0 ? new float[] {r / a, g / a, b / a, a / count} : new float[4];
 			} catch (RuntimeException e) {
 				// the image was let go (a mod may free sprite memory): grey, and say it once
-				if (!warned) {
-					warned = true;
+				if (!warnedOfSprite) {
+					warnedOfSprite = true;
 					LumarisClient.LOGGER.warn("[Lumaris] Block colours for world_voxels: cannot read sprite {} ({}), using grey", contents.name(), e.toString());
 				}
 				return new float[] {0.5f, 0.5f, 0.5f, 1f};
