@@ -36,8 +36,9 @@ import static org.lwjgl.vulkan.VK10.*;
 
 /**
  * Draws the game's recorded sky, particle, weather or cloud draws ({@link GameCapture}) with one pack program, inside the render pass
- * of a sky or translucent pass. Pipelines are made the first time a game pipeline shows up: vertex input from its vertex format, its
- * topology and culling, depth writes from its depth state; blending follows the pass ({@link Mode}).
+ * of a sky or translucent pass. There is one pipeline per game pipeline: vertex input from its vertex format, its topology and
+ * culling, depth writes from its depth state; blending follows the pass ({@link Mode}). Those of the game itself are made with the
+ * pack, as shaders that are new to the driver would stop a frame for 70 ms or more; those of other mods the first time they show up.
  */
 final class GameDraw {
 	enum Mode {
@@ -134,9 +135,9 @@ final class GameDraw {
 		return b;
 	}
 
-	/** Compiles the program; pipelines are made later, per game pipeline, for {@code renderPass}. */
-	void prepare(Pass pass, Program program, ShaderCompiler compiler, ShaderInterface shaders, long renderPass, ByteBuffer optionSpecData, int optionCount)
-		throws PackError {
+	/** Compiles the program and makes the pipelines for {@code known}, for {@code renderPass}. */
+	void prepare(Pass pass, Program program, ShaderCompiler compiler, ShaderInterface shaders, long renderPass, ByteBuffer optionSpecData, int optionCount,
+		List<RenderPipeline> known) throws PackError {
 		ProgramStages stages = ProgramStages.compile(this.vk, program, compiler, shaders.texture(2, 0, "the game's texture", false, false)
 			.texture(2, 1, "the lightmap", false, false).uniforms(2, 2, "the game pass uniforms", UNIFORM_SIZE).uniforms(2, 3, "the game draw uniforms", 160)
 			.uniforms(2, 4, "the cloud uniforms", 48).texelBuffer(2, 5, "the cloud faces", "isamplerBuffer", false).pushConstants(16)
@@ -159,31 +160,40 @@ final class GameDraw {
 			MemoryUtil.memFree(spec);
 			entries.free();
 		});
-		// the pipelines are made lazily but destroyed with the pack
 		this.destroyers.add(() -> {
 			for (long pipeline : this.pipelines.values()) {
 				vkDestroyPipeline(this.vk, pipeline, null);
 			}
 			this.pipelines.clear();
 		});
+		for (RenderPipeline source : known) {
+			addPipeline(source);
+		}
 	}
 
 	/**
-	 * The pipeline for draws of a game pipeline, made on first use. One that cannot be made turns the pack off like any other error:
-	 * skipping the draws would leave out particles or clouds without a word.
+	 * The pipeline for draws of a game pipeline. One that cannot be made turns the pack off like any other error: skipping the draws
+	 * would leave out particles or clouds without a word.
 	 */
 	private long pipeline(RenderPipeline source) {
 		Long known = this.pipelines.get(source);
 		if (known != null) {
 			return known;
 		}
+		try {
+			return addPipeline(source);
+		} catch (PackError e) {
+			throw new IllegalStateException(e.getMessage(), e);
+		}
+	}
+
+	private long addPipeline(RenderPipeline source) throws PackError {
 		long pipeline;
 		try {
 			pipeline = createPipeline(source);
 		} catch (RuntimeException e) {
-			PackError error = new PackError(this.program.fragment(), "pass '" + this.pass.name() + "', " + this.what + ": cannot draw the game's "
+			throw new PackError(this.program.fragment(), "pass '" + this.pass.name() + "', " + this.what + ": cannot draw the game's "
 				+ source.getLocation() + ": " + e.getMessage());
-			throw new IllegalStateException(error.getMessage(), error);
 		}
 		this.pipelines.put(source, pipeline);
 		return pipeline;

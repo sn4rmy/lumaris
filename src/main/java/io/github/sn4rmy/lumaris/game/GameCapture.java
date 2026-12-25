@@ -31,8 +31,12 @@ import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.RenderPassLayouts;
+import net.minecraft.client.renderer.SkyRenderer;
+import net.minecraft.client.renderer.pipeline.RenderPipelines;
+import net.minecraft.client.renderer.pipeline.variant.ParticleRenderPipelineVariant;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.PointerBuffer;
 
@@ -131,6 +135,21 @@ public final class GameCapture {
 		PrimitiveTopology topology = pipeline.getPrimitiveTopology();
 		return format != null && FORMATS.contains(format) && (topology == PrimitiveTopology.QUADS || topology == PrimitiveTopology.TRIANGLES
 			|| topology == PrimitiveTopology.TRIANGLE_FAN || topology == PrimitiveTopology.TRIANGLE_STRIP);
+	}
+
+	/** The pipelines the game itself draws the category with, as far as the pack can take them. Other mods may bring more. */
+	public static List<RenderPipeline> known(GameCategory category) {
+		Stream<RenderPipeline> pipelines = switch (category) {
+			case PARTICLES -> Stream.of(ParticleRenderPipelineVariant.OPAQUE, ParticleRenderPipelineVariant.TRANSLUCENT).map(GameCapture::particle);
+			case WEATHER -> Stream.of(particle(ParticleRenderPipelineVariant.WEATHER));
+			case CLOUDS -> Stream.of(true, false).map(fancy -> RenderPipelines.clouds(new RenderPipelines.CloudParameters(fancy)));
+			case SKY -> Arrays.stream(SkyRenderer.SkyElement.values()).map(element -> RenderPipelines.sky(new RenderPipelines.SkyParameters(element)));
+		};
+		return pipelines.filter(pipeline -> supported(category, pipeline)).toList();
+	}
+
+	private static RenderPipeline particle(ParticleRenderPipelineVariant variant) {
+		return RenderPipelines.particle(new RenderPipelines.ParticleParameters(variant, null));
 	}
 
 	private static long buffer(GpuBuffer buffer) {

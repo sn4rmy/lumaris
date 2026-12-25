@@ -577,7 +577,8 @@ public final class PackRuntime {
 						if (program != null) {
 							GameDraw game = new GameDraw(device, this.staticDestroyers, GameDraw.Mode.TRANSLUCENT, category.key, this.frameSetLayout,
 								objects.inputSetLayout, objects.storageSetLayout);
-							game.prepare(pass, program, compiler, passInterface(pass), objects.renderPass, this.specData, pack.options().size());
+							game.prepare(pass, program, compiler, passInterface(pass), objects.renderPass, this.specData, pack.options().size(),
+								GameCapture.known(category));
 							this.gameDraws.put(category, game);
 						}
 					}
@@ -585,7 +586,7 @@ public final class PackRuntime {
 					objects.renderPass = createRenderPass(pass, sceneFormat, true);
 					GameDraw game = new GameDraw(device, this.staticDestroyers, GameDraw.Mode.SKY, "sky", this.frameSetLayout, objects.inputSetLayout, 0L);
 					game.prepare(pass, pass.program(), compiler, shaderInterface(pass), objects.renderPass, this.specData,
-						pack.options().size());
+						pack.options().size(), GameCapture.known(GameCategory.SKY));
 					this.sky = game;
 				} else {
 					objects.pipelineLayout = createPipelineLayout(objects, this.frameSetLayout, objects.inputSetLayout);
