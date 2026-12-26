@@ -1,13 +1,15 @@
 package io.github.sn4rmy.lumaris.shadow;
 
+import com.mojang.blaze3d.vertex.TlsfAllocator;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.pipeline.IndexType;
 import io.github.sn4rmy.lumaris.mixin.LevelRendererAccessor;
+import io.github.sn4rmy.lumaris.mixin.SectionRenderDispatcherAccessor;
+import io.github.sn4rmy.lumaris.mixin.SectionUberBuffersAccessor;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Queue;
@@ -83,9 +85,9 @@ public final class ShadowSections {
 	private final IntArrayList draws = new IntArrayList();
 	private int[] firstDraw = new int[0];
 	private int[] drawCount = new int[0];
-	private final Map<Key, Integer> keyIds = new HashMap<>();
+	/** A handful: one for each layer and buffer. */
 	private final List<Key> keys = new ArrayList<>();
-	/** The commands of the cascade being collected, per key. */
+	/** The commands of the cascade being collected, per key. The lists stay from frame to frame. */
 	private final List<IntArrayList> commandsByKey = new ArrayList<>();
 
 	/** A section got another mesh or lost it. Called from the game's chunk building threads too. */
@@ -141,9 +143,7 @@ public final class ShadowSections {
 		}
 		Arrays.fill(this.firstDraw, 0, count, -1);
 		this.draws.clear();
-		this.keyIds.clear();
 		this.keys.clear();
-		this.commandsByKey.clear();
 	}
 
 	/**
@@ -199,6 +199,7 @@ public final class ShadowSections {
 		this.firstDraw[slot] = this.draws.size();
 		this.drawCount[slot] = 0;
 		SectionMesh mesh = SECTIONS.get(slot).getSectionMesh();
+		Map<ChunkSectionLayer, ?> buffers = ((SectionRenderDispatcherAccessor) dispatcher).lumaris$chunkUberBuffers();
 		int texelSize = BindGroupLayouts.TERRAIN_VERTEX_TEXEL_FORMAT.blockSize();
 		for (int l = 0; l < layers.length; l++) {
 			ChunkSectionLayer layer = layers[l];
@@ -206,36 +207,46 @@ public final class ShadowSections {
 			if (draw == null) {
 				continue;
 			}
-			SectionRenderDispatcher.RenderSectionBufferSlice slice = dispatcher.getRenderSectionSlice(mesh, layer);
-			if (slice == null || (draw.hasCustomIndexBuffer() && slice.indexBuffer() == null)) {
+			// not dispatcher.getRenderSectionSlice, which makes an object for each of the thousands of draws in every frame
+			SectionUberBuffersAccessor layerBuffers = (SectionUberBuffersAccessor) buffers.get(layer);
+			TlsfAllocator.Allocation vertices = layerBuffers.lumaris$vertexBuffer().getAllocation(mesh);
+			TlsfAllocator.Allocation indices = draw.hasCustomIndexBuffer() ? layerBuffers.lumaris$indexBuffer().getAllocation(mesh) : null;
+			if (vertices == null || draw.hasCustomIndexBuffer() && indices == null) {
 				continue;
 			}
 			GpuBuffer indexBuffer = null;
 			IndexType indexType = null;
 			int firstIndex = 0;
-			if (draw.hasCustomIndexBuffer()) {
-				indexBuffer = slice.indexBuffer();
+			if (indices != null) {
+				indexBuffer = layerBuffers.lumaris$indexBuffer().getGpuBuffer(indices);
 				indexType = draw.indexType();
-				firstIndex = (int) (slice.indexBufferOffset() / indexType.bytes);
+				firstIndex = (int) (indices.getOffsetFromHeap() / indexType.bytes);
 			}
-			Key key = new Key(l, slice.vertexBuffer(), indexBuffer, indexType);
-			Integer id = this.keyIds.get(key);
-			if (id == null) {
-				id = this.keys.size();
-				this.keyIds.put(key, id);
-				this.keys.add(key);
-				this.commandsByKey.add(new IntArrayList());
-			}
+			long vertexOffset = vertices.getOffsetFromHeap();
 			// same offsets as LevelRenderer.extractSectionDrawGroups: faces first, then the baked quads they point to
 			long faceCount = Long.divideUnsigned(draw.indexCount(), 6L);
-			long bakedStart = slice.vertexBufferOffset() + faceCount * layer.vertexBufferFaceSize();
-			this.draws.add(id);
+			long bakedStart = vertexOffset + faceCount * layer.vertexBufferFaceSize();
+			this.draws.add(keyOf(l, layerBuffers.lumaris$vertexBuffer().getGpuBuffer(vertices), indexBuffer, indexType));
 			this.draws.add(draw.indexCount());
 			this.draws.add(firstIndex);
-			this.draws.add((int) Long.divideUnsigned(slice.vertexBufferOffset(), texelSize));
+			this.draws.add((int) Long.divideUnsigned(vertexOffset, texelSize));
 			this.draws.add((int) Long.divideUnsigned(bakedStart, texelSize));
 			this.drawCount[slot]++;
 		}
+	}
+
+	private int keyOf(int layer, GpuBuffer vertexBuffer, @Nullable GpuBuffer indexBuffer, @Nullable IndexType indexType) {
+		for (int i = 0; i < this.keys.size(); i++) {
+			Key key = this.keys.get(i);
+			if (key.layer == layer && key.vertexBuffer == vertexBuffer && key.indexBuffer == indexBuffer && key.indexType == indexType) {
+				return i;
+			}
+		}
+		this.keys.add(new Key(layer, vertexBuffer, indexBuffer, indexType));
+		if (this.commandsByKey.size() < this.keys.size()) {
+			this.commandsByKey.add(new IntArrayList());
+		}
+		return this.keys.size() - 1;
 	}
 
 	private void addSection(int slot, int x, int y, int z) {

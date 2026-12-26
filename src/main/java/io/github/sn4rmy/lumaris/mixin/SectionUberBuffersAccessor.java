@@ -9,4 +9,7 @@ import org.spongepowered.asm.mixin.gen.Accessor;
 public interface SectionUberBuffersAccessor {
 	@Accessor("vertexBuffer")
 	UberGpuBuffer<SectionMesh> lumaris$vertexBuffer();
+
+	@Accessor("indexBuffer")
+	UberGpuBuffer<SectionMesh> lumaris$indexBuffer();
 }
