@@ -314,15 +314,16 @@ A resource with `buffer` is a block of memory that passes read and write freely 
 
 ```json
 "histogram": { "buffer": 1024, "clear": true },
-"lights": { "buffer": "LIGHT_BUFFER_BYTES" }
+"lights": { "buffer": "LIGHT_BUFFER_BYTES" },
+"visible_pixels": { "buffer": "4 * screen_width * screen_height" }
 ```
 
 | Field | Meaning |
 |---|---|
-| `buffer` | Size in bytes, from 4 to 1 GB, the id of an `int` option (§5) or a calculation (§5.4). Rounded up to a multiple of 4. |
+| `buffer` | Size in bytes, from 4 to 1 GB, the id of an `int` option (§5) or a calculation (§5.4). Rounded up to a multiple of 4. `screen_width` and the like (§5.4) make it follow the size of the picture. |
 | `clear` | `true`: filled with zeros at the start of every frame. Otherwise the contents stay from frame to frame. |
 
-Buffers start as zeros when the pack loads and when the window size changes (as history does, §3.1). Shaders declare them as `buffer` blocks with the `std430` layout (the default for storage blocks); the last member may be an array without a size, which takes the rest of the buffer. Lumaris checks that the fixed part of the block fits.
+Buffers start as zeros when the pack loads and when the window size changes (as history does, §3.1). Shaders declare them as `buffer` blocks with the `std430` layout (the default for storage blocks); the last member may be an array without a size, which takes the rest of the buffer (`list.length()` says how long it is). Lumaris checks that the fixed part of the block fits; a buffer that follows the size of the picture is made large enough for it instead.
 
 ### 3.5 World voxels (v1 draft)
 
@@ -1446,10 +1447,10 @@ into a buffer this frame: a list of the screen tiles that need work, of the enti
 Give an object instead of the array:
 
 ```json
-"resources": { "tiles": { "buffer": 32772 } },
+"resources": { "tiles": { "buffer": "4 + 4 * ceil(screen_width / 16) * ceil(screen_height / 16)", "clear": true } },
 "passes": {
-  "classify": { "invocations": [8160], "storage": ["tiles"] },
-  "clouds": { "workgroups": { "buffer": "tiles", "max": [8160] }, "storage": [{ "resource": "tiles", "access": "read" }], "outputs": ["cloud_color"] }
+  "classify": { "invocations": ["ceil(screen_width / 16)", "ceil(screen_height / 16)"], "storage": ["tiles"] },
+  "clouds": { "workgroups": { "buffer": "tiles", "max": ["ceil(screen_width / 16) * ceil(screen_height / 16)"] }, "storage": [{ "resource": "tiles", "access": "read" }], "outputs": ["cloud_color"] }
 }
 ```
 
@@ -1463,7 +1464,7 @@ Write the counts as `uint`s, for example with `atomicAdd` while you append to a 
 Lumaris divides by the shader's `local_size` and rounds up, so a list with one item per invocation needs no second pass that computes
 groups. The dispatch then has up to a whole workgroup more invocations than the count, so test the index against `min(count, max)` (or
 the length of your list). Under `workgroups` each count is a number of workgroups, for a list with one item per workgroup: the tiles in
-the example above, where the 64 invocations of an 8×8 workgroup shade one tile (`tiles[gl_WorkGroupID.x]`). A draw uses the vertex
+the example above, where the 64 invocations of an 8×8 workgroup shade one tile of 16×16 pixels at half resolution (`list[gl_WorkGroupID.x]`). A draw uses the vertex
 count rounded down to a multiple of 3.
 
 Before the pass, a small compute shader of Lumaris's own reads the counts, clamps each to `max` and writes the command into a buffer of
@@ -1759,7 +1760,7 @@ The first screen shows a button for every page that no other page links to, then
 
 ### 5.4 Calculations with options
 
-Wherever pack.json takes "a number or the id of an option" (sizes, `scale`, `invocations`, `repeat`, shadow settings, `update`, buffer sizes, ...), it also takes a short calculation in a string: numbers, ids of `bool`, `int` and `float` options, `+ - * /`, `min(a, b)`, `max(a, b)` and parentheses. A `bool` counts as 1 or 0, so a big buffer can
+Wherever pack.json takes "a number or the id of an option" (sizes, `scale`, `invocations`, `repeat`, shadow settings, `update`, buffer sizes, ...), it also takes a short calculation in a string: numbers, ids of `bool`, `int` and `float` options, `+ - * /`, `min(a, b)`, `max(a, b)`, `ceil(a)`, `floor(a)` and parentheses. A `bool` counts as 1 or 0, so a big buffer can
 shrink to nothing while the effect that needs it is off: `"buffer": "33554432 * bounced_light"`. So does an optional GPU feature (§6.5), written as in conditions: `feature.ray_query`.
 
 ```json
@@ -1777,6 +1778,16 @@ A shadow map of half the size where rays do most of its work, but not below 1024
 ```
 
 The result is used like a number in that place: rounded where the field takes whole numbers, then clamped to the field's range (a division by zero gives 0, also in the middle: `min(64 / 0, 8)` is 0). Dynamic options cannot be used, and changing an option a calculation uses reloads the pack. The ranges in the tables are checked only for plain numbers.
+
+**The size of the picture.** Calculations in `buffer`, `invocations`, `workgroups` and in the `max` of counts from a buffer (§4.16) also know these names, in pixels:
+
+| Name | Value |
+|---|---|
+| `screen_width`, `screen_height` | what the world is drawn into, `frame.screenSize` in shaders |
+| `display_width`, `display_height` | the window, `frame.displaySize` in shaders; different from the above only while the world is upscaled (§4.18) |
+
+Tiles of 16 pixels for every window: `"invocations": ["ceil(screen_width / 16)", "ceil(screen_height / 16)"]`. When the size changes, the buffers that follow it are made anew and start as zeros;
+all buffers do then (§3.4). In `max` for `draw` the instances are cut so that no draw exceeds 16777216 vertices. An option of the pack with one of these names comes first. Images follow the picture with `scale` (§3).
 
 ## 6. Shaders
 

@@ -4,8 +4,8 @@ import java.util.function.ToDoubleFunction;
 
 /**
  * Numbers in pack.json that follow options: {@code "1 / pixel_size"}, {@code "min(volume_size * 2, 256)"}. Numbers, option ids,
- * {@code feature.<name>}, + - * /, {@code min}, {@code max} and parentheses. An id is looked up by the caller, which also checks that it is a
- * number or a bool option (1 or 0) or a GPU feature.
+ * {@code feature.<name>}, + - * /, {@code min}, {@code max}, {@code ceil}, {@code floor} and parentheses. An id is looked up by the caller,
+ * which also checks that it is a number or a bool option (1 or 0), a GPU feature or a size of the picture.
  */
 public final class Arithmetic {
 	/** Deeper nesting than any pack needs; the parser calls itself for every level. */
@@ -110,6 +110,13 @@ public final class Arithmetic {
 				throw new IllegalArgumentException("missing ')' in '" + this.text + "'");
 			}
 			return word.equals("min") ? Math.min(a, b) : Math.max(a, b);
+		}
+		if ((word.equals("ceil") || word.equals("floor")) && eat('(')) {
+			double value = sum();
+			if (!eat(')')) {
+				throw new IllegalArgumentException("missing ')' in '" + this.text + "'");
+			}
+			return word.equals("ceil") ? Math.ceil(value) : Math.floor(value);
 		}
 		return this.lookup.applyAsDouble(word);
 	}

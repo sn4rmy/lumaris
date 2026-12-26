@@ -1,7 +1,6 @@
 package io.github.sn4rmy.lumaris.vk;
 
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
-import io.github.sn4rmy.lumaris.pack.PackDefinition.Indirect;
 import io.github.sn4rmy.lumaris.pack.PackError;
 import io.github.sn4rmy.lumaris.shader.ShaderCompiler;
 import java.nio.ByteBuffer;
@@ -63,12 +62,12 @@ final class IndirectCommands {
 	/** Set 0 of each slot: the pack's buffer the counts come from and {@link #buffer}. */
 	private final long[] sets;
 
-	/** {@code sources}: for each slot, the buffer of the pack it reads its counts from. */
-	IndirectCommands(VulkanDevice device, long[] sources, List<Runnable> destroyers) throws PackError {
+	/** Every slot needs its {@link #source} before it is recorded. */
+	IndirectCommands(VulkanDevice device, int slots, List<Runnable> destroyers) throws PackError {
 		this.vk = device.vkDevice();
-		this.sets = new long[sources.length];
+		this.sets = new long[slots];
 		try (MemoryStack stack = MemoryStack.stackPush()) {
-			VkBufferCreateInfo info = VkBufferCreateInfo.calloc(stack).sType$Default().size((long) STRIDE * sources.length)
+			VkBufferCreateInfo info = VkBufferCreateInfo.calloc(stack).sType$Default().size((long) STRIDE * slots)
 				.usage(VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT).sharingMode(VK_SHARING_MODE_EXCLUSIVE);
 			VmaAllocationCreateInfo alloc = VmaAllocationCreateInfo.calloc(stack).usage(VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE);
 			LongBuffer out = stack.mallocLong(1);
@@ -117,23 +116,32 @@ final class IndirectCommands {
 			}
 
 			VkDescriptorPoolSize.Buffer sizes = VkDescriptorPoolSize.calloc(1, stack);
-			sizes.get(0).type(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).descriptorCount(2 * sources.length);
-			VkBridge.check(vkCreateDescriptorPool(this.vk, VkDescriptorPoolCreateInfo.calloc(stack).sType$Default().maxSets(sources.length).pPoolSizes(sizes),
+			sizes.get(0).type(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).descriptorCount(2 * slots);
+			VkBridge.check(vkCreateDescriptorPool(this.vk, VkDescriptorPoolCreateInfo.calloc(stack).sType$Default().maxSets(slots).pPoolSizes(sizes),
 				null, out), "vkCreateDescriptorPool");
 			long pool = out.get(0);
 			destroyers.add(() -> vkDestroyDescriptorPool(this.vk, pool, null));
-			for (int slot = 0; slot < sources.length; slot++) {
+			for (int slot = 0; slot < slots; slot++) {
 				VkBridge.check(vkAllocateDescriptorSets(this.vk, VkDescriptorSetAllocateInfo.calloc(stack).sType$Default().descriptorPool(pool)
 					.pSetLayouts(stack.longs(setLayout)), out), "vkAllocateDescriptorSets");
 				this.sets[slot] = out.get(0);
-				VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(2, stack);
-				writes.get(0).sType$Default().dstSet(this.sets[slot]).dstBinding(0).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).descriptorCount(1)
-					.pBufferInfo(VkDescriptorBufferInfo.calloc(1, stack).buffer(sources[slot]).offset(0).range(VK_WHOLE_SIZE));
-				writes.get(1).sType$Default().dstSet(this.sets[slot]).dstBinding(1).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).descriptorCount(1)
-					.pBufferInfo(VkDescriptorBufferInfo.calloc(1, stack).buffer(this.buffer).offset(offset(slot)).range(COMMAND_BYTES));
-				vkUpdateDescriptorSets(this.vk, writes, null);
+				bind(stack, slot, 1, this.buffer, offset(slot), COMMAND_BYTES);
 			}
 		}
+	}
+
+	/** The buffer of the pack {@code slot} reads its counts from, while the GPU does not use the slot. */
+	void source(int slot, long buffer) {
+		try (MemoryStack stack = MemoryStack.stackPush()) {
+			bind(stack, slot, 0, buffer, 0, VK_WHOLE_SIZE);
+		}
+	}
+
+	private void bind(MemoryStack stack, int slot, int binding, long buffer, long offset, long range) {
+		VkWriteDescriptorSet.Buffer write = VkWriteDescriptorSet.calloc(1, stack);
+		write.get(0).sType$Default().dstSet(this.sets[slot]).dstBinding(binding).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).descriptorCount(1)
+			.pBufferInfo(VkDescriptorBufferInfo.calloc(1, stack).buffer(buffer).offset(offset).range(range));
+		vkUpdateDescriptorSets(this.vk, write, null);
 	}
 
 	long buffer() {
@@ -145,19 +153,20 @@ final class IndirectCommands {
 	}
 
 	/**
-	 * Outside a render pass, after the writes of the counts are visible to compute shaders: the command of {@code slot}. {@code local}: the
-	 * workgroup size of a dispatch, null for a draw. Leaves the compute bind point to the caller to bind again.
+	 * Outside a render pass, after the writes of the counts are visible to compute shaders: the command of {@code slot}. {@code max}: the
+	 * largest value of each count. {@code local}: the workgroup size of a dispatch, null for a draw. Leaves the compute bind point to the
+	 * caller to bind again.
 	 */
-	void record(VkCommandBuffer cmd, MemoryStack stack, int slot, Indirect indirect, int @org.jspecify.annotations.Nullable [] local) {
+	void record(VkCommandBuffer cmd, MemoryStack stack, int slot, int offset, int[] max, int @org.jspecify.annotations.Nullable [] local) {
 		// the previous use of this slot (an earlier repetition) has read its command; its write is available since the barrier below
 		VkMemoryBarrier.Buffer again = VkMemoryBarrier.calloc(1, stack).sType$Default().dstAccessMask(VK_ACCESS_SHADER_WRITE_BIT);
 		vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_DRAW_INDIRECT_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, 0, again, null, null);
 		vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, this.pipeline);
 		vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, this.pipelineLayout, 0, stack.longs(this.sets[slot]), null);
 		ByteBuffer args = stack.calloc(4, PUSH_BYTES);
-		args.putInt(0, indirect.offset() / 4).putInt(4, indirect.max().size()).putInt(8, local == null ? 1 : 0);
+		args.putInt(0, offset / 4).putInt(4, max.length).putInt(8, local == null ? 1 : 0);
 		for (int i = 0; i < 3; i++) {
-			args.putInt(16 + 4 * i, i < indirect.max().size() ? indirect.max().get(i) : 1);
+			args.putInt(16 + 4 * i, i < max.length ? max[i] : 1);
 			args.putInt(32 + 4 * i, local == null ? 1 : Math.max(1, local[i]));
 		}
 		vkCmdPushConstants(cmd, this.pipelineLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, args);

@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.IntConsumer;
+import java.util.function.ObjLongConsumer;
 import org.jspecify.annotations.Nullable;
 
 import static org.lwjgl.vulkan.VK10.*;
@@ -98,6 +99,8 @@ public final class ShaderInterface {
 	private ShaderNames names;
 	private IntConsumer texels = binding -> {
 	};
+	private ObjLongConsumer<Integer> blocks = (binding, bytes) -> {
+	};
 
 	public ShaderInterface(String pass, int subgroupOperations, int varyingLocations, StageLimits stageLimits, Map<Integer, String> featureCapabilities, Set<String> features) {
 		this.pass = pass;
@@ -121,6 +124,12 @@ public final class ShaderInterface {
 	/** {@code taker} gets the bindings in set 1 whose size matters to a shader that is checked ({@link Resource#texels}). */
 	public ShaderInterface texels(IntConsumer taker) {
 		this.texels = taker;
+		return this;
+	}
+
+	/** {@code taker} gets the storage buffers in set 3 that a checked shader declares, with the bytes its block takes without a last array of open length. */
+	public ShaderInterface blocks(ObjLongConsumer<Integer> taker) {
+		this.blocks = taker;
 		return this;
 	}
 
@@ -396,6 +405,9 @@ public final class ShaderInterface {
 		for (Resource r : info.resources) {
 			if (r.set() == 1 && r.texels()) {
 				this.texels.accept(r.binding());
+			}
+			if (r.set() == 3 && r.kind() == Kind.STORAGE_BUFFER) {
+				this.blocks.accept(r.binding(), r.size());
 			}
 			String problem = problem(r, stage);
 			if (problem != null) {

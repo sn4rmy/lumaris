@@ -68,7 +68,7 @@ final class Conditions implements Condition.State {
 
 	/** A number that may follow options and GPU features. */
 	double value(PackDefinition.Setting setting) {
-		return setting.resolve(this.options, this.values, this.features::contains);
+		return setting.resolve(this.options, this.values, this.features::contains, null);
 	}
 
 	/** The {@code enabled} of a pass or program. */

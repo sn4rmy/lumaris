@@ -561,8 +561,23 @@ public record PackDefinition(
 		/** Starts the name of a GPU feature, as in conditions. */
 		static final String FEATURE = "feature.";
 
-		/** The number with the given option values (in the order of {@code options}); {@code features} tells which GPU features are on. */
-		public double resolve(List<Option> options, List<Object> values, Predicate<String> features) {
+		/** Whether it changes with the size of the picture ({@link Screen}). */
+		public boolean followsScreen(List<Option> options) {
+			boolean[] found = {false};
+			if (this.option != null) {
+				Arithmetic.evaluate(this.option, id -> {
+					found[0] |= Screen.NAMES.contains(id) && options.stream().noneMatch(option -> option.id().equals(id));
+					return 1.0;
+				});
+			}
+			return found[0];
+		}
+
+		/**
+		 * The number with the given option values (in the order of {@code options}); {@code features} tells which GPU features are on.
+		 * {@code screen} is only needed for a number that {@link #followsScreen}.
+		 */
+		public double resolve(List<Option> options, List<Object> values, Predicate<String> features, @Nullable Screen screen) {
 			if (this.option == null) {
 				return this.value;
 			}
@@ -575,8 +590,28 @@ public record PackDefinition(
 						return values.get(i) instanceof Boolean on ? (on ? 1.0 : 0.0) : ((Number) values.get(i)).doubleValue();
 					}
 				}
+				if (screen != null && Screen.NAMES.contains(id)) {
+					return screen.value(id);
+				}
 				throw new IllegalArgumentException("unknown option '" + id + "'");
 			});
+		}
+	}
+
+	/**
+	 * Sizes in pixels that some calculations may use (docs/FORMAT.md §5.4), called as in the frame uniforms: {@code screen} is what the world is
+	 * drawn into, {@code display} the window. An option of the pack with one of these names comes first.
+	 */
+	public record Screen(int width, int height, int displayWidth, int displayHeight) {
+		static final List<String> NAMES = List.of("screen_width", "screen_height", "display_width", "display_height");
+
+		private double value(String name) {
+			return switch (name) {
+				case "screen_width" -> this.width;
+				case "screen_height" -> this.height;
+				case "display_width" -> this.displayWidth;
+				default -> this.displayHeight;
+			};
 		}
 	}
 
@@ -623,9 +658,10 @@ public record PackDefinition(
 
 	/**
 	 * Counts a pass reads from a buffer when it runs (docs/FORMAT.md §4.16): {@code max.size()} uints from byte {@code offset}, each clamped
-	 * to its entry of {@code max} on the GPU. For a dispatch they are invocations in x, y and z, for a draw vertices and instances.
+	 * to its entry of {@code max} on the GPU. For a dispatch they are invocations in x, y and z, for a draw vertices and instances. An entry is a
+	 * plain number unless it {@link Setting#followsScreen}.
 	 */
-	public record Indirect(String buffer, int offset, List<Integer> max) {}
+	public record Indirect(String buffer, int offset, List<Setting> max) {}
 
 	/** A program of a terrain, translucent or shadow pass that draws triangles a vertex shader makes from the pass's resources (§4.15). */
 	public record Generated(Program program, Draw draw, @Nullable Indirect indirect) {}

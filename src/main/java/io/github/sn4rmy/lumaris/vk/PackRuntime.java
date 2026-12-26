@@ -93,6 +93,12 @@ public final class PackRuntime {
 	private final Set<String> loggedLevels = new HashSet<>();
 	/** Storage buffers of the pack by name (docs/FORMAT.md §3.4). */
 	private final Map<String, StorageBuffer> buffers = new LinkedHashMap<>();
+	/** Those of {@link #buffers} whose size follows the picture: {@link #ensureSized} makes them, never smaller than what a shader or a pass needs. */
+	private final List<PackDefinition.Buffer> screenBuffers = new ArrayList<>();
+	private final Map<String, Long> leastBytes = new HashMap<>();
+	private final Map<String, Long> screenBytes = new HashMap<>();
+	/** For what is worked out again when the size of the picture changes. The options in such calculations are never dynamic. */
+	private final List<Object> optionValues;
 	private @Nullable WorldVoxels voxels;
 	private @Nullable RayScene rays;
 	private long raySampler;
@@ -101,6 +107,8 @@ public final class PackRuntime {
 	private @Nullable WorldParticles worldParticles;
 	/** Commands of indirect dispatches and draws (docs/FORMAT.md §4.16); null when no pass takes its counts from a buffer. */
 	private @Nullable IndirectCommands indirect;
+	/** The buffer each slot of {@link #indirect} takes its counts from. */
+	private final List<String> indirectSources = new ArrayList<>();
 
 	public boolean tracesRays() {
 		return this.rays != null;
@@ -313,9 +321,11 @@ public final class PackRuntime {
 		@Nullable Cache cache;
 		/** A compute pass's {@code invocations}, resolved; null when its dispatch covers its first output. */
 		int @Nullable [] invocations;
-		/** Slots in {@link #indirect} of the pass's own dispatch or draw and of its generated program's draw, -1 for none. */
+		/** Slots in {@link #indirect} of the pass's own dispatch or draw and of its generated program's draw, -1 for none, and their limits. */
 		int indirectSlot = -1;
 		int generatedSlot = -1;
+		int[] indirectMax = {};
+		int[] generatedMax = {};
 		long storageSetLayout;
 		/** Shadow pass: one framebuffer per cascade (layer of shadow_depth), per parity. */
 		final long[][] layerFramebuffers = new long[2][];
@@ -348,7 +358,7 @@ public final class PackRuntime {
 		boolean skipped;
 	}
 
-	/** A storage buffer of the pack, allocated once when the pack loads. */
+	/** A storage buffer of the pack, allocated when the pack loads or, if its size follows the picture, with the images. */
 	private record StorageBuffer(long buffer, long allocation, long size, boolean clear, Barriers.State sync) {}
 
 	/** The built-in {@code <lumaris_terrain.glsl>} for the running game version. */
@@ -361,6 +371,7 @@ public final class PackRuntime {
 		this.device = device;
 		this.vk = device.vkDevice();
 		this.pack = pack;
+		this.optionValues = List.copyOf(optionValues);
 		this.specData = MemoryUtil.memCalloc(Math.max(4, optionValues.size() * 4));
 		this.dynamicOffset = FrameData.SIZE + (pack.reads(PackDefinition.MOTION) && pack.drawsEntities() ? EntityMotion.BYTES : 0);
 		int dynamicCount = (int) pack.options().stream().filter(PackDefinition.Option::dynamic).count();
@@ -462,7 +473,7 @@ public final class PackRuntime {
 			}
 			compiler.compileAhead(pack, builds.threads);
 			loadFiles(compiler);
-			createBuffers(optionValues);
+			createBuffers();
 			this.samplerShadow = VkBridge.createShadowSampler(this.vk,
 				!VkBridge.hasFormatFeatures(this.vk, VK_FORMAT_D32_SFLOAT, VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT));
 			this.staticDestroyers.add(() -> vkDestroySampler(this.vk, this.samplerShadow, null));
@@ -510,12 +521,6 @@ public final class PackRuntime {
 				}
 				compiler.storageFormats(storageFormatChanges(pass));
 				if (pass.type() == PassType.COMPUTE) {
-					if (pass.invocations() != null) {
-						objects.invocations = new int[3];
-						for (int i = 0; i < 3; i++) {
-							objects.invocations[i] = (int) Math.clamp(Math.round(settingValue(pass.invocations().get(i), optionValues)), 1, PackParser.MAX_INVOCATIONS);
-						}
-					}
 					objects.outputSetLayout = createSetLayout(VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, pass.outputs().size(), VK_SHADER_STAGE_COMPUTE_BIT);
 					storageCount += copies * pass.outputs().size();
 					setCount += copies;
@@ -630,6 +635,7 @@ public final class PackRuntime {
 				samplerCount++;
 			}
 			createIndirect(device);
+			resolveCounts(new PackDefinition.Screen(sceneTarget.width, sceneTarget.height, sceneTarget.width, sceneTarget.height));
 			this.descriptorPool = createDescriptorPool(setCount, samplerCount, storageCount, bufferCount);
 			builds.finish();
 			ok = true;
@@ -976,7 +982,61 @@ public final class PackRuntime {
 	}
 
 	private double settingValue(PackDefinition.Setting setting, List<Object> optionValues) {
-		return setting.resolve(this.pack.options(), optionValues, this::hasFeature);
+		return setting.resolve(this.pack.options(), optionValues, this::hasFeature, null);
+	}
+
+	/** What compute passes cover, the limits of counts from buffers and the sizes of buffers, checked against the GPU, for a picture of this size. */
+	private void resolveCounts(PackDefinition.Screen screen) throws PackError {
+		for (PassObjects p : this.passes) {
+			if (p.def.invocations() != null) {
+				p.invocations = counts(p.def.invocations(), screen);
+				checkGroups(p, p.invocations);
+			}
+			if (p.def.indirect() != null) {
+				p.indirectMax = p.def.type() == PassType.COMPUTE ? counts(p.def.indirect().max(), screen) : drawCounts(p.def.indirect(), screen);
+			}
+			if (p.def.generated() != null && p.def.generated().indirect() != null) {
+				p.generatedMax = drawCounts(p.def.generated().indirect(), screen);
+			}
+		}
+		for (PackDefinition.Buffer b : this.screenBuffers) {
+			this.screenBytes.put(b.name(), bufferBytes(b, screen));
+		}
+	}
+
+	private int[] counts(List<PackDefinition.Setting> settings, PackDefinition.Screen screen) {
+		return settings.stream().mapToInt(setting -> (int) Math.clamp(
+			Math.round(setting.resolve(this.pack.options(), this.optionValues, this::hasFeature, screen)), 1, PackParser.MAX_INVOCATIONS)).toArray();
+	}
+
+	/** The parser has checked plain numbers; those that follow the picture stay within the same limit here. */
+	private int[] drawCounts(PackDefinition.Indirect indirect, PackDefinition.Screen screen) {
+		int[] max = counts(indirect.max(), screen);
+		if (max.length > 1) {
+			max[1] = Math.min(max[1], PackParser.MAX_INVOCATIONS / max[0]);
+		}
+		return max;
+	}
+
+	private void checkGroups(PassObjects p, int[] invocations) throws PackError {
+		for (int i = 0; i < 3; i++) {
+			long groups = (invocations[i] + (long) p.perGroup[i] - 1) / Math.max(1, p.perGroup[i]);
+			if (groups > this.limits.workgroupCount()[i]) {
+				throw new PackError(PackParser.PACK_JSON, p.def.line(), "pass '" + p.def.name() + "': " + (p.def.workgroups()
+					? groups + " workgroups in " + "xyz".charAt(i) + ", this GPU allows " + this.limits.workgroupCount()[i]
+					: invocations[i] + " invocations in " + "xyz".charAt(i) + " are " + groups + " workgroups of local_size " + p.localSize[i]
+						+ ", this GPU allows " + this.limits.workgroupCount()[i] + " (use a larger local_size)"));
+			}
+		}
+	}
+
+	private long bufferBytes(PackDefinition.Buffer b, PackDefinition.@Nullable Screen screen) throws PackError {
+		double bytes = b.size().resolve(this.pack.options(), this.optionValues, this::hasFeature, screen);
+		long size = Math.max(Math.clamp(Math.round(bytes), 4L, PackParser.MAX_BUFFER_BYTES), this.leastBytes.getOrDefault(b.name(), 0L)) + 3 & ~3L;
+		if (size > this.limits.storageBufferRange()) {
+			throw new PackError(PackParser.PACK_JSON, b.line(), "buffer '" + b.name() + "' has " + size + " bytes, this GPU allows " + this.limits.storageBufferRange());
+		}
+		return size;
 	}
 
 	private boolean hasFeature(String id) {
@@ -1370,6 +1430,14 @@ public final class PackRuntime {
 			String name = storage.resource();
 			StorageBuffer buffer = this.buffers.get(name);
 			if (buffer != null) {
+				if (buffer.buffer() == 0L) {
+					out.blocks((binding, bytes) -> {
+						String declared = pass.storage().get(binding).resource();
+						if (this.screenBuffers.stream().anyMatch(b -> b.name().equals(declared))) {
+							this.leastBytes.merge(declared, bytes, Math::max);
+						}
+					});
+				}
 				out.storageBuffer(3, i, "buffer '" + name + "'", buffer.size(), storage.write());
 			} else {
 				out.storage(3, i, "'" + name + "'", dims(name), this.pack.resource(name).format(), format(name), storage.write());
@@ -1412,24 +1480,13 @@ public final class PackRuntime {
 			}
 			objects.localSize = contents.workgroupSize;
 			objects.perGroup = objects.def.workgroups() ? new int[] {1, 1, 1} : objects.localSize;
-			if (objects.invocations != null) {
-				for (int i = 0; i < 3; i++) {
-					long groups = (objects.invocations[i] + (long) objects.perGroup[i] - 1) / Math.max(1, objects.perGroup[i]);
-					if (groups > this.limits.workgroupCount()[i]) {
-						throw new PackError(PackParser.PACK_JSON, objects.def.line(), "pass '" + objects.def.name() + "': " + (objects.def.workgroups()
-							? groups + " workgroups in " + "xyz".charAt(i) + ", this GPU allows " + this.limits.workgroupCount()[i]
-							: objects.invocations[i] + " invocations in " + "xyz".charAt(i) + " are " + groups + " workgroups of local_size " + objects.localSize[i]
-								+ ", this GPU allows " + this.limits.workgroupCount()[i] + " (use a larger local_size)"));
-					}
-				}
-			}
 			List<String> outputs = objects.def.outputs();
 			for (int i = 0; i < outputs.size(); i++) {
 				shaders.storageImage(2, i, "'" + outputs.get(i) + "'", dims(outputs.get(i)), this.pack.resource(outputs.get(i)).format(), format(outputs.get(i)));
 			}
 			shaders.checkCompute(compiler, path, contents);
 			shaders.checkWorkgroup(compiler, path, contents, this.limits.workgroupSize(), this.limits.workgroupInvocations(), this.limits.sharedBytes(),
-				objects.invocations != null || this.pack.resource(outputs.getFirst()).volume());
+				objects.def.invocations() != null || this.pack.resource(outputs.getFirst()).volume());
 			long module = Pipelines.module(this.vk, spirv);
 			builds.afterwards(() -> Pipelines.destroyModule(this.vk, module));
 			builds.add(() -> computePipeline(objects.def, objects.pipelineLayout, module), pipeline -> objects.pipeline = pipeline);
@@ -1507,7 +1564,7 @@ public final class PackRuntime {
 	}
 
 	/** Allocates the storage buffers scheduled passes use; they are filled with zeros before the first frame. */
-	private void createBuffers(List<Object> optionValues) throws PackError {
+	private void createBuffers() throws PackError {
 		Set<String> used = new HashSet<>();
 		for (Pass pass : this.pack.schedule()) {
 			for (PackDefinition.Storage storage : pass.storage()) {
@@ -1526,31 +1583,22 @@ public final class PackRuntime {
 			if (!used.contains(b.name())) {
 				continue;
 			}
-			long size = Math.clamp(Math.round(settingValue(b.size(), optionValues)), 4L, PackParser.MAX_BUFFER_BYTES) + 3 & ~3L;
-			if (size > this.limits.storageBufferRange()) {
-				throw new PackError(PackParser.PACK_JSON, b.line(), "buffer '" + b.name() + "' has " + size + " bytes, this GPU allows " + this.limits.storageBufferRange());
+			if (b.size().followsScreen(this.pack.options())) {
+				this.screenBuffers.add(b);
+				this.buffers.put(b.name(), new StorageBuffer(0L, 0L, this.limits.storageBufferRange(), b.clear(), new Barriers.State()));
+				continue;
 			}
-			try (MemoryStack stack = MemoryStack.stackPush()) {
-				VkBufferCreateInfo info = VkBufferCreateInfo.calloc(stack).sType$Default().size(size)
-					.usage(VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT).sharingMode(VK_SHARING_MODE_EXCLUSIVE);
-				VmaAllocationCreateInfo alloc = VmaAllocationCreateInfo.calloc(stack).usage(VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE);
-				LongBuffer buffer = stack.mallocLong(1);
-				PointerBuffer allocation = stack.mallocPointer(1);
-				VkBridge.check(vmaCreateBuffer(this.device.vma(), info, alloc, buffer, allocation, null), "vmaCreateBuffer");
-				StorageBuffer created = new StorageBuffer(buffer.get(0), allocation.get(0), size, b.clear(), new Barriers.State());
-				this.staticDestroyers.add(() -> vmaDestroyBuffer(this.device.vma(), created.buffer(), created.allocation()));
-				this.buffers.put(b.name(), created);
-				if (b.name().equals(PackDefinition.WORLD_RAYS)) {
-					this.rays = new RayScene(this.device, this.pack.rays(), created.buffer(), this.staticDestroyers);
-					this.raySampler = VkBridge.createSampler(this.vk, true, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, VK_LOD_CLAMP_NONE);
-					this.staticDestroyers.add(() -> vkDestroySampler(this.vk, this.raySampler, null));
-				} else if (b.name().equals(PackDefinition.WORLD_VOXELS)) {
-					this.voxels = new WorldVoxels(this.pack.voxels(), created.buffer());
-				} else if (b.name().equals(PackDefinition.WORLD_ENTITIES)) {
-					this.worldEntities = new WorldEntities(created.buffer(), (int) size);
-				} else if (b.name().equals(PackDefinition.WORLD_PARTICLES)) {
-					this.worldParticles = new WorldParticles(created.buffer(), (int) size);
-				}
+			StorageBuffer created = createBuffer(b, bufferBytes(b, null), this.staticDestroyers);
+			if (b.name().equals(PackDefinition.WORLD_RAYS)) {
+				this.rays = new RayScene(this.device, this.pack.rays(), created.buffer(), this.staticDestroyers);
+				this.raySampler = VkBridge.createSampler(this.vk, true, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, VK_LOD_CLAMP_NONE);
+				this.staticDestroyers.add(() -> vkDestroySampler(this.vk, this.raySampler, null));
+			} else if (b.name().equals(PackDefinition.WORLD_VOXELS)) {
+				this.voxels = new WorldVoxels(this.pack.voxels(), created.buffer());
+			} else if (b.name().equals(PackDefinition.WORLD_ENTITIES)) {
+				this.worldEntities = new WorldEntities(created.buffer(), (int) created.size());
+			} else if (b.name().equals(PackDefinition.WORLD_PARTICLES)) {
+				this.worldParticles = new WorldParticles(created.buffer(), (int) created.size());
 			}
 		}
 		StorageBuffer changes = this.buffers.get(PackDefinition.WORLD_CHANGES);
@@ -1559,9 +1607,24 @@ public final class PackRuntime {
 		}
 	}
 
+	private StorageBuffer createBuffer(PackDefinition.Buffer b, long size, List<Runnable> destroyers) {
+		try (MemoryStack stack = MemoryStack.stackPush()) {
+			VkBufferCreateInfo info = VkBufferCreateInfo.calloc(stack).sType$Default().size(size)
+				.usage(VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT).sharingMode(VK_SHARING_MODE_EXCLUSIVE);
+			VmaAllocationCreateInfo alloc = VmaAllocationCreateInfo.calloc(stack).usage(VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE);
+			LongBuffer buffer = stack.mallocLong(1);
+			PointerBuffer allocation = stack.mallocPointer(1);
+			VkBridge.check(vmaCreateBuffer(this.device.vma(), info, alloc, buffer, allocation, null), "vmaCreateBuffer");
+			StorageBuffer created = new StorageBuffer(buffer.get(0), allocation.get(0), size, b.clear(), new Barriers.State());
+			destroyers.add(() -> vmaDestroyBuffer(this.device.vma(), created.buffer(), created.allocation()));
+			this.buffers.put(b.name(), created);
+			return created;
+		}
+	}
+
 	/** One slot of {@link #indirect} per pass that takes counts from a buffer, checked against the buffer's size. */
 	private void createIndirect(VulkanDevice device) throws PackError {
-		List<Long> sources = new ArrayList<>();
+		List<String> sources = this.indirectSources;
 		for (PassObjects p : this.passes) {
 			if (p.def.indirect() != null) {
 				p.indirectSlot = indirectSlot(sources, p.def, p.def.indirect());
@@ -1571,35 +1634,38 @@ public final class PackRuntime {
 			}
 		}
 		if (!sources.isEmpty()) {
-			this.indirect = new IndirectCommands(device, sources.stream().mapToLong(Long::longValue).toArray(), this.staticDestroyers);
+			this.indirect = new IndirectCommands(device, sources.size(), this.staticDestroyers);
 		}
 	}
 
-	private int indirectSlot(List<Long> sources, Pass pass, PackDefinition.Indirect source) throws PackError {
+	private int indirectSlot(List<String> sources, Pass pass, PackDefinition.Indirect source) throws PackError {
 		StorageBuffer buffer = this.buffers.get(source.buffer());
 		long end = source.offset() + 4L * source.max().size();
 		if (buffer == null || end > buffer.size()) {
 			throw new PackError(PackParser.PACK_JSON, pass.line(), "pass '" + pass.name() + "': its counts end at byte " + end + " of buffer '" + source.buffer()
 				+ "'" + (buffer == null ? ", which no pass uses" : ", which has " + buffer.size()));
 		}
-		sources.add(buffer.buffer());
+		if (buffer.buffer() == 0L) {
+			this.leastBytes.merge(source.buffer(), end, Math::max);
+		}
+		sources.add(source.buffer());
 		return sources.size() - 1;
 	}
 
 	/** Before a pass that takes counts from a buffer: the clamped commands, once the counts are written (outside any render pass). */
 	private void recordIndirect(VkCommandBuffer cmd, MemoryStack stack, PassObjects p, int parity) {
 		if (p.indirectSlot >= 0) {
-			clampCounts(cmd, stack, p.def.indirect(), p.indirectSlot, p.def.type() == PassType.COMPUTE ? p.perGroup : null, parity);
+			clampCounts(cmd, stack, p.def.indirect(), p.indirectSlot, p.indirectMax, p.def.type() == PassType.COMPUTE ? p.perGroup : null, parity);
 		}
 		if (p.generatedSlot >= 0) {
-			clampCounts(cmd, stack, p.def.generated().indirect(), p.generatedSlot, null, parity);
+			clampCounts(cmd, stack, p.def.generated().indirect(), p.generatedSlot, p.generatedMax, null, parity);
 		}
 	}
 
-	private void clampCounts(VkCommandBuffer cmd, MemoryStack stack, PackDefinition.Indirect source, int slot, int @Nullable [] local, int parity) {
+	private void clampCounts(VkCommandBuffer cmd, MemoryStack stack, PackDefinition.Indirect source, int slot, int[] max, int @Nullable [] local, int parity) {
 		this.barriers.read(syncOf(source.buffer(), parity, 0), VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
 		this.barriers.flush(cmd, stack);
-		this.indirect.record(cmd, stack, slot, source, local);
+		this.indirect.record(cmd, stack, slot, source.offset(), max, local);
 	}
 
 	/** A pipeline layout with the given sets and, if the pass binds storage, set 3 after them (an empty set 2 in between if needed). */
@@ -1737,8 +1803,10 @@ public final class PackRuntime {
 			&& display.width == this.displayWidth && display.height == this.displayHeight) {
 			return;
 		}
+		PackDefinition.Screen screen = new PackDefinition.Screen(scene.width, scene.height, display.width, display.height);
 		try {
 			checkSizes(display.width, display.height);
+			resolveCounts(screen);
 		} catch (PackError e) {
 			throw new IllegalStateException(e.getMessage(), e);
 		}
@@ -1758,6 +1826,12 @@ public final class PackRuntime {
 		int w = scene.width;
 		int h = scene.height;
 		this.displayColorSync = scene == display ? this.sceneColorSync : new Barriers.State();
+		for (PackDefinition.Buffer b : this.screenBuffers) {
+			createBuffer(b, this.screenBytes.get(b.name()), this.sizedDestroyers);
+		}
+		for (int slot = 0; slot < this.indirectSources.size(); slot++) {
+			this.indirect.source(slot, this.buffers.get(this.indirectSources.get(slot)).buffer());
+		}
 		for (Resource r : this.pack.resources()) {
 			if (!this.usedResources.contains(r.name()) || r.file() != null) {
 				continue;

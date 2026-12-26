@@ -1034,7 +1034,7 @@ public final class PackParser {
 			}
 			if (o.fields().containsKey("buffer")) {
 				allowFields(o, "buffer", "clear");
-				PackDefinition.Setting size = setting(o.fields().get("buffer"), "buffer", 0, 4, MAX_BUFFER_BYTES, true, options);
+				PackDefinition.Setting size = setting(o.fields().get("buffer"), "buffer", 0, 4, MAX_BUFFER_BYTES, true, options, true);
 				boolean clear = o.fields().containsKey("clear") && bool(o.fields().get("clear"), "clear");
 				buffers.add(new PackDefinition.Buffer(name, size, clear, o.line()));
 				continue;
@@ -1384,10 +1384,7 @@ public final class PackParser {
 				String sizeField = workgroups ? "workgroups" : "invocations";
 				if (o.fields().get(sizeField) instanceof Json.Obj spec) {
 					indirect = indirect(spec, sizeField, name, 3, MAX_INVOCATIONS, buffers, options, conditions);
-					invocations = new ArrayList<>();
-					for (int max : indirect.max()) {
-						invocations.add(new PackDefinition.Setting(max, null));
-					}
+					invocations = new ArrayList<>(indirect.max());
 					while (invocations.size() < 3) {
 						invocations.add(new PackDefinition.Setting(1, null));
 					}
@@ -1398,7 +1395,7 @@ public final class PackParser {
 					}
 					invocations = new ArrayList<>();
 					for (Json.Value v : arr.items()) {
-						invocations.add(setting(v, sizeField, 1, 1, MAX_INVOCATIONS, true, options));
+						invocations.add(setting(v, sizeField, 1, 1, MAX_INVOCATIONS, true, options, true));
 					}
 					while (invocations.size() < 3) {
 						invocations.add(new PackDefinition.Setting(1, null));
@@ -1763,6 +1760,12 @@ public final class PackParser {
 	 */
 	private static PackDefinition.Setting setting(Json.@Nullable Value value, String field, double fallback, double min, double max, boolean integral,
 		List<Option> options) throws PackError {
+		return setting(value, field, fallback, min, max, integral, options, false);
+	}
+
+	/** {@code screen}: whether the size of the picture may be part of the calculation ({@link PackDefinition.Screen}). */
+	private static PackDefinition.Setting setting(Json.@Nullable Value value, String field, double fallback, double min, double max, boolean integral,
+		List<Option> options, boolean screen) throws PackError {
 		if (value == null) {
 			return new PackDefinition.Setting(fallback, null);
 		}
@@ -1777,7 +1780,7 @@ public final class PackParser {
 					return new PackDefinition.Setting(fallback, s.value());
 				}
 			}
-			if (s.value().chars().allMatch(c -> Character.isLetterOrDigit(c) || c == '_')) {
+			if (!PackDefinition.Screen.NAMES.contains(s.value()) && s.value().chars().allMatch(c -> Character.isLetterOrDigit(c) || c == '_')) {
 				throw err(value, "'" + field + "' must be a number, the id of an option or a calculation with them; there is no option '" + s.value() + "'");
 			}
 			try {
@@ -1796,6 +1799,13 @@ public final class PackParser {
 					if (id.startsWith(PackDefinition.Setting.FEATURE)) {
 						if (!GpuFeatures.known(id.substring(PackDefinition.Setting.FEATURE.length()))) {
 							throw new IllegalArgumentException("unknown GPU feature '" + id.substring(PackDefinition.Setting.FEATURE.length()) + "'");
+						}
+						return 1.0;
+					}
+					if (PackDefinition.Screen.NAMES.contains(id)) {
+						if (!screen) {
+							throw new IllegalArgumentException("'" + id + "' works only in 'buffer', 'invocations', 'workgroups' and 'max'"
+								+ (field.equals("size") ? "; an image that follows the screen has 'scale' instead of 'size'" : ""));
 						}
 						return 1.0;
 					}
@@ -1870,17 +1880,21 @@ public final class PackParser {
 		if (maxValue.items().isEmpty() || maxValue.items().size() > entries) {
 			throw err(maxValue, "pass '" + pass + "': '" + field + "' needs 'max' with 1 to " + entries + " entries, the largest count the buffer may give for each");
 		}
-		List<Integer> max = new ArrayList<>();
+		List<PackDefinition.Setting> max = new ArrayList<>();
 		for (Json.Value v : maxValue.items()) {
-			max.add(count(v, field + " max", limit, options, conditions));
+			PackDefinition.Setting count = setting(v, field + " max", 1, 1, limit, true, options, true);
+			max.add(count.followsScreen(options) ? count : new PackDefinition.Setting(count(v, field + " max", limit, options, conditions), null));
 		}
 		return new PackDefinition.Indirect(buffer, offset, List.copyOf(max));
 	}
 
-	/** The largest draw an indirect {@code draw} may make. */
+	/** The largest draw an indirect {@code draw} may make, as far as it is known before the size of the picture is. */
 	private static PackDefinition.Draw indirectDraw(Json.Obj at, PackDefinition.Indirect indirect) throws PackError {
-		int vertices = indirect.max().getFirst();
-		int instances = indirect.max().size() > 1 ? indirect.max().get(1) : 1;
+		if (indirect.max().stream().anyMatch(max -> max.option() != null)) {
+			return PackDefinition.Draw.TRIANGLE;
+		}
+		int vertices = (int) indirect.max().getFirst().value();
+		int instances = indirect.max().size() > 1 ? (int) indirect.max().get(1).value() : 1;
 		if (vertices < 3) {
 			throw err(at, "the largest vertex count of 'draw' must be at least 3");
 		}
