@@ -10,7 +10,7 @@
 		"low": { "shadow_cascades": 1, "shadow_resolution": 1024, "shadow_distance": 96, "bloom": false, "shafts": false, "bounced_light": false, "local_light": false, "cloud_quality": "low", "cloud_cycle": 4, "water_reflections": "sky", "water_caustics": false, "wet_ground": "wet", "rain_splashes": false, "block_chips": false, "hot_sparks": false, "soft_smoke": false },
 		"medium": { "shadow_cascades": 3, "shadow_resolution": 1024, "shadow_distance": 160, "bounced_light": false, "lamp_shadows": false, "cloud_quality": "low", "water_reflections": "screen" },
 		"high": {},
-		"ultra": { "inherits": "high", "shadow_resolution": 4096, "shadow_distance": 384, "cloud_quality": "high", "lamp_shadow_step": 1 }
+		"ultra": { "inherits": "high", "shadow_resolution": 3072, "shadow_distance": 384, "cloud_quality": "high", "lamp_shadow_step": 1 }
 	},
 	// first what players change most, then a page per subject; what is only for tuning has a page of its own at the end
 	"pages": {
