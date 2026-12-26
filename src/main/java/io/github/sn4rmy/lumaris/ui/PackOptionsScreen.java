@@ -8,6 +8,7 @@ import io.github.sn4rmy.lumaris.pack.Condition;
 import io.github.sn4rmy.lumaris.pack.PackDefinition;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.Option;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.Profile;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -27,6 +28,8 @@ import net.minecraft.client.gui.components.CycleButton;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.StringWidget;
 import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.components.events.ContainerEventHandler;
+import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.layouts.LinearLayout;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.options.OptionsSubScreen;
@@ -42,6 +45,8 @@ import org.jspecify.annotations.Nullable;
  */
 public final class PackOptionsScreen extends OptionsSubScreen {
 	private static final int WIDGET_WIDTH = 150;
+	/** So that tooltips do not flash by while the mouse crosses the screen. */
+	private static final Duration TOOLTIP_DELAY = Duration.ofSeconds(1);
 
 	private final PackDefinition pack;
 	private final Map<String, String> labels;
@@ -289,6 +294,13 @@ public final class PackOptionsScreen extends OptionsSubScreen {
 		}
 		flush(widgets);
 		refreshNeeds();
+		for (ContainerEventHandler row : this.list.children()) {
+			for (GuiEventListener child : row.children()) {
+				if (child instanceof AbstractWidget widget) {
+					widget.setTooltipDelay(TOOLTIP_DELAY);
+				}
+			}
+		}
 	}
 
 	/** Not among the pack's options: the same choice for every pack that can enlarge the picture. */

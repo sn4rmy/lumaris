@@ -15,7 +15,7 @@
 	// first what players change most, then a page per subject; what is only for tuning has a page of its own at the end
 	"pages": {
 		"main": "palette exposure [light] [shadows] [sky] [air] [water] [rain] [particles] [camera] [advanced]",
-		"light": "sun_strength ambient_strength bounced_light block_light_strength local_light lantern_glow glass_light",
+		"light": "sun_strength ambient_strength bounced_light block_light_strength lantern_glow local_light glass_light",
 		"shadows": "shadows ray_shadows shadow_softness shadow_resolution shadow_distance lamp_shadows lamp_shadow_step",
 		"sky": "cloud_quality cloud_weather cloud_cycle sky_sun_brightness",
 		"air": "fog shafts mist_strength ground_fog fog_glow",

@@ -18,7 +18,7 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - Zips with file names in Russian or other old encodings open.
 - When a pack runs out of video memory, the message says so and what to do about it.
 - The quality profile you chose is remembered by name. When an update of a pack changes a profile, you get the new version of it and keep your own changes. Until now an update could leave you with a mix of old and new values.
-- Settings that change nothing at the moment are grey, and their tooltip says what to turn on first.
+- Settings that change nothing at the moment are grey, and their tooltip says what to turn on first. Tooltips on the settings screen appear after a second, not at once.
 - Messages from the start of the game, like "Lumaris needs Vulkan" or an error in a pack, wait for the end of the loading screen instead of getting lost behind it.
 - The list of packs notices new packs in the folder by itself, and you can drop zips and folders into the window.
 - The button in the video settings shows the pack you have just chosen, no longer the one from before.
@@ -51,7 +51,7 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - The flash in the End's sky is documented: the sky pass gets it as `GAME_CELESTIAL` (§4.9).
 
 ### Amber Hour
-- Plainer names of settings: "Voxel lighting" is "Coloured lamp light" now, "Lamp bounce" is "Coloured light strength", "Block light" is "Lamp brightness", "Caustics" is "Light on the bottom". The two settings of shadow cascades moved to the page "Advanced".
+- Every setting explains itself in one or two short sentences. The two settings of shadow cascades moved to the page "Advanced".
 - Faster, with the same picture: water seen from above, water and glass behind a wall, a day without lamps around, the Nether. With shadows turned off the shadow map is no longer drawn, which frees 192 MB of video memory in High and 432 MB in Ultra.
 - Ultra is faster and takes 336 MB less video memory: its shadow map is a little smaller, but no longer spent on land out of sight. The old size is still there as "Resolution" on the page "Shadows".
 - The setting "Cloud tiling" is gone: turning it off only made clouds slower. On 5K screens the finest clouds no longer miss a part of the sky.
