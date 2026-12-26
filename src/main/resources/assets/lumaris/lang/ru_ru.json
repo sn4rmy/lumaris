@@ -23,6 +23,7 @@
 	"lumaris.packs.broken": "%s (ошибка)",
 	"lumaris.packs.bundled": "Входит в Lumaris",
 	"lumaris.packs.empty": "Паки не найдены. Положите паки в папку lumarispacks.",
+	"lumaris.packs.drop_confirm": "Добавить эти шейдерпаки в Lumaris?",
 	"lumaris.packs.open_folder": "Папка паков",
 	"lumaris.packs.options": "Настройки пака...",
 	"lumaris.packs.options.none": "У этого пака нет настроек",

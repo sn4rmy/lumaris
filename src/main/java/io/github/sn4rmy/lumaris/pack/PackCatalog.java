@@ -98,6 +98,40 @@ public final class PackCatalog {
 		}
 	}
 
+	/** Whether this file or folder is a pack that {@link #install} can take. */
+	public static boolean isPack(Path path) {
+		if (path.getFileName() == null) {
+			return false;
+		}
+		if (Files.isDirectory(path)) {
+			return PackSource.isPackFolder(path);
+		}
+		try {
+			PackSource source = PackSource.open(path);
+			return source.exists(PackParser.PACK_JSON) || source.isForOptiFine();
+		} catch (PackError e) {
+			return false;
+		}
+	}
+
+	/** Copies a pack to {@link #packsDir}. False if that failed; what is there under this name stays as it is. */
+	public static boolean install(Path pack) {
+		Path target = packsDir().resolve(pack.getFileName().toString());
+		if (Files.exists(target)) {
+			LumarisClient.LOGGER.warn("[Lumaris] Not copied, it is there already: {}", target);
+			return false;
+		}
+		try (Stream<Path> files = Files.walk(pack)) {
+			for (Path file : (Iterable<Path>) files::iterator) {
+				Files.copy(file, target.resolve(pack.relativize(file).toString()));
+			}
+			return true;
+		} catch (IOException | UncheckedIOException e) {
+			LumarisClient.LOGGER.warn("[Lumaris] Cannot copy {} to {}: {}", pack, target, e.getMessage());
+			return false;
+		}
+	}
+
 	/** Every pack there is, sorted by id, each parsed (shaders are not compiled here). */
 	public static List<Entry> scan() {
 		Map<String, Path> found = new LinkedHashMap<>();

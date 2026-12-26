@@ -9,11 +9,13 @@ import io.github.sn4rmy.lumaris.pack.PackDefinition;
 import io.github.sn4rmy.lumaris.pack.PackError;
 import io.github.sn4rmy.lumaris.pack.PackSource;
 import java.io.IOException;
+import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Collectors;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -22,7 +24,10 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.StringWidget;
 import net.minecraft.client.gui.components.Tooltip;
+import net.minecraft.client.gui.components.toasts.SystemToast;
 import net.minecraft.client.gui.layouts.LinearLayout;
+import net.minecraft.client.gui.screens.AlertScreen;
+import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.options.OptionsSubScreen;
 import net.minecraft.client.renderer.texture.ExternalTextureProvider;
@@ -34,19 +39,91 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.util.PngInfo;
 import org.jspecify.annotations.Nullable;
 
-/** Shader pack selection: one button per pack in lumarispacks/ and in the mod's jar, plus "none". Opened from the video settings. */
+/**
+ * Shader pack selection: one button per pack in lumarispacks/ and in the mod's jar, plus "none". Opened from the video settings. Follows changes in
+ * the folder and takes packs that are dropped into the window, like the game's own screen for resource packs.
+ */
 public final class PackListScreen extends OptionsSubScreen {
-	private final List<PackCatalog.Entry> packs = PackCatalog.scan();
+	/** Ticks without a change before the folder is read again: copying a pack makes many. */
+	private static final int QUIET_TICKS = 20;
+
+	private List<PackCatalog.Entry> packs = List.of();
 	private final @Nullable String selected = LumarisConfig.load().pack();
 	private final Map<String, Integer> nameCounts = new HashMap<>();
 	private final Map<String, Optional<Icon>> icons = new HashMap<>();
 	private String query = "";
+	private @Nullable EditBox search;
+	private @Nullable FolderWatcher watcher;
+	private int ticksToScan;
 
 	public PackListScreen(Screen lastScreen) {
 		super(lastScreen, Minecraft.getInstance().options, Component.translatable("lumaris.packs.title"));
+		scan();
+	}
+
+	private void scan() {
+		this.packs = PackCatalog.scan();
+		this.nameCounts.clear();
 		for (PackCatalog.Entry pack : this.packs) {
 			this.nameCounts.merge(pack.displayName(), 1, Integer::sum);
 		}
+	}
+
+	@Override
+	public void added() {
+		super.added();
+		this.watcher = FolderWatcher.open(PackCatalog.packsDir());
+	}
+
+	@Override
+	public void tick() {
+		super.tick();
+		if (this.watcher != null && this.watcher.poll()) {
+			this.ticksToScan = QUIET_TICKS;
+		}
+		if (this.ticksToScan > 0 && --this.ticksToScan == 0) {
+			boolean searching = this.search != null && this.search.isFocused();
+			double scrolled = this.list != null ? this.list.scrollAmount() : 0;
+			scan();
+			closeIcons();
+			this.layout.removeChildren();
+			rebuildWidgets();
+			if (this.list != null) {
+				this.list.setScrollAmount(scrolled);
+			}
+			if (searching && this.search != null) {
+				setFocused(this.search);
+			}
+		}
+	}
+
+	@Override
+	public void onFilesDrop(List<Path> files) {
+		Map<Boolean, List<Path>> dropped = files.stream().collect(Collectors.partitioningBy(PackCatalog::isPack));
+		List<Path> accepted = dropped.get(true);
+		List<Path> others = dropped.get(false);
+		Runnable refuseOthers = () -> this.minecraft.gui.setScreen(others.isEmpty() ? backToList() : new AlertScreen(
+			() -> this.minecraft.gui.setScreen(backToList()), Component.translatable("pack.dropRejected.title"),
+			Component.translatable("pack.dropRejected.message", names(others))));
+		if (accepted.isEmpty()) {
+			refuseOthers.run();
+			return;
+		}
+		this.minecraft.gui.setScreen(new ConfirmScreen(yes -> {
+			if (!yes) {
+				this.minecraft.gui.setScreen(backToList());
+				return;
+			}
+			List<Path> failed = accepted.stream().filter(pack -> !PackCatalog.install(pack)).toList();
+			if (!failed.isEmpty()) {
+				SystemToast.onPackCopyFailure(this.minecraft, names(failed));
+			}
+			refuseOthers.run();
+		}, Component.translatable("lumaris.packs.drop_confirm"), Component.literal(names(accepted))));
+	}
+
+	private static String names(List<Path> files) {
+		return files.stream().map(file -> file.getFileName() != null ? file.getFileName().toString() : file.toString()).collect(Collectors.joining(", "));
 	}
 
 	private PackListScreen backToList() {
@@ -67,6 +144,7 @@ public final class PackListScreen extends OptionsSubScreen {
 		search.setHint(hint);
 		search.setMaxLength(128);
 		search.setValue(this.query);
+		this.search = search;
 		search.setResponder(text -> {
 			this.query = text;
 			this.list.setFocused(null);
@@ -199,6 +277,15 @@ public final class PackListScreen extends OptionsSubScreen {
 
 	@Override
 	public void removed() {
+		closeIcons();
+		if (this.watcher != null) {
+			this.watcher.close();
+			this.watcher = null;
+		}
+		super.removed();
+	}
+
+	private void closeIcons() {
 		for (Optional<Icon> value : this.icons.values()) {
 			value.ifPresent(icon -> {
 				this.minecraft.getTextureManager().release(icon.id());
@@ -206,7 +293,6 @@ public final class PackListScreen extends OptionsSubScreen {
 			});
 		}
 		this.icons.clear();
-		super.removed();
 	}
 
 	private final class PackButton extends Button {
@@ -242,6 +328,7 @@ public final class PackListScreen extends OptionsSubScreen {
 	protected void addFooter() {
 		LinearLayout footer = LinearLayout.horizontal().spacing(8);
 		footer.addChild(Button.builder(Component.translatable("lumaris.packs.open_folder"), b -> Blaze3D.openPath(PackCatalog.packsDir()))
+			.tooltip(Tooltip.create(Component.translatable("pack.dropInfo")))
 			.width(100)
 			.build());
 		PackCatalog.Entry entry = selectedEntry();
