@@ -15,7 +15,6 @@ import io.github.sn4rmy.lumaris.pack.PackDefinition;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.GameCategory;
 import io.github.sn4rmy.lumaris.perf.GpuProfiler;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.Input;
-import io.github.sn4rmy.lumaris.pack.PackDefinition.Mip;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.Mipmaps;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.Pass;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.PassType;
@@ -43,15 +42,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.vulkan.*;
 
 import static org.lwjgl.vulkan.VK10.*;
-import static org.lwjgl.vulkan.VK11.VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
-import static org.lwjgl.vulkan.VK11.VK_FORMAT_FEATURE_TRANSFER_SRC_BIT;
 
 /**
  * Vulkan objects for one loaded pack and the per-frame recording of its passes.
@@ -62,22 +58,7 @@ public final class PackRuntime {
 	private final VkDevice vk;
 	private final PackDefinition pack;
 	private final OptionConstants constants;
-	private final Set<String> storageResources = new HashSet<>();
-	/** Resources a graphics pass writes (colour attachments) and those of them that are blended into. */
-	private final Set<String> attachmentResources = new HashSet<>();
-	private final Set<String> blendedResources = new HashSet<>();
-	/** Resources some scheduled pass or 'final' uses; unused ones are not allocated. */
-	private final Set<String> usedResources = new HashSet<>();
-	/** Resources whose size matters to a shader, because it reads them by texel or asks for it. */
-	private final Set<String> texelResources = new HashSet<>();
-	/** The format of each used resource on this GPU: the declared one or its substitute (VK-14). */
-	private final Map<String, TextureFormat> formats = new HashMap<>();
-	/** Resources this GPU cannot filter linearly: their inputs use nearest filtering. */
-	private final Set<String> nearestOnly = new HashSet<>();
-	/** Width, height and, for 3D resources, depth of resources with a fixed size, with the pack's options applied. */
-	private final Map<String, int[]> fixedSizes = new HashMap<>();
-	private final Map<String, Float> scales = new HashMap<>();
-	private final Map<String, Integer> highestMip = new HashMap<>();
+	private final PackImages images;
 	/** Passes whose skipped repetitions have been logged. */
 	private final Set<String> loggedLevels = new HashSet<>();
 	/** Storage buffers of the pack by name (docs/FORMAT.md §3.4). */
@@ -132,10 +113,6 @@ public final class PackRuntime {
 	}
 	/** Set 2 of passes that have nothing there but bind storage in set 3. */
 	private long emptySetLayout;
-	/** Resources loaded from the pack's files, uploaded once when the pack loads. */
-	private final Map<String, GpuImage> fileImages = new HashMap<>();
-	private @Nullable TextureAtlasSprite atlasMarker;
-	private boolean usesAtlas;
 	/** Samplers of pack inputs by filter and wrap ({@link #samplerKey}); they reach every mip level. */
 	private final Map<Integer, Long> inputSamplers = new HashMap<>();
 	private final boolean jitter;
@@ -193,8 +170,6 @@ public final class PackRuntime {
 	private final int dynamicOffset;
 	private final PassUpdates updates;
 
-	// size-dependent state. A resource with history has two images that swap roles every frame (ping-pong).
-	private final Map<String, GpuImage[]> images = new LinkedHashMap<>();
 	/** The size the world is drawn at, and the window's: with upscaling the first is smaller (docs/FORMAT.md §4.18). */
 	private int screenWidth = -1;
 	private int screenHeight = -1;
@@ -210,7 +185,6 @@ public final class PackRuntime {
 	private boolean needsInit;
 	/** The terrain pass drew this frame's terrain, so the game must not draw its own. */
 	private boolean terrainDrawn;
-	private boolean hasHistory;
 	/** Which image of each history pair is "current" this frame. */
 	private int parity;
 
@@ -254,34 +228,6 @@ public final class PackRuntime {
 		PipelineBuilds builds = new PipelineBuilds(this.vk, this.staticDestroyers);
 		try {
 			writeOptions(optionValues);
-			for (Pass pass : pack.schedule()) {
-				if (pass.type() == PassType.COMPUTE || pass.type() == PassType.UPSCALE) {
-					this.storageResources.addAll(pass.outputs());
-				} else {
-					this.attachmentResources.addAll(pass.colorOutputs());
-					for (String out : pass.colorOutputs()) {
-						if (Blending.blendsInto(pass, out)) {
-							this.blendedResources.add(out);
-						}
-					}
-				}
-				for (Input input : pass.inputs()) {
-					this.usedResources.add(input.baseName());
-					requireLevel(pass, input.baseName(), input.mip());
-				}
-				pass.outputMips().forEach((name, mip) -> requireLevel(pass, name, mip));
-				this.usedResources.addAll(pass.outputs());
-				for (PackDefinition.Storage storage : pass.storage()) {
-					requireLevel(pass, storage.resource(), storage.mip());
-					this.usedResources.add(storage.resource());
-					if (pack.resource(storage.resource()) != null) {
-						this.storageResources.add(storage.resource());
-					}
-				}
-			}
-			if (pack.finalResource() != null) {
-				this.usedResources.add(pack.finalResource());
-			}
 			String jitterOption = pack.jitter();
 			if (jitterOption == null) {
 				this.jitter = false;
@@ -303,9 +249,7 @@ public final class PackRuntime {
 					Blending.checkUniform(pass);
 				}
 			}
-			resolveFixedSizes(optionValues);
-			checkSizes(sceneTarget.width, sceneTarget.height);
-			chooseFormats();
+			this.images = new PackImages(device, pack, this.limits, setting -> settingValue(setting, optionValues), sceneTarget.width, sceneTarget.height);
 			this.sunTilt = pack.sunTilt() == null ? 0.0F
 				: (float) Math.toRadians(Math.clamp(settingValue(pack.sunTilt(), optionValues), -PackParser.MAX_SUN_TILT, PackParser.MAX_SUN_TILT));
 			this.shadow = new ShadowMap(pack, this.limits.imageSize(), optionValues, setting -> settingValue(setting, optionValues));
@@ -314,7 +258,7 @@ public final class PackRuntime {
 			this.samplerNearest = freeLater(VkBridge.createSampler(this.vk, true));
 			for (Pass pass : pack.schedule()) {
 				for (Input input : pass.inputs()) {
-					boolean nearest = input.nearest() || this.nearestOnly.contains(input.baseName());
+					boolean nearest = input.nearest() || this.images.nearestOnly(input.baseName());
 					this.inputSamplers.computeIfAbsent(samplerKey(nearest, input.wrap()), k -> freeLater(VkBridge.createSampler(this.vk, nearest, switch (input.wrap()) {
 						case CLAMP -> VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
 						case REPEAT -> VK_SAMPLER_ADDRESS_MODE_REPEAT;
@@ -323,7 +267,7 @@ public final class PackRuntime {
 				}
 			}
 			compiler.compileAhead(pack, builds.threads);
-			loadFiles(compiler);
+			this.images.loadFiles(compiler, this.staticDestroyers);
 			createBuffers();
 			this.samplerShadow = freeLater(VkBridge.createShadowSampler(this.vk,
 				!VkBridge.hasFormatFeatures(this.vk, VK_FORMAT_D32_SFLOAT, VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT)));
@@ -342,9 +286,9 @@ public final class PackRuntime {
 				PassObjects objects = new PassObjects(pass);
 				this.passes.add(objects);
 				if (pass.type() == PassType.UPSCALE) {
-					pass.inputs().forEach(input -> this.texelResources.add(input.baseName()));
+					pass.inputs().forEach(input -> this.images.readsTexels(input.baseName()));
 					if (pack.upscaler() == Upscaler.FSR) {
-						this.fsr = new Fsr(device, format(pass.outputs().getFirst()).glsl(), this.staticDestroyers, builds);
+						this.fsr = new Fsr(device, this.images.format(pass.outputs().getFirst()).glsl(), this.staticDestroyers, builds);
 					}
 					continue;
 				}
@@ -681,169 +625,8 @@ public final class PackRuntime {
 		}
 	}
 
-	/**
-	 * Picks each used resource's format on this GPU: the declared one if it can do everything the pack does with it, otherwise the first
-	 * substitute that can (logged). A resource this GPU cannot filter linearly is read with nearest filtering instead.
-	 */
-	private void chooseFormats() throws PackError {
-		Pass stretch = this.pack.upscaler() == Upscaler.SIMPLE ? this.pack.scheduled(PassType.UPSCALE) : null;
-		for (Resource r : this.pack.resources()) {
-			if (!this.usedResources.contains(r.name())) {
-				continue;
-			}
-			int features = VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_TRANSFER_SRC_BIT | VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
-			if (this.attachmentResources.contains(r.name())) {
-				features |= VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT;
-			}
-			if (this.blendedResources.contains(r.name())) {
-				features |= VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BLEND_BIT;
-			}
-			if (this.storageResources.contains(r.name())) {
-				features |= VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT;
-			}
-			if (r.name().equals(this.pack.finalResource()) || stretch != null && r.name().equals(stretch.inputs().getFirst().resource())) {
-				features |= VK_FORMAT_FEATURE_BLIT_SRC_BIT;
-			}
-			if (stretch != null && stretch.outputs().contains(r.name())) {
-				features |= VK_FORMAT_FEATURE_BLIT_DST_BIT;
-			}
-			if (r.mipmaps() == Mipmaps.AUTO) {
-				features |= VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT;
-			}
-			TextureFormat chosen = null;
-			List<TextureFormat> candidates = new ArrayList<>();
-			candidates.add(r.format());
-			if (r.file() == null) {
-				// a file's texels are in the declared format
-				candidates.addAll(r.format().substitutes());
-			}
-			for (TextureFormat candidate : candidates) {
-				if (VkBridge.hasFormatFeatures(this.vk, candidate.vkFormat(), features)) {
-					chosen = candidate;
-					break;
-				}
-			}
-			if (chosen == null) {
-				throw new PackError(PackParser.PACK_JSON, "resource '" + r.name() + "': this GPU cannot use format " + r.format().id()
-					+ " for what the pack does with it (" + formatUses(r.name()) + ")" + (candidates.size() > 1 ? ", nor its substitutes" : ""));
-			}
-			if (chosen != r.format()) {
-				LumarisClient.LOGGER.info("[Lumaris] Pack '{}': resource '{}' is {} on this GPU, which cannot use {} for {}", this.pack.id(), r.name(), chosen.id(),
-					r.format().id(), formatUses(r.name()));
-			}
-			this.formats.put(r.name(), chosen);
-			if (!chosen.integer() && !VkBridge.hasFormatFeatures(this.vk, chosen.vkFormat(), VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT)) {
-				this.nearestOnly.add(r.name());
-				LumarisClient.LOGGER.info("[Lumaris] Pack '{}': this GPU cannot filter {} linearly, resource '{}' is read with nearest filtering", this.pack.id(),
-					chosen.id(), r.name());
-			}
-		}
-	}
-
-	private String formatUses(String name) {
-		List<String> uses = new ArrayList<>(List.of("sampling"));
-		if (this.attachmentResources.contains(name)) {
-			uses.add(this.blendedResources.contains(name) ? "blended rendering" : "rendering");
-		}
-		if (this.storageResources.contains(name)) {
-			uses.add("compute writes");
-		}
-		if (name.equals(this.pack.finalResource())) {
-			uses.add("the copy to the screen");
-		}
-		if (this.pack.resource(name).mipmaps() != Mipmaps.NONE) {
-			uses.add("mipmaps");
-		}
-		return String.join(", ", uses);
-	}
-
-	/** The format of a pack resource on this GPU. */
-	private TextureFormat format(String name) {
-		TextureFormat format = this.formats.get(name);
-		return format != null ? format : this.pack.resource(name).format();
-	}
-
 	public boolean atlasChanged() {
-		return this.usesAtlas && this.atlasMarker != MaterialAtlas.marker();
-	}
-
-	private void loadFiles(ShaderCompiler compiler) throws PackError {
-		for (Resource r : this.pack.resources()) {
-			if (r.file() == null || !this.usedResources.contains(r.name())) {
-				continue;
-			}
-			if (compiler.source() == null) {
-				throw new PackError(PackParser.PACK_JSON, r.line(), "resource '" + r.name() + "': no pack files to load it from");
-			}
-			TextureFiles.Texels texels;
-			if (r.file().kind() == PackDefinition.FileKind.ATLAS) {
-				this.usesAtlas = true;
-				this.atlasMarker = MaterialAtlas.marker();
-				texels = MaterialAtlas.read(r.file().path());
-			} else {
-				texels = TextureFiles.read(compiler.source(), r);
-			}
-			try {
-				int w = texels.width();
-				int h = texels.height();
-				int d = texels.depth();
-				this.limits.checkSize(r, r.volume() ? new int[] {w, h, d} : new int[] {w, h});
-				checkLevels(r, w, h, d);
-				int usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT
-					| (this.storageResources.contains(r.name()) ? VK_IMAGE_USAGE_STORAGE_BIT : 0);
-				GpuImage image = GpuImage.create(this.device, w, h, d, r.volume(), format(r.name()).vkFormat(), usage, 0,
-					r.mipmaps() != Mipmaps.NONE ? GpuImage.fullMipChain(w, h, d) : 1);
-				this.staticDestroyers.add(() -> image.destroy(this.device));
-				TextureFiles.upload(this.device, image, texels);
-				this.fileImages.put(r.name(), image);
-			} finally {
-				MemoryUtil.memFree(texels.data());
-			}
-		}
-	}
-
-	private void resolveFixedSizes(List<Object> optionValues) {
-		for (Resource r : this.pack.resources()) {
-			this.scales.put(r.name(), (float) Math.clamp(settingValue(r.scale(), optionValues), PackParser.MIN_SCALE, PackParser.MAX_SCALE));
-			if (r.size() != null) {
-				int[] size = new int[r.size().size()];
-				for (int i = 0; i < size.length; i++) {
-					size[i] = (int) Math.clamp(Math.round(settingValue(r.size().get(i), optionValues)), 1, PackParser.MAX_FIXED_SIZE);
-				}
-				this.fixedSizes.put(r.name(), size);
-			}
-		}
-	}
-
-	private void requireLevel(Pass pass, String name, Mip mip) {
-		int level = mip.highest(pass.iterations());
-		if (level > 0) {
-			this.highestMip.merge(name, level, Math::max);
-		}
-	}
-
-	/** Only for sizes that do not follow the window: a small window has fewer levels, which is no fault of the pack ({@link #missesLevel}). */
-	private void checkLevels(Resource r, int w, int h, int d) throws PackError {
-		int level = this.highestMip.getOrDefault(r.name(), 0);
-		int levels = GpuImage.fullMipChain(w, h, d);
-		if (level >= levels) {
-			throw new PackError(PackParser.PACK_JSON, r.line(), "resource '" + r.name() + "' needs mip " + level + " but its size "
-				+ w + "x" + h + (r.volume() ? "x" + d : "") + " only allows levels 0 to " + (levels - 1));
-		}
-	}
-
-	private void checkSizes(int screenWidth, int screenHeight) throws PackError {
-		for (Resource r : this.pack.resources()) {
-			if (!this.usedResources.contains(r.name()) || r.shadowSize() || r.file() != null) {
-				continue;
-			}
-			int[] fixed = this.fixedSizes.get(r.name());
-			int[] size = fixed != null ? fixed : new int[] {scaled(screenWidth, scale(r)), scaled(screenHeight, scale(r))};
-			this.limits.checkSize(r, size);
-			if (fixed != null) {
-				checkLevels(r, size[0], size[1], size.length > 2 ? size[2] : 1);
-			}
-		}
+		return this.images.atlasChanged();
 	}
 
 	private long createSetLayout(int type, int count, int stages) {
@@ -868,7 +651,7 @@ public final class PackRuntime {
 			| VK_SHADER_STAGE_COMPUTE_BIT), this.limits.varyingLocations(), this.limits.stages(),
 			GpuFeatures.capabilities(this.features), this.features.stream().map(GpuFeatures.Feature::id).collect(java.util.stream.Collectors.toSet()))
 			.names(new ShaderNames(this.pack, pass))
-			.texels(binding -> this.texelResources.add(pass.inputs().get(binding).baseName()))
+			.texels(binding -> this.images.readsTexels(pass.inputs().get(binding).baseName()))
 			.uniforms(0, 0, "the frame uniforms", this.frameBytes.capacity())
 			.outputs(pass.colorOutputs(), pass.colorOutputs().stream().map(this::numbers).toList());
 		if (this.rays != null) {
@@ -905,7 +688,7 @@ public final class PackRuntime {
 				}
 				out.storageBuffer(3, i, "buffer '" + name + "'", buffer.size(), storage.write());
 			} else {
-				out.storage(3, i, "'" + name + "'", dims(name), this.pack.resource(name).format(), format(name), storage.write());
+				out.storage(3, i, "'" + name + "'", dims(name), this.pack.resource(name).format(), this.images.format(name), storage.write());
 			}
 		}
 		return out;
@@ -947,7 +730,7 @@ public final class PackRuntime {
 			objects.perGroup = objects.def.workgroups() ? new int[] {1, 1, 1} : objects.localSize;
 			List<String> outputs = objects.def.outputs();
 			for (int i = 0; i < outputs.size(); i++) {
-				shaders.storageImage(2, i, "'" + outputs.get(i) + "'", dims(outputs.get(i)), this.pack.resource(outputs.get(i)).format(), format(outputs.get(i)));
+				shaders.storageImage(2, i, "'" + outputs.get(i) + "'", dims(outputs.get(i)), this.pack.resource(outputs.get(i)).format(), this.images.format(outputs.get(i)));
 			}
 			shaders.checkCompute(compiler, path, contents);
 			shaders.checkWorkgroup(compiler, path, contents, this.limits.workgroupSize(), this.limits.workgroupInvocations(), this.limits.sharedBytes(),
@@ -990,7 +773,7 @@ public final class PackRuntime {
 		Map<Integer, String> owners = new HashMap<>();
 		for (String name : images) {
 			TextureFormat declared = this.pack.resource(name).format();
-			TextureFormat used = format(name);
+			TextureFormat used = this.images.format(name);
 			Integer earlier = changes.putIfAbsent(declared.spirvFormat(), used.spirvFormat());
 			if (earlier != null && earlier != used.spirvFormat()) {
 				throw new PackError(PackParser.PACK_JSON, pass.line(), "pass '" + pass.name() + "': this GPU needs different formats for '"
@@ -1137,7 +920,7 @@ public final class PackRuntime {
 	}
 
 	private List<Integer> colorFormats(Pass pass, int sceneFormat) {
-		return pass.colorOutputs().stream().map(out -> out.equals(PackDefinition.SCENE_COLOR) ? sceneFormat : format(out).vkFormat()).toList();
+		return pass.colorOutputs().stream().map(out -> out.equals(PackDefinition.SCENE_COLOR) ? sceneFormat : this.images.format(out).vkFormat()).toList();
 	}
 
 	/** The sampler is freed with the pack. */
@@ -1180,21 +963,6 @@ public final class PackRuntime {
 
 	// ---------------------------------------------------------------- size-dependent state
 
-	/** A resource's scale with the pack's option values. */
-	private float scale(Resource r) {
-		return this.scales.getOrDefault(r.name(), 1.0F);
-	}
-
-	/** Nothing writes it now, so it is all of one colour: a single texel does, unless a shader looks at texels or at the size. */
-	private boolean oneTexel(String resource) {
-		return this.pack.unwritten().contains(resource) && !this.texelResources.contains(resource) && !this.storageResources.contains(resource)
-			&& !resource.equals(this.pack.finalResource());
-	}
-
-	private static int scaled(int size, float scale) {
-		return Math.max(1, (int) Math.floor(size * scale));
-	}
-
 	/** (Re)creates the screen-sized resources when the window size or the game's main target changed. */
 	private void ensureSized(RenderTarget scene, RenderTarget hand, RenderTarget display) {
 		GpuTextureView sceneColor = scene.getColorTextureView();
@@ -1210,7 +978,7 @@ public final class PackRuntime {
 		}
 		PackDefinition.Screen screen = new PackDefinition.Screen(scene.width, scene.height, display.width, display.height);
 		try {
-			checkSizes(display.width, display.height);
+			this.images.checkSizes(display.width, display.height);
 			resolveCounts(screen);
 		} catch (PackError e) {
 			throw new IllegalStateException(e.getMessage(), e);
@@ -1219,14 +987,12 @@ public final class PackRuntime {
 			vkDeviceWaitIdle(this.vk);
 		}
 		destroyAll(this.sizedDestroyers);
-		this.images.clear();
 		this.boundSceneColor = null;
 		this.boundDisplayColor = null;
 		this.boundSceneDepth = null;
 		this.boundHandDepth = null;
 		this.boundSky = null;
 		this.boundAtlas = null;
-		this.hasHistory = false;
 
 		int w = scene.width;
 		int h = scene.height;
@@ -1237,63 +1003,7 @@ public final class PackRuntime {
 		for (int slot = 0; slot < this.indirectSources.size(); slot++) {
 			this.indirect.source(slot, this.buffers.get(this.indirectSources.get(slot)).buffer());
 		}
-		for (Resource r : this.pack.resources()) {
-			if (!this.usedResources.contains(r.name()) || r.file() != null) {
-				continue;
-			}
-			int usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
-			if (this.attachmentResources.contains(r.name())) {
-				usage |= VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
-			}
-			if (this.storageResources.contains(r.name())) {
-				usage |= VK_IMAGE_USAGE_STORAGE_BIT;
-			}
-			int vkFormat = format(r.name()).vkFormat();
-			int[] fixed = this.fixedSizes.get(r.name());
-			boolean full = this.pack.displaySized().contains(r.name());
-			int[] size = fixed != null ? fixed.clone() : new int[] {scaled(full ? display.width : w, scale(r)), scaled(full ? display.height : h, scale(r))};
-			if (oneTexel(r.name())) {
-				Arrays.fill(size, 1);
-			}
-			int depth = size.length > 2 ? size[2] : 1;
-			int mips = r.mipmaps() != Mipmaps.NONE ? GpuImage.fullMipChain(size[0], size[1], depth) : 1;
-			GpuImage[] pair = new GpuImage[r.history() ? 2 : 1];
-			for (int i = 0; i < pair.length; i++) {
-				GpuImage image = r.shadowSize()
-					? GpuImage.create(this.device, this.shadow.resolution, this.shadow.resolution, vkFormat, usage, this.shadow.layers())
-					: GpuImage.create(this.device, size[0], size[1], depth, r.volume(), vkFormat, usage, 0, mips);
-				pair[i] = image;
-				this.sizedDestroyers.add(() -> image.destroy(this.device));
-				if (r.mipmaps() == Mipmaps.MANUAL) {
-					image.trackLevels();
-				}
-			}
-			this.images.put(r.name(), pair);
-			this.hasHistory |= r.history();
-		}
-		if (this.shadow.terrain != null || this.usedResources.contains(PackDefinition.SHADOW_DEPTH) || this.usedResources.contains(PackDefinition.SHADOW_DEPTH_TRANSLUCENT)) {
-			GpuImage depth = GpuImage.create(this.device, this.shadow.resolution, this.shadow.resolution, VK_FORMAT_D32_SFLOAT,
-				VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT
-					| VK_IMAGE_USAGE_TRANSFER_DST_BIT,
-				this.shadow.layers());
-			this.sizedDestroyers.add(() -> depth.destroy(this.device));
-			this.images.put(PackDefinition.SHADOW_DEPTH, new GpuImage[] {depth});
-			// a translucent layer that does not blend needs a depth map to sort itself out, whether or not the pack reads it
-			if (this.usedResources.contains(PackDefinition.SHADOW_DEPTH_TRANSLUCENT)
-				|| this.shadow.terrain != null && this.shadow.terrain.hasTranslucentLayer() && !this.shadow.terrain.translucentTints()) {
-				GpuImage translucent = GpuImage.create(this.device, this.shadow.resolution, this.shadow.resolution, VK_FORMAT_D32_SFLOAT,
-					VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
-					this.shadow.layers());
-				this.sizedDestroyers.add(() -> translucent.destroy(this.device));
-				this.images.put(PackDefinition.SHADOW_DEPTH_TRANSLUCENT, new GpuImage[] {translucent});
-			}
-		}
-		if (this.translucentObjects != null) {
-			GpuImage depth = GpuImage.create(this.device, w, h, this.depthFormat,
-				VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT);
-			this.sizedDestroyers.add(() -> depth.destroy(this.device));
-			this.images.put(PackDefinition.TRANSLUCENT_DEPTH, new GpuImage[] {depth});
-		}
+		this.images.create(screen, this.shadow, this.translucentObjects != null ? this.depthFormat : VK_FORMAT_UNDEFINED, this.sizedDestroyers);
 		this.sceneDepthImage = ((VulkanGpuTexture) scene.getDepthTexture()).vkImage();
 
 		long sceneColorView = ((VulkanGpuTextureView) sceneColor).vkImageView();
@@ -1323,7 +1033,7 @@ public final class PackRuntime {
 			}
 			for (int i = 0; i < p.bindings.length; i++) {
 				PassObjects.Bindings b = p.bindings[i];
-				b.skipped = missesLevel(p.def, i);
+				b.skipped = this.images.missesLevel(p.def, i);
 				if (b.skipped) {
 					if (this.loggedLevels.add(p.def.name())) {
 						LumarisClient.LOGGER.info("[Lumaris] Pack '{}': pass '{}' uses mip levels that its resources do not have at {}x{}, those repetitions are skipped",
@@ -1337,7 +1047,7 @@ public final class PackRuntime {
 					b.depth = p.invocations[2];
 				} else {
 					String first = p.def.outputs().getFirst();
-					GpuImage target = first.equals(PackDefinition.SCENE_COLOR) ? null : this.images.get(first)[0];
+					GpuImage target = first.equals(PackDefinition.SCENE_COLOR) ? null : this.images.get(first, 0);
 					int level = p.def.outputMip(first).at(i);
 					b.width = target == null ? display.width : Math.max(1, target.width >> level);
 					b.height = target == null ? display.height : Math.max(1, target.height >> level);
@@ -1353,7 +1063,7 @@ public final class PackRuntime {
 			long[][] views = new long[2][outputs.size()];
 			for (int parity = 0; parity < 2; parity++) {
 				for (int i = 0; i < outputs.size(); i++) {
-					views[parity][i] = image(outputs.get(i), parity).targetView;
+					views[parity][i] = this.images.get(outputs.get(i), parity).targetView;
 				}
 			}
 			this.hand.createFramebuffers(views, sceneColorView, handDepthView, w, h, this.sizedDestroyers);
@@ -1363,7 +1073,7 @@ public final class PackRuntime {
 			long[][] views = new long[2][outputs.size()];
 			for (int parity = 0; parity < 2; parity++) {
 				for (int i = 0; i < outputs.size(); i++) {
-					views[parity][i] = image(outputs.get(i), parity).targetView;
+					views[parity][i] = this.images.get(outputs.get(i), parity).targetView;
 				}
 			}
 			this.translucentHand.createFramebuffers(views, sceneColorView, handDepthView, w, h, this.sizedDestroyers);
@@ -1389,47 +1099,6 @@ public final class PackRuntime {
 		this.parity = 0;
 	}
 
-	/**
-	 * True if this repetition cannot run at the current window size: it writes a level that does not exist, or it reads one that does not
-	 * exist and would get the level it writes instead (reads stop at the smallest level, see {@link GpuImage#view}).
-	 */
-	private boolean missesLevel(Pass pass, int iteration) {
-		Map<String, Integer> written = new HashMap<>();
-		for (String out : pass.outputs()) {
-			if (this.images.containsKey(out)) {
-				written.put(out, pass.outputMip(out).at(iteration));
-			}
-		}
-		for (PackDefinition.Storage storage : pass.storage()) {
-			if (storage.write() && this.images.containsKey(storage.resource())) {
-				written.put(storage.resource(), storage.mip().at(iteration));
-			}
-		}
-		for (Map.Entry<String, Integer> write : written.entrySet()) {
-			if (write.getValue() >= image(write.getKey(), 0).mipLevels) {
-				return true;
-			}
-		}
-		for (Input input : pass.inputs()) {
-			Integer level = written.get(input.resource());
-			if (level != null && input.mip().at(iteration) > level && level == image(input.resource(), 0).mipLevels - 1) {
-				return true;
-			}
-		}
-		return false;
-	}
-
-	/** The image a pass sees under {@code name} in a frame of the given parity ({@code prev:x} is the other image of x's pair). */
-	private GpuImage image(String name, int parity) {
-		GpuImage file = this.fileImages.get(name);
-		if (file != null) {
-			return file;
-		}
-		boolean previous = name.startsWith(PackDefinition.PREV_PREFIX);
-		GpuImage[] pair = this.images.get(previous ? name.substring(PackDefinition.PREV_PREFIX.length()) : name);
-		return pair[(parity + (previous ? 1 : 0)) % pair.length];
-	}
-
 	private void createPassBindings(PassObjects p, int iteration, int parity, long sceneColorView, long sceneDepthView) {
 		Pass pass = p.def;
 		PassObjects.Bindings b = p.bindings[iteration];
@@ -1442,7 +1111,7 @@ public final class PackRuntime {
 					Input input = pass.inputs().get(i);
 					long view = inputView(stack, input, iteration, parity, sceneColorView, sceneDepthView);
 					long sampler = input.compare() ? this.samplerShadow
-						: this.inputSamplers.get(samplerKey(input.nearest() || this.nearestOnly.contains(input.baseName()), input.wrap()));
+						: this.inputSamplers.get(samplerKey(input.nearest() || this.images.nearestOnly(input.baseName()), input.wrap()));
 					Descriptors.texture(stack, writes.get(i), b.inputSet[parity], i, view, sampler);
 				}
 				vkUpdateDescriptorSets(this.vk, writes, null);
@@ -1459,7 +1128,7 @@ public final class PackRuntime {
 						Descriptors.storageBuffer(stack, writes.get(i), b.storageSet[parity], i, buffer.buffer(), 0, VK_WHOLE_SIZE);
 					} else {
 						Descriptors.image(stack, writes.get(i), b.storageSet[parity], i, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
-							image(name, parity).view(this.device, stack, storage.mip().at(iteration)));
+							this.images.get(name, parity).view(this.device, stack, storage.mip().at(iteration)));
 					}
 				}
 				vkUpdateDescriptorSets(this.vk, writes, null);
@@ -1473,14 +1142,14 @@ public final class PackRuntime {
 					for (int i = 0; i < outputCount; i++) {
 						String out = pass.outputs().get(i);
 						Descriptors.image(stack, writes.get(i), b.outputSet[parity], i, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
-							image(out, parity).view(this.device, stack, pass.outputMip(out).at(iteration)));
+							this.images.get(out, parity).view(this.device, stack, pass.outputMip(out).at(iteration)));
 					}
 					vkUpdateDescriptorSets(this.vk, writes, null);
 				}
 			} else if (pass.type() == PassType.SHADOW) {
-				GpuImage[] colors = pass.colorOutputs().stream().map(out -> image(out, parity)).toArray(GpuImage[]::new);
-				this.shadow.createFramebuffers(this.vk, this.sizedDestroyers, p.renderPass, parity, colors, image(PackDefinition.SHADOW_DEPTH, parity),
-					this.images.containsKey(PackDefinition.SHADOW_DEPTH_TRANSLUCENT) ? image(PackDefinition.SHADOW_DEPTH_TRANSLUCENT, parity) : null);
+				GpuImage[] colors = pass.colorOutputs().stream().map(out -> this.images.get(out, parity)).toArray(GpuImage[]::new);
+				this.shadow.createFramebuffers(this.vk, this.sizedDestroyers, p.renderPass, parity, colors, this.images.get(PackDefinition.SHADOW_DEPTH, parity),
+					this.images.has(PackDefinition.SHADOW_DEPTH_TRANSLUCENT) ? this.images.get(PackDefinition.SHADOW_DEPTH_TRANSLUCENT, parity) : null);
 			} else {
 				List<String> colors = pass.colorOutputs();
 				boolean depth = pass.type() == PassType.TERRAIN || pass.type() == PassType.TRANSLUCENT;
@@ -1488,10 +1157,10 @@ public final class PackRuntime {
 				for (int i = 0; i < colors.size(); i++) {
 					String out = colors.get(i);
 					attachments[i] = out.equals(PackDefinition.SCENE_COLOR) ? this.displayColorView
-						: image(out, parity).view(this.device, stack, pass.outputMip(out).at(iteration));
+						: this.images.get(out, parity).view(this.device, stack, pass.outputMip(out).at(iteration));
 				}
 				if (depth) {
-					attachments[colors.size()] = pass.type() == PassType.TERRAIN ? sceneDepthView : image(PackDefinition.TRANSLUCENT_DEPTH, parity).view;
+					attachments[colors.size()] = pass.type() == PassType.TERRAIN ? sceneDepthView : this.images.get(PackDefinition.TRANSLUCENT_DEPTH, parity).view;
 				}
 				b.framebuffer[parity] = RenderPasses.framebuffer(this.vk, this.sizedDestroyers, p.renderPass, b.width, b.height, attachments);
 			}
@@ -1510,7 +1179,7 @@ public final class PackRuntime {
 			case PackDefinition.SCENE_DEPTH -> this.sceneDepthSync;
 			case PackDefinition.HAND_DEPTH -> this.handDepthSync;
 			case PackDefinition.SKY_COLOR -> this.skySync;
-			default -> this.buffers.containsKey(name) ? this.buffers.get(name).sync() : image(name, parity).sync(level);
+			default -> this.buffers.containsKey(name) ? this.buffers.get(name).sync() : this.images.get(name, parity).sync(level);
 		};
 	}
 
@@ -1540,7 +1209,7 @@ public final class PackRuntime {
 			frame.historyValid = !this.needsInit;
 			boolean reset = this.needsInit;
 			if (this.needsInit) {
-				initImages(cmd, stack);
+				initResources(cmd, stack);
 				this.shadow.invalidate();
 				this.needsInit = false;
 			}
@@ -1590,11 +1259,7 @@ public final class PackRuntime {
 			for (GameDraw game : this.gameDraws.values()) {
 				game.updateUniforms(cmd, frame.drawProjection, frame.view);
 			}
-			for (Resource r : this.pack.resources()) {
-				if (r.clear() != null && this.usedResources.contains(r.name()) && !this.pack.unwritten().contains(r.name())) {
-					clearImage(cmd, stack, image(r.name(), parity).image, r.clear(), format(r.name()).numbers());
-				}
-			}
+			this.images.clear(cmd, stack, parity);
 			for (StorageBuffer buffer : this.buffers.values()) {
 				if (buffer.clear()) {
 					vkCmdFillBuffer(cmd, buffer.buffer(), 0, VK_WHOLE_SIZE, 0);
@@ -1652,7 +1317,7 @@ public final class PackRuntime {
 			for (String out : terrain.def.outputs()) {
 				if (this.pack.resource(out).mipmaps() == Mipmaps.AUTO) {
 					resetSyncs();
-					generateMipmaps(cmd, stack, image(out, this.parity));
+					PackImages.generateMipmaps(cmd, stack, this.barriers, this.images.get(out, this.parity));
 					mipmaps = true;
 				}
 			}
@@ -1683,8 +1348,8 @@ public final class PackRuntime {
 			}
 
 			if (finalName != null) {
-				GpuImage src = image(finalName, parity);
-				blit(cmd, stack, src.sync, src.image, src.width, src.height, this.displayColorSync, displayImage, this.nearestOnly.contains(finalName));
+				GpuImage src = this.images.get(finalName, parity);
+				blit(cmd, stack, src.sync, src.image, src.width, src.height, this.displayColorSync, displayImage, this.images.nearestOnly(finalName));
 			}
 
 			GpuProfiler.mark(cmd, GpuProfiler.PACK_END);
@@ -1704,7 +1369,7 @@ public final class PackRuntime {
 				world.isEmpty() ? "" : "before the game's main pass " + world + ", after the frame ", post, barrierCount);
 		}
 		this.handDrawn = false;
-		if (this.hasHistory) {
+		if (this.images.hasHistory()) {
 			this.parity ^= 1;
 		}
 	}
@@ -1724,9 +1389,9 @@ public final class PackRuntime {
 		Input motion = pass.upscaleInput("motion");
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			return new Fsr.Views(inputView(stack, color, 0, parity, sceneColorView, sceneDepthView), sceneDepthView, this.handDepthView,
-				motion != null ? inputView(stack, motion, 0, parity, sceneColorView, sceneDepthView) : image(PackDefinition.MOTION, parity).view,
+				motion != null ? inputView(stack, motion, 0, parity, sceneColorView, sceneDepthView) : this.images.get(PackDefinition.MOTION, parity).view,
 				reactive != null ? inputView(stack, reactive, 0, parity, sceneColorView, sceneDepthView) : 0L,
-				image(pass.outputs().getFirst(), parity).targetView);
+				this.images.get(pass.outputs().getFirst(), parity).targetView);
 		}
 	}
 
@@ -1736,16 +1401,16 @@ public final class PackRuntime {
 			case PackDefinition.SCENE_DEPTH -> sceneDepthView;
 			case PackDefinition.HAND_DEPTH -> this.handDepthView;
 			case PackDefinition.SKY_COLOR -> this.skyView;
-			default -> image(input.resource(), parity).view(this.device, stack, input.mip().at(iteration));
+			default -> this.images.get(input.resource(), parity).view(this.device, stack, input.mip().at(iteration));
 		};
 	}
 
 	private void recordUpscale(VkCommandBuffer cmd, MemoryStack stack, PassObjects p, FrameData frame) {
 		if (this.fsr == null) {
 			String from = p.def.inputs().getFirst().resource();
-			GpuImage src = image(from, this.parity);
-			GpuImage dst = image(p.def.outputs().getFirst(), this.parity);
-			blit(cmd, stack, src.sync, src.image, src.width, src.height, dst.sync, dst.image, this.nearestOnly.contains(from));
+			GpuImage src = this.images.get(from, this.parity);
+			GpuImage dst = this.images.get(p.def.outputs().getFirst(), this.parity);
+			blit(cmd, stack, src.sync, src.image, src.width, src.height, dst.sync, dst.image, this.images.nearestOnly(from));
 			return;
 		}
 		for (Input input : p.def.inputs()) {
@@ -1763,11 +1428,7 @@ public final class PackRuntime {
 		this.sceneDepthSync.reset();
 		this.handDepthSync.reset();
 		this.skySync.reset();
-		for (GpuImage[] pair : this.images.values()) {
-			for (GpuImage image : pair) {
-				image.resetSync();
-			}
-		}
+		this.images.resetSyncs();
 		for (StorageBuffer buffer : this.buffers.values()) {
 			buffer.sync().reset();
 		}
@@ -1798,7 +1459,7 @@ public final class PackRuntime {
 		for (String out : p.def.writes()) {
 			Resource r = this.pack.resource(out);
 			if (r != null && r.mipmaps() == Mipmaps.AUTO && this.pack.readAfter(p.def, out)) {
-				generateMipmaps(cmd, stack, image(out, this.parity));
+				PackImages.generateMipmaps(cmd, stack, this.barriers, this.images.get(out, this.parity));
 			}
 		}
 		GpuProfiler.mark(cmd, GpuProfiler.PASS_PREFIX + p.def.name());
@@ -1815,7 +1476,7 @@ public final class PackRuntime {
 		}
 		boolean translucentPass = p.def.type() == PassType.TRANSLUCENT;
 		if (translucentPass) {
-			copySceneDepth(cmd, stack, image(PackDefinition.TRANSLUCENT_DEPTH, parity));
+			copySceneDepth(cmd, stack, this.images.get(PackDefinition.TRANSLUCENT_DEPTH, parity));
 			if (coversHand()) {
 				this.barriers.read(this.handDepthSync, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
 			}
@@ -1825,7 +1486,7 @@ public final class PackRuntime {
 			if (PackDefinition.isGameResource(input.resource())) {
 				this.barriers.read(syncOf(input.resource(), parity, 0), readStages, VK_ACCESS_SHADER_READ_BIT);
 			} else {
-				image(input.resource(), parity).read(this.barriers, input.mip().at(iteration), readStages);
+				this.images.get(input.resource(), parity).read(this.barriers, input.mip().at(iteration), readStages);
 			}
 		}
 		for (PackDefinition.Storage storage : p.def.storage()) {
@@ -2061,104 +1722,14 @@ public final class PackRuntime {
 		return this.indirect != null ? this.indirect.buffer() : 0L;
 	}
 
-	private void initImages(VkCommandBuffer cmd, MemoryStack stack) {
+	/** Everything of the pack starts from zeros. */
+	private void initResources(VkCommandBuffer cmd, MemoryStack stack) {
 		for (var entry : this.buffers.entrySet()) {
 			if (!PackDefinition.isWorldBuffer(entry.getKey())) {
 				vkCmdFillBuffer(cmd, entry.getValue().buffer(), 0, VK_WHOLE_SIZE, 0);
 			}
 		}
-		List<GpuImage> all = new ArrayList<>();
-		for (GpuImage[] pair : this.images.values()) {
-			all.addAll(List.of(pair));
-		}
-		if (all.isEmpty()) {
-			return;
-		}
-		VkImageMemoryBarrier.Buffer barriers = VkImageMemoryBarrier.calloc(all.size(), stack);
-		for (int i = 0; i < all.size(); i++) {
-			barriers.get(i).sType$Default()
-				.srcAccessMask(0)
-				.dstAccessMask(VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT)
-				.oldLayout(VK_IMAGE_LAYOUT_UNDEFINED)
-				.newLayout(VK_IMAGE_LAYOUT_GENERAL)
-				.srcQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
-				.dstQueueFamilyIndex(VK_QUEUE_FAMILY_IGNORED)
-				.image(all.get(i).image);
-			int aspect = all.get(i).aspect;
-			barriers.get(i).subresourceRange(r -> r.aspectMask(aspect).levelCount(VK_REMAINING_MIP_LEVELS).layerCount(VK_REMAINING_ARRAY_LAYERS));
-		}
-		vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, null, null, barriers);
-		for (GpuImage image : all) {
-			if (image.aspect == VK_IMAGE_ASPECT_DEPTH_BIT) {
-				VkClearDepthStencilValue depth = VkClearDepthStencilValue.calloc(stack).depth(1.0F);
-				VkImageSubresourceRange range = VkImageSubresourceRange.calloc(stack).aspectMask(VK_IMAGE_ASPECT_DEPTH_BIT).levelCount(1)
-					.layerCount(VK_REMAINING_ARRAY_LAYERS);
-				vkCmdClearDepthStencilImage(cmd, image.image, VK_IMAGE_LAYOUT_GENERAL, depth, range);
-			} else {
-				clearImage(cmd, stack, image.image, null, TextureFormat.Numbers.FLOAT);
-			}
-		}
-		// nothing writes these: their clear value is what readers see (a shadow map's colours: white, nothing in the way)
-		for (Resource r : this.pack.resources()) {
-			List<Double> value = r.clear() != null ? r.clear() : r.shadowSize() ? List.of(1.0, 1.0, 1.0, 1.0) : null;
-			if (value != null && this.pack.unwritten().contains(r.name()) && this.images.containsKey(r.name())) {
-				VkBridge.fullBarrier(cmd);
-				for (GpuImage image : this.images.get(r.name())) {
-					clearImage(cmd, stack, image.image, value, format(r.name()).numbers());
-				}
-			}
-		}
-		VkBridge.fullBarrier(cmd);
-	}
-
-	/** Clears every level and layer to {@code value} (4 channels), or to zero if it is null. */
-	private static void clearImage(VkCommandBuffer cmd, MemoryStack stack, long image, @Nullable List<Double> value, TextureFormat.Numbers numbers) {
-		VkClearColorValue color = VkClearColorValue.calloc(stack);
-		if (value != null) {
-			for (int i = 0; i < 4; i++) {
-				double v = value.get(i);
-				switch (numbers) {
-					case FLOAT -> color.float32(i, (float) v);
-					case UINT -> color.uint32(i, (int) (long) v);
-					case INT -> color.int32(i, (int) v);
-				}
-			}
-		}
-		VkImageSubresourceRange range = VkImageSubresourceRange.calloc(stack).aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).levelCount(VK_REMAINING_MIP_LEVELS)
-			.layerCount(VK_REMAINING_ARRAY_LAYERS);
-		vkCmdClearColorImage(cmd, image, VK_IMAGE_LAYOUT_GENERAL, color, range);
-	}
-
-	/**
-	 * Rebuilds the mip chain of an image from level 0, each level a linear blit of the one before. Waits for the pass that wrote level 0;
-	 * later readers wait for the blits.
-	 */
-	private void generateMipmaps(VkCommandBuffer cmd, MemoryStack stack, GpuImage image) {
-		this.barriers.read(image.sync, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT);
-		this.barriers.write(image.sync, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
-		this.barriers.flush(cmd, stack);
-		VkMemoryBarrier.Buffer between = VkMemoryBarrier.calloc(1, stack).sType$Default()
-			.srcAccessMask(VK_ACCESS_TRANSFER_WRITE_BIT).dstAccessMask(VK_ACCESS_TRANSFER_READ_BIT);
-		VkImageBlit.Buffer region = VkImageBlit.calloc(1, stack);
-		int w = image.width;
-		int h = image.height;
-		int d = image.depth;
-		for (int level = 1; level < image.mipLevels; level++) {
-			if (level > 1) {
-				vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, between, null, null);
-			}
-			int nw = Math.max(1, w / 2);
-			int nh = Math.max(1, h / 2);
-			int nd = Math.max(1, d / 2);
-			region.srcSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).mipLevel(level - 1).layerCount(image.layers);
-			region.srcOffsets(1).set(w, h, d);
-			region.dstSubresource().aspectMask(VK_IMAGE_ASPECT_COLOR_BIT).mipLevel(level).layerCount(image.layers);
-			region.dstOffsets(1).set(nw, nh, nd);
-			vkCmdBlitImage(cmd, image.image, VK_IMAGE_LAYOUT_GENERAL, image.image, VK_IMAGE_LAYOUT_GENERAL, region, VK_FILTER_LINEAR);
-			w = nw;
-			h = nh;
-			d = nd;
-		}
+		this.images.init(cmd, stack);
 	}
 
 	// ---------------------------------------------------------------- teardown
