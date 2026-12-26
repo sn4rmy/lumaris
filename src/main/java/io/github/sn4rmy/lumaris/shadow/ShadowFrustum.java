@@ -17,6 +17,7 @@ public final class ShadowFrustum {
 	 * height when the light is high) still land in the map.
 	 */
 	public static final float TOWARDS_LIGHT = 256.0F;
+	private static final double MOUNTAINS = 128.0;
 	/** Where the split formula starts, in blocks: the first cascade never ends closer than this. */
 	private static final double SPLIT_NEAR = 1.0;
 	/** Widening of the view when casters outside it are culled, in texels of the cascade (filtering) and at least in blocks. */
@@ -34,7 +35,27 @@ public final class ShadowFrustum {
 		}
 	}
 
+	/**
+	 * What the pack asks for, with its options resolved. {@code split} and {@code given}: see {@link #splits}.
+	 */
+	public record Settings(int resolution, float distance, boolean viewFit, int cascades, double split, double[] given) {
+		/** The layout when nothing farther away than {@code visible} blocks can be seen: texels past that would be wasted. */
+		public Layout within(float visible) {
+			float distance = Math.min(this.distance, visible);
+			return new Layout(this.resolution, distance, this.viewFit, splits(this.cascades, distance, this.split, this.given));
+		}
+	}
+
 	private ShadowFrustum() {
+	}
+
+	/**
+	 * How far from the camera the farthest block is that can be seen. The game shows the chunks whose offset from the camera's, less one
+	 * on each axis, is shorter than the render distance, so their far corners are up to two chunks further on both axes. Above and below:
+	 * down to the sea, and mountains of {@link #MOUNTAINS} blocks above the camera.
+	 */
+	public static float visibleDistance(int renderDistance, double aboveSea) {
+		return (float) Math.hypot((renderDistance + 2.0 * Math.sqrt(2.0)) * 16.0, Math.max(MOUNTAINS, aboveSea));
 	}
 
 	/**

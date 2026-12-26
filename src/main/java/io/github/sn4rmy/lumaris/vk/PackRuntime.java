@@ -49,6 +49,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import org.joml.Vector3f;
 import org.jspecify.annotations.Nullable;
@@ -186,8 +187,11 @@ public final class PackRuntime {
 	private int shadowResolution;
 	private float shadowDistance;
 	private float shadowEntityDistance;
-	/** Cascades and where they end, resolved from the pass and the options; null without a shadow pass. */
+	/** Cascades as the pass and the options ask for them; null without a shadow pass. */
+	private ShadowFrustum.@Nullable Settings shadowSettings;
+	/** The same for a world that is seen {@link #shadowVisible} blocks far, see {@link #updateShadowFrustum}. */
 	private ShadowFrustum.@Nullable Layout shadowLayout;
+	private float shadowVisible;
 	/** Null when every cascade is drawn in every frame. */
 	private @Nullable ShadowCascades shadowCascades;
 	private final float sunTilt;
@@ -907,7 +911,7 @@ public final class PackRuntime {
 		this.shadowLayered = settings.layered();
 		if (settings.cascades() == null) {
 			// without cascades: one map, a square of 2 x distance around the camera
-			this.shadowLayout = new ShadowFrustum.Layout(this.shadowResolution, this.shadowDistance, false, new float[] {this.shadowDistance});
+			this.shadowSettings = new ShadowFrustum.Settings(this.shadowResolution, this.shadowDistance, false, 1, 0.0, new double[0]);
 		} else {
 			int count = (int) Math.clamp(Math.round(settingValue(settings.cascades(), optionValues)), 1, PackParser.MAX_SHADOW_CASCADES);
 			String fit = settings.cascadeFit().value();
@@ -921,8 +925,8 @@ public final class PackRuntime {
 				given[i] = settingValue(settings.cascadeDistances().get(i), optionValues);
 			}
 			double split = Math.clamp(settingValue(settings.cascadeSplit(), optionValues), 0.0, 1.0);
-			this.shadowLayout = new ShadowFrustum.Layout(this.shadowResolution, this.shadowDistance, !fit.equals(PackDefinition.CASCADE_FIT_CAMERA),
-				ShadowFrustum.splits(count, this.shadowDistance, split, given));
+			this.shadowSettings = new ShadowFrustum.Settings(this.shadowResolution, this.shadowDistance, !fit.equals(PackDefinition.CASCADE_FIT_CAMERA),
+				count, split, given);
 			int[] intervals = new int[count];
 			Arrays.fill(intervals, 1);
 			for (int i = 0; i < Math.min(count, settings.cascadeIntervals().size()); i++) {
@@ -960,7 +964,7 @@ public final class PackRuntime {
 
 	/** Cascades of the shadow pass: 1 without cascades, 0 without a shadow pass. */
 	private int shadowCascades() {
-		return this.shadowLayout != null ? this.shadowLayout.cascades() : 0;
+		return this.shadowSettings != null ? this.shadowSettings.cascades() : 0;
 	}
 
 	private double settingValue(PackDefinition.Setting setting, List<Object> optionValues) {
@@ -2168,11 +2172,18 @@ public final class PackRuntime {
 
 	/** Fills the shadow matrices of {@code frame} from its camera and light. */
 	public void updateShadowFrustum(FrameData frame) {
-		if (this.shadow != null && this.shadowLayout != null) {
-			ShadowFrustum.update(frame, this.shadowLayout, this.shadowCascades);
-		} else {
+		Minecraft mc = Minecraft.getInstance();
+		if (this.shadow == null || this.shadowSettings == null || mc.level == null) {
 			ShadowFrustum.disable(frame);
+			return;
 		}
+		float visible = ShadowFrustum.visibleDistance(mc.options.getEffectiveRenderDistance(), frame.cameraY - mc.level.getSeaLevel());
+		// in steps, and down only by more than one: another scale of the maps moves the edges of all shadows a little
+		if (this.shadowLayout == null || visible > this.shadowVisible || visible < this.shadowVisible - 32.0F) {
+			this.shadowVisible = (float) Math.ceil(visible / 16.0F) * 16.0F;
+			this.shadowLayout = this.shadowSettings.within(this.shadowVisible);
+		}
+		ShadowFrustum.update(frame, this.shadowLayout, this.shadowCascades);
 	}
 
 	/** The world slot, inside the game's frame before its main pass: shadow and terrain passes. Ends with a full barrier. */

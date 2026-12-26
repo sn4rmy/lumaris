@@ -820,7 +820,7 @@ At most one shadow pass per pack. If nothing reads `shadow_depth`, the pass is s
 | `translucent` | Optional `{ "vertex": ..., "fragment": ..., "blend": ... }`: the program for the translucent layer, drawn after the opaque geometry. See below. |
 | `outputs` | `"shadow_depth"`, optionally `"shadow_depth_translucent"` (needs `translucent`), and any number of resources with `"size": "shadow"` (colour outputs). |
 | `resolution` | Width and height of the map in texels, 256–8192, default 2048. A number, the id of an `int` option or a calculation (§5.4). |
-| `distance` | How far from the camera the map reaches, in blocks, 16–1024, default 128. A number, the id of an `int` or `float` option or a calculation (§5.4). |
+| `distance` | How far from the camera the map reaches, in blocks, 16–1024, default 128. A number, the id of an `int` or `float` option or a calculation (§5.4). The map never reaches past the farthest block the player can see (at a render distance of 12 chunks about 270 blocks, more from high up): its texels would be wasted there. `frame.shadowDistance` is the distance in use, so take that in shaders, not the option. |
 | `light_step` | Step in degrees in which the light direction follows the sun and moon, 0–10, default 0.5. `0` follows them every frame. A number, the id of an `int` or `float` option or a calculation (§5.4). |
 | `cascades` | Number of cascades, 1–4. A number, the id of an `int` option or a calculation (§5.4). With this field, `shadow_depth` is a 2D **array** with one layer per cascade (see "Cascades" below); without it, a plain 2D map. |
 | `cascade_fit` | `"view"` (default) or `"camera"`: how cascades are placed. Or the id of an `enum` option whose values are among these two. Only with `cascades`. |
@@ -2127,7 +2127,7 @@ layout(set = 0, binding = 0, std140) uniform LumarisFrame {
     mat4  shadowProjectionMatrix;  // shadow view -> shadow clip: orthographic, z in [0, 1], 0 nearest to the light
     vec4  shadowLightDirection;    // xyz: unit vector towards the light that casts shadows: the sun, or the moon while the sun is below the horizon; moves in steps of light_step (§4, shadow)
     vec4  shadowMapSize;           // resolution, resolution, 1/resolution, 1/resolution; 0 without a shadow pass
-    float shadowDistance;          // how far from the camera the shadow map reaches, blocks; without cascades also half the side of its square (with cascades, each has its own size: <lumaris_shadow.glsl>)
+    float shadowDistance;          // how far from the camera the shadow map reaches, blocks, at most as far as the player can see; without cascades also half the side of its square (with cascades, each has its own size: <lumaris_shadow.glsl>)
     float thunder;                 // 0 = no thunderstorm, 1 = full thunderstorm
     int   moonPhase;               // 0 = full moon ... 4 = new moon ... 7, as the game counts
     float starBrightness;          // 0..1, as the game draws the stars
