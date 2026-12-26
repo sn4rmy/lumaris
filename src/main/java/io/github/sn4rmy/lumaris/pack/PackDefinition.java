@@ -534,6 +534,11 @@ public record PackDefinition(
 			this(resource, nearest, compare, wrap, Mip.ALL);
 		}
 
+		/** An input whose texels are read as they are. */
+		static Input unfiltered(String resource) {
+			return new Input(resource, true, false, Wrap.CLAMP);
+		}
+
 		/** The same sampling of another resource. */
 		public Input of(String other) {
 			return new Input(other, this.nearest, this.compare, this.wrap, this.mip);

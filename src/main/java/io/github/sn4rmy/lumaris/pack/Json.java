@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Minimal JSON parser that remembers the line of every value, so pack errors can point at a line. Comments and a comma after the last
@@ -14,7 +15,15 @@ public final class Json {
 		int line();
 	}
 
-	public record Obj(Map<String, Value> fields, Map<String, Integer> keyLines, int line) implements Value {}
+	public record Obj(Map<String, Value> fields, Map<String, Integer> keyLines, int line) implements Value {
+		public @Nullable Value get(String field) {
+			return this.fields.get(field);
+		}
+
+		public boolean has(String field) {
+			return this.fields.containsKey(field);
+		}
+	}
 
 	public record Arr(List<Value> items, int line) implements Value {}
 
