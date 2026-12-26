@@ -117,7 +117,7 @@ public final class EntityTags {
 		takes = what;
 	}
 
-	/** What the pack takes from the models being submitted (see EntityPipelines.taken). */
+	/** What the pack takes from the models being submitted (see EntityPipelines.carriesId). */
 	public static Takes takes() {
 		return takes;
 	}

@@ -742,7 +742,8 @@ To trace on behind a pane of glass or a water surface, start again a little behi
 
 What is not in the scene: the hand, particles, text on signs, name tags, the glint of enchanted things, and without `entities` all models: mobs, but also blocks the game
 draws as models (chests, signs, beds). Take those from a shadow map or the screen. A half transparent model (a slime) counts where its texture is mostly
-opaque. `entityId` needs the pack to draw entities (§4.5) for models in view; without that it is 0. Chunk sections entirely under the ground that the camera has not seen can be missing.
+opaque. `entityId` needs the pack to draw entities (§4.5) for models in view; without that it is 0. Enchanted armour has the id of who wears it; other
+enchanted things (items, tridents, shields) always have 0. Chunk sections entirely under the ground that the camera has not seen can be missing.
 When a block changes, the scene follows as soon as the game has rebuilt the chunk section; when a world loads, it grows from the camera outwards. `rayDistance()` says how far it is.
 
 **Cost.** Nothing is built while neither the camera nor a block moves. A face takes about 160 bytes of video memory in the first frames and

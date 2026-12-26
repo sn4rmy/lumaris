@@ -151,6 +151,9 @@ final class EntityDraw {
 			.uniforms(2, 3, "the entity pass uniforms", TerrainDraw.UNIFORM_SIZE).uniforms(2, 4, "the entity draw uniforms", 64);
 		ProgramStages stages = builds.stages(program, compiler, attributes(shaders));
 		for (Kind kind : Kind.values()) {
+			if (kind.onlyForRays()) {
+				continue;
+			}
 			builds.add(() -> createPipeline(pass, program, kind, stages, renderPass, optionSpecData, optionCount),
 				pipeline -> this.pipelines[kind.ordinal()] = pipeline);
 		}
@@ -167,7 +170,7 @@ final class EntityDraw {
 
 
 	private static VertexFormat format(Kind kind) {
-		return kind.blockFormat ? DefaultVertexFormat.BLOCK : DefaultVertexFormat.ENTITY;
+		return kind.onlyForRays() ? DefaultVertexFormat.ENTITY_GLINT_SPECIAL : kind.blockFormat ? DefaultVertexFormat.BLOCK : DefaultVertexFormat.ENTITY;
 	}
 
 	/** Bytes of one vertex. */
@@ -236,7 +239,7 @@ final class EntityDraw {
 				blend.pAttachments(VkPipelineColorBlendAttachmentState.calloc(colorCount, stack));
 			}
 			for (Kind kind : Kind.values()) {
-				if (!kind.translucent) {
+				if (!kind.translucent || kind.onlyForRays()) {
 					continue;
 				}
 				VkGraphicsPipelineCreateInfo.Buffer info = VkGraphicsPipelineCreateInfo.calloc(1, stack);

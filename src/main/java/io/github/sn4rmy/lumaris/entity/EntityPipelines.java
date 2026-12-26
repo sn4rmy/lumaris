@@ -4,8 +4,10 @@ import com.mojang.renderpearl.api.pipeline.BlendFunction;
 import com.mojang.renderpearl.api.pipeline.ColorTargetState;
 import com.mojang.renderpearl.api.pipeline.DepthStencilState;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
+import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.Map;
+import java.util.Set;
 import net.minecraft.client.renderer.pipeline.RenderPipelines;
 import net.minecraft.client.renderer.pipeline.variant.BlockRenderPipelineVariant;
 import net.minecraft.client.renderer.pipeline.variant.EntityRenderPipelineVariant;
@@ -27,7 +29,10 @@ public final class EntityPipelines {
 		BLOCK_CUTOUT(true, 0.5F, true, false),
 		TRANSLUCENT(false, 0.1F, false, true),
 		TRANSLUCENT_CULL(false, 0.1F, true, true),
-		BLOCK_TRANSLUCENT(true, 0.1F, true, true);
+		BLOCK_TRANSLUCENT(true, 0.1F, true, true),
+		/** Enchanted compasses and clocks: only rays see them. */
+		GLINT_SPECIAL(false, 0.1F, true, false),
+		GLINT_SPECIAL_TRANSLUCENT(false, 0.1F, true, true);
 
 		/** The game's BLOCK vertex layout (no overlay, no normal) instead of ENTITY. */
 		public final boolean blockFormat;
@@ -42,11 +47,18 @@ public final class EntityPipelines {
 			this.cull = cull;
 			this.translucent = translucent;
 		}
+
+		/** The game's ENTITY_GLINT_SPECIAL vertex layout, which no program of a pack draws. */
+		public boolean onlyForRays() {
+			return this == GLINT_SPECIAL || this == GLINT_SPECIAL_TRANSLUCENT;
+		}
 	}
 
 	private static @Nullable Map<RenderPipeline, Kind> taken;
 	/** The same models with the shimmer of an enchantment, which the game draws in one go with them. */
 	private static final Map<RenderPipeline, Kind> ENCHANTED = new IdentityHashMap<>();
+	/** Those of them whose shader in the game does not read the overlay: armour. */
+	private static final Set<RenderPipeline> ENCHANTED_WITHOUT_OVERLAY = Collections.newSetFromMap(new IdentityHashMap<>());
 	private static @Nullable RenderPipeline skin;
 
 	private EntityPipelines() {
@@ -98,13 +110,16 @@ public final class EntityPipelines {
 		return kind == null && takes.enchanted ? ENCHANTED.get(pipeline) : kind;
 	}
 
-	/** Whether the pack draws {@code pipeline}'s draws in some phase: their vertices may carry an entity id instead of the overlay. */
-	public static boolean taken(RenderPipeline pipeline, Takes takes) {
+	/**
+	 * Whether the vertices drawn with {@code pipeline} may carry an entity id instead of the overlay: the pack draws them in some phase, or the
+	 * game's shader does not read the overlay. Other enchanted models have no id for rays, wherever the camera looks.
+	 */
+	public static boolean carriesId(RenderPipeline pipeline, Takes takes) {
 		if (takes.skins && pipeline == skin()) {
 			return true;
 		}
-		Kind kind = kindOf(pipeline, takes);
-		return kind != null && (kind.translucent ? takes.translucent : takes.opaque);
+		Kind kind = kindOf(pipeline);
+		return kind != null ? (kind.translucent ? takes.translucent : takes.opaque) : ENCHANTED_WITHOUT_OVERLAY.contains(pipeline);
 	}
 
 	public static @Nullable Kind kindOf(RenderPipeline pipeline) {
@@ -142,13 +157,20 @@ public final class EntityPipelines {
 				kind = v.hasBackFaceCulling() ? Kind.TRANSLUCENT_CULL : Kind.TRANSLUCENT;
 			}
 			if (kind != null) {
-				(v.hasGlint() ? ENCHANTED : map).put(RenderPipelines.entity(new RenderPipelines.EntityParameters(v, null)), kind);
+				RenderPipeline pipeline = RenderPipelines.entity(new RenderPipelines.EntityParameters(v, null));
+				(v.hasGlint() ? ENCHANTED : map).put(pipeline, kind);
+				if (v.hasGlint() && !v.hasOverlay()) {
+					ENCHANTED_WITHOUT_OVERLAY.add(pipeline);
+				}
 			}
 		}
 		map.put(RenderPipelines.item(new RenderPipelines.ItemParameters(ItemRenderPipelineVariant.CUTOUT, null)), Kind.CUTOUT_CULL);
 		map.put(RenderPipelines.item(new RenderPipelines.ItemParameters(ItemRenderPipelineVariant.TRANSLUCENT, null)), Kind.TRANSLUCENT_CULL);
 		ENCHANTED.put(RenderPipelines.item(new RenderPipelines.ItemParameters(ItemRenderPipelineVariant.CUTOUT_GLINT, null)), Kind.CUTOUT_CULL);
 		ENCHANTED.put(RenderPipelines.item(new RenderPipelines.ItemParameters(ItemRenderPipelineVariant.TRANSLUCENT_GLINT, null)), Kind.TRANSLUCENT_CULL);
+		ENCHANTED.put(RenderPipelines.item(new RenderPipelines.ItemParameters(ItemRenderPipelineVariant.CUTOUT_GLINT_SPECIAL, null)), Kind.GLINT_SPECIAL);
+		ENCHANTED.put(RenderPipelines.item(new RenderPipelines.ItemParameters(ItemRenderPipelineVariant.TRANSLUCENT_GLINT_SPECIAL, null)),
+			Kind.GLINT_SPECIAL_TRANSLUCENT);
 		map.put(RenderPipelines.block(new RenderPipelines.BlockParameters(BlockRenderPipelineVariant.SOLID, null)), Kind.BLOCK_SOLID);
 		map.put(RenderPipelines.block(new RenderPipelines.BlockParameters(BlockRenderPipelineVariant.CUTOUT, null)), Kind.BLOCK_CUTOUT);
 		map.put(RenderPipelines.block(new RenderPipelines.BlockParameters(BlockRenderPipelineVariant.TRANSLUCENT, null)), Kind.BLOCK_TRANSLUCENT);

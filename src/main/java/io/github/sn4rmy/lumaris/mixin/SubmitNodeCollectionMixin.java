@@ -21,7 +21,7 @@ abstract class SubmitNodeCollectionMixin {
 	@ModifyVariable(method = "submitModel", at = @At("HEAD"), argsOnly = true, ordinal = 1)
 	private int lumaris$tagModel(int overlayCoords, @Local(argsOnly = true) RenderType renderType) {
 		if (EntityTags.current() != 0
-			&& EntityPipelines.taken(((RenderTypeAccessor) renderType).lumaris$nonOitPipeline(), EntityTags.takes())) {
+			&& EntityPipelines.carriesId(((RenderTypeAccessor) renderType).lumaris$nonOitPipeline(), EntityTags.takes())) {
 			return EntityTags.encodeOverlay(overlayCoords);
 		}
 		return overlayCoords;
