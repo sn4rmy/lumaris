@@ -36,7 +36,9 @@ Amber Hour is inside the mod's jar, with the id `amber-hour`. A pack of the play
 
 Limits: text files up to 4 MB each, zips up to 10000 files, `pack.json` up to 64 levels of nesting and 1000 entries in each of `options`, `profiles`, `resources` and `passes`. Files the pack does not use are never read, whatever their size.
 
-`<id>` (the folder or file name without `.zip`) identifies the pack. All paths inside `pack.json` and in `#include` are relative to the pack root, use `/`, and may not leave the pack (`..` is rejected). Names may contain spaces, but not at their start or end, and none of `< > : " | ? *`: Windows does not allow them, and a pack should work the same on every system.
+`<id>` (the folder or file name without `.zip`) identifies the pack. All paths inside `pack.json` and in `#include` are relative to the pack root, use `/`, and may not leave the pack (`..` is rejected). Names may contain spaces, but not at their start or end, and none of `< > : " | ? *`: Windows does not allow them, and a pack should work the same on every system. Keep to Latin letters in names the pack refers to: some programs, Windows Explorer among them, may write others into a zip in a way nobody else can read. Files the pack does not use may be called anything.
+
+Packs for OptiFine and Iris do not run. One that ends up here is shown in the list with a message that says so.
 
 The active pack is chosen in the game: **Options → Video Settings → Shader Pack** (with Sodium, the **Lumaris** page of its video settings) lists the packs found in `lumarispacks/`, and **Pack Options…** there edits the pack's options (§5). Both are saved to `config/lumaris.json`, which can also be edited by hand:
 

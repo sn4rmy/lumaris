@@ -3,14 +3,17 @@ package io.github.sn4rmy.lumaris.pack;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
@@ -21,6 +24,8 @@ public abstract class PackSource {
 	/** Far more than a shader needs; keeps a file that unpacks to gigabytes from filling the memory. */
 	private static final int MAX_FILE_BYTES = 4 << 20;
 	private static final int MAX_ZIP_ENTRIES = 10_000;
+	/** What packs for OptiFine and Iris have in {@code shaders}, and packs for Lumaris do not. */
+	private static final Pattern OPTIFINE = Pattern.compile("([^/]+/)?shaders/([^/]+\\.(properties|[vfgc]sh)|world-?\\d+/.*)");
 
 	private final String id;
 
@@ -80,6 +85,11 @@ public abstract class PackSource {
 
 	protected abstract boolean contains(String normalizedPath) throws PackError;
 
+	/** Whether this is a pack for OptiFine or Iris, by itself or in a folder of its own. */
+	boolean isForOptiFine() {
+		return false;
+	}
+
 	/** At most {@code limit} bytes of a file that {@link #contains} found; null if it is gone since. */
 	protected abstract byte @Nullable [] readBytes(String normalizedPath, int limit) throws IOException;
 
@@ -131,8 +141,28 @@ public abstract class PackSource {
 		return fileName.toLowerCase(Locale.ROOT).endsWith(".zip") ? fileName.substring(0, fileName.length() - 4) : null;
 	}
 
+	/** Packs for OptiFine and Iris too: the list says that they do not run, or the player would look for them. */
 	static boolean isPackFolder(Path folder) {
-		return Files.isRegularFile(packRoot(folder).resolve(PackParser.PACK_JSON));
+		return Files.isRegularFile(packRoot(folder).resolve(PackParser.PACK_JSON)) || hasOptiFineShaders(folder);
+	}
+
+	private static boolean hasOptiFineShaders(Path folder) {
+		List<Path> places = new ArrayList<>(children(folder));
+		places.addFirst(folder);
+		return places.stream().flatMap(place -> children(place.resolve("shaders")).stream())
+			.anyMatch(child -> OPTIFINE.matcher("shaders/" + child.getFileName() + (Files.isDirectory(child) ? "/" : "")).matches());
+	}
+
+	/** What is directly in a folder; nothing if it is none or cannot be read. */
+	private static List<Path> children(Path folder) {
+		if (!Files.isDirectory(folder)) {
+			return List.of();
+		}
+		try (Stream<Path> children = Files.list(folder)) {
+			return children.toList();
+		} catch (IOException | UncheckedIOException e) {
+			return List.of();
+		}
 	}
 
 	/**
@@ -143,12 +173,8 @@ public abstract class PackSource {
 		if (Files.isRegularFile(folder.resolve(PackParser.PACK_JSON))) {
 			return folder;
 		}
-		try (Stream<Path> children = Files.list(folder)) {
-			List<Path> inner = children.filter(child -> Files.isRegularFile(child.resolve(PackParser.PACK_JSON))).toList();
-			return inner.size() == 1 ? inner.getFirst() : folder;
-		} catch (IOException | UncheckedIOException e) {
-			return folder;
-		}
+		List<Path> inner = children(folder).stream().filter(child -> Files.isRegularFile(child.resolve(PackParser.PACK_JSON))).toList();
+		return inner.size() == 1 ? inner.getFirst() : folder;
 	}
 
 	/** The same for a zip: its files by their path from the pack root. */
@@ -188,6 +214,11 @@ public abstract class PackSource {
 		}
 
 		@Override
+		boolean isForOptiFine() {
+			return hasOptiFineShaders(this.root);
+		}
+
+		@Override
 		protected byte[] readBytes(String normalizedPath, int limit) throws IOException {
 			try (InputStream in = Files.newInputStream(this.root.resolve(normalizedPath))) {
 				return in.readNBytes(limit);
@@ -197,18 +228,33 @@ public abstract class PackSource {
 
 	private static final class Zip extends PackSource {
 		private final Path file;
+		private final Charset charset;
 		/** Path from the pack root with '/' to the entry's own name: some tools write '\\'. */
 		private final Map<String, String> entries;
 
-		private Zip(String id, Path file, Map<String, String> entries) {
+		private Zip(String id, Path file, Charset charset, Map<String, String> entries) {
 			super(id);
 			this.file = file;
+			this.charset = charset;
 			this.entries = entries;
 		}
 
 		static Zip load(String id, Path path) throws PackError {
+			try {
+				return load(id, path, StandardCharsets.UTF_8);
+			} catch (IOException e) {
+				try {
+					// Windows writes names in its old code page without saying so: this reads Latin names right and the rest somehow
+					return load(id, path, StandardCharsets.ISO_8859_1);
+				} catch (IOException ignored) {
+					throw new PackError(path.getFileName().toString(), "cannot read zip: " + e.getMessage());
+				}
+			}
+		}
+
+		private static Zip load(String id, Path path, Charset charset) throws IOException, PackError {
 			Map<String, String> names = new HashMap<>();
-			try (ZipFile zip = new ZipFile(path.toFile())) {
+			try (ZipFile zip = new ZipFile(path.toFile(), charset)) {
 				if (zip.size() > MAX_ZIP_ENTRIES) {
 					throw new PackError(path.getFileName().toString(), "zip has more than " + MAX_ZIP_ENTRIES + " files");
 				}
@@ -219,10 +265,8 @@ public abstract class PackSource {
 						names.put(entry.getName().replace('\\', '/'), entry.getName());
 					}
 				}
-			} catch (IOException e) {
-				throw new PackError(path.getFileName().toString(), "cannot read zip: " + e.getMessage());
 			}
-			return new Zip(id, path, packRoot(names));
+			return new Zip(id, path, charset, packRoot(names));
 		}
 
 		@Override
@@ -231,8 +275,13 @@ public abstract class PackSource {
 		}
 
 		@Override
+		boolean isForOptiFine() {
+			return this.entries.keySet().stream().anyMatch(name -> OPTIFINE.matcher(name).matches());
+		}
+
+		@Override
 		protected byte @Nullable [] readBytes(String normalizedPath, int limit) throws IOException {
-			try (ZipFile zip = new ZipFile(this.file.toFile())) {
+			try (ZipFile zip = new ZipFile(this.file.toFile(), this.charset)) {
 				ZipEntry entry = zip.getEntry(this.entries.get(normalizedPath));
 				if (entry == null) {
 					return null;

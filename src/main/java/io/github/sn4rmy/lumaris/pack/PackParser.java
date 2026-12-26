@@ -117,6 +117,9 @@ public final class PackParser {
 	}
 
 	private static PackDefinition read(PackSource source, Environment environment) throws PackError {
+		if (!source.exists(PACK_JSON) && source.isForOptiFine()) {
+			throw new PackError(null, "this is a shader pack for OptiFine or Iris, and Lumaris cannot run those: it takes packs made for Lumaris");
+		}
 		if (!source.exists(PACK_JSON)) {
 			throw new PackError(PACK_JSON, "missing pack.json at the root of pack '" + source.id() + "'");
 		}
