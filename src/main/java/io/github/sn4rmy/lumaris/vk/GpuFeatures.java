@@ -5,6 +5,7 @@ import com.mojang.renderpearl.backend.vulkan.VulkanFeatureSets;
 import com.mojang.renderpearl.backend.vulkan.init.FeatureSet;
 import com.mojang.renderpearl.backend.vulkan.init.VulkanFeature;
 import com.mojang.renderpearl.backend.vulkan.init.VulkanPNextStruct;
+import io.github.sn4rmy.lumaris.LumarisClient;
 import io.github.sn4rmy.lumaris.mixin.VulkanDeviceAccessor;
 import java.util.ArrayList;
 import java.util.EnumMap;
@@ -116,7 +117,7 @@ public final class GpuFeatures {
 		return sets;
 	}
 
-	/** The features the game's device has turned on. */
+	/** The features the game's device has turned on, without rays where they would leave packs too few textures. */
 	public static Set<Feature> enabled(VulkanDevice device) {
 		Set<Feature> result = enabled;
 		if (result == null) {
@@ -126,6 +127,10 @@ public final class GpuFeatures {
 				if (on.contains(set(feature))) {
 					result.add(feature);
 				}
+			}
+			if (result.contains(Feature.RAY_QUERY) && !GpuLimits.of(device.vkDevice()).roomForRays()) {
+				LumarisClient.LOGGER.info("[Lumaris] No ray tracing: this GPU allows too few textures or samplers in a shader");
+				result.remove(Feature.RAY_QUERY);
 			}
 			enabled = result;
 		}

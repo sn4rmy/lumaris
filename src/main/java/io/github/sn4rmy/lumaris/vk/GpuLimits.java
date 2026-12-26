@@ -18,13 +18,19 @@ import static org.lwjgl.vulkan.VK10.*;
  * The limits of the GPU a pack can run into. Vulkan does not report going over them: it is undefined behaviour, usually a lost device.
  * docs/FORMAT.md §3.2 lists what every GPU allows.
  */
-record GpuLimits(int colorOutputs, int textures, int sampledImages, int storageImages, int storageBuffers, long storageBufferRange, int stageResources, int imageSize,
+record GpuLimits(int colorOutputs, int samplers, int sampledImages, int storageImages, int storageBuffers, long storageBufferRange, int stageResources, int imageSize,
 	int volumeSize, int varyingLocations, int[] workgroupSize, int[] workgroupCount, int workgroupInvocations, int sharedBytes,
 	ShaderInterface.StageLimits stages) {
 	/** Textures Lumaris binds itself in set 2, at most: entity programs have 3, terrain and game programs 2 and a texel buffer. */
 	private static final int OWN_TEXTURES = 3;
 	/** Uniform buffers Lumaris binds itself, at most: the frame's and the 3 of game programs. */
 	private static final int OWN_BUFFERS = 4;
+	/** What rays that see models bind in set 0: the block atlas and the textures of the models, a sampler for each of the two. */
+	private static final int RAY_TEXTURES = 1 + PackDefinition.RayVolume.TEXTURES;
+	private static final int RAY_SAMPLERS = 2;
+	/** Inputs of a pass that work on every GPU, and as many outputs and storage as a pass is likely to have. */
+	private static final int INPUTS = 16;
+	private static final int OUTPUTS = 16;
 
 	static GpuLimits of(VkDevice device) {
 		try (MemoryStack stack = MemoryStack.stackPush()) {
@@ -33,7 +39,7 @@ record GpuLimits(int colorOutputs, int textures, int sampledImages, int storageI
 			VkPhysicalDeviceLimits l = props.limits();
 			return new GpuLimits(
 				min(l.maxColorAttachments(), l.maxFragmentOutputAttachments()),
-				min(l.maxPerStageDescriptorSamplers(), l.maxPerStageDescriptorSampledImages(), l.maxDescriptorSetSamplers(), l.maxDescriptorSetSampledImages()),
+				min(l.maxPerStageDescriptorSamplers(), l.maxDescriptorSetSamplers()),
 				min(l.maxPerStageDescriptorSampledImages(), l.maxDescriptorSetSampledImages()),
 				min(l.maxPerStageDescriptorStorageImages(), l.maxDescriptorSetStorageImages()),
 				min(l.maxPerStageDescriptorStorageBuffers(), l.maxDescriptorSetStorageBuffers()),
@@ -61,6 +67,12 @@ record GpuLimits(int colorOutputs, int textures, int sampledImages, int storageI
 		return out;
 	}
 
+	/** Rays leave a pass the inputs every GPU has. */
+	boolean roomForRays() {
+		return this.sampledImages >= RAY_TEXTURES + OWN_TEXTURES + INPUTS && this.samplers >= RAY_SAMPLERS + OWN_TEXTURES + INPUTS
+			&& this.stageResources >= RAY_TEXTURES + 1 + OWN_TEXTURES + OWN_BUFFERS + INPUTS + OUTPUTS;
+	}
+
 	/** Counts of inputs, outputs and storage of every pass that runs. */
 	void checkPasses(PackDefinition pack) throws PackError {
 		for (Pass pass : pack.schedule()) {
@@ -81,10 +93,12 @@ record GpuLimits(int colorOutputs, int textures, int sampledImages, int storageI
 			}
 			check(pass, buffers, this.storageBuffers, "storage buffers");
 			int own = !compute && pass.type() != PassType.FULLSCREEN ? OWN_TEXTURES : 0;
-			// set 0 has the block atlas and the textures of models
-			int rays = pack.rays() == null ? 0 : pack.rays().entities() > 0 ? 1 + PackDefinition.RayVolume.TEXTURES : 1;
-			check(pass, pass.inputs().size(), Math.min(this.textures, this.sampledImages - rays) - own, "inputs");
-			check(pass, pass.inputs().size() + outputs + pass.storage().size(), this.stageResources - own - rays - OWN_BUFFERS,
+			boolean models = pack.rays() != null && pack.rays().entities() > 0;
+			int rayTextures = pack.rays() == null ? 0 : models ? RAY_TEXTURES : 1;
+			int raySamplers = pack.rays() == null ? 0 : models ? RAY_SAMPLERS : 1;
+			check(pass, pass.inputs().size(), Math.min(this.samplers - raySamplers, this.sampledImages - rayTextures) - own, "inputs");
+			// the scene itself is one more
+			check(pass, pass.inputs().size() + outputs + pass.storage().size(), this.stageResources - own - (rayTextures > 0 ? rayTextures + 1 : 0) - OWN_BUFFERS,
 				"inputs, outputs and storage");
 		}
 	}
