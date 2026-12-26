@@ -13,9 +13,11 @@ import com.mojang.renderpearl.backend.vulkan.VulkanGpuTextureView;
 import io.github.sn4rmy.lumaris.mixin.VulkanGpuSamplerAccessor;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.RenderPassLayouts;
 import net.minecraft.client.renderer.StagedVertexBuffer;
@@ -62,6 +64,8 @@ public final class EntityCapture {
 	/** What the game must leave out of the level's feature frame, whenever that comes: the pack has failed in this frame ({@link #abandon}). */
 	private static Takes abandoned = Takes.NONE;
 	private static List<Draw> draws = new ArrayList<>();
+	/** The game's phases that {@link #record} has been through. */
+	private static final Set<Object> RECORDED = Collections.newSetFromMap(new IdentityHashMap<>());
 
 	private EntityCapture() {
 	}
@@ -115,8 +119,14 @@ public final class EntityCapture {
 			recording = false;
 			takes = Takes.NONE;
 			translucentPhase = false;
+			RECORDED.clear();
 		}
 		return draws;
+	}
+
+	/** While recording: whether this phase has been recorded already. */
+	public static boolean recorded(Object phase) {
+		return recording && !RECORDED.add(phase);
 	}
 
 	/** The pack draws (or drew) {@link #record}'s draws of this feature frame: the game must skip them. */

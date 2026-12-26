@@ -692,9 +692,7 @@ public final class LumarisRenderer {
 				drawGameSky(levelRenderer, sky, active.drawsSky());
 			}
 			active.setEntityDraws(EntityCapture.record(features, active.worldTakes()));
-			// player skins are in the game's translucent phase; with improved transparency that phase is not drawn this way
-			active.setShadowSkinDraws(active.drawsShadowEntities() && !mc.gameRenderer.useImprovedTransparency()
-				? EntityCapture.record(features, PLAYER_SKINS) : List.of());
+			active.setShadowSkinDraws(active.drawsShadowEntities() ? EntityCapture.record(features, PLAYER_SKINS) : List.of());
 			if (active.rayEntityDistance() > 0) {
 				active.addRayDraws(EntityCapture.record(features, ShadowEntities.RAY_TAKES));
 			}
