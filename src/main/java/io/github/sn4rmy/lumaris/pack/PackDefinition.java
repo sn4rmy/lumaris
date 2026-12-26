@@ -4,11 +4,13 @@ import io.github.sn4rmy.lumaris.Upscaler;
 import io.github.sn4rmy.lumaris.api.LumarisMaterials.Material;
 import io.github.sn4rmy.lumaris.shader.ShaderCompiler;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -778,19 +780,12 @@ public record PackDefinition(
 	}
 
 	/**
-	 * Passes with {@code update} whose age shaders read as {@code frame.age.<name>} (docs/FORMAT.md §4.17), in this order: the running ones
-	 * and those {@code enabled} turned off, which stay -1.
+	 * Passes with {@code update} whose age shaders read as {@code frame.age.<name>} (docs/FORMAT.md §4.17), as pack.json lists them. Those
+	 * {@code enabled} turned off are among them, at -1: the fields are in the text of every shader, and an option must not move them.
 	 */
 	public List<String> agedPasses() {
-		List<String> out = new ArrayList<>();
-		for (List<Pass> list : List.of(this.passes, this.disabled)) {
-			for (Pass pass : list) {
-				if (pass.update != null && !out.contains(pass.name)) {
-					out.add(pass.name);
-				}
-			}
-		}
-		return out;
+		return Stream.concat(this.passes.stream(), this.disabled.stream()).filter(pass -> pass.update != null).sorted(Comparator.comparingInt(Pass::line))
+			.map(Pass::name).toList();
 	}
 
 	/** The entity program of the world pass of the given type, if the pack has that pass and the pass has one. */
