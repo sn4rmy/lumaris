@@ -34,7 +34,7 @@ One folder around the pack does no harm: when there is no `pack.json` at the roo
 
 Amber Hour is inside the mod's jar, with the id `amber-hour`. A pack of the player with the same id is used instead of it.
 
-Limits: text files up to 4 MB each, zips up to 10000 files, `pack.json` up to 64 levels of nesting and 1000 entries in each of `options`, `profiles`, `resources` and `passes`. Files the pack does not use are never read, whatever their size.
+Limits: text files up to 4 MB each, zips up to 10000 files, `pack.json` up to 64 levels of nesting and 1000 entries in each of `options`, `profiles`, `pages`, `resources` and `passes`, in the `values` of an option and in the `inputs`, `outputs` and `storage` of a pass. Files the pack does not use are never read, whatever their size.
 
 `<id>` (the folder or file name without `.zip`) identifies the pack. All paths inside `pack.json` and in `#include` are relative to the pack root, use `/`, and may not leave the pack (`..` and links that lead out of it are rejected). Names must match the files exactly, also in capital and small letters: Windows would not mind, but a zip and Linux do. Names may contain spaces, but not at their start or end, and none of `< > : " | ? *`: Windows does not allow them, and a pack should work the same on every system. Keep to Latin letters in names the pack refers to: some programs, Windows Explorer among them, may write others into a zip in a way nobody else can read. Files the pack does not use may be called anything.
 

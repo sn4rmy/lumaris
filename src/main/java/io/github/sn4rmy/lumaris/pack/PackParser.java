@@ -17,8 +17,10 @@ import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.regex.Pattern;
@@ -567,19 +569,15 @@ public final class PackParser {
 
 	/** Block group ids (1 + index) of the names in world_voxels.lights.exclude. */
 	private static List<Integer> lightGroups(List<Json.Value> names, List<PackDefinition.BlockGroup> groups) throws PackError {
+		Map<String, Integer> known = new HashMap<>();
+		groups.forEach(group -> known.put(group.name(), known.size() + 1));
 		Set<Integer> ids = new java.util.TreeSet<>();
 		for (Json.Value item : names) {
-			String name = string(item, "world_voxels.lights.exclude");
-			int index = -1;
-			for (int i = 0; i < groups.size() && index < 0; i++) {
-				if (groups.get(i).name().equals(name)) {
-					index = i;
-				}
+			Integer id = known.get(string(item, "world_voxels.lights.exclude"));
+			if (id == null) {
+				throw err(item, "world_voxels.lights.exclude: '" + string(item, "world_voxels.lights.exclude") + "' is not a block group of this pack");
 			}
-			if (index < 0) {
-				throw err(item, "world_voxels.lights.exclude: '" + name + "' is not a block group of this pack");
-			}
-			ids.add(index + 1);
+			ids.add(id);
 		}
 		return List.copyOf(ids);
 	}
@@ -713,6 +711,9 @@ public final class PackParser {
 			return pages;
 		}
 		Map<String, Json.Value> fields = object(value, "pages").fields();
+		limit(value, "pages", fields.size());
+		Set<String> optionIds = new HashSet<>();
+		options.forEach(option -> optionIds.add(option.id()));
 		for (Map.Entry<String, Json.Value> field : fields.entrySet()) {
 			String id = field.getKey();
 			checkName(field.getValue(), id, "page id");
@@ -725,33 +726,33 @@ public final class PackParser {
 				description = o.fields().containsKey("description") ? string(o.fields().get("description"), "description") : null;
 				list = required(o, "options");
 			}
-			List<String> entries = new ArrayList<>();
+			Set<String> entries = new LinkedHashSet<>();
 			for (Json.Value item : list instanceof Json.Str ? List.of(list) : array(list, id).items()) {
 				for (String entry : string(item, id).strip().split("\\s+")) {
 					String linked = PackDefinition.linkedPage(entry);
 					if (linked != null ? !fields.containsKey(linked) || linked.equals(PackDefinition.MAIN_PAGE)
-						: options.stream().noneMatch(option -> option.id().equals(entry))) {
+						: !optionIds.contains(entry)) {
 						throw err(item, "page '" + id + "': there is no " + (linked != null ? "page '" + linked + "' to link to"
 							: "option '" + entry + "'" + (fields.containsKey(entry) ? " (a link to the page is '[" + entry + "]')" : "")));
 					}
-					if (entries.contains(entry)) {
+					if (!entries.add(entry)) {
 						throw err(item, "page '" + id + "': '" + entry + "' is listed twice");
 					}
-					entries.add(entry);
 				}
 			}
 			pages.add(new PackDefinition.Page(id, name, description, List.copyOf(entries)));
 		}
 		// the first page links to every page that no other page links to: what cannot be reached from there links in a circle
+		Map<String, List<String>> links = new HashMap<>();
+		pages.forEach(page -> links.put(page.id(), page.entries().stream().map(PackDefinition::linkedPage).filter(Objects::nonNull).toList()));
 		Set<String> linked = new HashSet<>();
-		pages.forEach(page -> linked.addAll(page.entries()));
+		links.values().forEach(linked::addAll);
 		Set<String> reached = new HashSet<>();
-		List<PackDefinition.Page> open = new ArrayList<>(pages.stream().filter(page -> page.id().equals(PackDefinition.MAIN_PAGE)
-			|| !linked.contains("[" + page.id() + "]")).toList());
+		List<String> open = new ArrayList<>(links.keySet().stream().filter(page -> page.equals(PackDefinition.MAIN_PAGE) || !linked.contains(page)).toList());
 		while (!open.isEmpty()) {
-			PackDefinition.Page page = open.removeLast();
-			if (reached.add(page.id())) {
-				pages.stream().filter(other -> page.entries().contains("[" + other.id() + "]")).forEach(open::add);
+			String page = open.removeLast();
+			if (reached.add(page)) {
+				open.addAll(links.get(page));
 			}
 		}
 		for (PackDefinition.Page page : pages) {
@@ -898,7 +899,7 @@ public final class PackParser {
 						throw err(o, "option '" + id + "': enum options need 'values'");
 					}
 					List<String> values = new ArrayList<>();
-					for (Json.Value v : array(valuesValue, "values").items()) {
+					for (Json.Value v : limitedArray(valuesValue, "values").items()) {
 						String s = string(v, "value");
 						checkName(v, s, "enum value");
 						if (values.contains(s)) {
@@ -2136,6 +2137,7 @@ public final class PackParser {
 	private static List<Named> named(Json.Value value, String what) throws PackError {
 		List<Named> out = new ArrayList<>();
 		if (value instanceof Json.Obj o) {
+			limit(value, what, o.fields().size());
 			for (Map.Entry<String, Json.Value> entry : o.fields().entrySet()) {
 				if (entry.getValue() instanceof Json.Obj spec && spec.fields().containsKey("as")) {
 					throw err(spec.fields().get("as"), "leave out 'as': the shaders already call this '" + entry.getKey() + "'");
@@ -2147,6 +2149,7 @@ public final class PackParser {
 		if (!(value instanceof Json.Arr list)) {
 			throw err(value, "'" + what + "' must be an array of resources, or an object with the shader's name for each");
 		}
+		limit(value, what, list.items().size());
 		// the names of the entries without "as"
 		Set<String> taken = new HashSet<>();
 		for (Json.Value item : list.items()) {
@@ -2312,7 +2315,7 @@ public final class PackParser {
 			throw err(o, "option '" + id + "': 'values' lists every value it can take, leave out min and max");
 		}
 		List<Double> steps = new ArrayList<>();
-		for (Json.Value v : array(valuesValue, "values").items()) {
+		for (Json.Value v : limitedArray(valuesValue, "values").items()) {
 			double step = integral ? integer(v, "value") : (float) number(v, "value");
 			if (steps.contains(step)) {
 				throw err(v, "option '" + id + "': duplicate value " + fmt(step));
@@ -2431,10 +2434,14 @@ public final class PackParser {
 
 	private static Json.Arr limitedArray(Json.Value v, String what) throws PackError {
 		Json.Arr a = array(v, what);
-		if (a.items().size() > MAX_ENTRIES) {
-			throw err(v, "'" + what + "' has more than " + MAX_ENTRIES + " entries");
-		}
+		limit(v, what, a.items().size());
 		return a;
+	}
+
+	private static void limit(Json.Value at, String what, int entries) throws PackError {
+		if (entries > MAX_ENTRIES) {
+			throw err(at, "'" + what + "' has more than " + MAX_ENTRIES + " entries");
+		}
 	}
 
 	private static String string(Json.Value v, String what) throws PackError {
