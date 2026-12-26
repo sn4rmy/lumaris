@@ -93,6 +93,7 @@ This complete manifest expects a fragment shader at `shaders/grade.frag`. The [g
 | `world_voxels` | object | no | Half extents of the streamed world volume, §3.5. |
 | `world_entities` | number or string | no | Maximum number of nearby entities to expose, or an option or a calculation (§5.4), §3.5. |
 | `world_particles` | number or string | no | Maximum number of new particles to list each frame, or an option or a calculation (§5.4), §3.5. |
+| `world_changes` | int | no | How many block changes inside `world_voxels` to remember, a power of two from 64 to 65536 (a plain number), §3.5. |
 | `world_rays` | object, number or string | no | How far the blocks around the camera are kept for ray tracing in hardware, §3.9. |
 | `mod_materials` | bool | no | Append materials registered by client mods, §3.8. |
 | `block_groups` | object | no | Named groups of blocks whose id terrain shaders can read, §4.4. |
@@ -111,7 +112,7 @@ Unknown fields are an error, so typos are caught.
 
 ### 2.1 Short forms
 
-Sections of named things are objects: the key is the name (or the `id` of an option or profile). Each also takes an array of objects that carry the name in a field, `[{ "name": "lit", "format": "rgba16f" }]`, which is how this reference shows single entries. The two mean the same, and the order of the entries counts in both.
+Sections of named things are objects: the key is the name (or the `id` of an option or profile). Each, except `pages` and `dimensions`, also takes an array of objects that carry the name in a field, `[{ "name": "lit", "format": "rgba16f" }]`, which is how this reference shows single entries. The two mean the same, and the order of the entries counts in both.
 
 | Entry | Short | Long |
 |---|---|---|
@@ -122,7 +123,7 @@ Sections of named things are objects: the key is the name (or the `id` of an opt
 | Resource | `"lit": "rgba16f"` | `"lit": { "format": "rgba16f" }` |
 | Resource with a scale | `"half": ["rgba16f", 0.5]` | `"half": { "format": "rgba16f", "scale": 0.5 }` |
 | One mip level (§4.14) | `"src": "bloom[2]"` | `"src": { "resource": "bloom", "mip": 2 }` |
-| Group of blocks, entities or biomes | `"foliage": "#leaves short_grass vine"` | `"foliage": { "blocks": ["#minecraft:leaves", "minecraft:short_grass", "minecraft:vine"] }` |
+| Group of blocks, entities, particles or biomes | `"foliage": "#leaves short_grass vine"` | `"foliage": { "blocks": ["#minecraft:leaves", "minecraft:short_grass", "minecraft:vine"] }`; the field is `types` for entities, `particles` for particles and `biomes` for biomes |
 | Profile | `"low": { "bloom": false }` | `"low": { "options": { "bloom": false } }` |
 | Program inside a pass | `"hand": "shaders/hand.frag"` | `"hand": { "fragment": "shaders/hand.frag" }` |
 
@@ -1163,7 +1164,7 @@ The pack can draw these with its own shaders from the game's own geometry: what 
 { "name": "sky", "type": "sky", "fragment": "shaders/sky.frag", "outputs": ["sky"] }
 ```
 
-At most one, and it needs a terrain pass (world mode). It runs in the world slot, ordered with the shadow and terrain passes by inputs and outputs (§4.1), so the terrain pass may read it. It draws the game's sky elements in the game's order: the sky dome (`GAME_SKY_DISC`), the sunrise and sunset glow, the sun and the moon, the stars, the end sky. Each element's colour is blended into the outputs with the game's own blending for it: the dome replaces, the glow blends by alpha, sun, moon and stars add. Alpha is coverage: the dome and the glow are put over it (`a + dst * (1 - a)`), while sun, moon and stars, which only add light, leave it as it is. No depth test. Outputs are pack resources (not `scene_color`), cleared to 0 every frame, so alpha stays 0 where the game draws nothing: below the horizon, where the game shows the fog colour (fill it with `frame.fogColor`), and on frames where the game draws no sky at all (under water or lava, blindness, thick fog). The pass's resources at the screen's scale work best: the sky is drawn with the world projection.
+At most one, and it needs a terrain pass (world mode). It runs in the world slot, ordered with the shadow and terrain passes by inputs and outputs (§4.1), so the terrain pass may read it. It draws the game's sky elements in the game's order: the sky dome (`GAME_SKY_DISC`), the sunrise and sunset glow, the sun and the moon, the stars, the end sky and the flash in it. The flash comes as `GAME_CELESTIAL`, like the sun and the moon: a pack that leaves those out to draw its own should let it through while `frame.endFlash.w > 0.0`, or draw it too. Each element's colour is blended into the outputs with the game's own blending for it: the dome replaces, the glow blends by alpha, sun, moon, stars and flash add. Alpha is coverage: the dome and the glow are put over it (`a + dst * (1 - a)`), while sun, moon, stars and flash, which only add light, leave it as it is. No depth test. Outputs are pack resources (not `scene_color`), cleared to 0 every frame, so alpha stays 0 where the game draws nothing: below the horizon, where the game shows the fog colour (fill it with `frame.fogColor`), and on frames where the game draws no sky at all (under water or lava, blindness, thick fog). The pass's resources at the screen's scale work best: the sky is drawn with the world projection.
 
 The game's own fade of the dome into the fog colour near the horizon is not applied: mix towards `frame.fogColor` in the shader where you want it (`frame.fogEnd.x` is where the game's fade ends).
 
@@ -1758,7 +1759,7 @@ A shadow map of half the size where rays do most of its work, but not below 1024
 "resolution": "max(shadow_resolution / (1 + ray_shadows * feature.ray_query), min(shadow_resolution, 1024))"
 ```
 
-The result is used like a number in that place: rounded where the field takes whole numbers, then clamped to the field's range (a division by zero gives 0). Dynamic options cannot be used, and changing an option a calculation uses reloads the pack. The ranges in the tables are checked only for plain numbers.
+The result is used like a number in that place: rounded where the field takes whole numbers, then clamped to the field's range (a division by zero gives 0, also in the middle: `min(64 / 0, 8)` is 0). Dynamic options cannot be used, and changing an option a calculation uses reloads the pack. The ranges in the tables are checked only for plain numbers.
 
 ## 6. Shaders
 
@@ -2042,7 +2043,7 @@ and in both stages:
 | `gameLightmap`, `gameLightmapColor(vec2 light)` | The game's lightmap and its colour for `GameVertex.light`, sampled as the game does. |
 | `gameDraw.colorModulator` | The draw's colour from the game: the sky colour for the dome, the brightness of the stars, the sun's fade in rain... The built-in vertex shader already multiplies the vertex colour by it. |
 | `gameDraw.modelView`, `gameDraw.textureMatrix` | The game's matrices for the draw. |
-| `gameElement()` | What is drawn: `GAME_SKY_DISC`, `GAME_SUNRISE`, `GAME_CELESTIAL` (sun and moon: compare the direction with `frame.sunDirection`), `GAME_STARS`, `GAME_END_SKY`, `GAME_PARTICLE_OPAQUE`, `GAME_PARTICLE_TRANSLUCENT`, `GAME_WEATHER`, `GAME_CLOUDS`, or `GAME_OTHER`. |
+| `gameElement()` | What is drawn: `GAME_SKY_DISC`, `GAME_SUNRISE`, `GAME_CELESTIAL` (the sun, the moon and the flash in the End's sky: compare the direction with `frame.sunDirection` and `frame.endFlash`), `GAME_STARS`, `GAME_END_SKY`, `GAME_PARTICLE_OPAQUE`, `GAME_PARTICLE_TRANSLUCENT`, `GAME_WEATHER`, `GAME_CLOUDS`, or `GAME_OTHER`. |
 | `gameHas(int)` | Whether the draw's vertices have a colour (1), texture coordinates (2) or light (4). |
 
 The header uses set 2 and a push constant; sets 0 and 1 stay as in every pass. A minimal sky pass, with the built-in vertex shader (§6, Names):

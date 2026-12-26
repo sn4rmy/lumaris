@@ -51,7 +51,8 @@ public final class Arithmetic {
 			if (eat('*')) {
 				value *= factor();
 			} else if (eat('/')) {
-				value /= factor();
+				double divisor = factor();
+				value = divisor == 0.0 ? 0.0 : value / divisor;
 			} else {
 				return value;
 			}

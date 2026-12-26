@@ -615,9 +615,9 @@ public final class ShaderCompiler {
 
 		// what the game is drawing (gameElement())
 		const int GAME_OTHER = 0;
-		const int GAME_SKY_DISC = 1;           // the sky colour dome above (and the dark one below) the horizon
+		const int GAME_SKY_DISC = 1;           // the sky colour dome above the horizon
 		const int GAME_SUNRISE = 2;            // the sunrise and sunset glow
-		const int GAME_CELESTIAL = 3;          // sun and moon (tell them apart by direction: frame.sunDirection)
+		const int GAME_CELESTIAL = 3;          // sun, moon and the flash in the End (tell them apart by direction: frame.sunDirection, frame.endFlash)
 		const int GAME_STARS = 4;
 		const int GAME_END_SKY = 5;
 		const int GAME_PARTICLE_OPAQUE = 6;
