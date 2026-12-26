@@ -42,6 +42,8 @@ public final class GpuProfiler {
 	public static final String PACK = "pack";
 	public static final String PACK_END = "pack_end";
 	public static final String PASS_PREFIX = "pass:";
+	/** {@link Timing#depth} of a pass of the pack; parts of the frame have less. */
+	static final int PASS_DEPTH = 2;
 
 	private static final int FRAMES = 4;
 	/** Marks per frame, one per pass and a dozen more; without room for the last ones the times of the frame and the pack are lost. */
@@ -291,7 +293,7 @@ public final class GpuProfiler {
 		List<Timing> out = new ArrayList<>();
 		for (Map.Entry<String, double[]> e : window.entrySet()) {
 			String name = e.getKey();
-			int depth = name.equals("GPU frame") ? 0 : name.startsWith(PASS_PREFIX) ? 2 : 1;
+			int depth = name.equals("GPU frame") ? 0 : name.startsWith(PASS_PREFIX) ? PASS_DEPTH : 1;
 			String shown = name.startsWith(PASS_PREFIX) ? name.substring(PASS_PREFIX.length()) : name;
 			out.add(new Timing(shown, e.getValue()[0] / e.getValue()[1], depth));
 		}
