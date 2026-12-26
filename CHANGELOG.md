@@ -8,6 +8,8 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 ### For players
 - Upscaling, on the pack's options screen: the world is drawn smaller than the window and enlarged, for more frames per second. There are two upscalers to choose from: AMD FSR 3.1, sharper, and a simple stretch, faster and softer. The interface and outlines stay sharp. Off by default, and only for packs that support it; Amber Hour does. Works on graphics cards of any brand.
 - A block of another mod whose colour cannot be worked out no longer turns the pack off: it counts as grey, and the log names it.
+- Packs load about three times faster. On an RTX 3060 the very first load of Amber Hour went from 7 seconds to 2.5, later ones from 3 to about 1.
+- Changing a setting of a pack builds only what the setting changes, and the first trip to the Nether no longer stops the game for seconds.
 - The game no longer freezes for a moment at the first rain or the first particles after a new pack was loaded.
 - No more frame with holes in the terrain just after joining a world.
 - Shadows are a little finer at small render distances: the shadow map no longer covers land that is too far away to be seen.
@@ -21,6 +23,7 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - Calculations with options (§5.4) take `bool` options too, as 1 or 0, so a buffer can shrink to nothing while the effect that needs it is off. GPU features (`feature.ray_query`) count the same way, and there are `min` and `max`.
 - `motion_vectors` cover the first-person hand too: steps, swings, eating, lagging behind a turn. They were zero there before.
 - `world_voxels` (§3.5) notices when a chunk arrives beside one it already has: after a teleport or a portal, buried lights at chunk borders no longer stay in the light list, and colours there are of the right biome. They follow the game's setting "Biome Blend" as well.
+- After a change of an option, of ray tracing or of the dimension, only the shaders whose code really changes are compiled again, also with `option_macros` (§5). Until now one `bool` or the first trip to the Nether could rebuild the whole pack.
 - F7 has room for the times of about 240 passes. From some 55 on, the times of the whole frame and the whole pack were missing.
 - `traceWorld` and `traceWorldShapes` cross sections of nothing but air in one step. Rays towards the sky, like those of reflections, are much cheaper; what they hit stays the same.
 - `distance` of the shadow pass (§4) is an upper limit now: the map never reaches past the farthest block the player can see. Shaders take the real value from `frame.shadowDistance`.
