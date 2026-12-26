@@ -14,6 +14,7 @@
 
 #include "shaders/atmosphere.glsl"
 #include "shaders/cloud_field.glsl"
+#include "shaders/random.glsl"
 
 const float CLOUD_EXTINCTION = 0.115;
 
@@ -62,17 +63,10 @@ vec3 cloudAmbient() {
     return ambient * (1.0 - 0.54 * cloudStorm()) * (1.0 - 0.25 * cloudRain());
 }
 
-// The view ray through a point of the screen (uv 0..1, without jitter), in world axes.
-vec3 cloudViewRay(vec2 uv) {
-    vec4 view = frame.projectionMatrixInverse * vec4(uv * 2.0 - 1.0, 0.0, 1.0);
-    return normalize(mat3(frame.viewMatrixInverse) * view.xyz);
-}
-
 // Where along the ray the march samples, per pixel, different in every cycle.
 float cloudJitter(ivec2 pixel) {
-    float seed = fract(52.9829189 * fract(dot(vec2(pixel) + 0.5, vec2(0.06711056, 0.00583715))));
     int cycle = frame.frameIndex / (cloud_cycle * cloud_cycle);
-    return fract(seed + float(cycle & 255) * 0.618034);
+    return fract(gradientNoise(vec2(pixel) + 0.5) + float(cycle & 255) * 0.618034);
 }
 
 // The high cirrus where the view ray crosses CIRRUS_Y, one sample: streaks drawn out along the wind, in patches of a few hundred blocks,

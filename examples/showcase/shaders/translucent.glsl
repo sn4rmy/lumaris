@@ -7,9 +7,6 @@
 
 uniform sampler2D litColor;    // the lit opaque world
 uniform sampler2D sceneDepth;  // depth of the opaque world
-uniform sampler2DArrayShadow shadowMap;  // shadow_depth
-uniform sampler2DArrayShadow shadowMapTranslucent;  // shadow_depth_translucent (stained glass)
-uniform sampler2DArray shadowColor;
 uniform sampler2D skyColor;  // the sky pass's output
 uniform sampler2D sunDisc;   // the sun alone
 

@@ -1,5 +1,6 @@
 #version 460
 #include <lumaris.glsl>
+#include "shaders/rain_map.glsl"
 
 // Where water gathers, four texels to a block: on level ground, how the columns around lie. Higher ones feed it, lower ones drain it. See rain.glsl.
 
@@ -14,7 +15,7 @@ void main() {
     ivec2 column = texel / 4;
     vec2 inside = (vec2(texel % 4) + 0.5) / 4.0 - 0.5;
     vec4 own = texelFetch(tops, column, 0);
-    if (own.w == 1.0) {
+    if (own.w == RAIN_FLAT) {
         float height = own.x + own.z;
         float sum = 0.0;
         float total = 0.0;
@@ -27,7 +28,7 @@ void main() {
                 float w = 1.0 / dot(d, d);
                 total += w;
                 // the ground under a tree is not known, take it as level
-                if (other.w == 0.0 || other.w == 3.0) continue;
+                if (other.w == RAIN_UNKNOWN || other.w == RAIN_LEAVES) continue;
                 float rise = other.x + other.z - height;
                 sum += w * clamp(rise < 0.0 ? 3.0 * rise : rise, -3.0, 1.0);  // over an edge the water is gone
             }

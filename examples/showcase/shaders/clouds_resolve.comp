@@ -18,10 +18,6 @@ uniform writeonly image2D cloud_light;
 uniform writeonly image2D cloud_range;
 shared uint reachable;
 
-float rayUp(vec2 uv) {
-    return (mat3(frame.viewMatrixInverse) * (frame.projectionMatrixInverse * vec4(uv * 2.0 - 1.0, 0.0, 1.0)).xyz).y;
-}
-
 // Catmull-Rom filtering of the history from five bilinear lookups (the four corner taps of the 4x4 kernel are left out, their
 // weights are tiny): keeps the clouds sharp while they are resampled frame after frame.
 vec4 historyAt(vec2 uv) {
@@ -73,8 +69,7 @@ void main() {
         } else {
             vec2 lo = (vec2(gl_WorkGroupID.xy * 8u) - 1.0) / vec2(size);
             vec2 hi = (vec2(gl_WorkGroupID.xy * 8u) + 9.0) / vec2(size);
-            float a = rayUp(lo), b = rayUp(vec2(hi.x, lo.y)), c = rayUp(vec2(lo.x, hi.y)), d = rayUp(hi);
-            reachable = uint(cloudsReachable(max(max(a, b), max(c, d)), min(min(a, b), min(c, d))));
+            reachable = uint(cloudsReachable(lo, hi));
         }
     }
     barrier();
@@ -96,8 +91,7 @@ void main() {
     bool traced = sampledRange.y >= 0.0;
 
     vec2 uv = (vec2(p) + 0.5) / vec2(size);
-    vec4 view = frame.projectionMatrixInverse * vec4(uv * 2.0 - 1.0, 0.0, 1.0);
-    vec3 ray = normalize(mat3(frame.viewMatrixInverse) * view.xyz);
+    vec3 ray = viewRay(uv);
 
     // the marched samples around, at the spots they were taken
     vec2 st = (vec2(p - offset) / float(n) + 0.5) / vec2(traceSize);

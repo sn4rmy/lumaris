@@ -6,7 +6,6 @@
 // like before. The shape of the block says where in it the light sits: at the tip of a torch or candle, in the body of a lantern,
 // outside the open sides of a full block. With glass_light it also looks for stained glass around the lamp. One workgroup; runs when the world changes.
 layout(local_size_x = 128) in;
-layout(std430) buffer lamps { int lampCount; int lampPad[3]; vec4 lampAt[LAMPS]; ivec4 lampBlock[LAMPS]; uint lampSide[6 * LAMPS]; };
 shared int count;
 
 // Where a lamp that does not fill its block shines from (xyz, 0..1 in the block) and half its size (w).

@@ -11,9 +11,6 @@ uniform sampler2D sceneDepth;
 uniform sampler2D gbufferAlbedo;
 uniform sampler2D gbufferNormal;
 uniform sampler2D gbufferMaterial;
-uniform sampler2DArrayShadow shadowMap;  // shadow_depth
-uniform sampler2DArrayShadow shadowMapTranslucent;  // shadow_depth_translucent (stained glass)
-uniform sampler2DArray shadowColor;
 uniform readonly image2D skyImage;  // sky
 uniform sampler2D sunDisc;
 uniform sampler2D handDepth;
@@ -128,7 +125,7 @@ float causticNet(vec2 p) {
 // small ones, sharpest a block or two down. Both blur out in deep water; the net also fades with distance, where it would shimmer.
 float caustics(vec3 relative, float depth) {
     vec3 light = frame.shadowLightDirection.xyz;
-    vec2 p = wavePoint(relative) + light.xz / max(light.y, 0.2) * depth;  // where the sun ray crossed the surface
+    vec2 p = wrappedPoint(relative) + light.xz / max(light.y, 0.2) * depth;  // where the sun ray crossed the surface
     float dist = length(relative);
     float focus = 1.0 - 0.9 * depth * waveCurvature(p, dist);
     float broad = mix(1.0, 0.86 / max(focus, 0.22), exp(-depth / 7.0));

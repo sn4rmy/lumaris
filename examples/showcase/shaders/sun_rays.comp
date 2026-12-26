@@ -2,6 +2,8 @@
 #include <lumaris.glsl>
 #include "shaders/sun_rays.glsl"
 #include "shaders/gbuffer.glsl"
+#include "shaders/random.glsl"
+#include "shaders/view.glsl"
 // A ray to a random point of the sun's disc from every other pixel, the rest are next in the next frame: 1 when it arrives, 0 when a block is
 // in the way, SKIPPED for the rest and NOT_ASKED where it does not matter (the sky, the hand, faces turned away from the light). The sun is
 // wide, so a shadow is sharp where it begins and soft far from what casts it.
@@ -15,17 +17,12 @@ uniform writeonly image2D sun_rays;
 
 const float SUN_WIDTH = 0.0065;  // blocks to the side for each block of the way, with shadow_softness 1
 
-float gradientNoise(vec2 p) {
-    return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
-}
-
 float arrives(ivec2 pixel) {
     int id = surfaceId(texelFetch(gbufferAlbedo, pixel, 0).a);
     if (id < 0 || texelFetch(handDepth, pixel, 0).r > 0.0) return NOT_ASKED;
     if (texelFetch(gbufferMaterial, pixel, 0).g <= 0.0) return NOT_ASKED;  // no light of the sky, no sun
     vec2 st = (vec2(pixel) + 0.5 - frame.jitter.xy) * frame.screenSize.zw;
-    vec4 view = frame.projectionMatrixInverse * vec4(st * 2.0 - 1.0, texelFetch(sceneDepth, pixel, 0).r, 1.0);
-    vec3 relative = mat3(frame.viewMatrixInverse) * (view.xyz / view.w);
+    vec3 relative = pointAt(st, texelFetch(sceneDepth, pixel, 0).r);
     if (sunRayShare(relative) <= 0.0) return NOT_ASKED;
 
     vec3 light = sunRayDirection();

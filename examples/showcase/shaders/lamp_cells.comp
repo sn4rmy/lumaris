@@ -4,8 +4,6 @@
 // Which lamps reach each 4-block cell of the voxel volume: the numbers of the 32 brightest there, a byte each, brightest first, 255 for
 // none. One invocation per cell; runs when the world changes.
 layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
-layout(std430) readonly buffer lamps { int lampCount; int lampPad[3]; vec4 lampAt[LAMPS]; ivec4 lampBlock[LAMPS]; uint lampSide[6 * LAMPS]; };
-layout(std430) buffer lamp_cells { uvec4 lampCell[]; };  // two for each cell
 
 void main() {
     ivec3 size = worldVoxelSize() / LAMP_CELL;

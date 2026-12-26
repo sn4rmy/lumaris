@@ -1,7 +1,6 @@
 #ifndef AMBER_BOUNCE_READ_GLSL
 #define AMBER_BOUNCE_READ_GLSL
 #include "shaders/bounce.glsl"
-layout(std430) readonly buffer bounce { uint bounceCells[]; };
 
 const float SKY_KEPT = 0.15;   // the part of the game's sky light that stays under the bounced light, so closed rooms are not black
 const float BOUNCE_AO = 0.6;  // how much of the game's corner shading stays with it: the cells know of whole blocks only

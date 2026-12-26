@@ -2,11 +2,11 @@
 #define AMBER_SHADING_GLSL
 
 // Lighting shared by the lighting pass (the gbuffer) and the translucent pass (water, glass, translucent models).
-// The including shader declares `shadowMap` (shadow_depth with "compare": true, a sampler2DArrayShadow: the pack uses cascades),
-// `shadowMapTranslucent` (shadow_depth_translucent, the stained glass), `shadowColor` (the glass colour the sun passed through) and
-// `skyColor` (the sky pass's output).
+// The including shader declares `skyColor` (the sky pass's output).
 
-#include <lumaris_shadow.glsl>
+#include "shaders/shadow_map.glsl"
+#include "shaders/random.glsl"
+#include "shaders/view.glsl"
 #include "shaders/atmosphere.glsl"
 #include "shaders/cloud_shade.glsl"
 #ifndef CLOUD_LAYER_ONLY
@@ -42,8 +42,7 @@ vec3 lightningOnClouds(vec2 st) {
     if (flash <= 0.0) return vec3(0.0);
     float glow = 1.0;
     if (strike.w > 0.0) {
-        vec4 v = frame.projectionMatrixInverse * vec4(st * 2.0 - 1.0, 0.0, 1.0);
-        vec3 ray = normalize(mat3(frame.viewMatrixInverse) * v.xyz);
+        vec3 ray = viewRay(st);
         float dist = textureLod(cloudRange, st, 0.0).g;
         vec3 at = ray * (dist > 0.0 ? dist : 800.0);
         float off = length(at.xz - strike.xz);
@@ -90,10 +89,9 @@ vec3 packSky(vec4 sky) {
     return sky.rgb + displayToScene(frame.fogColor.rgb) * (1.0 - sky.a);
 }
 
+// pointAt() for a point of the screen as it was drawn, with the jitter.
 vec3 viewRelativePosition(vec2 screenUv, float depth) {
-    vec2 unjittered = screenUv - frame.jitter.xy * frame.screenSize.zw;
-    vec4 view = frame.projectionMatrixInverse * vec4(unjittered * 2.0 - 1.0, depth, 1.0);
-    return (frame.viewMatrixInverse * vec4(view.xyz / view.w, 1.0)).xyz;
+    return pointAt(screenUv - frame.jitter.xy * frame.screenSize.zw, depth);
 }
 
 // The hand is drawn with its own projection and no jitter; its positions are relative to the camera in world axes like the rest.
@@ -102,13 +100,13 @@ vec3 handRelativePosition(vec2 screenUv, float depth) {
     return (frame.viewMatrixInverse * vec4(view.xyz / view.w, 1.0)).xyz;
 }
 
-// Interleaved gradient noise (Jimenez 2014), moving every frame with TAA so that the temporal filter averages it out.
+// gradientNoise(), moving every frame with TAA so that the temporal filter averages it out.
 float pixelNoise() {
 #ifndef LUMARIS_FRAGMENT_SHADER
     return 0.5;
 #else
     vec2 p = gl_FragCoord.xy + (taa ? 5.588238 * float(frame.frameIndex & 63) : 0.0);
-    return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
+    return gradientNoise(p);
 #endif
 }
 
@@ -128,8 +126,7 @@ float shadowTap(vec2 st, int cascade, float reference, float traced) {
 }
 
 // Soft shadow in one cascade, about shadow_softness texels wide. With TAA: eight hardware 2x2 comparisons on a disk that turns every
-// frame and from pixel to pixel, so a few frames together hold far more taps; without it a fixed 4x4 grid. Behind stained glass (in
-// front of the opaque depth, behind the depth with the glass) the light takes the glass's colour.
+// frame and from pixel to pixel, so a few frames together hold far more taps; without it a fixed 4x4 grid.
 vec3 shadowSample(vec3 relative, vec3 n, float ndl, int cascade, float traced) {
     float texelBlocks = shadowCascadeTexel(cascade);
     // normal offset: look up a point slightly off the surface, more at grazing light, so a face does not shadow itself
@@ -156,9 +153,7 @@ vec3 shadowSample(vec3 relative, vec3 n, float ndl, int cascade, float traced) {
         }
         lit *= 0.0625;
     }
-    float behindGlass = 1.0 - texture(shadowMapTranslucent, vec4(s.xy, float(cascade), reference));
-    vec3 glass = behindGlass > 0.0 ? textureLod(shadowColor, vec3(s.xy, float(cascade)), 0.0).rgb : vec3(1.0);
-    return lit * mix(vec3(1.0), glass, behindGlass);
+    return lit * sunThroughGlass(s.xy, cascade, reference);
 }
 
 // The filter's reach in texture units: lookups stay inside the cascade they are taken from.

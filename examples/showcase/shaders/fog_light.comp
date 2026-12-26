@@ -1,9 +1,10 @@
 #version 460
 #include <lumaris.glsl>
-#include <lumaris_shadow.glsl>
 #include <lumaris_voxels.glsl>
+#include "shaders/shadow_map.glsl"
 #include "shaders/atmosphere.glsl"
 #include "shaders/cloud_shade.glsl"
+#include "shaders/random.glsl"
 
 // One cell of the fog grid (atmosphere.glsl, "Volumetric fog"): how dense the air is there (a, extinction per block) and the light it
 // scatters towards the camera per unit of density (rgb). Three kinds of air:
@@ -19,9 +20,6 @@
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 uniform sampler3D history;                         // prev:fog_scatter
-uniform sampler2DArrayShadow sunDepth;             // shadow_depth
-uniform sampler2DArrayShadow sunDepthTranslucent;  // shadow_depth_translucent: stained glass
-uniform sampler2DArray glassColor;                 // shadow_color: the glass colour the sun passed through
 uniform sampler3D glow;                            // voxel light of torches, lanterns and carried lights (lanterns pass)
 uniform sampler2D mistFloor;                       // fog_floor: x the level of the land around, y how much of it is water
 uniform sampler3D field;                           // cloud_noise
@@ -39,11 +37,7 @@ vec3 sunThrough(vec3 relative, float sky, bool known) {
         int cascade = shadowCascadeFor(relative, 0.0);
         if (cascade >= 0) {
             vec3 s = shadowCascadeCoord(relative, cascade);
-            vec4 at = vec4(s.xy, float(cascade), s.z);
-            float lit = texture(sunDepth, at);
-            float behindGlass = 1.0 - texture(sunDepthTranslucent, at);
-            vec3 glass = behindGlass > 0.0 ? textureLod(glassColor, vec3(s.xy, float(cascade)), 0.0).rgb : vec3(1.0);
-            vec3 mapped = lit * mix(vec3(1.0), glass, behindGlass);
+            vec3 mapped = texture(shadowMap, vec4(s.xy, float(cascade), s.z)) * sunThroughGlass(s.xy, cascade, s.z);
             float fade = cascade + 1 == frame.shadowCascadeCount ? shadowCascadeFade(s, 0.0, 0.1) : 0.0;
             visibility = mix(mapped, visibility, fade);
         }
@@ -76,8 +70,7 @@ void main() {
     vec3 ray = fogViewRay(uv);
     vec3 dir = normalize(mat3(frame.viewMatrixInverse) * ray);
     // a different depth inside the cell every frame, offset from column to column
-    float offset = fract(52.9829189 * fract(dot(vec2(cell.xy), vec2(0.06711056, 0.00583715))));
-    float jitter = fract(offset + 0.618034 * float(frame.frameIndex & 1023));
+    float jitter = fract(gradientNoise(vec2(cell.xy)) + 0.618034 * float(frame.frameIndex & 1023));
     vec3 relative = mat3(frame.viewMatrixInverse) * (ray * fogSliceDepth(float(cell.z) + jitter));
     vec3 local = relative + frame.cameraFract.xyz;
 

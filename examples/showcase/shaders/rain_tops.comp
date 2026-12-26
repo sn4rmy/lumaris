@@ -1,9 +1,10 @@
 #version 460
 #include <lumaris.glsl>
 #include <lumaris_voxels.glsl>
+#include "shaders/rain_map.glsl"
 
 // What the rain falls on in every column of the voxel volume: the highest block that lets no water through, leaves and glass included.
-// A torch, a flower or a fence does not count, nor does the air under them. rain_map turns this into the map described in rain.glsl.
+// A torch, a flower or a fence does not count, nor does the air under them. rain_map turns this into the map described in rain_map.glsl.
 // In dry weather nothing reads it, so the columns are not searched; the first drops make the pass run again ("update": "weather").
 
 layout(local_size_x = 8, local_size_y = 8) in;
@@ -36,7 +37,7 @@ void main() {
     ivec2 column = ivec2(gl_GlobalInvocationID.xy);
     ivec3 size = worldVoxelSize();
     if (any(greaterThanEqual(column, min(size.xz, imageSize(rain_tops))))) return;
-    vec4 found = vec4(0.0);  // unknown
+    vec4 found = vec4(0.0, 0.0, 0.0, RAIN_UNKNOWN);
     if (max(frame.rain, frame.wetness) > 0.001) {
         ivec3 origin = worldVoxelOrigin();
         for (int y = size.y - 1; y >= 0; y--) {
@@ -51,17 +52,17 @@ void main() {
             float top = float(block.y + 1);
             bool solid = (v.flags & VOXEL_OCCLUDER) != 0u;
             if (leaves) {
-                found = vec4(top, 0.0, 1.0, 3.0);
+                found = vec4(top, 0.0, 1.0, RAIN_LEAVES);
             } else if (!solid && (v.flags & VOXEL_FLUID) != 0u) {
-                found = vec4(top, 0.0, 0.89, v.emission == 0u ? 4.0 : 2.0);
+                found = vec4(top, 0.0, 0.89, v.emission == 0u ? RAIN_WATER : RAIN_UNEVEN);
             } else if (group == block_snow) {
-                found = vec4(top, 0.0, 1.0, 5.0);
+                found = vec4(top, 0.0, 1.0, RAIN_SNOW);
             } else if (pane || !solid) {
-                found = vec4(top, 0.0, 1.0, 2.0);
+                found = vec4(top, 0.0, 1.0, RAIN_UNEVEN);
             } else {
                 vec2 surface = surfaceOf(block);
                 if (surface.x == 0.0) continue;
-                found = vec4(top, 0.0, surface.x, surface.y > 0.5 ? 1.0 : 2.0);
+                found = vec4(top, 0.0, surface.x, surface.y > 0.5 ? RAIN_FLAT : RAIN_UNEVEN);
             }
             break;
         }

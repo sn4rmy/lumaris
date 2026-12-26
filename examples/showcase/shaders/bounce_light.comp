@@ -1,7 +1,7 @@
 #version 460
 #include <lumaris.glsl>
 #include <lumaris_trace.glsl>
-#include <lumaris_shadow.glsl>
+#include "shaders/shadow_map.glsl"
 #include "shaders/atmosphere.glsl"
 #include "shaders/cloud_shade.glsl"
 #include "shaders/bounce.glsl"
@@ -9,11 +9,6 @@
 // Bounced light (bounce.glsl): 16 rays from each cell on the lists, an invocation for each ray, four cells in a workgroup. The directions
 // are fixed, 256 for a cell in 16 sets that take turns, so the light of a scene that stands still comes to rest.
 layout(local_size_x = 64) in;
-uniform sampler2DArrayShadow sunDepth;             // shadow_depth
-uniform sampler2DArrayShadow sunDepthTranslucent;  // shadow_depth_translucent: stained glass
-uniform sampler2DArray glassColor;                 // shadow_color
-layout(std430) buffer bounce { uint bounceCells[]; };
-layout(std430) readonly buffer bounce_work { uint askedCount; uint ringCount; uint asked[BOUNCE_LIST]; uint ring[BOUNCE_LIST]; };
 
 const uint CELLS = 2048u;
 const float REACH = 48.0;
@@ -90,12 +85,10 @@ vec3 sunOn(vec3 relative, vec3 n) {
     }
     float texel = shadowCascadeTexel(cascade);
     vec3 s = shadowCascadeCoord(relative + n * texel * 1.5, cascade);
-    vec4 at = vec4(s.xy, float(cascade), s.z - texel * 1.5 * shadowCascadeDepthPerBlock(cascade));
-    float lit = texture(sunDepth, at);
+    float reference = s.z - texel * 1.5 * shadowCascadeDepthPerBlock(cascade);
+    float lit = texture(shadowMap, vec4(s.xy, float(cascade), reference));
     if (lit == 0.0) return vec3(0.0);
-    float behindGlass = 1.0 - texture(sunDepthTranslucent, at);
-    vec3 glass = behindGlass > 0.0 ? textureLod(glassColor, vec3(s.xy, float(cascade)), 0.0).rgb : vec3(1.0);
-    return lit * mix(vec3(1.0), glass, behindGlass);
+    return lit * sunThroughGlass(s.xy, cascade, reference);
 }
 
 // The mean light on this side of the four cells beside it that face the same way (rgb), and how many of them there are, 0..1 (a).

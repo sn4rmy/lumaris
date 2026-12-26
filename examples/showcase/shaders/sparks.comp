@@ -20,24 +20,24 @@ const uint FROM_LAVA = 0u;  // strength of a firework's spark is never 0
 
 // Leaves `spark` alone when it returns false: the slot goes on with what it had.
 bool startSpark(WorldParticle p, uint which, uint seed, inout Hot spark) {
-    uint state = debrisHash(seed);
+    uint state = hash(seed);
     ivec3 block;
     vec3 offset;
     debrisPlace(p.position, block, offset);
     if (int(p.groupId) == particle_lava) {
         vec3 velocity = p.velocity * 20.0;
         // the first goes where the game's would, which leaves smoke behind it
-        if (which > 0u) velocity = velocity * (0.55 + 0.5 * debrisRandom(state)) + 1.6 * debrisDirection(state);
+        if (which > 0u) velocity = velocity * (0.55 + 0.5 * random(state)) + 1.6 * randomDirection(state);
         spark.block = ivec4(block, 0);
         spark.offset = vec4(offset, 0.0);
-        spark.velocity = vec4(velocity, (which == 0u ? 1.3 : 0.7) + 1.2 * debrisRandom(state));
+        spark.velocity = vec4(velocity, (which == 0u ? 1.3 : 0.7) + 1.2 * random(state));
         return true;
     }
     // sparks a trail leaves behind stand still; those stay the game's alone
     if (int(p.groupId) != particle_fireworks || which > 0u || dot(p.velocity, p.velocity) < 1e-4) return false;
     spark.block = ivec4(block, int(packUnorm4x8(vec4(p.color.rgb, 1.0))));
     spark.offset = vec4(offset, 0.0);
-    spark.velocity = vec4(p.velocity * 20.0 * (0.5 + 0.35 * debrisRandom(state)), 1.6 + 1.6 * debrisRandom(state));
+    spark.velocity = vec4(p.velocity * 20.0 * (0.5 + 0.35 * random(state)), 1.6 + 1.6 * random(state));
     return true;
 }
 
@@ -84,8 +84,8 @@ void main() {
         tint = 5.0 * (c + 0.12 * max(c.r, max(c.g, c.b)));
     }
     float flicker = 0.8 + 0.2 * sin(40.0 * spark.offset.w + float(i));
-    uint state = debrisHash(i * 131u);
-    float radius = (lava ? 0.055 : 0.05) * (0.7 + 0.6 * debrisRandom(state)) * (0.6 + 0.4 * left);
+    uint state = hash(i * 131u);
+    float radius = (lava ? 0.055 : 0.05) * (0.7 + 0.6 * random(state)) * (0.6 + 0.4 * left);
     // never thinner than a pixel or so; a wider one is as much fainter
     float shown = max(radius, 0.0022 * dist);
     vec3 streak = spark.velocity.xyz * 0.011;

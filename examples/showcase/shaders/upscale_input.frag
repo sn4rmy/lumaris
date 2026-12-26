@@ -2,6 +2,7 @@
 #include <lumaris.glsl>
 #include "shaders/common.glsl"
 #include "shaders/gbuffer.glsl"
+#include "shaders/view.glsl"
 // What the upscaler has to know of each pixel. Only while upscaling, in place of taa.comp.
 //
 // color: the frame with all its layers.
@@ -24,9 +25,7 @@ out vec2 motion;
 
 vec2 surfaceMotion(float depth) {
     vec2 uv = (gl_FragCoord.xy - frame.jitter.xy) * frame.screenSize.zw;
-    vec4 at = frame.viewMatrixInverse * frame.projectionMatrixInverse * vec4(uv * 2.0 - 1.0, depth, 1.0);
-    at.xyz += frame.cameraMotion.xyz * at.w;
-    vec4 old = frame.prevProjectionMatrix * frame.prevViewMatrix * at;
+    vec4 old = frame.prevProjectionMatrix * (frame.prevViewMatrix * vec4(pointAt(uv, depth) + frame.cameraMotion.xyz, 1.0));
     return old.w > 1e-6 ? old.xy / old.w * 0.5 + 0.5 - uv : vec2(0.0);
 }
 

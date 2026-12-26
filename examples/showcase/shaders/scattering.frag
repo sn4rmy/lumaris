@@ -3,13 +3,15 @@
 #include <lumaris_shadow.glsl>
 #include "shaders/atmosphere.glsl"
 #include "shaders/cloud_shade.glsl"
+#include "shaders/random.glsl"
+#include "shaders/view.glsl"
 
 // Sun shafts: light the air scatters towards the camera, where the shadow map (and the clouds' shadow) lets the sun through. Eight
 // samples per half-resolution pixel along the first 84 blocks of the ray, placed differently in every pixel and frame: the taa
 // pass averages them.
 
 uniform sampler2D depth;
-uniform sampler2DArrayShadow sunDepth;
+uniform sampler2DArrayShadow shadowMap;
 in vec2 uv;
 out float radiance;
 
@@ -21,12 +23,12 @@ void main() {
     vec4 near = max(max(textureGather(depth, uv + px * vec2(-1.0, -1.0)), textureGather(depth, uv + px * vec2(1.0, -1.0))),
                     max(textureGather(depth, uv + px * vec2(-1.0, 1.0)), textureGather(depth, uv + px * vec2(1.0, 1.0))));
     if (all(equal(near, vec4(0.0)))) return;
-    vec2 ndc = (uv - frame.jitter.xy * frame.screenSize.zw) * 2.0 - 1.0;
-    vec4 view = frame.projectionMatrixInverse * vec4(ndc, texture(depth, uv).r, 1.0);
-    vec3 dir = mat3(frame.viewMatrixInverse) * normalize(view.xyz);
-    float extent = min(length(view.xyz) / max(view.w, 1e-6), 84.0);
+    vec3 relative = pointAt(uv - frame.jitter.xy * frame.screenSize.zw, texture(depth, uv).r);
+    float reach = length(relative);
+    vec3 dir = relative / reach;
+    float extent = min(reach, 84.0);
     float angle = max(dot(dir, frame.sunDirection.xyz), 0.0);
-    float shift = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + 0.618034 * float(frame.frameIndex & 31));
+    float shift = fract(gradientNoise(gl_FragCoord.xy) + 0.618034 * float(frame.frameIndex & 31));
     float sum = 0.0;
     for (int i = 0; i < 8; i++) {
         float d = (float(i) + shift) * extent / 8.0;
@@ -34,7 +36,7 @@ void main() {
         int c = shadowCascadeFor(p, frame.shadowMapSize.z);
         if (c >= 0) {
             vec3 s = shadowCascadeCoord(p, c);
-            sum += exp(-0.018 * d) * texture(sunDepth, vec4(s.xy, float(c), s.z)) * cloudSun(p);
+            sum += exp(-0.018 * d) * texture(shadowMap, vec4(s.xy, float(c), s.z)) * cloudSun(p);
         }
     }
     // the morning mist catches the low sun

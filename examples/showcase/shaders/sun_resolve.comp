@@ -1,6 +1,7 @@
 #version 460
 #include <lumaris.glsl>
 #include "shaders/sun_around.glsl"
+#include "shaders/view.glsl"
 // The answers of sun_rays averaged over up to 16 of them, limited by what this frame's rays around the pixel say (as in lamp_resolve).
 layout(local_size_x = 8, local_size_y = 8) in;
 uniform sampler2D rays;      // sun_rays: 0, 1, or in between without an answer (sun_rays.glsl)
@@ -31,9 +32,8 @@ void main() {
     if (!answered) result = mean;
 
     vec2 st = (vec2(pixel) + 0.5) * frame.screenSize.zw;
-    vec4 view = frame.projectionMatrixInverse * vec4((st - frame.jitter.xy * frame.screenSize.zw) * 2.0 - 1.0, texelFetch(sceneDepth, pixel, 0).r, 1.0);
-    view.xyz /= view.w;
-    vec3 relative = mat3(frame.viewMatrixInverse) * view.xyz;
+    vec3 view = viewSpaceAt(st - frame.jitter.xy * frame.screenSize.zw, texelFetch(sceneDepth, pixel, 0).r);
+    vec3 relative = mat3(frame.viewMatrixInverse) * view;
     float before = length(relative + frame.cameraMotion.xyz);
     vec2 back = st + texelFetch(velocity, pixel, 0).xy;
     float old = 0.0, count = 0.0, weight = 0.0;

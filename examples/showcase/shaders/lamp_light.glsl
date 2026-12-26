@@ -2,19 +2,6 @@
 #define AMBER_LAMP_LIGHT_GLSL
 #include "shaders/lamps.glsl"
 // The lamps that reach a point, and their light there without shadows.
-layout(std430) readonly buffer lamps { int lampCount; int lampPad[3]; vec4 lampAt[LAMPS]; ivec4 lampBlock[LAMPS]; uint lampSide[6 * LAMPS]; };
-layout(std430) readonly buffer lamp_cells { uvec4 lampCell[]; };
-layout(std430) readonly buffer lamp_casters {
-    uint lampGroups[3];
-    int carriedCount;
-    int casterCount;
-    int idleFrames;
-    int casterPad[2];
-    vec4 carriedAt[CARRIED];
-    ivec4 carriedBlock[CARRIED];
-    vec4 casterBox[2 * CASTERS];
-    uint casterMask[];
-};
 
 const float LAMP_POWER = 3.4;
 const float LAMP_LIMIT = 2.4;  // many lamps together come near this, so a hall full of torches does not burn out

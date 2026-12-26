@@ -2,6 +2,7 @@
 #include <lumaris.glsl>
 #include <lumaris_voxels.glsl>
 #include "shaders/leaves.glsl"
+#include "shaders/random.glsl"
 // Moves the falling leaves and starts new ones under the canopy: a free slot picks a random block near the camera now and then, and if
 // it is a leaf block (group `leaves`) with air below, a leaf starts falling from there. A leaf sinks slowly, sways and drifts with the
 // wind, comes to rest on the first block or water it meets, and fades a few seconds later. Nothing here is read back.
@@ -12,18 +13,6 @@ struct Leaf { ivec4 block; vec4 offset; };
 layout(std430) buffer leaves { Leaf leafSlots[]; };
 layout(std430) buffer leaf_draw { uint vertexCount; uint instanceCount; };
 layout(std430) buffer leaf_list { LeafInstance leafInstances[]; };
-
-uint hash(uint x) {
-    x ^= x >> 16; x *= 0x7feb352du;
-    x ^= x >> 15; x *= 0x846ca68bu;
-    x ^= x >> 16;
-    return x;
-}
-
-float random(inout uint state) {
-    state = hash(state);
-    return float(state >> 8) / 16777216.0;
-}
 
 const uint LANDED = 0x10000u;
 

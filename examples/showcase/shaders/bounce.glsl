@@ -26,6 +26,10 @@ const uint BOUNCE_FAR = 8u * 96u * 96u * 96u;
 const uint BOUNCE_GONE = BOUNCE_FAR + 20u;
 const uint BOUNCE_OPEN = BOUNCE_FAR + 36u;
 
+// Lumaris makes them readonly in the passes that only read them ("access": "read" in pack.json).
+layout(std430) buffer bounce { uint bounceCells[]; };
+layout(std430) buffer bounce_work { uint askedCount; uint ringCount; uint asked[BOUNCE_LIST]; uint ring[BOUNCE_LIST]; };  // the cells on this frame's two lists; cleared every frame
+
 // where the cell of a block is in the buffer; tag: which of the blocks that share the place
 uint bounceCell(ivec3 block, out uint tag) {
     uvec3 p = uvec3(block + BOUNCE_SIZE * 400000);

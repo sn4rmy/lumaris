@@ -2,6 +2,8 @@
 #include <lumaris.glsl>
 #include "shaders/lamp_light.glsl"
 #include "shaders/gbuffer.glsl"
+#include "shaders/random.glsl"
+#include "shaders/view.glsl"
 // Does the light of the lamps arrive? For every pixel (or one in 2x2) a lamp is picked at random for each channel (lamps.glsl), as often
 // as its share of that channel's light there, and a ray through the shapes of the blocks tells whether it is seen. The channels share
 // one random number, so mostly they pick the same lamp and one ray does for all. Averaged, the answers are the part of the lamplight
@@ -16,10 +18,6 @@ uniform sampler2D handDepth;
 uniform writeonly image2D lamp_rays;
 uniform writeonly image2D lamp_guide;
 uniform writeonly image2D lamp_sum;  // rgb: what the lamps would give without shadows; a: how much of the game's light they explain
-
-float gradientNoise(vec2 p) {
-    return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
-}
 
 bool boxHit(vec3 o, vec3 d, float reach, vec3 low, vec3 high) {
     vec3 inverse = 1.0 / mix(d, vec3(1e-6), lessThan(abs(d), vec3(1e-6)));
@@ -108,8 +106,7 @@ void main() {
     int id = surfaceId(texelFetch(gbufferAlbedo, pixel, 0).a);
     if (id >= 0 && texelFetch(handDepth, pixel, 0).r == 0.0) {
         vec2 st = (vec2(pixel) + 0.5 - frame.jitter.xy) * frame.screenSize.zw;
-        vec4 view = frame.projectionMatrixInverse * vec4(st * 2.0 - 1.0, texelFetch(sceneDepth, pixel, 0).r, 1.0);
-        vec3 relative = mat3(frame.viewMatrixInverse) * (view.xyz / view.w);
+        vec3 relative = pointAt(st, texelFetch(sceneDepth, pixel, 0).r);
         vec4 normal = texelFetch(gbufferNormal, pixel, 0);
         vec3 n = unpackNormal(normal.xyz);
         float dist = length(relative);

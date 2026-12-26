@@ -326,9 +326,9 @@
 			"enabled": "fog == volumetric",
 			"inputs": {
 				"history": "prev:fog_scatter",
-				"sunDepth": { "resource": "shadow_depth", "compare": true },
-				"sunDepthTranslucent": { "resource": "shadow_depth_translucent", "compare": true },
-				"glassColor": "shadow_color",
+				"shadowMap": { "resource": "shadow_depth", "compare": true },
+				"shadowMapTranslucent": { "resource": "shadow_depth_translucent", "compare": true },
+				"shadowColor": "shadow_color",
 				"glow": "glow",
 				"mistFloor": "fog_floor",
 				"field": { "resource": "cloud_noise", "wrap": "repeat" },
@@ -345,7 +345,7 @@
 		},
 		"scattering": {
 			"enabled": "shadows && shafts && fog != volumetric",
-			"inputs": { "depth": "scene_depth", "sunDepth": { "resource": "shadow_depth", "compare": true }, "cloudShadow": "cloud_shadow" },
+			"inputs": { "depth": "scene_depth", "shadowMap": { "resource": "shadow_depth", "compare": true }, "cloudShadow": "cloud_shadow" },
 			"outputs": ["mist"]
 		},
 		"shadow": {
@@ -418,9 +418,9 @@
 			"enabled": "bounced_light",
 			"workgroups": [512],
 			"inputs": {
-				"sunDepth": { "resource": "shadow_depth", "compare": true },
-				"sunDepthTranslucent": { "resource": "shadow_depth_translucent", "compare": true },
-				"glassColor": "shadow_color",
+				"shadowMap": { "resource": "shadow_depth", "compare": true },
+				"shadowMapTranslucent": { "resource": "shadow_depth_translucent", "compare": true },
+				"shadowColor": "shadow_color",
 				"cloudShadow": "cloud_shadow"
 			},
 			"storage": [

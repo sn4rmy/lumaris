@@ -26,6 +26,21 @@ const int CELL_LAMPS = 32;    // lamps a cell remembers
 // what is tall and thin has shoulders and a head: players, zombies, villagers.
 const float BODY_BOX = 0.0, BODY_ROUND = 1.0, BODY_PERSON = 2.0;
 
+// Lumaris makes them readonly in the passes that only read them ("access": "read" in pack.json).
+layout(std430) buffer lamps { int lampCount; int lampPad[3]; vec4 lampAt[LAMPS]; ivec4 lampBlock[LAMPS]; uint lampSide[6 * LAMPS]; };
+layout(std430) buffer lamp_cells { uvec4 lampCell[]; };  // two for each cell
+layout(std430) buffer lamp_casters {
+    uint lampGroups[3];
+    int carriedCount;
+    int casterCount;
+    int idleFrames;
+    int casterPad[2];
+    vec4 carriedAt[CARRIED];
+    ivec4 carriedBlock[CARRIED];
+    vec4 casterBox[2 * CASTERS];  // lowest corner relative to the camera and what it is (BODY_), highest corner and where it looks
+    uint casterMask[];
+};
+
 const vec3 LAMP_WARM = vec3(1.0, 0.52, 0.22);
 const vec3 LAMP_COLD = vec3(0.16, 0.72, 1.0);
 // How strong coloured lamplight is, as one number: 1 for both colours above, and about 1 for that of a pane made as bright as they are.

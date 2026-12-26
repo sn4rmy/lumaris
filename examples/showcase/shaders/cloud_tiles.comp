@@ -14,17 +14,10 @@ layout(std430) buffer cloud_tiles { uint tileCount; uint tiles[]; };
 shared uint visible;
 shared uint maybe;
 
-// Up component of the unnormalised view ray through a screen point: affine in the point, so over a rectangle it is largest and
-// smallest at the corners.
-float rayUp(vec2 screenPixel) {
-    vec2 ndc = screenPixel * frame.screenSize.zw * 2.0 - 1.0;
-    return (mat3(frame.viewMatrixInverse) * (frame.projectionMatrixInverse * vec4(ndc, 0.0, 1.0)).xyz).y;
-}
-
 // Can the cloud layer show at this pixel of the screen?
 bool cloudsVisible(ivec2 p) {
-    vec2 ndc = (vec2(p) + 0.5) * frame.screenSize.zw * 2.0 - 1.0;
-    vec3 ray = normalize(mat3(frame.viewMatrixInverse) * (frame.projectionMatrixInverse * vec4(ndc, 0.0, 1.0)).xyz);
+    vec2 st = (vec2(p) + 0.5) * frame.screenSize.zw;
+    vec3 ray = viewRay(st);
     float dy = abs(ray.y) < 1e-5 ? 1e-5 : ray.y;
     vec2 slab = (vec2(floorY, ceilingY) - frame.cameraPosition.y) / dy;
     float start = max(0.0, min(slab.x, slab.y));
@@ -33,8 +26,7 @@ bool cloudsVisible(ivec2 p) {
     // the cirrus far above shows only in the open sky
     if (start >= end) return d <= 0.0 && ray.y > 0.02 && frame.cameraPosition.y < CIRRUS_Y;
     if (d <= 0.0) return true;
-    vec4 view = frame.projectionMatrixInverse * vec4(ndc, d, 1.0);
-    vec3 relative = mat3(frame.viewMatrixInverse) * (view.xyz / view.w);
+    vec3 relative = pointAt(st, d);
     // land that fades into the sky at the render distance shows the clouds behind it
     return length(relative) > start || max(length(relative.xz), abs(relative.y)) > frame.fogRange.x;
 }
@@ -48,9 +40,7 @@ void main() {
             float side = 16.0 * float(cloud_cycle);  // screen pixels per tile
             vec2 lo = vec2(gl_WorkGroupID.xy) * side - 2.0;
             vec2 hi = lo + side + 4.0;
-            float a = rayUp(lo), b = rayUp(vec2(hi.x, lo.y)), c = rayUp(vec2(lo.x, hi.y)), d = rayUp(hi);
-            // Below the layer only rays going up reach a cloud; above the cirrus only rays going down.
-            maybe = uint(cloudsReachable(max(max(a, b), max(c, d)), min(min(a, b), min(c, d))));
+            maybe = uint(cloudsReachable(lo * frame.screenSize.zw, hi * frame.screenSize.zw));
         }
     }
     barrier();

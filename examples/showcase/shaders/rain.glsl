@@ -1,15 +1,13 @@
 #ifndef AMBER_RAIN_GLSL
 #define AMBER_RAIN_GLSL
 #include <lumaris_voxels.glsl>
+#include "shaders/rain_map.glsl"
+#include "shaders/view.glsl"
 // Rain that knows the world. rain_tops finds what stops the rain in every column of the voxel volume, rain_map adds where water gathers;
-// both run only when blocks change, and only while it is wet. From that map a surface knows whether rain falls on it (rainOn) and
+// both run only when blocks change, and only while it is wet. From that map (rain_map.glsl) a surface knows whether rain falls on it (rainOn) and
 // how much water stands there: the ground under a roof, a bridge or a tree stays dry, puddles fill hollows first and leave
 // edges the water runs off. Beyond the volume sky light has to do. The including shader declares the map, `rainMap`, and `rainGround`, the
 // unevenness of the ground (rain_ground.comp).
-//
-// A texel of the map: x the top of the cell that stops the rain (world y), y how well water stays there (0.5 on flat ground, 1 in a pit,
-// 0 beside a drop), z the height of its surface in that cell (0..1), w what it is:
-const float RAIN_UNKNOWN = 0.0, RAIN_FLAT = 1.0, RAIN_UNEVEN = 2.0, RAIN_LEAVES = 3.0, RAIN_WATER = 4.0, RAIN_SNOW = 5.0;
 
 // How wet the ground is, 0..1. The pack knows the biome only where the camera is, so this fades out on the way into a desert or snow.
 float groundWetness() {
@@ -31,12 +29,8 @@ float rainRandom(uvec3 v) {
     return float(rainHash(v) >> 8) / 16777216.0;
 }
 
-vec2 groundPoint(vec3 relative) {
-    return vec2(frame.cameraBlock.xz & 1023) + frame.cameraFract.xz + relative.xz;
-}
-
 vec2 groundAt(vec3 relative) {
-    return imageLoad(rainGround, ivec2(floor(groundPoint(relative) * 16.0)) & 1023).rg;
+    return imageLoad(rainGround, ivec2(floor(wrappedPoint(relative) * 16.0)) & 1023).rg;
 }
 
 // The map at a place, x and z in blocks from the corner of the camera's block. It has four texels to a block.
@@ -89,7 +83,7 @@ vec2 rainRings(vec3 relative, float reaches) {
     float fade = 1.0 - smoothstep(9.0, 26.0, dist);
     if (strength * fade <= 0.0) return vec2(0.0);
     const vec4 LAYERS[4] = vec4[](vec4(0.50, 1.7, 0.0, 0.0), vec4(0.62, 1.45, 0.31, 0.67), vec4(0.41, 1.9, 0.73, 0.19), vec4(0.78, 1.25, 0.47, 0.41));
-    vec2 p = groundPoint(relative);
+    vec2 p = wrappedPoint(relative);
     vec2 slope = vec2(0.0);
     for (int i = 0; i < 4; i++) {
         vec2 q = p / LAYERS[i].x + LAYERS[i].zw;

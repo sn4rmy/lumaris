@@ -12,6 +12,8 @@
 // must pass, so sparse coverage leaves small puffs and full coverage a deck. Small billows erode the edges, wispy at the base and
 // round at the top, and the result is sharpened so the clouds keep a firm outline.
 
+#include "shaders/view.glsl"
+
 const float floorY = 192.0;
 const float ceilingY = 344.0;
 const float CLOUD_REACH = 1600.0;            // the march ends this far from the camera
@@ -80,8 +82,13 @@ ivec2 cloudLightSize() {
     return max(ivec2(frame.screenSize.xy * 0.5), ivec2(1));
 }
 
-// Can a view ray with this up component reach any cloud from the camera's height: the layer, or the high cirrus above it?
-bool cloudsReachable(float maxUp, float minUp) {
+// Can a view ray through this part of the screen (from point lo to point hi) reach any cloud: the layer, or the high cirrus above it? Below
+// the layer only rays going up do, above the cirrus only rays going down.
+bool cloudsReachable(vec2 lo, vec2 hi) {
+    // the way changes evenly over the screen, so it goes up most and least at the corners
+    vec4 up = vec4(wayThrough(lo).y, wayThrough(vec2(hi.x, lo.y)).y, wayThrough(vec2(lo.x, hi.y)).y, wayThrough(hi).y);
+    float maxUp = max(max(up.x, up.y), max(up.z, up.w));
+    float minUp = min(min(up.x, up.y), min(up.z, up.w));
     float eye = frame.cameraPosition.y;
     if (eye < floorY) return maxUp > 0.0;
     if (eye > ceilingY && eye >= CIRRUS_Y) return minUp < 0.0;
