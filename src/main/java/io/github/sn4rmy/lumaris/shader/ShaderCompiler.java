@@ -840,8 +840,9 @@ public final class ShaderCompiler {
 			    vec3 local = cellOffset + uintBitsToFloat(cornerData.xyz);
 			    vertex.position = local + vec3(lumaris_chunkPosition - terrain.cameraBlockPosition.xyz) + terrain.cameraOffset.xyz;
 
-			    vec3 c0 = lumaris_cornerPosition(bakedIndex, 0);
-			    vec3 n = cross(lumaris_cornerPosition(bakedIndex, 1) - c0, lumaris_cornerPosition(bakedIndex, 2) - c0);
+			    // from the diagonals, as in the meshes for Sodium: flowing water is not flat
+			    vec3 n = cross(lumaris_cornerPosition(bakedIndex, 2) - lumaris_cornerPosition(bakedIndex, 0),
+			        lumaris_cornerPosition(bakedIndex, 3) - lumaris_cornerPosition(bakedIndex, 1));
 			    vertex.normal = dot(n, n) > 0.0 ? normalize(n) : vec3(0.0, 1.0, 0.0);
 
 			    vertex.tint = vec3((word0.y >> 8) & 0xFFu, (word0.y >> 16) & 0xFFu, (word0.y >> 24) & 0xFFu) / 255.0;

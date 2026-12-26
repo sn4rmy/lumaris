@@ -249,8 +249,7 @@ public final class RayShaders {
 			        positions.at[at + 1u] = p.y;
 			        positions.at[at + 2u] = p.z;
 			    }
-			    vec3 n = cross(q.position[1] - q.position[0], q.position[2] - q.position[0]);
-			    if (dot(n, n) < 1e-10) n = cross(q.position[2] - q.position[0], q.position[3] - q.position[0]);
+			    vec3 n = cross(q.position[2] - q.position[0], q.position[3] - q.position[1]);
 			    n = dot(n, n) > 0.0 ? normalize(n) : vec3(0.0, 1.0, 0.0);
 			    n /= abs(n.x) + abs(n.y) + abs(n.z);
 			    float fold = max(-n.z, 0.0);
