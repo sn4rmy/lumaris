@@ -94,7 +94,6 @@ public final class LumarisRenderer {
 	/** The player's choice the loaded pack was read with. */
 	private static Upscaling upscaling = Upscaling.OFF;
 	private static @Nullable Upscaler upscaler;
-	private static boolean projectionCaptured;
 	private static long startNanos;
 	private static long lastNanos;
 	private static int frameIndex;
@@ -419,7 +418,6 @@ public final class LumarisRenderer {
 	public static Matrix4f captureProjection(Matrix4f projection) {
 		capturedProjection.set(projection);
 		drawnProjection.set(projection);
-		projectionCaptured = true;
 		jitterX = 0.0F;
 		jitterY = 0.0F;
 		jitter.identity();
@@ -601,7 +599,7 @@ public final class LumarisRenderer {
 	 * Vulkan objects and are queued but not submitted yet, so waiting for the GPU is not enough: the game's encoder destroys them once the
 	 * GPU has finished this frame. The command buffer being recorded is never submitted; the game resets its pool two frames later.
 	 */
-	private static void failFrame(PackRuntime failed, VulkanDevice device, RuntimeException e) {
+	private static void failFrame(PackRuntime failed, VulkanDevice device, Throwable e) {
 		runtime = null;
 		EntityCapture.abandon(EntityTags.takes());
 		VkBridge.encoder(device).queueForDestroy(failed::destroy);
@@ -648,15 +646,12 @@ public final class LumarisRenderer {
 			return;
 		}
 		VulkanDevice device = VkBridge.device();
-		if (device == null) {
-			return;
-		}
 		try {
 			prepareFrameData(mc);
 			active.updateShadowFrustum(frame);
 			active.setUnseenDraws(ShadowEntities.collect(levelRenderer, dispatcher, frame, active.drawsShadowEntities() ? active.shadowEntityDistance() : 0.0F,
 				active.rayEntityDistance()));
-		} catch (RuntimeException e) {
+		} catch (RuntimeException | Error e) {
 			failFrame(active, device, e);
 		}
 	}
@@ -673,7 +668,7 @@ public final class LumarisRenderer {
 		}
 		VulkanDevice device = VkBridge.device();
 		RenderTarget scene = mc.gameRenderer.mainRenderTarget();
-		if (device == null || scene.getColorTexture() == null || scene.getDepthTexture() == null) {
+		if (scene.getColorTexture() == null || scene.getDepthTexture() == null) {
 			return;
 		}
 		GpuSampler sampler = ((LevelRendererAccessor) levelRenderer).lumaris$chunkLayerSampler();
@@ -703,13 +698,13 @@ public final class LumarisRenderer {
 				active.recordWorld(cmd, frame);
 			}
 			VkBridge.check(vkEndCommandBuffer(cmd), "vkEndCommandBuffer");
-		} catch (RuntimeException e) {
+		} catch (RuntimeException | Error e) {
 			failFrame(active, device, e);
 			return;
 		}
 		encoder.execute(cmd);
 		frameStarted = true;
-		overlay = active.worldMode() && active.hasWorldSlot();
+		overlay = active.worldMode();
 		terrainDrawn = active.terrainDrawn();
 		translucentTerrainTaken = terrainDrawn && active.takesTranslucentTerrain();
 		// translucent models are drawn later, by the translucent pass, and only in world mode (the game's frame is an overlay)
@@ -734,9 +729,6 @@ public final class LumarisRenderer {
 			return;
 		}
 		VulkanDevice device = VkBridge.device();
-		if (device == null) {
-			return;
-		}
 		VulkanCommandEncoder encoder = VkBridge.encoder(device);
 		VkCommandBuffer cmd = null;
 		Takes takes = active.handTakes();
@@ -752,7 +744,7 @@ public final class LumarisRenderer {
 			cmd = encoder.allocateAndBeginTransientCommandBuffer();
 			active.recordHand(cmd);
 			VkBridge.check(vkEndCommandBuffer(cmd), "vkEndCommandBuffer");
-		} catch (RuntimeException e) {
+		} catch (RuntimeException | Error e) {
 			failFrame(active, device, e);
 			// they carry the player's entity id too, see EntityCapture.abandon
 			EntityCapture.markDrawn(features, takes);
@@ -842,9 +834,6 @@ public final class LumarisRenderer {
 			return false;
 		}
 		VulkanDevice device = VkBridge.device();
-		if (device == null) {
-			return false;
-		}
 		if (scene.getColorTexture() == null || scene.getDepthTexture() == null) {
 			return false;
 		}
@@ -859,7 +848,7 @@ public final class LumarisRenderer {
 			}
 			active.recordPost(cmd, scene, display, frame);
 			VkBridge.check(vkEndCommandBuffer(cmd), "vkEndCommandBuffer");
-		} catch (RuntimeException e) {
+		} catch (RuntimeException | Error e) {
 			failFrame(active, device, e);
 			return false;
 		}
@@ -910,9 +899,9 @@ public final class LumarisRenderer {
 			frame.jitter.set(jitterX, jitterY, frame.jitter.x, frame.jitter.y);
 		}
 		frame.view.set(camera.viewRotationMatrix);
-		frame.projection.set(projectionCaptured ? capturedProjection : camera.projectionMatrix);
+		frame.projection.set(capturedProjection);
 		frame.cameraPosition.set((float) camera.pos.x, (float) camera.pos.y, (float) camera.pos.z, 1.0F);
-		frame.drawProjection.set(projectionCaptured ? drawnProjection : camera.projectionMatrix);
+		frame.drawProjection.set(drawnProjection);
 		frame.cameraX = camera.pos.x;
 		frame.cameraY = camera.pos.y;
 		frame.cameraZ = camera.pos.z;

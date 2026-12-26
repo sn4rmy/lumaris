@@ -232,7 +232,6 @@ public final class PackRuntime {
 	private final int agesOffset;
 	/** Passes with {@code update}, in the order they run. */
 	private final List<PassObjects> cachedPasses = new ArrayList<>();
-	private List<Object> optionValues;
 	/** Counts frames for {@link Cache#lastRun}. */
 	private long cacheFrame;
 	private final Vector3f cacheLook = new Vector3f();
@@ -372,7 +371,6 @@ public final class PackRuntime {
 			// passes that never run, turned off by their 'enabled' or unused
 			this.frameBytes.putInt(this.agesOffset + 4 * i, -1);
 		}
-		this.optionValues = optionValues;
 		this.staticDestroyers.add(() -> {
 			MemoryUtil.memFree(this.specData);
 			MemoryUtil.memFree(this.frameBytes);
@@ -830,7 +828,6 @@ public final class PackRuntime {
 			}
 		}
 		writeOptions(values);
-		this.optionValues = values;
 		for (PassObjects p : this.cachedPasses) {
 			resolveCache(p.cache, values);
 			p.cache.stale = true;
