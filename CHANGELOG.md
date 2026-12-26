@@ -23,6 +23,11 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - The list of packs notices new packs in the folder by itself, and you can drop zips and folders into the window.
 - The button in the video settings shows the pack you have just chosen, no longer the one from before.
 - A key for the list of packs: "Shader packs" in the controls, with no button assigned at first.
+- With Sodium, packs read block textures as smoothly as without it: the edges inside them are a little softer.
+- With Sodium, water next to stained glass or ice looks like water everywhere. Pieces of it were drawn like glass.
+- In reflections with ray tracing: the beam of an End crystal is no longer a few black stripes, and enchanted compasses and clocks are there.
+- When a pack stops with an error, mobs no longer turn black for a moment.
+- With the game's "Improved Transparency", players cast shadows in packs that leave the drawing of the world to the game.
 
 ### For pack authors
 - The `upscale` pass (`docs/FORMAT.md` §4.18) and `frame.displaySize`. Resources written after the pass have the window's size on their own. The condition `upscaling` and the macro `LUMARIS_UPSCALING` tell a pack that it is on, `temporal_upscaling` and `LUMARIS_TEMPORAL_UPSCALING` that the upscaler (FSR) averages frames in place of the pack's own anti-aliasing, and the pack can give the pass a `reactive` mask of what moves on its own and `motion` vectors of its own, for glass or leaves that sway.
@@ -48,6 +53,9 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - `needs` of an option (§5): a condition like `"needs": "bloom"`. While it is false, the options screen greys the option out and tells the player what is missing.
 - `pack.name` and `pack.description` in the language files (§5.2) translate the name and the description in the list of packs.
 - For mods: `LumarisApi.packActive()` tells whether a shader pack is on (`docs/MOD_API.md`).
+- `terrainAtlas` (§6.1) has linear filtering with Sodium too, and `blockId` and the normals of slanted faces (§6.2) are the same with and without it.
+- Groups that name tags (§4.4, §4.6) follow a data pack that changes those tags, for entities as well as for blocks. Chunks are rebuilt only when a block really is in another group now.
+- `hit.entityId` of rays (§3.9): enchanted armour has the id of who wears it, in view as well as behind the camera. Other enchanted things have 0.
 - The flash in the End's sky is documented: the sky pass gets it as `GAME_CELESTIAL` (§4.9).
 
 ### Amber Hour
