@@ -10,6 +10,8 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - A block of another mod whose colour cannot be worked out no longer turns the pack off: it counts as grey, and the log names it.
 - The game no longer freezes for a moment at the first rain or the first particles after a new pack was loaded.
 - No more frame with holes in the terrain just after joining a world.
+- Shadows are a little finer at small render distances: the shadow map no longer covers land that is too far away to be seen.
+- Without Sodium, what is behind you casts its shadow right after joining a world, a teleport or a change of settings, and the sun no longer shines through hills you have not looked at yet.
 
 ### For pack authors
 - The `upscale` pass (`docs/FORMAT.md` §4.18) and `frame.displaySize`. Resources written after the pass have the window's size on their own. The condition `upscaling` and the macro `LUMARIS_UPSCALING` tell a pack that it is on, `temporal_upscaling` and `LUMARIS_TEMPORAL_UPSCALING` that the upscaler (FSR) averages frames in place of the pack's own anti-aliasing, and the pack can give the pass a `reactive` mask of what moves on its own and `motion` vectors of its own, for glass or leaves that sway.
@@ -21,12 +23,18 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - `world_voxels` (§3.5) notices when a chunk arrives beside one it already has: after a teleport or a portal, buried lights at chunk borders no longer stay in the light list, and colours there are of the right biome. They follow the game's setting "Biome Blend" as well.
 - F7 has room for the times of about 240 passes. From some 55 on, the times of the whole frame and the whole pack were missing.
 - `traceWorld` and `traceWorldShapes` cross sections of nothing but air in one step. Rays towards the sky, like those of reflections, are much cheaper; what they hit stays the same.
+- `distance` of the shadow pass (§4) is an upper limit now: the map never reaches past the farthest block the player can see. Shaders take the real value from `frame.shadowDistance`.
+- Without Sodium, chunk sections the camera has not seen yet are in the shadow map and in the ray tracing scene too, except for what lies entirely under the ground.
+- The light list of `world_voxels` (§3.5) has lamps first and lava after them, so a lake of lava no longer leaves lamps out.
 - `world_entities` (§3.5) lists the player also while invisible, with the new flag `ENTITY_INVISIBLE`: the game still draws the torch in the hand, so it should still shine. Other invisible entities stay out.
 
 ### Amber Hour
-- Faster, with the same picture: water seen from above, water and glass behind a wall, a day without lamps around, the Nether. With shadows turned off the shadow map is no longer drawn, which frees 192 MB of video memory in High and 768 MB in Ultra.
+- Faster, with the same picture: water seen from above, water and glass behind a wall, a day without lamps around, the Nether. With shadows turned off the shadow map is no longer drawn, which frees 192 MB of video memory in High and 432 MB in Ultra.
+- Ultra is faster and takes 336 MB less video memory: its shadow map is a little smaller, but no longer spent on land out of sight. The old size is still there as "Resolution" on the page "Shadows".
 - The setting "Cloud tiling" is gone: turning it off only made clouds slower. On 5K screens the finest clouds no longer miss a part of the sky.
 - No more black dots on water on some graphics cards.
+- Lamps near lakes of lava, so nearly everywhere in the Nether, keep their light and their shadows.
+- The waves no longer change all at once at some places in the world and once an hour.
 - Bounced light: the light of the sky, the sun, lamps and lava bounces off the blocks around you and takes their colour. A patch of sun or a lantern lights up a room and the shadows in it, a green wall gives a green glow, the shade under autumn trees is warm. What you hold, water, glass and smoke get it too. On in High and Ultra, off in Low and Medium; the switch is on the page "Light".
 - Ray traced shadows of the sun and the moon, for graphics cards with hardware ray tracing: sharp at the foot of a wall, soft under a tree, and they glide with the sun instead of moving in steps. Off by default; the switch is on the page "Shadows".
 - Ray traced reflections in water and puddles, for the same graphics cards: what the screen does not show, like the hill beside you or the roof above, appears in the water with its textures and light, and so do mobs, chests and you yourself. They are faster than the reflections "Screen + world". Off by default: the value "Rays" of "Reflections" on the page "Water".
