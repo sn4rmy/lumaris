@@ -166,7 +166,7 @@ public final class Fsr {
 	}
 
 	/** {@code outputFormat}: GLSL's name of the output's format. */
-	Fsr(VulkanDevice device, String outputFormat, List<Runnable> destroyers) throws PackError {
+	Fsr(VulkanDevice device, String outputFormat, List<Runnable> destroyers, PipelineBuilds builds) {
 		this.device = device;
 		this.vk = device.vkDevice();
 		destroyers.add(() -> MemoryUtil.memFree(this.uniforms));
@@ -176,7 +176,8 @@ public final class Fsr {
 		destroyers.add(() -> vkDestroySampler(this.vk, this.samplerLinear, null));
 		this.uniformBuffer = createUniformBuffer(destroyers);
 		for (Pass pass : Pass.values()) {
-			createPipeline(pass, outputFormat, destroyers);
+			long layout = createLayout(pass, destroyers);
+			builds.add(() -> createPipeline(pass, layout, outputFormat), pipeline -> this.pipelines[pass.ordinal()] = pipeline);
 		}
 	}
 
@@ -204,9 +205,7 @@ public final class Fsr {
 		return ShaderCompiler.compileInternal("<fsr:" + pass.name().toLowerCase(Locale.ROOT) + ">", text, ShaderCompiler.Stage.COMPUTE);
 	}
 
-	private void createPipeline(Pass pass, String outputFormat, List<Runnable> destroyers) throws PackError {
-		ByteBuffer spirv = compile(pass, outputFormat);
-		long module = 0L;
+	private long createLayout(Pass pass, List<Runnable> destroyers) {
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			LongBuffer out = stack.mallocLong(1);
 			int index = pass.ordinal();
@@ -229,14 +228,21 @@ public final class Fsr {
 			long layout = out.get(0);
 			this.pipelineLayouts[index] = layout;
 			destroyers.add(() -> vkDestroyPipelineLayout(this.vk, layout, null));
+			return layout;
+		}
+	}
+
+	private long createPipeline(Pass pass, long layout, String outputFormat) throws PackError {
+		ByteBuffer spirv = compile(pass, outputFormat);
+		long module = 0L;
+		try (MemoryStack stack = MemoryStack.stackPush()) {
+			LongBuffer out = stack.mallocLong(1);
 			module = Pipelines.module(this.vk, spirv);
 			VkComputePipelineCreateInfo.Buffer info = VkComputePipelineCreateInfo.calloc(1, stack);
 			info.get(0).sType$Default().layout(layout).stage(VkPipelineShaderStageCreateInfo.calloc(stack).sType$Default()
 				.stage(VK_SHADER_STAGE_COMPUTE_BIT).module(module).pName(stack.UTF8("main")));
 			VkBridge.check(Pipelines.compute(this.vk, info, out), "vkCreateComputePipelines");
-			long pipeline = out.get(0);
-			this.pipelines[index] = pipeline;
-			destroyers.add(() -> vkDestroyPipeline(this.vk, pipeline, null));
+			return out.get(0);
 		} finally {
 			if (module != 0L) {
 				Pipelines.destroyModule(this.vk, module);

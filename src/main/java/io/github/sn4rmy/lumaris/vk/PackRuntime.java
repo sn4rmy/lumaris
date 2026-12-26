@@ -476,7 +476,7 @@ public final class PackRuntime {
 				this.passes.add(objects);
 				if (pass.type() == PassType.UPSCALE) {
 					if (pack.upscaler() == Upscaler.FSR) {
-						this.fsr = new Fsr(device, format(pass.outputs().getFirst()).glsl(), this.staticDestroyers);
+						this.fsr = new Fsr(device, format(pass.outputs().getFirst()).glsl(), this.staticDestroyers, builds);
 					}
 					continue;
 				}

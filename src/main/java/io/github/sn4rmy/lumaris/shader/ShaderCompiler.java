@@ -1331,10 +1331,10 @@ public final class ShaderCompiler {
 			return entry.result;
 		}
 		Future<byte[]> started = this.ahead.remove(key);
-		return started != null ? await(started) : build(key, text, new Includes());
+		return started != null ? await(started) : build(key, text, preprocess || text.contains("#include") ? new Includes() : null);
 	}
 
-	/** Fills in what the cache lacks. {@code includes} is null on other threads than the game's: there the text must have none. */
+	/** Fills in what the cache lacks. {@code includes} is null for a text without any, the only kind for other threads than the game's. */
 	private byte[] build(CacheKey key, String text, @Nullable Includes includes) throws PackError {
 		ByteBuffer result = run(key.name, text, key.stage, key.preprocess, includes);
 		byte[] bytes = new byte[result.remaining()];
