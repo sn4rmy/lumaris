@@ -649,7 +649,7 @@ public final class LumarisRenderer {
 		try {
 			prepareFrameData(mc);
 			active.updateShadowFrustum(frame);
-			active.setUnseenDraws(ShadowEntities.collect(levelRenderer, dispatcher, frame, active.drawsShadowEntities() ? active.shadowEntityDistance() : 0.0F,
+			active.models().unseen(ShadowEntities.collect(levelRenderer, dispatcher, frame, active.drawsShadowEntities() ? active.shadowEntityDistance() : 0.0F,
 				active.rayEntityDistance()));
 		} catch (RuntimeException | Error e) {
 			failFrame(active, device, e);
@@ -687,10 +687,10 @@ public final class LumarisRenderer {
 			if (sky != null || active.drawsSky()) {
 				drawGameSky(levelRenderer, sky, active.drawsSky());
 			}
-			active.setEntityDraws(EntityCapture.record(features, active.worldTakes()));
-			active.setShadowSkinDraws(active.drawsShadowEntities() ? EntityCapture.record(features, PLAYER_SKINS) : List.of());
+			active.models().level(EntityCapture.record(features, active.worldTakes()));
+			active.models().skins(active.drawsShadowEntities() ? EntityCapture.record(features, PLAYER_SKINS) : List.of());
 			if (active.rayEntityDistance() > 0) {
-				active.addRayDraws(EntityCapture.record(features, ShadowEntities.RAY_TAKES));
+				active.models().rays(EntityCapture.record(features, ShadowEntities.RAY_TAKES));
 			}
 			cmd = encoder.allocateAndBeginTransientCommandBuffer();
 			active.beginFrame(cmd, scene, ((GameRendererAccessor) mc.gameRenderer).lumaris$hud3DTarget(), RenderScale.display(mc.gameRenderer), frame);
@@ -710,7 +710,7 @@ public final class LumarisRenderer {
 		// translucent models are drawn later, by the translucent pass, and only in world mode (the game's frame is an overlay)
 		boolean translucent = overlay && active.worldTakes().translucent();
 		if (!translucent) {
-			active.dropTranslucentDraws();
+			active.models().dropTranslucent();
 		}
 		if (features != null && (active.entitiesDrawn() || translucent)) {
 			EntityCapture.markDrawn(features, new Takes(active.entitiesDrawn(), false, translucent));
@@ -737,7 +737,7 @@ public final class LumarisRenderer {
 			if (draws.isEmpty()) {
 				return;
 			}
-			if (!active.setHandDraws(draws)) {
+			if (!active.models().hand(draws)) {
 				EntityCapture.markDrawn(features, takes);
 				return;
 			}
@@ -821,6 +821,9 @@ public final class LumarisRenderer {
 			EntityMotion.endFrame();
 			ShadowEntities.endFrame();
 			GameCapture.endFrame();
+			if (runtime != null) {
+				runtime.models().clear();
+			}
 			TerrainCapture.runDeferred();
 			ShadowSections.applyChanges();
 		}

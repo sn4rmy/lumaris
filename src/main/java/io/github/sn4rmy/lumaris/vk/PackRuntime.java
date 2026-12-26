@@ -33,7 +33,6 @@ import io.github.sn4rmy.lumaris.shader.SpirvInfo;
 import io.github.sn4rmy.lumaris.entity.EntityCapture;
 import io.github.sn4rmy.lumaris.entity.EntityPipelines.Takes;
 import io.github.sn4rmy.lumaris.shadow.ShadowCascades;
-import io.github.sn4rmy.lumaris.shadow.ShadowEntities;
 import io.github.sn4rmy.lumaris.shadow.ShadowFrustum;
 import io.github.sn4rmy.lumaris.shadow.ShadowVolume;
 import java.nio.ByteBuffer;
@@ -172,18 +171,7 @@ public final class PackRuntime {
 	/** The sky pass's program and the translucent pass's particle, weather and cloud programs (docs/FORMAT.md §4.9). */
 	private @Nullable GameDraw sky;
 	private final Map<GameCategory, GameDraw> gameDraws = new EnumMap<>(GameCategory.class);
-	/** The game's opaque models of this frame, set before {@link #recordWorld}. */
-	private List<EntityCapture.Draw> entityDraws = List.of();
-	/** More models for the shadow pass only: those the camera does not see, and the player skins it does. */
-	private List<EntityCapture.Draw> shadowOnlyDraws = List.of();
-	private List<EntityCapture.Draw> shadowSkinDraws = List.of();
-	/** For rays: all models of the frame, seen or not, and the camera's own entity in first person. */
-	private List<EntityCapture.Draw> rayDraws = List.of();
-	private List<EntityCapture.Draw> raySelfDraws = List.of();
-	/** The game's translucent models of this frame (level, hand), drawn by the translucent pass. */
-	private List<EntityCapture.Draw> translucentDraws = List.of();
-	private List<EntityCapture.Draw> handDraws = List.of();
-	private List<EntityCapture.Draw> handTranslucentDraws = List.of();
+	private final FrameModels models = new FrameModels();
 	private final int depthFormat;
 	private long sceneDepthImage;
 	private long sceneColorImage;
@@ -619,15 +607,9 @@ public final class PackRuntime {
 		return this.translucentTerrain != null;
 	}
 
-	/** The game's models of this frame recorded with {@link #worldTakes()}; call before {@link #recordWorld}. */
-	public void setEntityDraws(List<EntityCapture.Draw> draws) {
-		List<EntityCapture.Draw> opaque = new ArrayList<>();
-		List<EntityCapture.Draw> translucent = new ArrayList<>();
-		for (EntityCapture.Draw draw : draws) {
-			(draw.kind().translucent ? translucent : opaque).add(draw);
-		}
-		this.entityDraws = opaque;
-		this.translucentDraws = translucent;
+	/** The game's models of this frame. */
+	public FrameModels models() {
+		return this.models;
 	}
 
 	/** The shadow pass has an entity program. */
@@ -645,30 +627,6 @@ public final class PackRuntime {
 		return this.rays != null ? this.pack.rays().entities() : 0;
 	}
 
-	/** Models of this frame that the camera does not see (ShadowEntities); call before {@link #beginFrame}. */
-	public void setUnseenDraws(ShadowEntities.Models models) {
-		this.shadowOnlyDraws = models.shadow();
-		this.rayDraws = models.rays();
-		this.raySelfDraws = models.self();
-	}
-
-	/** The level's models for rays; call after {@link #setUnseenDraws} and before {@link #beginFrame}. */
-	public void addRayDraws(List<EntityCapture.Draw> draws) {
-		List<EntityCapture.Draw> all = new ArrayList<>(this.rayDraws);
-		all.addAll(draws);
-		this.rayDraws = all;
-	}
-
-	/** Player skins among the level's models, which the game draws as translucent: opaque casters in the shadow map. */
-	public void setShadowSkinDraws(List<EntityCapture.Draw> draws) {
-		this.shadowSkinDraws = draws;
-	}
-
-	/** The game draws this frame's translucent models after all (the world slot did not take the frame): the pack must not. */
-	public void dropTranslucentDraws() {
-		this.translucentDraws = List.of();
-	}
-
 	/** Whether the terrain pass's entity program drew this frame's models (the game then skips them). */
 	public boolean entitiesDrawn() {
 		return this.entitiesDrawn;
@@ -682,21 +640,6 @@ public final class PackRuntime {
 	/** True if the terrain or translucent pass has a hand program: the hand slot runs (docs/FORMAT.md §4.7, §4.8). */
 	public boolean drawsHand() {
 		return this.hand != null || this.translucentHand != null;
-	}
-
-	/**
-	 * The hand's models recorded with {@link #handTakes()}: the opaque ones for {@link #recordHand}, the translucent ones for the
-	 * translucent pass. Returns true if there are opaque ones.
-	 */
-	public boolean setHandDraws(List<EntityCapture.Draw> draws) {
-		List<EntityCapture.Draw> opaque = new ArrayList<>();
-		List<EntityCapture.Draw> translucent = new ArrayList<>();
-		for (EntityCapture.Draw draw : draws) {
-			(draw.kind().translucent ? translucent : opaque).add(draw);
-		}
-		this.handDraws = opaque;
-		this.handTranslucentDraws = translucent;
-		return !opaque.isEmpty() && this.hand != null;
 	}
 
 	/** Whether the world is drawn with a sub-pixel jitter: the pack asked for it (with its options as configured), or FSR needs it. */
@@ -1787,11 +1730,8 @@ public final class PackRuntime {
 			resetSyncs();
 			if (this.rays != null) {
 				GpuProfiler.mark(cmd, GpuProfiler.RAYS);
-				this.rays.update(cmd, frame, this.rayDraws, this.raySelfDraws);
+				this.rays.update(cmd, frame, this.models.rays, this.models.raySelf);
 				GpuProfiler.mark(cmd, GpuProfiler.RAYS_END);
-				// the game's buffers behind them are only good for this frame
-				this.rayDraws = List.of();
-				this.raySelfDraws = List.of();
 				this.frameSet.beginFrame();
 			}
 			if (this.voxels != null) {
@@ -1890,7 +1830,7 @@ public final class PackRuntime {
 	public void recordHand(VkCommandBuffer cmd) {
 		HandDraw hand = this.hand;
 		PassObjects terrain = this.terrainObjects;
-		List<EntityCapture.Draw> draws = this.handDraws;
+		List<EntityCapture.Draw> draws = this.models.hand;
 		if (hand == null || terrain == null) {
 			return;
 		}
@@ -1903,7 +1843,6 @@ public final class PackRuntime {
 			}
 			hand.record(cmd, stack, draws, this.frameSet.handle(), terrain.bindings[0].inputSet[this.parity], this.parity, this.samplerLinear, this.samplerNearest);
 			GpuProfiler.mark(cmd, GpuProfiler.HAND_END);
-			this.handDraws = List.of();
 			this.handDrawn = true;
 			VkBridge.fullBarrier(cmd);
 			// the hand drew over the terrain pass's outputs
@@ -1962,8 +1901,6 @@ public final class PackRuntime {
 			LumarisClient.LOGGER.info("[Lumaris] Pack '{}': {}pass order {}, {} barriers between passes", this.pack.id(),
 				world.isEmpty() ? "" : "before the game's main pass " + world + ", after the frame ", post, barrierCount);
 		}
-		this.translucentDraws = List.of();
-		this.handTranslucentDraws = List.of();
 		this.handDrawn = false;
 		if (this.hasHistory) {
 			this.parity ^= 1;
@@ -2118,7 +2055,7 @@ public final class PackRuntime {
 		}
 		Bindings b = p.bindings(iteration);
 		recordPass(cmd, stack, p, b, parity, frame);
-		if (translucentPass && this.translucentHand != null && !this.handTranslucentDraws.isEmpty()) {
+		if (translucentPass && this.translucentHand != null && !this.models.translucentHand.isEmpty()) {
 			this.barriers.read(this.handDepthSync, VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
 				VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT);
 			for (String out : p.def.colorOutputs()) {
@@ -2126,7 +2063,7 @@ public final class PackRuntime {
 					VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
 			}
 			this.barriers.flush(cmd, stack);
-			this.translucentHand.record(cmd, stack, this.handTranslucentDraws, this.frameSet.handle(), b.inputSet[parity], parity, this.samplerLinear,
+			this.translucentHand.record(cmd, stack, this.models.translucentHand, this.frameSet.handle(), b.inputSet[parity], parity, this.samplerLinear,
 				this.samplerNearest);
 		}
 	}
@@ -2244,13 +2181,13 @@ public final class PackRuntime {
 			}
 			this.terrainDrawn = drawn;
 			if (this.entities != null) {
-				this.entities.draw(cmd, stack, this.entityDraws, this.frameSet.handle(), b.inputSet[parity], this.terrain.uniformBuffer,
+				this.entities.draw(cmd, stack, this.models.opaque, this.frameSet.handle(), b.inputSet[parity], this.terrain.uniformBuffer,
 					this.samplerLinear, this.samplerNearest);
 				this.entitiesDrawn = true;
 			}
 			drawGenerated(cmd, stack, p, this.terrain, b.inputSet[parity], 0);
 			if (this.modelDepth != null) {
-				this.modelDepth.draw(cmd, stack, this.translucentDraws, this.frameSet.handle(), b.inputSet[parity], this.terrain.uniformBuffer,
+				this.modelDepth.draw(cmd, stack, this.models.translucent, this.frameSet.handle(), b.inputSet[parity], this.terrain.uniformBuffer,
 					this.samplerLinear, this.samplerNearest);
 			}
 		} else if (skyPass) {
@@ -2269,7 +2206,7 @@ public final class PackRuntime {
 					this.samplerLinear, this.samplerNearest);
 			}
 			if (this.translucentEntities != null && this.translucentTerrain != null) {
-				this.translucentEntities.draw(cmd, stack, this.translucentDraws, this.frameSet.handle(), b.inputSet[parity], this.translucentTerrain.uniformBuffer,
+				this.translucentEntities.draw(cmd, stack, this.models.translucent, this.frameSet.handle(), b.inputSet[parity], this.translucentTerrain.uniformBuffer,
 					this.samplerLinear, this.samplerNearest);
 			}
 			if (translucentTerrain) {
@@ -2307,7 +2244,7 @@ public final class PackRuntime {
 				vkCmdDraw(cmd, p.def.draw().vertices(), p.def.draw().instances(), 0, 0);
 			}
 			if (this.motionEntities != null && p.def.name().equals(PackDefinition.MOTION_PASS) && this.entitiesDrawn) {
-				this.motionEntities.draw(cmd, stack, this.entityDraws, this.frameSet.handle(), b.inputSet[parity], this.terrain.uniformBuffer,
+				this.motionEntities.draw(cmd, stack, this.models.opaque, this.frameSet.handle(), b.inputSet[parity], this.terrain.uniformBuffer,
 					this.samplerLinear, this.samplerNearest);
 			}
 			if (this.handMotion != null && this.handDrawn && p.def.name().equals(PackDefinition.MOTION_PASS)) {
@@ -2349,9 +2286,7 @@ public final class PackRuntime {
 		}
 		clear.get(colorCount).depthStencil().depth(1.0F);
 		boolean translucent = shadow.hasTranslucentLayer();
-		List<EntityCapture.Draw> entityDraws = new ArrayList<>(this.entityDraws);
-		entityDraws.addAll(this.shadowSkinDraws);
-		entityDraws.addAll(this.shadowOnlyDraws);
+		List<EntityCapture.Draw> entityDraws = this.models.casters();
 		VkClearValue.Buffer clearDepth = VkClearValue.calloc(colorCount + 1, stack);
 		clearDepth.get(colorCount).depthStencil().depth(1.0F);
 		boolean translucentDepth = this.pack.reads(PackDefinition.SHADOW_DEPTH_TRANSLUCENT);
