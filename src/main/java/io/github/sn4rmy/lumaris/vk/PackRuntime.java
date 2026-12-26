@@ -179,6 +179,8 @@ public final class PackRuntime {
 	private List<EntityCapture.Draw> raySelfDraws = List.of();
 	/** Sets 0 the GPU is done with: with models in the scene for rays every frame has its own, for their textures. */
 	private final ArrayDeque<Long> freeFrameSets = new ArrayDeque<>();
+	/** The scene for rays that set 0 names, 0 if it has to be made anew. */
+	private long frameSetScene;
 	/** The game's translucent models of this frame (level, hand), drawn by the translucent pass. */
 	private List<EntityCapture.Draw> translucentDraws = List.of();
 	private List<EntityCapture.Draw> handDraws = List.of();
@@ -1228,8 +1230,16 @@ public final class PackRuntime {
 		}
 	}
 
-	/** A set 0 for this frame, with the textures of its models. Unused places in the array hold the block atlas: none may be empty. */
+	/**
+	 * Another set 0, for a pack that traces rays: the scene may be another one, and with models in it every frame has their textures. Unused
+	 * places in the array hold the block atlas: none may be empty.
+	 */
 	private void nextFrameSet(MemoryStack stack) {
+		long old = this.frameSet;
+		if (old != 0L) {
+			this.rays.later(() -> this.freeFrameSets.add(old));
+		}
+		this.frameSetScene = this.rays.handle();
 		Long free = this.freeFrameSets.poll();
 		long set;
 		if (free != null) {
@@ -1252,6 +1262,9 @@ public final class PackRuntime {
 		}
 		this.frameSet = set;
 		writeFrameSet(stack);
+		if (rayEntityDistance() == 0) {
+			return;
+		}
 		List<Long> textures = this.rays.modelTextures();
 		VkDescriptorImageInfo.Buffer images = VkDescriptorImageInfo.calloc(RayVolume.TEXTURES, stack);
 		for (int i = 0; i < RayVolume.TEXTURES; i++) {
@@ -1262,7 +1275,6 @@ public final class PackRuntime {
 		writes.get(1).sType$Default().dstSet(set).dstBinding(4).descriptorType(VK_DESCRIPTOR_TYPE_SAMPLER).descriptorCount(1)
 			.pImageInfo(VkDescriptorImageInfo.calloc(1, stack).sampler(this.raySampler));
 		vkUpdateDescriptorSets(this.vk, writes, null);
-		this.rays.later(() -> this.freeFrameSets.add(set));
 	}
 
 	private void writeRays(MemoryStack stack) {
@@ -1297,11 +1309,7 @@ public final class PackRuntime {
 
 	private long createDescriptorPool(int sets, int samplers, int storage, int buffers) {
 		try (MemoryStack stack = MemoryStack.stackPush()) {
-			VkDescriptorPoolSize.Buffer sizes = VkDescriptorPoolSize.calloc(this.rays != null ? 5 : 4, stack);
-			if (this.rays != null) {
-				sizes.get(4).type(KHRAccelerationStructure.VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR).descriptorCount(1);
-				samplers++;
-			}
+			VkDescriptorPoolSize.Buffer sizes = VkDescriptorPoolSize.calloc(4, stack);
 			sizes.get(0).type(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(1);
 			sizes.get(1).type(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(Math.max(1, samplers));
 			sizes.get(2).type(VK_DESCRIPTOR_TYPE_STORAGE_IMAGE).descriptorCount(Math.max(1, storage));
@@ -1807,7 +1815,10 @@ public final class PackRuntime {
 		this.skyView = sky != null ? ((VulkanGpuTextureView) sky).vkImageView() : 0L;
 		VkBridge.check(vkResetDescriptorPool(this.vk, this.descriptorPool, 0), "vkResetDescriptorPool");
 		try (MemoryStack stack = MemoryStack.stackPush()) {
-			if (rayEntityDistance() == 0) {
+			if (this.rays != null) {
+				// beginFrame makes one, with the block atlas there is now
+				this.frameSetScene = 0L;
+			} else {
 				this.frameSet = allocateSet(stack, this.frameSetLayout);
 				writeFrameSet(stack);
 			}
@@ -2118,7 +2129,7 @@ public final class PackRuntime {
 				// the game's buffers behind them are only good for this frame
 				this.rayDraws = List.of();
 				this.raySelfDraws = List.of();
-				if (rayEntityDistance() > 0) {
+				if (rayEntityDistance() > 0 || this.frameSetScene != this.rays.handle()) {
 					nextFrameSet(stack);
 				}
 			}

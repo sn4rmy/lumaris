@@ -59,6 +59,8 @@ public final class RayScene {
 	/** Of the models before the sections: all of them, and the camera's own entity. */
 	private static final int[] KIND_MODELS = {4, 8};
 	private static final int INSTANCE_BYTES = 64;
+	/** Instances the top level structure has room for at first. */
+	private static final int FIRST_ROOM = 1024;
 	private static final int BUILD_INPUT = VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR;
 
 	private static final class Section {
@@ -82,6 +84,10 @@ public final class RayScene {
 	private record Mesh(RayMemory.Buffer buffer, long terrain, long terrainAddress, long translucent, long translucentAddress, long quadsAt, int solid, int blocks, int count) {
 		long quads() {
 			return this.buffer.address() + this.quadsAt;
+		}
+
+		int structures() {
+			return (this.terrain != 0L ? 1 : 0) + (this.translucent != 0L ? 1 : 0);
 		}
 	}
 
@@ -145,11 +151,13 @@ public final class RayScene {
 	private boolean hadModels;
 	private int instanceCount;
 
-	private final RayMemory.Buffer sceneBuffer;
-	private final long scene;
-	private final RayMemory.Buffer instances;
-	private final ByteBuffer instanceData;
-	private final ByteBuffer tableData;
+	/** The top level structure, with room for {@code room} instances, and what the GPU builds it from. */
+	private record Top(int room, RayMemory.Buffer buffer, long structure, RayMemory.Buffer instances) {}
+
+	/** Another one after it had to grow. */
+	private Top top;
+	private ByteBuffer instanceData;
+	private ByteBuffer tableData;
 	/** Shared by everything built in a frame; the next frame's work waits for it. */
 	private final RayMemory.Growing source, positions, scratch;
 
@@ -180,6 +188,8 @@ public final class RayScene {
 	private long quads;
 	private long bytes;
 	private int built;
+	/** Of the sections in the scene: one or two each. */
+	private int structures;
 	/** How far from the camera nothing is missing, in blocks, and what the shaders were last told. */
 	private int complete;
 	private int toldComplete = -1;
@@ -195,31 +205,22 @@ public final class RayScene {
 		this.source = this.memory.new Growing(VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT);
 		this.positions = this.memory.new Growing(VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | BUILD_INPUT);
 		this.scratch = this.memory.new Growing(VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
-		int capacity = volume.meshes();
-		this.instanceData = MemoryUtil.memCalloc((capacity - volume.models()) * INSTANCE_BYTES);
-		this.tableData = MemoryUtil.memCalloc(volume.bytes());
-		destroyers.add(() -> {
-			MemoryUtil.memFree(this.instanceData);
-			MemoryUtil.memFree(this.tableData);
-		});
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			var structures = VkPhysicalDeviceAccelerationStructurePropertiesKHR.calloc(stack).sType$Default();
 			vkGetPhysicalDeviceProperties2(this.vk.getPhysicalDevice(), VkPhysicalDeviceProperties2.calloc(stack).sType$Default().pNext(structures));
 			this.scratchAlignment = Math.max(1, structures.minAccelerationStructureScratchOffsetAlignment());
 
-			this.instances = create((long) capacity * INSTANCE_BYTES, BUILD_INPUT | VK_BUFFER_USAGE_TRANSFER_DST_BIT);
-			destroyers.add(() -> this.memory.free(this.instances));
-			VkAccelerationStructureBuildSizesInfoKHR sizes = VkAccelerationStructureBuildSizesInfoKHR.calloc(stack).sType$Default();
-			vkGetAccelerationStructureBuildSizesKHR(this.vk, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR,
-				sceneInfo(VkAccelerationStructureBuildGeometryInfoKHR.calloc(1, stack), stack).get(0), stack.ints(capacity), sizes);
-			if (!this.scratch.fit(sizes.buildScratchSize() + this.scratchAlignment)) {
-				throw noMemory();
+			destroyers.add(() -> {
+				this.scratch.free();
+				if (this.top != null) {
+					destroy(this.top);
+				}
+				MemoryUtil.memFree(this.instanceData);
+				MemoryUtil.memFree(this.tableData);
+			});
+			if (!growTop(Math.min(FIRST_ROOM, volume.meshes()))) {
+				throw new PackError("pack.json", "not enough video memory for ray tracing: turn it off in the pack's settings");
 			}
-			destroyers.add(this.scratch::free);
-			this.sceneBuffer = create(sizes.accelerationStructureSize(), VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR);
-			destroyers.add(() -> this.memory.free(this.sceneBuffer));
-			this.scene = structure(this.sceneBuffer, 0L, sizes.accelerationStructureSize(), VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR);
-			destroyers.add(() -> vkDestroyAccelerationStructureKHR(this.vk, this.scene, null));
 
 			LongBuffer out = stack.mallocLong(1);
 			VkBridge.check(vkCreatePipelineLayout(this.vk, VkPipelineLayoutCreateInfo.calloc(stack).sType$Default()
@@ -241,16 +242,38 @@ public final class RayScene {
 		});
 	}
 
-	private RayMemory.Buffer create(long size, int usage) throws PackError {
-		RayMemory.Buffer buffer = this.memory.create(size, usage);
-		if (buffer == null) {
-			throw noMemory();
+	/** A top level structure with room for {@code room} instances in place of the one there is. False if there is no memory for it. */
+	private boolean growTop(int room) {
+		try (MemoryStack stack = MemoryStack.stackPush()) {
+			VkAccelerationStructureBuildSizesInfoKHR sizes = VkAccelerationStructureBuildSizesInfoKHR.calloc(stack).sType$Default();
+			vkGetAccelerationStructureBuildSizesKHR(this.vk, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR,
+				topInfo(VkAccelerationStructureBuildGeometryInfoKHR.calloc(1, stack), stack).get(0), stack.ints(room), sizes);
+			if (!this.scratch.fit(sizes.buildScratchSize() + this.scratchAlignment)) {
+				return false;
+			}
+			RayMemory.Buffer instances = this.memory.create((long) room * INSTANCE_BYTES, BUILD_INPUT | VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+			RayMemory.Buffer buffer = instances != null ? this.memory.create(sizes.accelerationStructureSize(), VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR) : null;
+			if (buffer == null) {
+				if (instances != null) {
+					this.memory.free(instances);
+				}
+				return false;
+			}
+			Top old = this.top;
+			this.top = new Top(room, buffer, structure(buffer, 0L, sizes.accelerationStructureSize(), VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR), instances);
+			if (old != null) {
+				this.memory.later(() -> destroy(old));
+			}
+			this.instanceData = MemoryUtil.memRealloc(this.instanceData, room * INSTANCE_BYTES);
+			this.tableData = MemoryUtil.memRealloc(this.tableData, RayVolume.HEADER_BYTES + room * RayVolume.ENTRY_BYTES);
+			return true;
 		}
-		return buffer;
 	}
 
-	private static PackError noMemory() {
-		return new PackError("pack.json", "not enough video memory for the scene of world_rays (a smaller 'distance' needs less)");
+	private void destroy(Top top) {
+		vkDestroyAccelerationStructureKHR(this.vk, top.structure(), null);
+		this.memory.free(top.buffer());
+		this.memory.free(top.instances());
 	}
 
 	long createPipeline(String name, String shader) throws PackError {
@@ -275,9 +298,9 @@ public final class RayScene {
 		}
 	}
 
-	/** The top level structure: the same one for as long as the pack runs. */
+	/** The top level structure: another one after an update in which the scene has outgrown it. */
 	long handle() {
-		return this.scene;
+		return this.top.structure();
 	}
 
 	/** For tests: sections in the scene, their quads and their bytes on the GPU, how far from the camera nothing is missing, quads of models. */
@@ -372,6 +395,14 @@ public final class RayScene {
 			}
 			anyModels = this.models.count() > 0;
 		}
+		if (this.volume.models() + this.structures > this.top.room() && !growTop(Math.min(2 * this.top.room(), this.volume.meshes()))) {
+			outOfMemory();
+			this.byDistance = null;
+			boolean more = true;
+			while (more && this.volume.models() + this.structures > this.top.room()) {
+				more = releaseFurthest(-1.0);
+			}
+		}
 		if (choosing || this.sceneChanged) {
 			this.complete = complete();
 		}
@@ -389,7 +420,7 @@ public final class RayScene {
 			if (this.models != null) {
 				writeModels(cmd, frame);
 			}
-			buildScene(cmd);
+			buildTop(cmd);
 		}
 		this.hadModels = anyModels;
 	}
@@ -466,6 +497,7 @@ public final class RayScene {
 		section.mesh = mesh;
 		this.sceneChanged = true;
 		this.built++;
+		this.structures += mesh.structures();
 		this.quads += mesh.count();
 		this.bytes += mesh.buffer().size();
 	}
@@ -477,6 +509,7 @@ public final class RayScene {
 			this.sceneChanged = true;
 			this.full = false;
 			this.built--;
+			this.structures -= mesh.structures();
 			this.quads -= mesh.count();
 			this.bytes -= mesh.buffer().size();
 			this.memory.later(() -> destroy(mesh));
@@ -514,9 +547,9 @@ public final class RayScene {
 		return true;
 	}
 
-	/** Has sections further away than {@code beyond} make way for {@code more} bytes. False if that is not enough. */
-	private boolean makeRoom(long more, double beyond) {
-		while (this.bytes + more > this.limit) {
+	/** Has sections further away than {@code beyond} make way for {@code more} bytes and as many structures. False if that is not enough. */
+	private boolean makeRoom(long more, int structures, double beyond) {
+		while (this.bytes + more > this.limit || this.volume.models() + this.structures + structures > this.volume.meshes()) {
 			if (!releaseFurthest(beyond)) {
 				return false;
 			}
@@ -532,7 +565,7 @@ public final class RayScene {
 		this.limit = Math.max(this.bytes / 2, this.bytes - RayMemory.BLOCK);
 		this.retryAt = System.nanoTime() + RETRY_NANOS;
 		this.byDistance = null;
-		makeRoom(0L, -1.0);
+		makeRoom(0L, 0, -1.0);
 		this.pending = true;
 		this.full = false;
 		this.waiting = true;
@@ -609,7 +642,7 @@ public final class RayScene {
 			LongBuffer sizes = stack.mallocLong(2 * SECTIONS_PER_FRAME);
 			int count = 0;
 			for (Mesh mesh : batch.meshes) {
-				count += (mesh.terrain() != 0L ? 1 : 0) + (mesh.translucent() != 0L ? 1 : 0);
+				count += mesh.structures();
 			}
 			int result = vkGetQueryPoolResults(this.vk, batch.pool, 0, count, sizes, Long.BYTES, VK_QUERY_RESULT_64_BIT);
 			if (result != VK_SUCCESS) {
@@ -751,7 +784,7 @@ public final class RayScene {
 			Build b = builds.get(i);
 			Section s = b.section;
 			long more = meshBytes(b.size[0], b.size[1], b.total()) - (s.mesh != null ? s.mesh.buffer().size() : 0L);
-			if (!makeRoom(more, s.distance)) {
+			if (!makeRoom(more, (b.size[0] > 0 ? 1 : 0) + (b.size[1] > 0 ? 1 : 0), s.distance)) {
 				// nothing in the scene is further away. The next ones do not fit either, unless this one was there before: those come first
 				release(s);
 				this.full = s.order >= NEW && !this.unread;
@@ -820,11 +853,11 @@ public final class RayScene {
 			if (mesh == null) {
 				continue;
 			}
-			if (mesh.terrain() != 0L && this.instanceData.hasRemaining()) {
+			if (mesh.terrain() != 0L) {
 				instance(this.instanceData, s, count++, KIND_TERRAIN, mesh.terrainAddress());
 				this.tableData.putLong(mesh.quads()).putInt(mesh.solid()).putInt(KIND_TERRAIN);
 			}
-			if (mesh.translucent() != 0L && this.instanceData.hasRemaining()) {
+			if (mesh.translucent() != 0L) {
 				instance(this.instanceData, s, count++, KIND_TRANSLUCENT, mesh.translucentAddress());
 				this.tableData.putLong(mesh.quads() + (long) mesh.blocks() * RayShaders.QUAD_BYTES).putInt(0).putInt(KIND_TRANSLUCENT);
 			}
@@ -833,7 +866,7 @@ public final class RayScene {
 		if (count > first) {
 			VkBridge.updateBuffer(cmd, this.table, RayVolume.HEADER_BYTES + (long) first * RayVolume.ENTRY_BYTES,
 				this.tableData.limit(RayVolume.HEADER_BYTES + (count - first) * RayVolume.ENTRY_BYTES).position(RayVolume.HEADER_BYTES));
-			VkBridge.updateBuffer(cmd, this.instances.handle(), (long) first * INSTANCE_BYTES, this.instanceData.flip());
+			VkBridge.updateBuffer(cmd, this.top.instances().handle(), (long) first * INSTANCE_BYTES, this.instanceData.flip());
 		}
 		this.instanceCount = count;
 	}
@@ -847,16 +880,17 @@ public final class RayScene {
 					KIND_MODELS[i], this.models.address(i));
 				entries.putLong(this.models.quads(i)).putInt(this.models.solid(i)).putInt(KIND_MODELS[i]);
 			}
-			VkBridge.updateBuffer(cmd, this.instances.handle(), 0L, instances.flip());
+			VkBridge.updateBuffer(cmd, this.top.instances().handle(), 0L, instances.flip());
 			VkBridge.updateBuffer(cmd, this.table, RayVolume.HEADER_BYTES, entries.flip());
 		}
 	}
 
-	private void buildScene(VkCommandBuffer cmd) {
+	private void buildTop(VkCommandBuffer cmd) {
 		VkBridge.fullBarrier(cmd);
 		try (MemoryStack stack = MemoryStack.stackPush()) {
-			VkAccelerationStructureBuildGeometryInfoKHR.Buffer info = sceneInfo(VkAccelerationStructureBuildGeometryInfoKHR.calloc(1, stack), stack);
-			info.get(0).dstAccelerationStructure(this.scene).scratchData().deviceAddress(align(this.scratch.address(), this.scratchAlignment));
+			VkAccelerationStructureBuildGeometryInfoKHR.Buffer info = topInfo(VkAccelerationStructureBuildGeometryInfoKHR.calloc(1, stack), stack);
+			info.get(0).pGeometries().get(0).geometry().instances().data().deviceAddress(this.top.instances().address());
+			info.get(0).dstAccelerationStructure(this.top.structure()).scratchData().deviceAddress(align(this.scratch.address(), this.scratchAlignment));
 			VkAccelerationStructureBuildRangeInfoKHR.Buffer range = VkAccelerationStructureBuildRangeInfoKHR.calloc(1, stack).primitiveCount(this.instanceCount);
 			vkCmdBuildAccelerationStructuresKHR(cmd, info, stack.pointers(range));
 		}
@@ -874,10 +908,10 @@ public final class RayScene {
 			.putInt(index | kind << 24).putInt(VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR << 24).putLong(structure);
 	}
 
-	private VkAccelerationStructureBuildGeometryInfoKHR.Buffer sceneInfo(VkAccelerationStructureBuildGeometryInfoKHR.Buffer info, MemoryStack stack) {
+	private static VkAccelerationStructureBuildGeometryInfoKHR.Buffer topInfo(VkAccelerationStructureBuildGeometryInfoKHR.Buffer info, MemoryStack stack) {
 		VkAccelerationStructureGeometryKHR.Buffer geometry = VkAccelerationStructureGeometryKHR.calloc(1, stack);
 		geometry.get(0).sType$Default().geometryType(VK_GEOMETRY_TYPE_INSTANCES_KHR);
-		geometry.get(0).geometry().instances().sType$Default().data().deviceAddress(this.instances.address());
+		geometry.get(0).geometry().instances().sType$Default();
 		info.get(0).sType$Default().type(VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR).flags(VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR)
 			.mode(VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR).geometryCount(1).pGeometries(geometry);
 		return info;
