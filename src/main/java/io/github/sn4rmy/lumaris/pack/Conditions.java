@@ -11,10 +11,10 @@ import java.util.Locale;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The {@code "enabled"} expressions of pack.json and other conditions (docs/FORMAT.md §4.11): options, the dimension, GPU features and upscaling, joined with
- * {@code !}, {@code &&}, {@code ||} and parentheses. The whole expression is checked, also the parts that do not change the result.
+ * Reads and answers the {@code "enabled"} expressions of pack.json and other conditions (docs/FORMAT.md §4.11): options, the dimension, GPU features and
+ * upscaling, joined with {@code !}, {@code &&}, {@code ||} and parentheses. The whole expression is checked, also the parts that do not change the result.
  */
-final class Conditions {
+final class Conditions implements Condition.State {
 	/** Deeper nesting than any pack needs; the parser calls itself for every level. */
 	private static final int MAX_DEPTH = 64;
 
@@ -41,6 +41,31 @@ final class Conditions {
 		return new Conditions(this.options, this.values, this.dimensions, this.dimension, this.features, Upscaler.FSR);
 	}
 
+	@Override
+	public Object value(String option) {
+		for (int i = 0; i < this.options.size(); i++) {
+			if (this.options.get(i).id().equals(option)) {
+				return this.values.get(i);
+			}
+		}
+		throw new IllegalArgumentException(option);
+	}
+
+	@Override
+	public boolean feature(String id) {
+		return this.features.contains(id);
+	}
+
+	@Override
+	public String dimension() {
+		return this.dimension;
+	}
+
+	@Override
+	public @Nullable Upscaler upscaler() {
+		return this.upscaler;
+	}
+
 	/** A number that may follow options and GPU features. */
 	double value(PackDefinition.Setting setting) {
 		return setting.resolve(this.options, this.values, this.features::contains);
@@ -62,21 +87,39 @@ final class Conditions {
 		if (!(value instanceof Json.Str s)) {
 			throw new PackError(PackParser.PACK_JSON, value.line(), "'" + field + "' must be true, false or an expression like \"bloom && quality >= 2\"");
 		}
-		return new Expression(s.value(), value.line(), field).evaluate();
+		return new Expression(s.value(), value.line(), field, this.options, this.dimensions, null).read().test(this);
 	}
 
-	private final class Expression {
+	/**
+	 * The {@code needs} of an option: may ask about dynamic options, because only the options screen looks at it, but not about the dimension, which
+	 * the player is free to leave with the screen's settings in place.
+	 */
+	static Condition needs(Json.Value value, String option, List<Option> options) throws PackError {
+		if (!(value instanceof Json.Str s)) {
+			throw new PackError(PackParser.PACK_JSON, value.line(), "option '" + option + "': 'needs' must be an expression like \"bloom && quality >= 2\"");
+		}
+		return new Expression(s.value(), value.line(), "needs", options, List.of(), option).read();
+	}
+
+	private static final class Expression {
 		private final String text;
 		private final int line;
 		private final String field;
+		private final List<Option> options;
+		private final List<String> dimensions;
+		/** The option whose {@code needs} this is, or null. */
+		private final @Nullable String owner;
 		private final List<String> tokens = new ArrayList<>();
 		private int at;
 		private int depth;
 
-		Expression(String text, int line, String field) throws PackError {
+		Expression(String text, int line, String field, List<Option> options, List<String> dimensions, @Nullable String owner) throws PackError {
 			this.text = text;
 			this.line = line;
 			this.field = field;
+			this.options = options;
+			this.dimensions = dimensions;
+			this.owner = owner;
 			int i = 0;
 			while (i < text.length()) {
 				char c = text.charAt(i);
@@ -110,8 +153,8 @@ final class Conditions {
 			return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '.';
 		}
 
-		boolean evaluate() throws PackError {
-			boolean result = or();
+		Condition read() throws PackError {
+			Condition result = or();
 			if (this.at < this.tokens.size()) {
 				String token = this.tokens.get(this.at);
 				throw error("unexpected '" + token + "'" + switch (token.toLowerCase(Locale.ROOT)) {
@@ -123,29 +166,29 @@ final class Conditions {
 			return result;
 		}
 
-		private boolean or() throws PackError {
-			boolean result = and();
+		private Condition or() throws PackError {
+			List<Condition> parts = new ArrayList<>(List.of(and()));
 			while (accept("||")) {
-				result |= and();
+				parts.add(and());
 			}
-			return result;
+			return parts.size() == 1 ? parts.getFirst() : new Condition.Any(List.copyOf(parts));
 		}
 
-		private boolean and() throws PackError {
-			boolean result = unary();
+		private Condition and() throws PackError {
+			List<Condition> parts = new ArrayList<>(List.of(unary()));
 			while (accept("&&")) {
-				result &= unary();
+				parts.add(unary());
 			}
-			return result;
+			return parts.size() == 1 ? parts.getFirst() : new Condition.All(List.copyOf(parts));
 		}
 
-		private boolean unary() throws PackError {
+		private Condition unary() throws PackError {
 			if (++this.depth > MAX_DEPTH) {
 				throw error("too deeply nested");
 			}
-			boolean result;
+			Condition result;
 			if (accept("!")) {
-				result = !unary();
+				result = new Condition.Not(unary());
 			} else if (accept("(")) {
 				result = or();
 				if (!accept(")")) {
@@ -158,48 +201,44 @@ final class Conditions {
 			return result;
 		}
 
-		private boolean comparison() throws PackError {
-			String name = word("an option, 'dimension', 'upscaling', 'temporal_upscaling' or 'feature.<name>'");
+		private Condition comparison() throws PackError {
+			String name = word("an option, " + (this.owner == null ? "'dimension', " : "") + "'upscaling', 'temporal_upscaling' or 'feature.<name>'");
 			if (name.equals("true") || name.equals("false")) {
-				return flag(name, name.equals("true"));
+				return flag(name, new Condition.Constant(name.equals("true")));
 			}
 			if (name.startsWith("feature.")) {
 				String id = name.substring("feature.".length());
 				if (!GpuFeatures.known(id)) {
 					throw error("unknown GPU feature '" + id + "'");
 				}
-				return flag(name, Conditions.this.features.contains(id));
+				return flag(name, new Condition.HasFeature(id));
 			}
 			if (name.equals("dimension")) {
+				if (this.owner != null) {
+					throw error("the options are the same in every dimension, so it cannot depend on 'dimension'");
+				}
 				boolean equal = equality("dimension");
 				String group = word("a dimension");
-				if (!Conditions.this.dimensions.contains(group)) {
-					throw error("there is no dimension group '" + group + "' (known: " + String.join(", ", Conditions.this.dimensions) + ")");
+				if (!this.dimensions.contains(group)) {
+					throw error("there is no dimension group '" + group + "' (known: " + String.join(", ", this.dimensions) + ")");
 				}
-				return group.equals(Conditions.this.dimension) == equal;
+				return equal(equal, new Condition.InDimension(group));
 			}
-			int index = -1;
-			for (int i = 0; i < Conditions.this.options.size(); i++) {
-				if (Conditions.this.options.get(i).id().equals(name)) {
-					index = i;
-				}
+			Option option = this.options.stream().filter(o -> o.id().equals(name)).findFirst().orElse(null);
+			if (option == null && (name.equals("upscaling") || name.equals("temporal_upscaling"))) {
+				return flag(name, new Condition.Upscales(name.equals("temporal_upscaling")));
 			}
-			if (index < 0 && name.equals("upscaling")) {
-				return flag(name, Conditions.this.upscaler != null);
-			}
-			if (index < 0 && name.equals("temporal_upscaling")) {
-				return flag(name, Conditions.this.upscaler != null && Conditions.this.upscaler.temporal);
-			}
-			if (index < 0) {
+			if (option == null) {
 				throw error("there is no option '" + name + "'" + (name.equals("not") ? ", not is !" : ""));
 			}
-			Option option = Conditions.this.options.get(index);
-			if (option.dynamic()) {
+			if (option.dynamic() && this.owner == null) {
 				throw error("it cannot depend on dynamic option '" + name + "'");
 			}
-			Object value = Conditions.this.values.get(index);
+			if (name.equals(this.owner)) {
+				throw error("the option cannot need itself");
+			}
 			if (option.type() == OptionType.BOOL) {
-				return flag(name, (Boolean) value);
+				return flag(name, new Condition.On(name));
 			}
 			if (option.type() == OptionType.ENUM) {
 				boolean equal = equality("option '" + name + "'");
@@ -208,7 +247,7 @@ final class Conditions {
 				if (wanted < 0) {
 					throw error("option '" + name + "' has no value '" + word + "' (it has " + String.join(", ", option.values()) + ")");
 				}
-				return ((Integer) value == wanted) == equal;
+				return equal(equal, new Condition.Chosen(name, wanted));
 			}
 			String operator = this.at < this.tokens.size() ? this.tokens.get(this.at) : "";
 			if (!List.of("==", "!=", "<", "<=", ">", ">=").contains(operator)) {
@@ -216,27 +255,19 @@ final class Conditions {
 			}
 			this.at++;
 			String literal = word("a number");
-			double number;
 			try {
-				number = Double.parseDouble(literal);
+				return new Condition.Compared(name, operator, Double.parseDouble(literal));
 			} catch (NumberFormatException e) {
 				throw error("'" + literal + "' is not a number");
 			}
-			// a float option against the literal as a float: 0.1 in pack.json is the float 0.1 in the config
-			double own = option.type() == OptionType.FLOAT ? (Float) value : (Integer) value;
-			double other = option.type() == OptionType.FLOAT ? (float) number : number;
-			return switch (operator) {
-				case "==" -> own == other;
-				case "!=" -> own != other;
-				case "<" -> own < other;
-				case "<=" -> own <= other;
-				case ">" -> own > other;
-				default -> own >= other;
-			};
+		}
+
+		private static Condition equal(boolean equal, Condition condition) {
+			return equal ? condition : new Condition.Not(condition);
 		}
 
 		/** What is true or false by itself; comparing it is a mistake easily made. */
-		private boolean flag(String name, boolean value) throws PackError {
+		private Condition flag(String name, Condition value) throws PackError {
 			if (this.at < this.tokens.size() && List.of("==", "!=", "<", "<=", ">", ">=").contains(this.tokens.get(this.at))) {
 				throw error("'" + name + "' is true or false by itself: write '" + name + "' or '!" + name + "'");
 			}

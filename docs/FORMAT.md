@@ -1241,7 +1241,7 @@ Treating the outputs of one program differently needs the GPU feature `independe
 
 ### 4.11 Passes that depend on options and dimensions
 
-`"enabled"` on a pass, or on a program inside one (`entities`, `hand`, `particles`, `weather`, `clouds`, a shadow pass's `translucent`), says when it runs. `hide` (§2) and `colour` and `shape` of `world_voxels` (§3.5) take the same conditions:
+`"enabled"` on a pass, or on a program inside one (`entities`, `hand`, `particles`, `weather`, `clouds`, a shadow pass's `translucent`), says when it runs. `hide` (§2) and `colour` and `shape` of `world_voxels` (§3.5) take the same conditions, and so does `needs` of an option (§5):
 
 ```json
 { "name": "bloom_down", "type": "compute", "enabled": "bloom && bloom_strength > 0", ... },
@@ -1626,6 +1626,7 @@ An option is a value, a list (§2.1) or an object with these fields:
 | `min`, `max` | The range of a number. |
 | `values` | The names an enum option chooses from, or the only numbers an `int` or `float` option takes, such as `[1, 2, 3, 4, 6, 8]`. |
 | `name`, `description` | Label and tooltip (below). |
+| `needs` | What must be on for this option to change anything (below). |
 | `dynamic`, `preprocessor` | How shaders get the value (below). |
 
 - `default` must lie between `min` and `max`, or be one of `values`.
@@ -1635,6 +1636,16 @@ An option is a value, a list (§2.1) or an object with these fields:
 - Values come from `config/lumaris.json` (`options.<pack id>.<option id>`), falling back to the chosen profile and then to `default`.
 
 The options screen shows options in the listed order. Booleans, enums and numbers with `values` cycle through values. Other numbers get a slider when both `min` and `max` are present, otherwise a text field. A `float` slider moves in decimal steps of about 1/100 of the range (0.01 for 0–1, 1 for 0–256). Closing the screen saves and applies the batch.
+
+**Options that need others.** The strength of the bloom changes nothing while the bloom is off. Say so with `needs`, and the player sees it instead of trying in vain:
+
+```json
+"bloom": true,
+"bloom_strength": { "default": 0.6, "min": 0.0, "max": 2.0, "needs": "bloom" },
+"ray_shadows": { "default": false, "needs": "shadows && feature.ray_query" }
+```
+
+While the condition is false the option is grey, and its tooltip begins with what is missing, in the player's language: "Changes nothing now. Needed: Bloom: ON". It keeps its value and shaders get it as always: `needs` is only for the screen. The condition is written like `enabled` (§4.11) and follows every click, also a change of upscaling. It may name dynamic options, but not `dimension`, because the settings are the same everywhere. Conditions are not added up: if `lamp_shadows` needs `local_light`, an option about those shadows needs `local_light && lamp_shadows`.
 
 By default options reach shaders as **specialization constants**. Lumaris declares them right after the `#version` line of every shader.
 

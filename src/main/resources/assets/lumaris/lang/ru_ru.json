@@ -46,5 +46,10 @@
 	"lumaris.upscaling.tooltip": "Мир рисуется в %1$s x %2$s и увеличивается до %3$s x %4$s: больше кадров в секунду, меньше мелких деталей. Интерфейс остаётся чётким.",
 	"lumaris.upscaling.no_fsr": "Эта видеокарта не поддерживает FSR 3.1.",
 	"lumaris.upscaling.unsupported": "Этот пак не поддерживает апскейлинг.",
+	"lumaris.options.needs": "Сейчас ничего не меняет. Нужно: %s",
+	"lumaris.options.needs.or": "%s или %s",
+	"lumaris.options.needs.ray_query": "видеокарта с аппаратной трассировкой лучей",
+	"lumaris.options.needs.feature": "видеокарта с возможностью %s",
+	"lumaris.options.needs.no_feature": "видеокарта без возможности %s",
 	"lumaris.options.reset": "Сбросить"
 }

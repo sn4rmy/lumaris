@@ -238,6 +238,19 @@ public final class LumarisRenderer {
 		return isActive() && runtime.pack().upscales() ? upscaling : Upscaling.OFF;
 	}
 
+	/** Ids of the optional GPU features that packs can use here (docs/FORMAT.md §6.5). */
+	public static List<String> features() {
+		VulkanDevice device = VkBridge.device();
+		List<String> features = new ArrayList<>();
+		if (device != null) {
+			GpuFeatures.enabled(device).forEach(feature -> features.add(feature.id()));
+			if (canFsr()) {
+				features.add(Fsr.FEATURE);
+			}
+		}
+		return features;
+	}
+
 	/** The GPU can run FSR. */
 	public static boolean canFsr() {
 		VulkanDevice device = VkBridge.device();
@@ -472,10 +485,7 @@ public final class LumarisRenderer {
 		try {
 			Path location = PackCatalog.find(id);
 			PackSource source = PackSource.open(location);
-			List<String> features = new ArrayList<>(GpuFeatures.enabled(device).stream().map(GpuFeatures.Feature::id).toList());
-			if (canFsr()) {
-				features.add(Fsr.FEATURE);
-			}
+			List<String> features = features();
 			Upscaler chosen = chosenUpscaler(config);
 			// read once, so that a wrong value in the config is reported once
 			List<Object> optionValues = new ArrayList<>();

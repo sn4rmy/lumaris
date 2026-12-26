@@ -5,6 +5,7 @@ import io.github.sn4rmy.lumaris.LumarisClient;
 import io.github.sn4rmy.lumaris.LumarisRenderer;
 import io.github.sn4rmy.lumaris.Upscaler;
 import io.github.sn4rmy.lumaris.Upscaling;
+import io.github.sn4rmy.lumaris.pack.Condition;
 import io.github.sn4rmy.lumaris.pack.Json;
 import io.github.sn4rmy.lumaris.pack.PackCatalog;
 import io.github.sn4rmy.lumaris.pack.PackDefinition;
@@ -19,7 +20,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.AbstractWidget;
@@ -54,6 +58,9 @@ public final class PackOptionsScreen extends OptionsSubScreen {
 	private final @Nullable PackOptionsScreen parent;
 	/** By option on this page: makes its widget show the current value. */
 	private final Map<Integer, Runnable> refreshers = new HashMap<>();
+	/** The widgets of the options on this page. */
+	private final Map<AbstractWidget, Option> widgets = new HashMap<>();
+	private final Condition.State state = new Shown(LumarisRenderer.features());
 	private @Nullable CycleButton<Optional<Profile>> profileButton;
 	/** The profile the player chose last; it stays behind the values when they change some of them. */
 	private @Nullable Profile profile;
@@ -129,9 +136,142 @@ public final class PackOptionsScreen extends OptionsSubScreen {
 		return text == null ? null : Tooltip.create(Component.literal(text));
 	}
 
+	private Component valueLabel(Option option, int index) {
+		String value = option.values().get(index);
+		return Component.literal(this.labels.getOrDefault("value." + option.id() + "." + value, value));
+	}
+
+	private PackOptionsScreen root() {
+		return this.parent == null ? this : this.parent.root();
+	}
+
+	/** The values as the screen shows them. */
+	private final class Shown implements Condition.State {
+		private final List<String> features;
+
+		Shown(List<String> features) {
+			this.features = features;
+		}
+
+		@Override
+		public Object value(String option) {
+			PackDefinition pack = PackOptionsScreen.this.pack;
+			return PackOptionsScreen.this.values.get(pack.options().indexOf(pack.option(option)));
+		}
+
+		@Override
+		public boolean feature(String id) {
+			return this.features.contains(id);
+		}
+
+		@Override
+		public String dimension() {
+			return PackDefinition.DEFAULT_DIMENSION;
+		}
+
+		@Override
+		public @Nullable Upscaler upscaler() {
+			return PackOptionsScreen.this.pack.upscales() ? root().upscaler.orElse(null) : null;
+		}
+	}
+
+	/** Greys out the options that change nothing with the current values. Their tooltips begin with what they need. */
+	private void refreshNeeds() {
+		this.widgets.forEach((widget, option) -> {
+			Condition needs = option.needs();
+			boolean works = needs == null || needs.test(this.state);
+			widget.active = works;
+			if (widget instanceof EditBox box) {
+				box.setEditable(works);
+			}
+			String text = this.labels.getOrDefault("option." + option.id() + ".description", option.description());
+			if (works) {
+				widget.setTooltip(text == null ? null : Tooltip.create(Component.literal(text)));
+			} else {
+				MutableComponent tooltip = Component.translatable("lumaris.options.needs", missing(needs, true)).withStyle(ChatFormatting.YELLOW);
+				widget.setTooltip(Tooltip.create(text == null ? tooltip : Component.empty().append(tooltip).append("\n\n").append(text)));
+			}
+		});
+	}
+
+	/** What has to change for {@code condition} to become {@code wanted}, which it is not. */
+	private Component missing(Condition condition, boolean wanted) {
+		return switch (condition) {
+			case Condition.Not not -> missing(not.part(), !wanted);
+			case Condition.All all -> missing(all.parts(), wanted, wanted);
+			case Condition.Any any -> missing(any.parts(), wanted, !wanted);
+			case Condition.On on -> named(on.option(), CommonComponents.optionStatus(wanted));
+			case Condition.Chosen chosen -> {
+				Option option = this.pack.option(chosen.option());
+				yield named(chosen.option(), either(IntStream.range(0, option.values().size()).filter(i -> (i == chosen.value()) == wanted)
+					.mapToObj(i -> valueLabel(option, i))));
+			}
+			case Condition.Compared c -> {
+				Option option = this.pack.option(c.option());
+				String operator = wanted ? c.operator() : switch (c.operator()) {
+					case "==" -> "!=";
+					case "!=" -> "==";
+					case "<" -> ">=";
+					case "<=" -> ">";
+					case ">" -> "<=";
+					default -> "<";
+				};
+				String number = option.type() == PackDefinition.OptionType.INT && c.number() == Math.rint(c.number()) ? Long.toString((long) c.number())
+					: format(option, (float) c.number());
+				yield named(c.option(), Component.literal(switch (operator) {
+					case "==" -> number;
+					case "!=" -> "≠ " + number;
+					case "<=" -> "≤ " + number;
+					case ">=" -> "≥ " + number;
+					default -> operator + " " + number;
+				}));
+			}
+			case Condition.HasFeature has -> !wanted ? Component.translatable("lumaris.options.needs.no_feature", has.id())
+				: has.id().equals("ray_query") ? Component.translatable("lumaris.options.needs.ray_query")
+				: Component.translatable("lumaris.options.needs.feature", has.id());
+			case Condition.Upscales upscales -> {
+				List<Optional<Upscaler>> choices = new ArrayList<>(List.of(Optional.empty()));
+				Arrays.stream(Upscaler.values()).map(Optional::of).forEach(choices::add);
+				choices.removeIf(u -> (u.isPresent() && (!upscales.temporal() || u.get().temporal)) != wanted);
+				yield CommonComponents.optionNameValue(Component.translatable("lumaris.upscaling"),
+					either(choices.stream().map(u -> Component.translatable("lumaris.upscaling." + id(u)))));
+			}
+			case Condition.InDimension in -> Component.literal(in.group());
+			case Condition.Constant constant -> Component.literal(Boolean.toString(wanted));
+		};
+	}
+
+	private static Component either(Stream<? extends Component> values) {
+		return Component.literal(values.map(Component::getString).collect(Collectors.joining(" / ")));
+	}
+
+	/** {@code every}: all of the parts have to be as wanted, else one of them. */
+	private Component missing(List<Condition> parts, boolean wanted, boolean every) {
+		MutableComponent out = null;
+		for (Condition part : parts) {
+			if (every && part.test(this.state) == wanted) {
+				continue;
+			}
+			Component text = missing(part, wanted);
+			out = out == null ? text.copy() : every ? out.append(", ").append(text) : Component.translatable("lumaris.options.needs.or", out, text);
+		}
+		return out == null ? Component.empty() : out;
+	}
+
+	/** An option with a value it needs, and the page it is on if that is another one. */
+	private Component named(String id, Component value) {
+		MutableComponent text = CommonComponents.optionNameValue(label(this.pack.option(id)), value).copy();
+		if (!this.entries.contains(id)) {
+			this.pack.pages().stream().filter(page -> page.entries().contains(id) && !page.id().equals(PackDefinition.MAIN_PAGE)).findFirst()
+				.ifPresent(page -> text.append(" (").append(label(page)).append(")"));
+		}
+		return text;
+	}
+
 	@Override
 	protected void addOptions() {
 		this.refreshers.clear();
+		this.widgets.clear();
 		if (this.parent == null && !this.pack.profiles().isEmpty()) {
 			this.profileButton = CycleButton.<Optional<Profile>>builder(
 					p -> p.map(profile -> Component.literal(this.labels.getOrDefault("profile." + profile.id(), profile.displayName())))
@@ -177,6 +317,7 @@ public final class PackOptionsScreen extends OptionsSubScreen {
 			}
 		}
 		flush(widgets);
+		refreshNeeds();
 	}
 
 	/** Not among the pack's options: the same choice for every pack that can enlarge the picture. */
@@ -212,6 +353,7 @@ public final class PackOptionsScreen extends OptionsSubScreen {
 				this.upscaler = u;
 				this.upscalingChanged = true;
 				modeButton.active = u.isPresent();
+				refreshNeeds();
 			}), modeButton);
 	}
 
@@ -223,6 +365,7 @@ public final class PackOptionsScreen extends OptionsSubScreen {
 	private void set(int index, Object value) {
 		this.values.set(index, value);
 		refreshProfile();
+		refreshNeeds();
 	}
 
 	private void setAll(List<Object> newValues) {
@@ -241,6 +384,7 @@ public final class PackOptionsScreen extends OptionsSubScreen {
 			this.values.set(refresher.getKey(), value);
 		}
 		refreshProfile();
+		refreshNeeds();
 	}
 
 	/** The defaults of what this page and the pages it leads to show; the first page resets everything. */
@@ -280,8 +424,9 @@ public final class PackOptionsScreen extends OptionsSubScreen {
 			&& option.steps().isEmpty() && (option.min() == null || option.max() == null);
 	}
 
+	/** The tooltip comes with {@link #refreshNeeds}. */
 	private void describe(AbstractWidget widget, Option option) {
-		widget.setTooltip(description("option." + option.id(), option.description()));
+		this.widgets.put(widget, option);
 	}
 
 	private AbstractWidget widget(int index, Option option) {
@@ -293,10 +438,7 @@ public final class PackOptionsScreen extends OptionsSubScreen {
 				yield button;
 			}
 			case ENUM -> {
-				CycleButton<Integer> button = CycleButton.<Integer>builder(v -> {
-					String value = option.values().get(v);
-					return Component.literal(this.labels.getOrDefault("value." + option.id() + "." + value, value));
-				}, (Integer) this.values.get(index))
+				CycleButton<Integer> button = CycleButton.<Integer>builder(v -> valueLabel(option, v), (Integer) this.values.get(index))
 					.withValues(IntStream.range(0, option.values().size()).boxed().toList())
 					.create(name, (b, value) -> set(index, value));
 				this.refreshers.put(index, () -> button.setValue((Integer) this.values.get(index)));

@@ -128,10 +128,17 @@ public record PackDefinition(
 	/**
 	 * A user option. {@code defaultValue} is Boolean, Integer (also the value index for enums) or Float.
 	 * {@code name} and {@code description} are for the options screen; {@code name} falls back to {@link #title}.
+	 *
+	 * @param steps the only values an int or float option takes, in order (empty: any value in [min, max])
+	 * @param needs without this the option changes nothing, and the options screen greys it out; null if it always counts
 	 */
-	/** {@code steps}: the only values an int or float option takes, in order (empty: any value in [min, max]). */
 	public record Option(String id, OptionType type, Object defaultValue, @Nullable Double min, @Nullable Double max, List<String> values,
-		List<Double> steps, @Nullable String name, @Nullable String description, boolean preprocessor, boolean dynamic) {
+		List<Double> steps, @Nullable String name, @Nullable String description, boolean preprocessor, boolean dynamic, @Nullable Condition needs) {
+		Option withNeeds(Condition needs) {
+			return new Option(this.id, this.type, this.defaultValue, this.min, this.max, this.values, this.steps, this.name, this.description, this.preprocessor,
+				this.dynamic, needs);
+		}
+
 		public String displayName() {
 			return this.name != null ? this.name : title(this.id);
 		}

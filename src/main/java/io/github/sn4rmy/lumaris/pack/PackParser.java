@@ -853,9 +853,10 @@ public final class PackParser {
 			return options;
 		}
 		Set<String> ids = new HashSet<>();
+		Map<String, Json.Value> needs = new HashMap<>();
 		for (Json.Value item : limitedArray(value, "options").items()) {
 			Json.Obj o = object(item, "option");
-			allowFields(o, "id", "type", "default", "min", "max", "values", "name", "description", "preprocessor", "dynamic");
+			allowFields(o, "id", "type", "default", "min", "max", "values", "name", "description", "preprocessor", "dynamic", "needs");
 			boolean preprocessor = o.fields().containsKey("preprocessor") && bool(o.fields().get("preprocessor"), "preprocessor");
 			boolean dynamic = o.fields().containsKey("dynamic") && bool(o.fields().get("dynamic"), "dynamic");
 			if (dynamic && preprocessor) {
@@ -886,21 +887,21 @@ public final class PackParser {
 					if (!(def instanceof Json.Bool b)) {
 						throw err(def, "option '" + id + "': default must be true or false");
 					}
-					options.add(new Option(id, OptionType.BOOL, b.value(), null, null, List.of(), List.of(), displayName, description, preprocessor, dynamic));
+					options.add(new Option(id, OptionType.BOOL, b.value(), null, null, List.of(), List.of(), displayName, description, preprocessor, dynamic, null));
 				}
 				case "int" -> {
 					List<Double> steps = steps(o, id, min, max, true);
 					int d = integer(def, "default");
 					checkRange(def, id, min, max, d);
 					checkStep(def, id, steps, d);
-					options.add(new Option(id, OptionType.INT, d, min, max, List.of(), steps, displayName, description, preprocessor, dynamic));
+					options.add(new Option(id, OptionType.INT, d, min, max, List.of(), steps, displayName, description, preprocessor, dynamic, null));
 				}
 				case "float" -> {
 					List<Double> steps = steps(o, id, min, max, false);
 					double d = number(def, "default");
 					checkRange(def, id, min, max, d);
 					checkStep(def, id, steps, (float) d);
-					options.add(new Option(id, OptionType.FLOAT, (float) d, min, max, List.of(), steps, displayName, description, preprocessor, dynamic));
+					options.add(new Option(id, OptionType.FLOAT, (float) d, min, max, List.of(), steps, displayName, description, preprocessor, dynamic, null));
 				}
 				case "enum" -> {
 					noRange(o, id, min, max);
@@ -926,9 +927,19 @@ public final class PackParser {
 					if (index < 0) {
 						throw err(def, "option '" + id + "': default '" + d + "' is not one of " + values);
 					}
-					options.add(new Option(id, OptionType.ENUM, index, null, null, List.copyOf(values), List.of(), displayName, description, preprocessor, dynamic));
+					options.add(new Option(id, OptionType.ENUM, index, null, null, List.copyOf(values), List.of(), displayName, description, preprocessor, dynamic, null));
 				}
 				default -> throw err(typeValue, "unknown option type '" + typeName + "' (expected bool, int, float or enum)");
+			}
+			if (o.fields().containsKey("needs")) {
+				needs.put(id, o.fields().get("needs"));
+			}
+		}
+		// they may name options further down
+		for (int i = 0; i < options.size(); i++) {
+			Json.Value condition = needs.get(options.get(i).id());
+			if (condition != null) {
+				options.set(i, options.get(i).withNeeds(Conditions.needs(condition, options.get(i).id(), options)));
 			}
 		}
 		return options;
