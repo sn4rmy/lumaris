@@ -514,7 +514,8 @@ public final class LumarisRenderer {
 			ShaderCompiler compiler = new ShaderCompiler(source, pack, PackRuntime.terrainHeader(), features, optionValues);
 			pack = view.apply(pack, compiler);
 			long start = System.nanoTime();
-			loaded = new PackRuntime(device, pack, compiler, optionValues, Minecraft.getInstance().gameRenderer.mainRenderTarget());
+			loaded = new PackRuntime(device, pack, compiler, optionValues, Minecraft.getInstance().gameRenderer.mainRenderTarget(),
+				((GameRendererAccessor) Minecraft.getInstance().gameRenderer).lumaris$hud3DTarget());
 			startNanos = System.nanoTime();
 			lastNanos = startNanos;
 			frameIndex = 0;

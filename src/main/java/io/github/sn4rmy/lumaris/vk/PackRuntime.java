@@ -350,7 +350,8 @@ public final class PackRuntime {
 		return TerrainDraw.header();
 	}
 
-	public PackRuntime(VulkanDevice device, PackDefinition pack, ShaderCompiler compiler, List<Object> optionValues, RenderTarget sceneTarget) throws PackError {
+	public PackRuntime(VulkanDevice device, PackDefinition pack, ShaderCompiler compiler, List<Object> optionValues, RenderTarget sceneTarget,
+		RenderTarget handTarget) throws PackError {
 		this.device = device;
 		this.vk = device.vkDevice();
 		this.pack = pack;
@@ -471,6 +472,7 @@ public final class PackRuntime {
 			int sceneFormat = VulkanConst.toVk(sceneTarget.getColorTexture().getFormat());
 			int depthFormat = VulkanConst.toVk(sceneTarget.getDepthTexture().getFormat());
 			this.depthFormat = depthFormat;
+			int handDepthFormat = VulkanConst.toVk(handTarget.getDepthTexture().getFormat());
 			for (Pass pass : pack.schedule()) {
 				PassObjects objects = new PassObjects(pass);
 				this.passes.add(objects);
@@ -527,7 +529,7 @@ public final class PackRuntime {
 					if (pass.hand() != null) {
 						this.hand = new HandDraw(device, this.staticDestroyers, pass, pass.hand(), compiler, passInterface(pass), this.frameSetLayout, objects.inputSetLayout,
 							objects.storageSetLayout, formats,
-							sceneFormat, this.specData, pack.options().size(), false, builds);
+							sceneFormat, handDepthFormat, this.specData, pack.options().size(), false, builds);
 					}
 					if (pass.entities() != null) {
 						this.entities = new EntityDraw(device, this.staticDestroyers, EntityDraw.Mode.GBUFFER, this.frameSetLayout, objects.inputSetLayout,
@@ -575,7 +577,7 @@ public final class PackRuntime {
 					}
 					if (pass.hand() != null) {
 						this.translucentHand = new HandDraw(device, this.staticDestroyers, pass, pass.hand(), compiler, passInterface(pass), this.frameSetLayout,
-							objects.inputSetLayout, objects.storageSetLayout, formats, sceneFormat, this.specData, pack.options().size(), true, builds);
+							objects.inputSetLayout, objects.storageSetLayout, formats, sceneFormat, handDepthFormat, this.specData, pack.options().size(), true, builds);
 					}
 					for (GameCategory category : List.of(GameCategory.PARTICLES, GameCategory.CLOUDS, GameCategory.WEATHER)) {
 						Program program = pass.gamePrograms().get(category);

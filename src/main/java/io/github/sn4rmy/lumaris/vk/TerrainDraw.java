@@ -69,8 +69,7 @@ final class TerrainDraw {
 	static final int UNIFORM_SIZE = 2 * 64 + 3 * 16;
 	/** The shadow pass keeps one LumarisTerrain per cascade, this far apart (the largest minUniformBufferOffsetAlignment Vulkan allows). */
 	static final int UNIFORM_STRIDE = 256;
-	/** Instance data per chunk section: ivec3 position, float visibility, ivec2 buffer offsets (DynamicGpuData.ChunkSectionInfo). */
-	private static final int SECTION_INFO_STRIDE = 24;
+	private static final int SECTION_INFO_STRIDE = TerrainSupport.SECTION_INFO_STRIDE;
 	private static final int DRAW_COMMAND_STRIDE = 20;
 	private static final int TEXEL_SIZE = 16;
 	private static final int SPEC_ID_CUTOUT = 1000;

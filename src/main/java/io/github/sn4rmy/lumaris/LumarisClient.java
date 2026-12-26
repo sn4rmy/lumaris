@@ -18,6 +18,7 @@ import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.fabric.api.event.lifecycle.v1.CommonLifecycleEvents;
 import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.renderer.DynamicGpuData;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.resources.Identifier;
@@ -84,6 +85,9 @@ public class LumarisClient implements ClientModInitializer {
 		SodiumSupport.problem().ifPresent(TerrainSupport::unavailable);
 		// loads the class, so that the mixin plugin has checked the block id hooks before the first pack loads
 		LOGGER.debug("[Lumaris] Block ids are written by {}", SectionBufferBuilder.class.getName());
+		if (DynamicGpuData.CHUNK_SECTION_UBO_SIZE != TerrainSupport.SECTION_INFO_STRIDE) {
+			TerrainSupport.unavailable("this version of Minecraft lays out its chunk data in a way this Lumaris does not know");
+		}
 		String problem = TerrainSupport.problem();
 		if (problem != null) {
 			LOGGER.warn("[Lumaris] {}: packs with terrain, translucent or shadow passes will not load", problem);

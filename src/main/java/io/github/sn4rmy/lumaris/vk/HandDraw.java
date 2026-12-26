@@ -61,14 +61,14 @@ final class HandDraw {
 	private int height;
 
 	HandDraw(VulkanDevice device, List<Runnable> destroyers, Pass pass, Program program, ShaderCompiler compiler, ShaderInterface shaders, long frameSetLayout,
-		long inputSetLayout, long storageSetLayout, List<Integer> colorFormats, int sceneFormat, ByteBuffer specData, int optionCount, boolean translucent,
+		long inputSetLayout, long storageSetLayout, List<Integer> colorFormats, int sceneFormat, int depthFormat, ByteBuffer specData, int optionCount, boolean translucent,
 		PipelineBuilds builds) throws PackError {
 		this.vk = device.vkDevice();
 		this.translucent = translucent;
 		this.uniformBytes = MemoryUtil.memCalloc(TerrainDraw.UNIFORM_SIZE);
 		destroyers.add(() -> MemoryUtil.memFree(this.uniformBytes));
 		this.uniformBuffer = createUniformBuffer(device, destroyers);
-		this.renderPass = TerrainDraw.loadRenderPass(this.vk, colorFormats, VK_FORMAT_D32_SFLOAT, false,
+		this.renderPass = TerrainDraw.loadRenderPass(this.vk, colorFormats, depthFormat, false,
 			rp -> destroyers.add(() -> vkDestroyRenderPass(this.vk, rp, null)));
 		this.entities = new EntityDraw(device, destroyers, translucent ? EntityDraw.Mode.TRANSLUCENT_HAND : EntityDraw.Mode.GBUFFER, frameSetLayout,
 			inputSetLayout, storageSetLayout);
@@ -77,7 +77,7 @@ final class HandDraw {
 			return;
 		}
 
-		this.clearRenderPass = TerrainDraw.loadRenderPass(this.vk, List.of(sceneFormat), VK_FORMAT_D32_SFLOAT, false,
+		this.clearRenderPass = TerrainDraw.loadRenderPass(this.vk, List.of(sceneFormat), depthFormat, false,
 			rp -> destroyers.add(() -> vkDestroyRenderPass(this.vk, rp, null)));
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			LongBuffer out = stack.mallocLong(1);

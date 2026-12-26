@@ -8,6 +8,9 @@ import org.jspecify.annotations.Nullable;
  * load with this reason instead of drawing nothing or wrong groups. No game classes here: the mixin plugin uses it.
  */
 public final class TerrainSupport {
+	/** Instance data per chunk section: ivec3 position, float visibility, ivec2 buffer offsets (DynamicGpuData.ChunkSectionInfo). */
+	public static final int SECTION_INFO_STRIDE = 24;
+
 	private static @Nullable String problem;
 
 	private TerrainSupport() {

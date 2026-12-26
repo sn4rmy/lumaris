@@ -18,7 +18,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 /** Puts the entity id into the overlay coordinates of models the pack draws, and drops the round entity shadow when a pack hides it. */
 @Mixin(SubmitNodeCollection.class)
 abstract class SubmitNodeCollectionMixin {
-	@ModifyVariable(method = "submitModel", at = @At("HEAD"), argsOnly = true, ordinal = 1)
+	@ModifyVariable(method = "submitModel", at = @At("HEAD"), argsOnly = true, name = "overlayCoords")
 	private int lumaris$tagModel(int overlayCoords, @Local(argsOnly = true) RenderType renderType) {
 		if (EntityTags.current() != 0
 			&& EntityPipelines.carriesId(((RenderTypeAccessor) renderType).lumaris$nonOitPipeline(), EntityTags.takes())) {
@@ -31,7 +31,7 @@ abstract class SubmitNodeCollectionMixin {
 	 * Item quads without glint use the item cutout (solid quads) or translucent pipeline; both parts share the overlay, so it carries the
 	 * id only when the pack draws every part (the game's item shader reads the overlay texture at these coordinates).
 	 */
-	@ModifyVariable(method = "submitItem", at = @At("HEAD"), argsOnly = true, ordinal = 1)
+	@ModifyVariable(method = "submitItem", at = @At("HEAD"), argsOnly = true, name = "overlayCoords")
 	private int lumaris$tagItem(int overlayCoords, @Local(argsOnly = true) ItemStackRenderState.FoilType foilType,
 		@Local(argsOnly = true) ItemQuads quads) {
 		Takes takes = EntityTags.takes();

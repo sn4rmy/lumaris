@@ -222,7 +222,7 @@ public final class EntityCapture {
 		if (texture == null || textureSampler == null) {
 			throw new IllegalStateException("render type " + type.name() + " has no Sampler0");
 		}
-		// the game's index buffer of the draw: its own sorted one, or the shared quad indices (grown here, outside a render pass)
+		// the game's index buffer of the draw: its own sorted one, or the shared quad indices, which the game has grown already
 		long indexBuffer = ((VulkanGpuBuffer) info.indexBuffer()).vkBuffer();
 		return new Draw(kind, ((VulkanGpuBuffer) info.vertexBuffer()).vkBuffer(), info.baseVertex(), indexBuffer,
 			info.indexType() == IndexType.INT ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16, info.firstIndex(), info.indexCount(),
