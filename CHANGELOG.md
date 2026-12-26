@@ -14,6 +14,9 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - No more frame with holes in the terrain just after joining a world.
 - Shadows are a little finer at small render distances: the shadow map no longer covers land that is too far away to be seen.
 - Without Sodium, what is behind you casts its shadow right after joining a world, a teleport or a change of settings, and the sun no longer shines through hills you have not looked at yet.
+- A shader pack for OptiFine or Iris in the packs folder is listed now, with the reason why Lumaris cannot run it.
+- Zips with file names in Russian or other old encodings open.
+- When a pack runs out of video memory, the message says so and what to do about it.
 
 ### For pack authors
 - The `upscale` pass (`docs/FORMAT.md` §4.18) and `frame.displaySize`. Resources written after the pass have the window's size on their own. The condition `upscaling` and the macro `LUMARIS_UPSCALING` tell a pack that it is on, `temporal_upscaling` and `LUMARIS_TEMPORAL_UPSCALING` that the upscaler (FSR) averages frames in place of the pack's own anti-aliasing, and the pack can give the pass a `reactive` mask of what moves on its own and `motion` vectors of its own, for glass or leaves that sway.
@@ -30,6 +33,13 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - Without Sodium, chunk sections the camera has not seen yet are in the shadow map and in the ray tracing scene too, except for what lies entirely under the ground.
 - The light list of `world_voxels` (§3.5) has lamps first and lava after them, so a lake of lava no longer leaves lamps out.
 - `world_entities` (§3.5) lists the player also while invisible, with the new flag `ENTITY_INVISIBLE`: the game still draws the torch in the hand, so it should still shine. Other invisible entities stay out.
+- A pack made for a newer Lumaris says "update Lumaris" before any other error, whatever else is new in it (`format_version`, `min_lumaris`, §2).
+- File names have to match in capital and small letters too, also in a folder on Windows, where the zip of the same pack would have failed. The error names the file that is there. Links that lead out of the pack's folder are not read (§1).
+- Clearer errors: a buffer listed in `inputs` or `outputs`, a world buffer missing from `storage`, `=`, `and`, `or`, quotes and `== true` in conditions, a compute pass that needs `invocations`, the line of `final` when nothing reaches the screen.
+- New errors for what went unnoticed: a `default` outside `min` and `max`, an `option_macros` that is not `true` or `false`, more than 1000 values, pages or resources in one list (§1).
+- Options cannot be called like the GLSL functions `abs`, `any`, `ceil`, `equal`, `inversesqrt`, `isinf`, `isnan`, `round`, `sign` and `sqrt`, which the headers use. Names like `position` or `delta` no longer break Lumaris's own shaders.
+- A division by zero in a calculation (§5.4) is 0 on the spot, no longer only for the whole result.
+- The flash in the End's sky is documented: the sky pass gets it as `GAME_CELESTIAL` (§4.9).
 
 ### Amber Hour
 - Faster, with the same picture: water seen from above, water and glass behind a wall, a day without lamps around, the Nether. With shadows turned off the shadow map is no longer drawn, which frees 192 MB of video memory in High and 432 MB in Ultra.
