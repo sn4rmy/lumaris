@@ -59,6 +59,7 @@ The search field matches part of a pack's display name or ID, ignoring case. Put
 `pack.json` (up to 256 × 256 pixels and 1 MiB). The list shows it at 16 × 16 GUI units. An invalid icon is ignored.
 
 Press **F7** (rebindable) to show the timings overlay: FPS, frame time on the CPU, and GPU times from timestamp queries, averaged over half a second: the whole frame, the game's part (world and hand, and its opaque terrain inside that), the pack's world and hand slots, the pack in total and each of its passes, and what the game draws after the pack: its post effects and the GUI. Pass times are measured from the end of the previous pass, so passes the GPU runs side by side share their time.
+The passes are listed from the slowest to the fastest. Those that do not fit on the screen share the last line, with their number and the time they take together.
 
 ## 2. `pack.json`
 
@@ -639,7 +640,7 @@ a pass runs only in frames where the voxels changed.
 
 ### 3.6 Inspecting resources
 
-Press F8 in a world with a pack active. Pick a resource, RGB or one channel, gain, zoom and slice, then Done.
+Press F8 in a world with a pack active. Pick a resource from the list, which is in alphabetical order and has a search field, then RGB or one channel, gain, zoom and slice, and press Done.
 Reopen F8 and exit preview to restore the pack output. Changes reload the pack and reset history. The selection is local to this session.
 The list includes live pass outputs and inputs, history, file textures, buffers and game inputs. The preview samples level zero.
 Slice selects a percentage along Z or through the shadow cascades. A buffer is a square grid of four bytes per word (RGBA, least significant first).

@@ -48,6 +48,8 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - `motion_vectors` cover the first-person hand too: steps, swings, eating, lagging behind a turn. They were zero there before.
 - `world_voxels` (§3.5) notices when a chunk arrives beside one it already has: after a teleport or a portal, buried lights at chunk borders no longer stay in the light list, and colours there are of the right biome. They follow the game's setting "Biome Blend" as well.
 - After a change of an option, of ray tracing or of the dimension, only the shaders whose code really changes are compiled again, also with `option_macros` (§5). Until now one `bool` or the first trip to the Nether could rebuild the whole pack.
+- F7 lists the slowest passes first, and what does not fit on the screen as one line with its total.
+- F8 has a list with a search field instead of one button for all resources, and a slider for the slice.
 - F7 has room for the times of about 240 passes. From some 55 on, the times of the whole frame and the whole pack were missing.
 - `traceWorld` and `traceWorldShapes` cross sections of nothing but air in one step. Rays towards the sky, like those of reflections, are much cheaper; what they hit stays the same.
 - `distance` of the shadow pass (§4) is an upper limit now: the map never reaches past the farthest block the player can see. Shaders take the real value from `frame.shadowDistance`.

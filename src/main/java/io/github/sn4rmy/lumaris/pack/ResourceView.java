@@ -1,7 +1,8 @@
 package io.github.sn4rmy.lumaris.pack;
 
 import io.github.sn4rmy.lumaris.shader.ShaderCompiler;
-import java.util.LinkedHashSet;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -24,8 +25,9 @@ public record ResourceView(String resource, Channel channel, float gain, int zoo
 	private static final String OUTPUT = "<lumaris:preview>";
 	private static final String FRAGMENT = "<lumaris:preview.frag>";
 
+	/** What can be shown, by name; last frame's image of a resource comes right after it. */
 	public static List<String> choices(PackDefinition pack) {
-		Set<String> names = new LinkedHashSet<>(List.of("", SCENE_COLOR, SCENE_DEPTH, HAND_DEPTH, SKY_COLOR));
+		Set<String> names = new HashSet<>(List.of(SCENE_COLOR, SCENE_DEPTH, HAND_DEPTH, SKY_COLOR));
 		for (Pass pass : pack.schedule()) {
 			if (!pass.name().equals(OUTPUT)) {
 				names.addAll(pass.writes());
@@ -41,7 +43,8 @@ public record ResourceView(String resource, Channel channel, float gain, int zoo
 			}
 		}
 		pack.buffers().forEach(b -> names.add(b.name()));
-		return List.copyOf(names);
+		return names.stream().sorted(Comparator.comparing((String name) -> name.startsWith(PREV_PREFIX) ? name.substring(PREV_PREFIX.length()) : name)
+			.thenComparing(name -> name.startsWith(PREV_PREFIX))).toList();
 	}
 
 	public PackDefinition apply(PackDefinition pack, ShaderCompiler compiler) {
