@@ -748,7 +748,8 @@ When a block changes, the scene follows as soon as the game has rebuilt the chun
 
 **Cost.** Nothing is built while neither the camera nor a block moves. A face takes about 160 bytes of video memory in the first frames and
 80 after that: a forest seen 256 blocks far with 12 chunks loaded about 130 MB. The chunk sections never take more than a quarter of the video
-memory; what is furthest away is then left out. The models and the buffers of the scene itself come on top. The latter follow from `distance`: 4 MB for 128 blocks, 20 MB for 256, 123 MB for 512. Models move, so `entities` costs something every frame: the GPU builds them anew (about 0.3 ms on an RTX 3060), and
+memory, or what the GPU has left; what is furthest away is then left out, and `rayDistance()` is smaller. The models and the buffers of the scene itself come on top. The latter grow with what is in
+the scene: a few MB, some 12 MB for 512 blocks with 32 chunks loaded. Models move, so `entities` costs something every frame: the GPU builds them anew (about 0.3 ms on an RTX 3060), and
 the CPU poses those nobody would see otherwise (about 0.01 ms each). Ask for them only where rays show them. What the rays cost depends on how many there are; most in forests, where every leaf asks
 for its texture.
 
@@ -1275,6 +1276,7 @@ A pass that reads the output of a disabled pass still runs. If another enabled p
   ```
 
 - Without it, the resource's `clear` value, or zeros if it has none: no bloom is black, no ambient occlusion is `"clear": [1]`. Resources with `"size": "shadow"` are white.
+  Such an image takes no video memory to speak of: it has one pixel, as long as shaders only read it with `texture` and the like. With `texelFetch`, `textureSize` or as a storage image it keeps its size.
 - `shadow_depth` of a disabled shadow pass shadows nothing (1.0 everywhere); `frame.shadowCascadeCount` is 0.
 
 `translucent_depth` has no such value: reading it needs a translucent pass.
@@ -2095,7 +2097,7 @@ Some things a pack may want are optional in Vulkan. Lumaris asks the game to tur
 | `storage_read_without_format`, `storage_write_without_format` | Storage images declared without a format qualifier. |
 | `clip_distance`, `cull_distance` | `gl_ClipDistance`, `gl_CullDistance`. |
 | `float64`, `int64`, `int16` | `double`, 64-bit and 16-bit integer types. |
-| `ray_query` | Ray tracing in hardware, §3.9: `world_rays` and `<lumaris_rays.glsl>`. |
+| `ray_query` | Ray tracing in hardware, §3.9: `world_rays` and `<lumaris_rays.glsl>`. Only where the GPU has room for the textures of the scene (129, with 2 samplers) next to 16 `inputs`. |
 | `fsr` | FSR 3.1, one of the upscalers of the `upscale` pass (§4.18), can run. It says nothing about whether the player turned it on: that is the condition `temporal_upscaling`. |
 
 - Every shader has `#define LUMARIS_FEATURE_<NAME>` (upper case: `LUMARIS_FEATURE_FRAGMENT_STORES`) for each feature that is on, so a pack can keep a path for GPUs without it.

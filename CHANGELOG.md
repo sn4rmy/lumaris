@@ -28,6 +28,9 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - In reflections with ray tracing: the beam of an End crystal is no longer a few black stripes, and enchanted compasses and clocks are there.
 - When a pack stops with an error, mobs no longer turn black for a moment.
 - With the game's "Improved Transparency", players cast shadows in packs that leave the drawing of the world to the game.
+- Ray tracing with little video memory: when the memory is full, what is near stays and what is far away is left out. Before, a wall you had just built could be missing in reflections. A pack is no longer turned off when the memory runs out for a moment.
+- Ray tracing gives its video memory back when you leave a world, and takes less of it with a long ray distance.
+- Effects that are turned off take less video memory: about 50 MB less in Amber Hour on Low at 2560×1440, 20 MB at 1280×720.
 
 ### For pack authors
 - The `upscale` pass (`docs/FORMAT.md` §4.18) and `frame.displaySize`. Resources written after the pass have the window's size on their own. The condition `upscaling` and the macro `LUMARIS_UPSCALING` tell a pack that it is on, `temporal_upscaling` and `LUMARIS_TEMPORAL_UPSCALING` that the upscaler (FSR) averages frames in place of the pack's own anti-aliasing, and the pack can give the pass a `reactive` mask of what moves on its own and `motion` vectors of its own, for glass or leaves that sway.
@@ -56,6 +59,8 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - `terrainAtlas` (§6.1) has linear filtering with Sodium too, and `blockId` and the normals of slanted faces (§6.2) are the same with and without it.
 - Groups that name tags (§4.4, §4.6) follow a data pack that changes those tags, for entities as well as for blocks. Chunks are rebuilt only when a block really is in another group now.
 - `hit.entityId` of rays (§3.9): enchanted armour has the id of who wears it, in view as well as behind the camera. Other enchanted things have 0.
+- What only passes write that are not enabled (§4.11) takes one pixel in video memory. Shaders read the same value from it. With `texelFetch`, `textureSize` or as a storage image it keeps its size.
+- `ray_query` (§6.5) is there only if the GPU has room for the textures of the ray tracing scene next to 16 inputs. Otherwise the pack takes its path without rays, where it was turned off with a strange message before.
 - The flash in the End's sky is documented: the sky pass gets it as `GAME_CELESTIAL` (§4.9).
 
 ### Amber Hour
