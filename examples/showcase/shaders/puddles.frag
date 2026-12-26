@@ -21,7 +21,7 @@ void main() {
     vec3 r = reflect(v, n);
     r.y = abs(r.y);
     // more than real water gives back from above, or a puddle under a dark sky would be lost on the ground
-    float fresnel = 0.05 + 0.95 * pow(1.0 - max(dot(-v, n), 0.0), 3.4);
+    float fresnel = 0.05 + 0.95 * pow(1.0 - clamp(dot(-v, n), 0.0, 1.0), 3.4);
     // the voxel ray starts in the cell above the ground, also where the puddle lies on a slab
     float inCell = fract(relative.y + frame.cameraFract.y + 0.03);
     // looking down into a puddle, or far away, what the screen does not show would hardly be seen in it

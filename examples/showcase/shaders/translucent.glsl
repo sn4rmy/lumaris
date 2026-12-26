@@ -247,14 +247,14 @@ vec4 shadeWater(vec3 waterColor, vec3 n, vec3 relative, vec2 light, bool fromBel
         behind = textureLod(sceneDepth, bentUv, 0.0).r;
     }
     vec3 background = textureLod(litColor, bentUv, 0.0).rgb;
-    float cosine = max(dot(-v, n), 0.0);
+    float cosine = clamp(dot(-v, n), 0.0, 1.0);  // can come out a hair above 1, and pow of a negative number is not a number
 
     if (fromBelow) {
         vec3 t = refract(v, n, 1.333);
         if (dot(t, t) == 0.0) {
             return vec4(scatter, 0.0);
         }
-        float fresnel = 0.02 + 0.98 * pow(1.0 - max(dot(t, -n), 0.0), 5.0);
+        float fresnel = 0.02 + 0.98 * pow(1.0 - clamp(dot(t, -n), 0.0, 1.0), 5.0);
         return vec4(mix(background, scatter, fresnel), 1.0 - fresnel);
     }
 

@@ -52,7 +52,7 @@ void main() {
     float clear = exp(-max(thickness, 0.0) * 0.18);
 
     // water mirrors more at flat angles; under a roof there is no sky to mirror
-    float mirror = 0.02 + 0.98 * pow(1.0 - max(dot(-view, n), 0.0), 5.0);
+    float mirror = 0.02 + 0.98 * pow(1.0 - clamp(dot(-view, n), 0.0, 1.0), 5.0);
     vec3 up = reflect(view, n);
     vec3 reflected = mix(toLinear(frame.fogColor.rgb), toLinear(frame.skyColor.rgb), smoothstep(0.0, 0.4, up.y)) * light.y;
     float glint = pow(max(dot(up, frame.shadowLightDirection.xyz), 0.0), 300.0) * sunlight(position, n, light.y);
