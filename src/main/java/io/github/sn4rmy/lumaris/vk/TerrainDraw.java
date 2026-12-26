@@ -316,16 +316,12 @@ final class TerrainDraw {
 			PackDefinition.Program program = pass.generated().program();
 			shaders.noAttributes();
 			ShaderNames names = shaders.names();
-			if (names != null) {
-				names.generated(true);
-			}
+			names.generated(true);
 			try (ProgramStages stages = ProgramStages.compile(this.vk, program, compiler, shaders)) {
 				this.generatedPipeline = createPipeline(pass, program, stages, pipelineLayout, renderPass, optionSpecData, optionCount, 0.0F, true, true);
 				register.accept(this.generatedPipeline);
 			} finally {
-				if (names != null) {
-					names.generated(false);
-				}
+				names.generated(false);
 			}
 		}
 	}

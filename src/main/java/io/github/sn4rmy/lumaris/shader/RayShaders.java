@@ -1,6 +1,7 @@
 package io.github.sn4rmy.lumaris.shader;
 
 import io.github.sn4rmy.lumaris.pack.PackDefinition.RayVolume;
+import java.util.Set;
 
 /** GLSL for hardware ray tracing: the header packs trace with and the shader that turns chunk meshes into the scene's geometry. */
 public final class RayShaders {
@@ -31,6 +32,12 @@ public final class RayShaders {
 			#define LUMARIS_RAY_ENTITIES %d
 			#define LUMARIS_RAY_TEXTURES %d
 			""".formatted(rays.entities(), RayVolume.TEXTURES));
+	}
+
+	/** Whether a shader with these words in it needs the extensions of {@link #preamble}. */
+	static boolean usedBy(Set<String> words) {
+		return words.stream().anyMatch(word -> word.startsWith("rayQuery") || word.startsWith("gl_Ray") || word.startsWith("buffer_reference")
+			|| word.equals("accelerationStructureEXT") || word.equals("nonuniformEXT"));
 	}
 
 	static final String HEADER = """

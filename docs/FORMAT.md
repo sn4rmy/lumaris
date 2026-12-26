@@ -1279,7 +1279,7 @@ A pass that reads the output of a disabled pass still runs. If another enabled p
 "dimensions": { "nether": "the_nether", "end": "the_end" }
 ```
 
-Conditions compare `dimension` with a group. Shaders get the constants `dimension`, `dimension_default`, `dimension_<name>` (`if (dimension == dimension_nether)`) and the macro `LUMARIS_DIMENSION_<NAME>` of the current group (`#ifdef LUMARIS_DIMENSION_NETHER`). When the player enters a dimension of another group the pack is loaded again for it; shaders already compiled for that group come from the cache. Without `dimensions` a pack is the same everywhere and is not reloaded.
+Conditions compare `dimension` with a group. Shaders get the constants `dimension`, `dimension_default`, `dimension_<name>` (`if (dimension == dimension_nether)`) and the macro `LUMARIS_DIMENSION_<NAME>` of the current group (`#ifdef LUMARIS_DIMENSION_NETHER`). When the player enters a dimension of another group the pack is loaded again for it; only shaders that look at one of these, themselves or in a file they include, are compiled again. Without `dimensions` a pack is the same everywhere and is not reloaded.
 
 ### 4.12 Biome groups
 
@@ -1673,7 +1673,7 @@ If every changed value is dynamic, the active pack sees the new values on the ne
 #define TONEMAP_NONE 2
 ```
 
-A `float` is written with all its digits (`0.600000024`). Changing a preprocessor option compiles the shaders again, which takes longer than changing a constant (shaders that do not change come from the cache), so use macros only where constants do not work. For a pack that was written with macros throughout, `"option_macros": true` next to `options` does it for all of them.
+A `float` is written with all its digits (`0.600000024`). Changing a preprocessor option compiles the shaders that use the macro again, which takes longer than changing a constant, so use macros only where constants do not work. For a pack that was written with macros throughout, `"option_macros": true` next to `options` does it for all of them.
 
 ### 5.1 Profiles
 

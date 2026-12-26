@@ -94,7 +94,7 @@ public final class ShaderInterface {
 	/** Ids of the optional GPU features the device has turned on. */
 	private final Set<String> features;
 	private final StageLimits stageLimits;
-	private @Nullable ShaderNames names;
+	private ShaderNames names;
 
 	public ShaderInterface(String pass, int subgroupOperations, int varyingLocations, StageLimits stageLimits, Map<Integer, String> featureCapabilities, Set<String> features) {
 		this.pass = pass;
@@ -105,13 +105,13 @@ public final class ShaderInterface {
 		this.stageLimits = stageLimits;
 	}
 
-	/** What the pass's shaders may declare by name. */
+	/** What the pass's shaders may declare by name; set before anything is checked. */
 	public ShaderInterface names(ShaderNames names) {
 		this.names = names;
 		return this;
 	}
 
-	public @Nullable ShaderNames names() {
+	public ShaderNames names() {
 		return this.names;
 	}
 
@@ -263,7 +263,7 @@ public final class ShaderInterface {
 	private void checkVaryings(ShaderCompiler compiler, Shader from, SpirvInfo fromInfo, Shader to, SpirvInfo toInfo) throws PackError {
 		for (Varying in : toInfo.inputs) {
 			Varying out = fromInfo.outputs.stream().filter(v -> v.location() == in.location() && v.component() == in.component()).findFirst().orElse(null);
-			String unknown = this.names != null ? this.names.unknownVarying(in.location()) : null;
+			String unknown = this.names.unknownVarying(in.location());
 			if (unknown != null) {
 				throw compiler.declarations(to.path(), to.stage()).atLocation("in", in.location(), where() + "the " + to.stage().text() + " shader reads '" + unknown
 					+ "', but the " + from.stage().text() + " shader " + from.path() + " has no output of that name");
@@ -396,7 +396,7 @@ public final class ShaderInterface {
 		String at = "set = " + r.set() + ", binding = " + r.binding();
 		Map<Integer, Slot> set = this.sets.getOrDefault(r.set(), Map.of());
 		Slot slot = set.get(r.binding());
-		String unknown = this.names != null ? this.names.unknown(r.set(), r.binding()) : null;
+		String unknown = this.names.unknown(r.set(), r.binding());
 		if (unknown != null) {
 			return this.names.explain(r.set(), unknown);
 		}

@@ -39,7 +39,7 @@ final class ProgramStages implements AutoCloseable {
 	static ProgramStages compile(VkDevice vk, Program program, ShaderCompiler compiler, ShaderInterface shaders) throws PackError {
 		List<ShaderInterface.Shader> compiled = new ArrayList<>();
 		ProgramStages out = new ProgramStages(vk, program.tessControl() != null);
-		ShaderNames names = shaders.names() != null ? shaders.names().program(program) : null;
+		ShaderNames names = shaders.names().program(program);
 		try {
 			for (ShaderCompiler.Stage stage : ShaderCompiler.Stage.values()) {
 				String path = program.shader(stage);

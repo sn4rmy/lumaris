@@ -14,11 +14,15 @@ import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Locale;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.util.shaderc.ShadercIncludeResolve;
@@ -1033,6 +1037,11 @@ public final class ShaderCompiler {
 			}
 			""");
 
+	/** The end of {@link #injectPreamble}'s part in preprocessed text: the first '#line' that names no file. */
+	private static final Pattern PREAMBLE_END = Pattern.compile("(?m)^#line \\d+$");
+	private static final Pattern PREAMBLE_CONSTANT = Pattern.compile("(?:layout\\(constant_id = \\d+\\) )?const \\w+ (\\w+) = .*;");
+	private static final Pattern WORD = Pattern.compile("[A-Za-z_]\\w*");
+
 	private static final int MAX_INCLUDE_DEPTH = 32;
 	private static final int MAX_INCLUDES = 4096;
 	private static final long MAX_INCLUDED_CHARACTERS = 16L << 20;
@@ -1117,24 +1126,17 @@ public final class ShaderCompiler {
 		return this.internal.containsKey(path) ? this.internal.get(path) : this.source.read(path);
 	}
 
-	/** The text of shaders whose declarations got their numbers from names, for {@link #declarations}. */
+	/** The text shaders are compiled from: preprocessed, declarations by name with their numbers. For {@link #declarations}. */
 	private final Map<String, String> resolved = new HashMap<>();
 
 	/**
 	 * Compiles a shader of the pack. {@code names}: what it may declare without numbers. The returned buffer is allocated with MemoryUtil
 	 * and must be freed by the caller.
 	 */
-	public ByteBuffer compile(String path, Stage stage, @Nullable ShaderNames names) throws PackError {
-		String text = injectPreamble(path, shaderText(path), stage, names != null && names.repeated, names != null && names.generated);
-		this.resolved.remove(stage + path);
-		if (names != null) {
-			String preprocessed = new String(cached(path, text, stage, true), StandardCharsets.UTF_8);
-			String numbered = names.resolve(stage, path, preprocessed);
-			if (names.repeated || !numbered.equals(preprocessed)) {
-				this.resolved.put(stage + path, numbered);
-				text = numbered;
-			}
-		}
+	public ByteBuffer compile(String path, Stage stage, ShaderNames names) throws PackError {
+		String whole = injectPreamble(path, shaderText(path), stage, names.repeated, names.generated);
+		String text = names.resolve(stage, path, new String(cached(path, whole, stage, true), StandardCharsets.UTF_8));
+		this.resolved.put(stage + path, text);
 		ByteBuffer spirv = compileSource(path, text, stage);
 		if (!this.storageFormats.isEmpty()) {
 			SpirvInfo.patchStorageFormats(spirv, this.storageFormats);
@@ -1197,18 +1199,34 @@ public final class ShaderCompiler {
 		return i;
 	}
 
+	/**
+	 * A preprocessed shader without what it does not use of its preamble, which is the same for the whole pack. Left in, a constant like the
+	 * dimension or the extensions for rays would make every shader a new one for the caches here and in the driver, not only those that look at it.
+	 */
+	private static String trimPreamble(String text) {
+		Matcher end = PREAMBLE_END.matcher(text);
+		if (!end.find()) {
+			return text;
+		}
+		Set<String> words = new HashSet<>();
+		Matcher word = WORD.matcher(text).region(end.end(), text.length());
+		while (word.find()) {
+			words.add(word.group());
+		}
+		StringBuilder out = new StringBuilder(text.length());
+		for (String line : text.substring(0, end.start()).split("\n")) {
+			Matcher constant = PREAMBLE_CONSTANT.matcher(line);
+			boolean used = constant.matches() ? words.contains(constant.group(1)) : line.startsWith("#extension GL_EXT_") ? RayShaders.usedBy(words) : !line.isBlank();
+			if (used) {
+				out.append(line).append('\n');
+			}
+		}
+		return out.append(text, end.start(), text.length()).toString();
+	}
+
 	/** The declarations of a shader that compiled, to say where a problem found later is. */
-	Declarations declarations(String path, Stage stage) throws PackError {
-		if (this.resolved.containsKey(stage + path)) {
-			return new Declarations(path, this.resolved.get(stage + path));
-		}
-		String text = shaderText(path);
-		ByteBuffer preprocessed = run(path, injectPreamble(path, text, stage, false, false), stage, true);
-		try {
-			return new Declarations(path, MemoryUtil.memUTF8(preprocessed));
-		} finally {
-			MemoryUtil.memFree(preprocessed);
-		}
+	Declarations declarations(String path, Stage stage) {
+		return new Declarations(path, this.resolved.get(stage + path));
 	}
 
 	private ByteBuffer compileSource(String name, String text, Stage stage) throws PackError {
@@ -1233,6 +1251,9 @@ public final class ShaderCompiler {
 		byte[] bytes = new byte[result.remaining()];
 		result.get(0, bytes);
 		MemoryUtil.memFree(result);
+		if (preprocess) {
+			bytes = trimPreamble(new String(bytes, StandardCharsets.UTF_8)).getBytes(StandardCharsets.UTF_8);
+		}
 		synchronized (CACHE) {
 			CACHE.put(key, new CacheEntry(bytes, Map.copyOf(includes.read), loads));
 		}
@@ -1263,10 +1284,6 @@ public final class ShaderCompiler {
 	}
 
 	/** Compiles to SPIR-V, or only expands macros and includes ({@code preprocess}: the result is text). */
-	private ByteBuffer run(String name, String text, Stage stage, boolean preprocess) throws PackError {
-		return run(name, text, stage, preprocess, new Includes());
-	}
-
 	private ByteBuffer run(String name, String text, Stage stage, boolean preprocess, Includes includes) throws PackError {
 		long compiler = shaderc_compiler_initialize();
 		long options = shaderc_compile_options_initialize();
