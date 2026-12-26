@@ -450,30 +450,23 @@ public final class PackRuntime {
 				this.shadowResolution = 1;
 			}
 
-			this.samplerLinear = VkBridge.createSampler(this.vk, false);
-			this.staticDestroyers.add(() -> vkDestroySampler(this.vk, this.samplerLinear, null));
-			this.samplerNearest = VkBridge.createSampler(this.vk, true);
-			this.staticDestroyers.add(() -> vkDestroySampler(this.vk, this.samplerNearest, null));
+			this.samplerLinear = freeLater(VkBridge.createSampler(this.vk, false));
+			this.samplerNearest = freeLater(VkBridge.createSampler(this.vk, true));
 			for (Pass pass : pack.schedule()) {
 				for (Input input : pass.inputs()) {
 					boolean nearest = input.nearest() || this.nearestOnly.contains(input.baseName());
-					this.inputSamplers.computeIfAbsent(samplerKey(nearest, input.wrap()), k -> {
-						long sampler = VkBridge.createSampler(this.vk, nearest, switch (input.wrap()) {
-							case CLAMP -> VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-							case REPEAT -> VK_SAMPLER_ADDRESS_MODE_REPEAT;
-							case MIRROR -> VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT;
-						}, VK_LOD_CLAMP_NONE);
-						this.staticDestroyers.add(() -> vkDestroySampler(this.vk, sampler, null));
-						return sampler;
-					});
+					this.inputSamplers.computeIfAbsent(samplerKey(nearest, input.wrap()), k -> freeLater(VkBridge.createSampler(this.vk, nearest, switch (input.wrap()) {
+						case CLAMP -> VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+						case REPEAT -> VK_SAMPLER_ADDRESS_MODE_REPEAT;
+						case MIRROR -> VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT;
+					}, VK_LOD_CLAMP_NONE)));
 				}
 			}
 			compiler.compileAhead(pack, builds.threads);
 			loadFiles(compiler);
 			createBuffers();
-			this.samplerShadow = VkBridge.createShadowSampler(this.vk,
-				!VkBridge.hasFormatFeatures(this.vk, VK_FORMAT_D32_SFLOAT, VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT));
-			this.staticDestroyers.add(() -> vkDestroySampler(this.vk, this.samplerShadow, null));
+			this.samplerShadow = freeLater(VkBridge.createShadowSampler(this.vk,
+				!VkBridge.hasFormatFeatures(this.vk, VK_FORMAT_D32_SFLOAT, VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT)));
 
 			this.uniformBuffer = PackBuffer.gpu(device, this.frameBytes.capacity(), PackBuffer.UNIFORMS).until(this.staticDestroyers).handle();
 			this.frameSetLayout = createFrameSetLayout();
@@ -524,68 +517,36 @@ public final class PackRuntime {
 					objects.pipelineLayout = createPipelineLayout(objects, this.frameSetLayout, objects.inputSetLayout, objects.outputSetLayout);
 					createComputePipeline(objects, compiler, builds);
 				} else if (pass.type() == PassType.TERRAIN) {
-					TerrainDraw draw = new TerrainDraw(device, this.staticDestroyers, TerrainDraw.Mode.TERRAIN);
-					this.terrain = draw;
-					objects.pipelineLayout = createPipelineLayout(objects, this.frameSetLayout, objects.inputSetLayout, draw.setLayout);
-					List<Integer> formats = new ArrayList<>();
-					for (String out : pass.outputs()) {
-						formats.add(format(out).vkFormat());
-					}
-					objects.renderPass = draw.renderPass(formats, cleared(pass), depthFormat, rp -> this.staticDestroyers.add(() -> vkDestroyRenderPass(this.vk, rp, null)));
-					draw.createPipelines(pass, compiler, passInterface(pass), objects.pipelineLayout, objects.renderPass, this.constants, builds);
+					this.terrain = createTerrain(objects, TerrainDraw.Mode.TERRAIN, depthFormat, compiler, builds);
 					this.terrainObjects = objects;
 					if (pass.hand() != null) {
 						this.hand = new HandDraw(device, this.staticDestroyers, pass, pass.hand(), compiler, passInterface(pass), this.frameSetLayout, objects.inputSetLayout,
-							objects.storageSetLayout, formats,
-							sceneFormat, handDepthFormat, this.constants, false, builds);
+							objects.storageSetLayout, colorFormats(pass, sceneFormat), sceneFormat, handDepthFormat, this.constants, false, builds);
 					}
 					if (pass.entities() != null) {
-						this.entities = new EntityDraw(device, this.staticDestroyers, EntityDraw.Mode.GBUFFER, this.frameSetLayout, objects.inputSetLayout,
-							objects.storageSetLayout);
-						this.entities.createPipelines(pass, pass.entities(), compiler, passInterface(pass), objects.renderPass, this.constants, builds);
+						this.entities = createEntities(objects, EntityDraw.Mode.GBUFFER, pass.entities(), compiler, builds);
 					}
 				} else if (pass.type() == PassType.SHADOW) {
-					TerrainDraw draw = new TerrainDraw(device, this.staticDestroyers, TerrainDraw.Mode.SHADOW, pass.shadow().translucent() != null);
-					this.shadow = draw;
-					objects.pipelineLayout = createPipelineLayout(objects, this.frameSetLayout, objects.inputSetLayout, draw.setLayout);
-					List<Integer> formats = new ArrayList<>();
-					for (String out : pass.colorOutputs()) {
-						formats.add(format(out).vkFormat());
-					}
-					objects.renderPass = draw.renderPass(formats, cleared(pass), VK_FORMAT_D32_SFLOAT,
-						rp -> this.staticDestroyers.add(() -> vkDestroyRenderPass(this.vk, rp, null)));
-					objects.loadRenderPass = TerrainDraw.loadRenderPass(this.vk, formats, VK_FORMAT_D32_SFLOAT, false,
-						rp -> this.staticDestroyers.add(() -> vkDestroyRenderPass(this.vk, rp, null)));
-					objects.translucentRenderPass = TerrainDraw.loadRenderPass(this.vk, formats, VK_FORMAT_D32_SFLOAT, true,
-						rp -> this.staticDestroyers.add(() -> vkDestroyRenderPass(this.vk, rp, null)));
-					draw.createPipelines(pass, compiler, passInterface(pass), objects.pipelineLayout, objects.renderPass, this.constants, builds);
+					this.shadow = createTerrain(objects, TerrainDraw.Mode.SHADOW, VK_FORMAT_D32_SFLOAT, compiler, builds);
+					List<Integer> formats = colorFormats(pass, sceneFormat);
+					boolean[] loaded = new boolean[formats.size()];
+					objects.loadRenderPass = RenderPasses.create(this.vk, this.staticDestroyers, formats, loaded, VK_FORMAT_D32_SFLOAT, false);
+					objects.translucentRenderPass = RenderPasses.create(this.vk, this.staticDestroyers, formats, loaded, VK_FORMAT_D32_SFLOAT, true);
 					if (pass.entities() != null) {
-						this.shadowEntities = new EntityDraw(device, this.staticDestroyers, EntityDraw.Mode.SHADOW, this.frameSetLayout, objects.inputSetLayout,
-							objects.storageSetLayout);
-						this.shadowEntities.createPipelines(pass, pass.entities(), compiler, passInterface(pass), objects.renderPass, this.constants, builds);
+						this.shadowEntities = createEntities(objects, EntityDraw.Mode.SHADOW, pass.entities(), compiler, builds);
 					}
 				} else if (pass.type() == PassType.TRANSLUCENT) {
 					if (depthFormat != VK_FORMAT_D32_SFLOAT) {
 						throw new PackError("pack.json", "pass '" + pass.name() + "': translucent passes need the game's depth buffer in a 32-bit float format");
 					}
-					TerrainDraw draw = new TerrainDraw(device, this.staticDestroyers, TerrainDraw.Mode.TRANSLUCENT);
-					this.translucentTerrain = draw;
+					this.translucentTerrain = createTerrain(objects, TerrainDraw.Mode.TRANSLUCENT, depthFormat, compiler, builds);
 					this.translucentObjects = objects;
-					objects.pipelineLayout = createPipelineLayout(objects, this.frameSetLayout, objects.inputSetLayout, draw.setLayout);
-					List<Integer> formats = new ArrayList<>();
-					for (String out : pass.colorOutputs()) {
-						formats.add(format(out).vkFormat());
-					}
-					objects.renderPass = draw.renderPass(formats, cleared(pass), depthFormat, rp -> this.staticDestroyers.add(() -> vkDestroyRenderPass(this.vk, rp, null)));
-					draw.createPipelines(pass, compiler, passInterface(pass), objects.pipelineLayout, objects.renderPass, this.constants, builds);
 					if (pass.entities() != null) {
-						this.translucentEntities = new EntityDraw(device, this.staticDestroyers, EntityDraw.Mode.TRANSLUCENT, this.frameSetLayout,
-							objects.inputSetLayout, objects.storageSetLayout);
-						this.translucentEntities.createPipelines(pass, pass.entities(), compiler, passInterface(pass), objects.renderPass, this.constants, builds);
+						this.translucentEntities = createEntities(objects, EntityDraw.Mode.TRANSLUCENT, pass.entities(), compiler, builds);
 					}
 					if (pass.hand() != null) {
 						this.translucentHand = new HandDraw(device, this.staticDestroyers, pass, pass.hand(), compiler, passInterface(pass), this.frameSetLayout,
-							objects.inputSetLayout, objects.storageSetLayout, formats, sceneFormat, handDepthFormat, this.constants, true, builds);
+							objects.inputSetLayout, objects.storageSetLayout, colorFormats(pass, sceneFormat), sceneFormat, handDepthFormat, this.constants, true, builds);
 					}
 					for (GameCategory category : List.of(GameCategory.PARTICLES, GameCategory.CLOUDS, GameCategory.WEATHER)) {
 						Program program = pass.gamePrograms().get(category);
@@ -598,22 +559,22 @@ public final class PackRuntime {
 						}
 					}
 				} else if (pass.type() == PassType.SKY) {
-					objects.renderPass = createRenderPass(pass, sceneFormat, true);
+					objects.renderPass = RenderPasses.create(this.vk, this.staticDestroyers, colorFormats(pass, sceneFormat), cleared(pass), VK_FORMAT_UNDEFINED, false);
 					GameDraw game = new GameDraw(device, this.staticDestroyers, GameDraw.Mode.SKY, "sky", this.frameSetLayout, objects.inputSetLayout, 0L);
 					game.prepare(pass, pass.program(), compiler, shaderInterface(pass), objects.renderPass, this.constants, GameCapture.known(GameCategory.SKY), builds);
 					this.sky = game;
 				} else {
 					objects.pipelineLayout = createPipelineLayout(objects, this.frameSetLayout, objects.inputSetLayout);
-					objects.renderPass = createRenderPass(pass, sceneFormat, false);
+					objects.renderPass = RenderPasses.create(this.vk, this.staticDestroyers, colorFormats(pass, sceneFormat), new boolean[pass.outputs().size()],
+						VK_FORMAT_UNDEFINED, false);
 					createFullscreenPipeline(objects, compiler, builds);
 					if (pass.name().equals(PackDefinition.MOTION_PASS) && pack.drawsHand()) {
 						this.handMotion = new HandMotion(device, this.staticDestroyers, pass, compiler, passInterface(pass), objects.renderPass, this.frameSetLayout,
 							objects.inputSetLayout, this.constants, builds);
 					}
 					if (pass.name().equals(PackDefinition.MOTION_PASS) && pack.drawsEntities()) {
-						this.motionEntities = new EntityDraw(device, this.staticDestroyers, EntityDraw.Mode.MOTION, this.frameSetLayout, objects.inputSetLayout, 0L);
-						var program = new PackDefinition.Program(MotionShaders.ENTITY_VERTEX, null, null, null, MotionShaders.ENTITY_FRAGMENT, null, Map.of());
-						this.motionEntities.createPipelines(pass, program, compiler, passInterface(pass), objects.renderPass, this.constants, builds);
+						this.motionEntities = createEntities(objects, EntityDraw.Mode.MOTION,
+							new Program(MotionShaders.ENTITY_VERTEX, null, null, null, MotionShaders.ENTITY_FRAGMENT, null, Map.of()), compiler, builds);
 					}
 				}
 				compiler.storageFormats(Map.of());
@@ -621,8 +582,7 @@ public final class PackRuntime {
 			if (this.terrainObjects != null && this.translucentEntities != null) {
 				PassObjects objects = this.terrainObjects;
 				this.modelDepth = new EntityDraw(device, this.staticDestroyers, EntityDraw.Mode.DEPTH, this.frameSetLayout, objects.inputSetLayout, 0L);
-				this.modelDepth.createDepthPipelines(objects.renderPass, objects.def.outputs().size(),
-					pipeline -> this.staticDestroyers.add(() -> vkDestroyPipeline(this.vk, pipeline, null)));
+				this.modelDepth.createDepthPipelines(objects.renderPass, objects.def.outputs().size(), this.staticDestroyers);
 			}
 			if (this.hand != null && this.translucentObjects != null) {
 				PassObjects objects = this.translucentObjects;
@@ -1482,8 +1442,7 @@ public final class PackRuntime {
 			StorageBuffer created = createBuffer(b, bufferBytes(b, null), this.staticDestroyers);
 			if (b.name().equals(PackDefinition.WORLD_RAYS)) {
 				this.rays = new RayScene(this.device, this.pack.rays(), created.buffer(), this.staticDestroyers);
-				this.raySampler = VkBridge.createSampler(this.vk, true, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, VK_LOD_CLAMP_NONE);
-				this.staticDestroyers.add(() -> vkDestroySampler(this.vk, this.raySampler, null));
+				this.raySampler = freeLater(VkBridge.createSampler(this.vk, true, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, VK_LOD_CLAMP_NONE));
 			} else if (b.name().equals(PackDefinition.WORLD_VOXELS)) {
 				this.voxels = new WorldVoxels(this.pack.voxels(), created.buffer());
 			} else if (b.name().equals(PackDefinition.WORLD_ENTITIES)) {
@@ -1584,34 +1543,32 @@ public final class PackRuntime {
 		return clear;
 	}
 
-	private long createRenderPass(Pass pass, int sceneFormat, boolean clear) {
-		try (MemoryStack stack = MemoryStack.stackPush()) {
-			int count = pass.outputs().size();
-			VkAttachmentDescription.Buffer attachments = VkAttachmentDescription.calloc(count, stack);
-			VkAttachmentReference.Buffer refs = VkAttachmentReference.calloc(count, stack);
-			for (int i = 0; i < count; i++) {
-				String out = pass.outputs().get(i);
-				int format = out.equals(PackDefinition.SCENE_COLOR) ? sceneFormat : format(out).vkFormat();
-				attachments.get(i)
-					.format(format)
-					.samples(VK_SAMPLE_COUNT_1_BIT)
-					.loadOp(clear && this.pack.firstWriter(pass, out) ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD)
-					.storeOp(VK_ATTACHMENT_STORE_OP_STORE)
-					.stencilLoadOp(VK_ATTACHMENT_LOAD_OP_DONT_CARE)
-					.stencilStoreOp(VK_ATTACHMENT_STORE_OP_DONT_CARE)
-					.initialLayout(VK_IMAGE_LAYOUT_GENERAL)
-					.finalLayout(VK_IMAGE_LAYOUT_GENERAL);
-				refs.get(i).attachment(i).layout(VK_IMAGE_LAYOUT_GENERAL);
-			}
-			VkSubpassDescription.Buffer subpass = VkSubpassDescription.calloc(1, stack);
-			subpass.get(0).pipelineBindPoint(VK_PIPELINE_BIND_POINT_GRAPHICS).colorAttachmentCount(count).pColorAttachments(refs);
-			VkRenderPassCreateInfo info = VkRenderPassCreateInfo.calloc(stack).sType$Default().pAttachments(attachments).pSubpasses(subpass);
-			LongBuffer out = stack.mallocLong(1);
-			VkBridge.check(vkCreateRenderPass(this.vk, info, null, out), "vkCreateRenderPass");
-			long renderPass = out.get(0);
-			this.staticDestroyers.add(() -> vkDestroyRenderPass(this.vk, renderPass, null));
-			return renderPass;
-		}
+	private List<Integer> colorFormats(Pass pass, int sceneFormat) {
+		return pass.colorOutputs().stream().map(out -> out.equals(PackDefinition.SCENE_COLOR) ? sceneFormat : format(out).vkFormat()).toList();
+	}
+
+	/** The sampler is freed with the pack. */
+	private long freeLater(long sampler) {
+		this.staticDestroyers.add(() -> vkDestroySampler(this.vk, sampler, null));
+		return sampler;
+	}
+
+	/** The terrain of a pass that draws the world, with the layout and render pass that the pass's other programs share. */
+	private TerrainDraw createTerrain(PassObjects objects, TerrainDraw.Mode mode, int depthFormat, ShaderCompiler compiler, PipelineBuilds builds) throws PackError {
+		Pass pass = objects.def;
+		TerrainDraw draw = new TerrainDraw(this.device, this.staticDestroyers, mode, pass.shadow() != null && pass.shadow().translucent() != null);
+		objects.pipelineLayout = createPipelineLayout(objects, this.frameSetLayout, objects.inputSetLayout, draw.setLayout);
+		// the terrain pass clears the game's depth (to 0, reverse-Z), the shadow pass its own (to 1), the translucent pass loads a copy of the scene's
+		objects.renderPass = RenderPasses.create(this.vk, this.staticDestroyers, colorFormats(pass, VK_FORMAT_UNDEFINED), cleared(pass), depthFormat,
+			mode != TerrainDraw.Mode.TRANSLUCENT);
+		draw.createPipelines(pass, compiler, passInterface(pass), objects.pipelineLayout, objects.renderPass, this.constants, builds);
+		return draw;
+	}
+
+	private EntityDraw createEntities(PassObjects objects, EntityDraw.Mode mode, Program program, ShaderCompiler compiler, PipelineBuilds builds) throws PackError {
+		EntityDraw draw = new EntityDraw(this.device, this.staticDestroyers, mode, this.frameSetLayout, objects.inputSetLayout, objects.storageSetLayout);
+		draw.createPipelines(objects.def, program, compiler, passInterface(objects.def), objects.renderPass, this.constants, builds);
+		return draw;
 	}
 
 	private void createFullscreenPipeline(PassObjects objects, ShaderCompiler compiler, PipelineBuilds builds) throws PackError {
@@ -1941,16 +1898,16 @@ public final class PackRuntime {
 				boolean translucentPass = pass.type() == PassType.TRANSLUCENT;
 				List<String> colors = pass.colorOutputs();
 				boolean shadowPass = pass.type() == PassType.SHADOW;
-				LongBuffer attachments = stack.mallocLong(colors.size() + (terrainPass || translucentPass || shadowPass ? 1 : 0));
+				long[] attachments = new long[colors.size() + (terrainPass || translucentPass || shadowPass ? 1 : 0)];
 				for (int i = 0; i < colors.size(); i++) {
 					String out = colors.get(i);
-					attachments.put(i, out.equals(PackDefinition.SCENE_COLOR) ? this.displayColorView
-						: image(out, parity).view(this.device, stack, pass.outputMip(out).at(iteration)));
+					attachments[i] = out.equals(PackDefinition.SCENE_COLOR) ? this.displayColorView
+						: image(out, parity).view(this.device, stack, pass.outputMip(out).at(iteration));
 				}
 				if (terrainPass) {
-					attachments.put(colors.size(), sceneDepthView);
+					attachments[colors.size()] = sceneDepthView;
 				} else if (translucentPass) {
-					attachments.put(colors.size(), image(PackDefinition.TRANSLUCENT_DEPTH, parity).view);
+					attachments[colors.size()] = image(PackDefinition.TRANSLUCENT_DEPTH, parity).view;
 				}
 				if (shadowPass) {
 					// one framebuffer per cascade, each on its own layer of shadow_depth and the shadow colour targets
@@ -1962,35 +1919,25 @@ public final class PackRuntime {
 					for (int c = 0; c < shadowCascades(); c++) {
 						for (int i = 0; i < colors.size(); i++) {
 							GpuImage color = image(colors.get(i), parity);
-							attachments.put(i, color.layerViews.length > 0 ? color.layerViews[c] : color.view);
+							attachments[i] = color.layerViews.length > 0 ? color.layerViews[c] : color.view;
 						}
-						attachments.put(colors.size(), depth.layerViews.length > 0 ? depth.layerViews[c] : depth.view);
-						p.layerFramebuffers[parity][c] = createFramebuffer(stack, p, b, attachments);
+						attachments[colors.size()] = depth.layerViews.length > 0 ? depth.layerViews[c] : depth.view;
+						p.layerFramebuffers[parity][c] = createFramebuffer(p, b, attachments);
 						if (translucent != null) {
-							attachments.put(colors.size(), translucent.layerViews.length > 0 ? translucent.layerViews[c] : translucent.view);
-							p.translucentFramebuffers[parity][c] = createFramebuffer(stack, p, b, attachments);
+							attachments[colors.size()] = translucent.layerViews.length > 0 ? translucent.layerViews[c] : translucent.view;
+							p.translucentFramebuffers[parity][c] = createFramebuffer(p, b, attachments);
 						}
 					}
 					b.framebuffer[parity] = p.layerFramebuffers[parity][0];
 				} else {
-					b.framebuffer[parity] = createFramebuffer(stack, p, b, attachments);
+					b.framebuffer[parity] = createFramebuffer(p, b, attachments);
 				}
 			}
 		}
 	}
 
-	private long createFramebuffer(MemoryStack stack, PassObjects p, Bindings b, LongBuffer attachments) {
-		VkFramebufferCreateInfo info = VkFramebufferCreateInfo.calloc(stack).sType$Default()
-			.renderPass(p.renderPass)
-			.pAttachments(attachments)
-			.width(b.width)
-			.height(b.height)
-			.layers(1);
-		LongBuffer fb = stack.mallocLong(1);
-		VkBridge.check(vkCreateFramebuffer(this.vk, info, null, fb), "vkCreateFramebuffer");
-		long framebuffer = fb.get(0);
-		this.sizedDestroyers.add(() -> vkDestroyFramebuffer(this.vk, framebuffer, null));
-		return framebuffer;
+	private long createFramebuffer(PassObjects p, Bindings b, long[] attachments) {
+		return RenderPasses.framebuffer(this.vk, this.sizedDestroyers, p.renderPass, b.width, b.height, attachments);
 	}
 
 	private long allocateSet(long layout) {
@@ -2479,23 +2426,15 @@ public final class PackRuntime {
 		if (translucentTerrain && this.translucentTerrain.usesExternal()) {
 			preparedExternal = this.translucentTerrain.prepareExternal(frame, null);
 		}
-		VkRenderPassBeginInfo begin = VkRenderPassBeginInfo.calloc(stack).sType$Default()
-			.renderPass(p.renderPass)
-			.framebuffer(b.framebuffer[parity]);
-		begin.renderArea().extent().set(b.width, b.height);
+		VkClearValue.Buffer clear = null;
 		if (terrainPass || translucentPass) {
 			// terrain targets start empty every frame (0 means "no terrain here"), and so does the game's depth (0 is the far plane);
 			// translucent layers start transparent, their depth is loaded
-			begin.pClearValues(VkClearValue.calloc(p.def.outputs().size() + 1, stack));
+			clear = VkClearValue.calloc(p.def.outputs().size() + 1, stack);
 		} else if (skyPass) {
-			begin.pClearValues(VkClearValue.calloc(p.def.outputs().size(), stack));
+			clear = VkClearValue.calloc(p.def.outputs().size(), stack);
 		}
-		vkCmdBeginRenderPass(cmd, begin, VK_SUBPASS_CONTENTS_INLINE);
-		VkViewport.Buffer viewport = VkViewport.calloc(1, stack).x(0).y(0).width(b.width).height(b.height).minDepth(0).maxDepth(1);
-		vkCmdSetViewport(cmd, 0, viewport);
-		VkRect2D.Buffer scissor = VkRect2D.calloc(1, stack);
-		scissor.get(0).extent().set(b.width, b.height);
-		vkCmdSetScissor(cmd, 0, scissor);
+		RenderPasses.begin(cmd, p.renderPass, b.framebuffer[parity], b.width, b.height, clear);
 		if (!skyPass) {
 			// the sky pass's program binds its own sets
 			vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p.pipelineLayout, 0, stack.longs(this.frameSet, b.inputSet[parity]), null);
@@ -2616,9 +2555,6 @@ public final class PackRuntime {
 			clear.get(i).color().float32(0, 1.0F).float32(1, 1.0F).float32(2, 1.0F).float32(3, 1.0F);
 		}
 		clear.get(colorCount).depthStencil().depth(1.0F);
-		VkViewport.Buffer viewport = VkViewport.calloc(1, stack).x(0).y(0).width(p.bindings[0].width).height(p.bindings[0].height).minDepth(0).maxDepth(1);
-		VkRect2D.Buffer scissor = VkRect2D.calloc(1, stack);
-		scissor.get(0).extent().set(p.bindings[0].width, p.bindings[0].height);
 		boolean translucent = shadow.hasTranslucentLayer();
 		List<EntityCapture.Draw> entityDraws = new ArrayList<>(this.entityDraws);
 		entityDraws.addAll(this.shadowSkinDraws);
@@ -2630,7 +2566,7 @@ public final class PackRuntime {
 			if (frame.shadowCascadeKept[c]) {
 				continue;
 			}
-			beginShadowPass(cmd, stack, p, p.renderPass, p.layerFramebuffers[parity][c], clear, viewport, scissor, parity);
+			beginShadowPass(cmd, stack, p, p.renderPass, p.layerFramebuffers[parity][c], clear, parity);
 			drawShadowPhase(cmd, stack, p, shadow, preparedShadow[c], preparedExternal[c], c, translucent ? TerrainDraw.Phase.OPAQUE : TerrainDraw.Phase.ALL);
 			if (this.shadowEntities != null) {
 				this.shadowEntities.draw(cmd, stack, entityDraws, this.frameSet, p.bindings[0].inputSet[parity], shadow.uniformBuffer, TerrainDraw.uniformOffset(c),
@@ -2644,7 +2580,7 @@ public final class PackRuntime {
 			if (shadow.translucentTints()) {
 				// colours behind something opaque stay out: tested against shadow_depth, which is not written
 				afterShadowDraws(cmd, stack);
-				beginShadowPass(cmd, stack, p, p.loadRenderPass, p.layerFramebuffers[parity][c], null, viewport, scissor, parity);
+				beginShadowPass(cmd, stack, p, p.loadRenderPass, p.layerFramebuffers[parity][c], null, parity);
 				drawShadowPhase(cmd, stack, p, shadow, preparedShadow[c], preparedExternal[c], c, TerrainDraw.Phase.TRANSLUCENT);
 				vkCmdEndRenderPass(cmd);
 				if (!translucentDepth) {
@@ -2652,7 +2588,7 @@ public final class PackRuntime {
 				}
 			}
 			afterShadowDraws(cmd, stack);
-			beginShadowPass(cmd, stack, p, p.translucentRenderPass, p.translucentFramebuffers[parity][c], clearDepth, viewport, scissor, parity);
+			beginShadowPass(cmd, stack, p, p.translucentRenderPass, p.translucentFramebuffers[parity][c], clearDepth, parity);
 			drawShadowPhase(cmd, stack, p, shadow, preparedShadow[c], preparedExternal[c], c,
 				shadow.translucentTints() ? TerrainDraw.Phase.TRANSLUCENT_DEPTH : TerrainDraw.Phase.TRANSLUCENT);
 			vkCmdEndRenderPass(cmd);
@@ -2680,17 +2616,8 @@ public final class PackRuntime {
 	}
 
 	private void beginShadowPass(VkCommandBuffer cmd, MemoryStack stack, PassObjects p, long renderPass, long framebuffer,
-		VkClearValue.@Nullable Buffer clear, VkViewport.Buffer viewport, VkRect2D.Buffer scissor, int parity) {
-		VkRenderPassBeginInfo begin = VkRenderPassBeginInfo.calloc(stack).sType$Default()
-			.renderPass(renderPass)
-			.framebuffer(framebuffer);
-		if (clear != null) {
-			begin.pClearValues(clear);
-		}
-		begin.renderArea().extent().set(p.bindings[0].width, p.bindings[0].height);
-		vkCmdBeginRenderPass(cmd, begin, VK_SUBPASS_CONTENTS_INLINE);
-		vkCmdSetViewport(cmd, 0, viewport);
-		vkCmdSetScissor(cmd, 0, scissor);
+		VkClearValue.@Nullable Buffer clear, int parity) {
+		RenderPasses.begin(cmd, renderPass, framebuffer, p.bindings[0].width, p.bindings[0].height, clear);
 		vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p.pipelineLayout, 0, stack.longs(this.frameSet, p.bindings[0].inputSet[parity]), null);
 	}
 

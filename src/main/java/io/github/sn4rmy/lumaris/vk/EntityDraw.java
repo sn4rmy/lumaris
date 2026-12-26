@@ -13,7 +13,6 @@ import io.github.sn4rmy.lumaris.shader.ShaderCompiler;
 import io.github.sn4rmy.lumaris.shader.ShaderInterface;
 import java.nio.ByteBuffer;
 import java.util.List;
-import java.util.function.Consumer;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.vulkan.*;
@@ -186,7 +185,7 @@ final class EntityDraw {
 	 * attachments, none written). The same transform as the entity programs (an invariant gl_Position) and a small bias away from the
 	 * camera, so the translucent pass's own draws of these models still pass the depth test.
 	 */
-	void createDepthPipelines(long renderPass, int colorCount, Consumer<Long> register) throws PackError {
+	void createDepthPipelines(long renderPass, int colorCount, List<Runnable> destroyers) throws PackError {
 		try (ProgramStages stages = ProgramStages.builtIn(this.vk, "<lumaris:model_depth.vert>", DEPTH_VERTEX, "<lumaris:model_depth.frag>", DEPTH_FRAGMENT)) {
 			for (Kind kind : Kind.values()) {
 				if (!kind.translucent || kind.onlyForRays()) {
@@ -202,7 +201,7 @@ final class EntityDraw {
 					stages.apply(info.get(0), stack, null, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
 					long pipeline = Pipelines.graphics(this.vk, stack, info);
 					this.pipelines[kind.ordinal()] = pipeline;
-					register.accept(pipeline);
+					destroyers.add(() -> vkDestroyPipeline(this.vk, pipeline, null));
 				}
 			}
 		}

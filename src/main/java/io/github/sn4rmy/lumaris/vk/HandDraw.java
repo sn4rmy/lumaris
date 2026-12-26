@@ -8,7 +8,6 @@ import io.github.sn4rmy.lumaris.pack.PackError;
 import io.github.sn4rmy.lumaris.shader.ShaderCompiler;
 import io.github.sn4rmy.lumaris.shader.ShaderInterface;
 import java.nio.ByteBuffer;
-import java.nio.LongBuffer;
 import java.util.List;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
@@ -65,8 +64,7 @@ final class HandDraw {
 		this.uniformBytes = MemoryUtil.memCalloc(TerrainDraw.UNIFORM_SIZE);
 		destroyers.add(() -> MemoryUtil.memFree(this.uniformBytes));
 		this.uniformBuffer = PackBuffer.gpu(device, TerrainDraw.UNIFORM_SIZE, PackBuffer.UNIFORMS).until(destroyers).handle();
-		this.renderPass = TerrainDraw.loadRenderPass(this.vk, colorFormats, depthFormat, false,
-			rp -> destroyers.add(() -> vkDestroyRenderPass(this.vk, rp, null)));
+		this.renderPass = RenderPasses.create(this.vk, destroyers, colorFormats, new boolean[colorFormats.size()], depthFormat, false);
 		this.entities = new EntityDraw(device, destroyers, translucent ? EntityDraw.Mode.TRANSLUCENT_HAND : EntityDraw.Mode.GBUFFER, frameSetLayout,
 			inputSetLayout, storageSetLayout);
 		this.entities.createPipelines(pass, program, compiler, shaders, this.renderPass, options, builds);
@@ -74,8 +72,7 @@ final class HandDraw {
 			return;
 		}
 
-		this.clearRenderPass = TerrainDraw.loadRenderPass(this.vk, List.of(sceneFormat), depthFormat, false,
-			rp -> destroyers.add(() -> vkDestroyRenderPass(this.vk, rp, null)));
+		this.clearRenderPass = RenderPasses.create(this.vk, destroyers, List.of(sceneFormat), new boolean[1], depthFormat, false);
 		this.clearPipelineLayout = Descriptors.pipelineLayout(this.vk, destroyers, 0, 0);
 		this.clearPipeline = createClearPipeline();
 		destroyers.add(() -> vkDestroyPipeline(this.vk, this.clearPipeline, null));
@@ -102,26 +99,10 @@ final class HandDraw {
 			long[] views = new long[outputViews[parity].length + 1];
 			System.arraycopy(outputViews[parity], 0, views, 0, outputViews[parity].length);
 			views[views.length - 1] = handDepthView;
-			this.framebuffer[parity] = framebuffer(this.renderPass, views, sizedDestroyers);
+			this.framebuffer[parity] = RenderPasses.framebuffer(this.vk, sizedDestroyers, this.renderPass, width, height, views);
 		}
 		if (!this.translucent) {
-			this.clearFramebuffer = framebuffer(this.clearRenderPass, new long[] {sceneColorView, handDepthView}, sizedDestroyers);
-		}
-	}
-
-	private long framebuffer(long renderPass, long[] views, List<Runnable> sizedDestroyers) {
-		try (MemoryStack stack = MemoryStack.stackPush()) {
-			VkFramebufferCreateInfo info = VkFramebufferCreateInfo.calloc(stack).sType$Default()
-				.renderPass(renderPass)
-				.pAttachments(stack.longs(views))
-				.width(this.width)
-				.height(this.height)
-				.layers(1);
-			LongBuffer out = stack.mallocLong(1);
-			VkBridge.check(vkCreateFramebuffer(this.vk, info, null, out), "vkCreateFramebuffer");
-			long framebuffer = out.get(0);
-			sizedDestroyers.add(() -> vkDestroyFramebuffer(this.vk, framebuffer, null));
-			return framebuffer;
+			this.clearFramebuffer = RenderPasses.framebuffer(this.vk, sizedDestroyers, this.clearRenderPass, width, height, sceneColorView, handDepthView);
 		}
 	}
 
@@ -151,15 +132,7 @@ final class HandDraw {
 	/** Records the hand's draws; around them the caller puts barriers (the terrain pass's: full ones, in the hand slot). */
 	void record(VkCommandBuffer cmd, MemoryStack stack, List<EntityCapture.Draw> draws, long frameSet, long inputSet, int parity, long linearSampler,
 		long nearestSampler) {
-		VkViewport.Buffer viewport = VkViewport.calloc(1, stack).x(0).y(0).width(this.width).height(this.height).minDepth(0).maxDepth(1);
-		VkRect2D.Buffer scissor = VkRect2D.calloc(1, stack);
-		scissor.get(0).extent().set(this.width, this.height);
-
-		VkRenderPassBeginInfo begin = VkRenderPassBeginInfo.calloc(stack).sType$Default().renderPass(this.renderPass).framebuffer(this.framebuffer[parity]);
-		begin.renderArea().extent().set(this.width, this.height);
-		vkCmdBeginRenderPass(cmd, begin, VK_SUBPASS_CONTENTS_INLINE);
-		vkCmdSetViewport(cmd, 0, viewport);
-		vkCmdSetScissor(cmd, 0, scissor);
+		RenderPasses.begin(cmd, this.renderPass, this.framebuffer[parity], this.width, this.height, null);
 		this.entities.draw(cmd, stack, draws, frameSet, inputSet, this.uniformBuffer, linearSampler, nearestSampler);
 		vkCmdEndRenderPass(cmd);
 		if (this.translucent) {
@@ -168,11 +141,7 @@ final class HandDraw {
 
 		// the clear pass tests against the depth just written
 		VkBridge.fullBarrier(cmd);
-		VkRenderPassBeginInfo clear = VkRenderPassBeginInfo.calloc(stack).sType$Default().renderPass(this.clearRenderPass).framebuffer(this.clearFramebuffer);
-		clear.renderArea().extent().set(this.width, this.height);
-		vkCmdBeginRenderPass(cmd, clear, VK_SUBPASS_CONTENTS_INLINE);
-		vkCmdSetViewport(cmd, 0, viewport);
-		vkCmdSetScissor(cmd, 0, scissor);
+		RenderPasses.begin(cmd, this.clearRenderPass, this.clearFramebuffer, this.width, this.height, null);
 		vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, this.clearPipeline);
 		vkCmdDraw(cmd, 3, 1, 0, 0);
 		vkCmdEndRenderPass(cmd);

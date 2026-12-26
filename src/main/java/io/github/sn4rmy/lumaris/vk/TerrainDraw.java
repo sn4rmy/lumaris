@@ -34,7 +34,6 @@ import java.nio.LongBuffer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Consumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
 import net.minecraft.client.renderer.chunk.ChunkSectionsToRender;
@@ -132,10 +131,6 @@ final class TerrainDraw {
 		return ShaderCompiler.terrainHeader(v.vertexFaceSize() / TEXEL_SIZE, v.vertexBakedFaceSize() / TEXEL_SIZE, v.vertexBakedFaceSize() / 4 / TEXEL_SIZE);
 	}
 
-	TerrainDraw(VulkanDevice device, List<Runnable> destroyers, Mode mode) {
-		this(device, destroyers, mode, false);
-	}
-
 	/** {@code shadowTranslucent}: the shadow pass has a translucent program, so it also draws the translucent layer. */
 	TerrainDraw(VulkanDevice device, List<Runnable> destroyers, Mode mode, boolean shadowTranslucent) {
 		this.device = device;
@@ -168,61 +163,6 @@ final class TerrainDraw {
 		}
 		this.uniformBuffer = PackBuffer.gpu(device, this.shadow ? (long) UNIFORM_STRIDE * FrameData.MAX_CASCADES : UNIFORM_SIZE, PackBuffer.UNIFORMS)
 			.until(destroyers).handle();
-	}
-
-	/**
-	 * Colour targets and the depth target of the pass. {@code clear}: which colour targets start cleared; one that an earlier pass wrote is
-	 * loaded. The terrain pass clears the game's depth (to 0, reverse-Z), the shadow pass its own (to 1); the translucent pass loads a copy
-	 * of the scene's.
-	 */
-	long renderPass(List<Integer> colorFormats, boolean[] clear, int depthFormat, Consumer<Long> register) {
-		return renderPass(this.vk, colorFormats, clear, depthFormat, this.mode != Mode.TRANSLUCENT, register);
-	}
-
-	/** Colour targets that are loaded and a depth target that is loaded or cleared. */
-	static long loadRenderPass(VkDevice vk, List<Integer> colorFormats, int depthFormat, boolean clearDepth, Consumer<Long> register) {
-		return renderPass(vk, colorFormats, new boolean[colorFormats.size()], depthFormat, clearDepth, register);
-	}
-
-	private static long renderPass(VkDevice vk, List<Integer> colorFormats, boolean[] clear, int depthFormat, boolean clearDepth, Consumer<Long> register) {
-		try (MemoryStack stack = MemoryStack.stackPush()) {
-			int count = colorFormats.size();
-			VkAttachmentDescription.Buffer attachments = VkAttachmentDescription.calloc(count + 1, stack);
-			VkAttachmentReference.Buffer refs = VkAttachmentReference.calloc(Math.max(1, count), stack);
-			for (int i = 0; i < count; i++) {
-				attachments.get(i)
-					.format(colorFormats.get(i))
-					.samples(VK_SAMPLE_COUNT_1_BIT)
-					.loadOp(clear[i] ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD)
-					.storeOp(VK_ATTACHMENT_STORE_OP_STORE)
-					.stencilLoadOp(VK_ATTACHMENT_LOAD_OP_DONT_CARE)
-					.stencilStoreOp(VK_ATTACHMENT_STORE_OP_DONT_CARE)
-					.initialLayout(VK_IMAGE_LAYOUT_GENERAL)
-					.finalLayout(VK_IMAGE_LAYOUT_GENERAL);
-				refs.get(i).attachment(i).layout(VK_IMAGE_LAYOUT_GENERAL);
-			}
-			attachments.get(count)
-				.format(depthFormat)
-				.samples(VK_SAMPLE_COUNT_1_BIT)
-				.loadOp(clearDepth ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD)
-				.storeOp(VK_ATTACHMENT_STORE_OP_STORE)
-				.stencilLoadOp(VK_ATTACHMENT_LOAD_OP_DONT_CARE)
-				.stencilStoreOp(VK_ATTACHMENT_STORE_OP_DONT_CARE)
-				.initialLayout(VK_IMAGE_LAYOUT_GENERAL)
-				.finalLayout(VK_IMAGE_LAYOUT_GENERAL);
-			VkAttachmentReference depthRef = VkAttachmentReference.calloc(stack).attachment(count).layout(VK_IMAGE_LAYOUT_GENERAL);
-			VkSubpassDescription.Buffer subpass = VkSubpassDescription.calloc(1, stack);
-			subpass.get(0).pipelineBindPoint(VK_PIPELINE_BIND_POINT_GRAPHICS).colorAttachmentCount(count).pDepthStencilAttachment(depthRef);
-			if (count > 0) {
-				subpass.get(0).pColorAttachments(refs);
-			}
-			VkRenderPassCreateInfo info = VkRenderPassCreateInfo.calloc(stack).sType$Default().pAttachments(attachments).pSubpasses(subpass);
-			LongBuffer out = stack.mallocLong(1);
-			VkBridge.check(vkCreateRenderPass(vk, info, null, out), "vkCreateRenderPass");
-			long renderPass = out.get(0);
-			register.accept(renderPass);
-			return renderPass;
-		}
 	}
 
 	/** Which draws of the shadow pass to record: the opaque layers, the translucent layer, or its depth-only second draw. */
