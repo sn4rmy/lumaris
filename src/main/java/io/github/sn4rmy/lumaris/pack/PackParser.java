@@ -76,7 +76,8 @@ public final class PackParser {
 		+ "mat2x2 mat2x3 mat2x4 mat3x2 mat3x3 mat3x4 mat4x2 mat4x3 mat4x4 dmat2x2 dmat2x3 dmat2x4 dmat3x2 dmat3x3 dmat3x4 dmat4x2 dmat4x3 dmat4x4 "
 		+ "common partition active asm class union enum typedef template this resource goto inline noinline public static extern external interface "
 		+ "long short half fixed unsigned superp input output hvec2 hvec3 hvec4 fvec2 fvec3 fvec4 filter sizeof cast namespace using "
-		+ "main frame terrain uv feature texture all clamp cross dot floor fwidth length max min mix normalize transpose"
+		+ "main frame terrain uv feature texture abs all any ceil clamp cross dot equal floor fwidth inversesqrt isinf isnan length max min mix normalize "
+			+ "round sign sqrt transpose"
 	).split(" "));
 
 	/** Far more than a pack needs; some checks compare every entry with every other. */
@@ -239,8 +240,10 @@ public final class PackParser {
 		List<Pass> disabled = new ArrayList<>();
 		Map<String, Map<String, Json.Value>> bypasses = new HashMap<>();
 		List<Pass> passes = parsePasses(passesValue, resources, resourceNames, buffers, options, source, conditions, disabled, bypasses);
-		if (passes.isEmpty()) {
-			throw err(passesValue, disabled.isEmpty() ? "'passes' must contain at least one pass" : "every pass is turned off by its 'enabled'");
+		if (passes.stream().allMatch(pass -> pass.type() == PassType.UPSCALE)) {
+			// an upscale pass alone has nothing to enlarge
+			throw err(passesValue, disabled.isEmpty() ? "'passes' must contain at least one pass" + (passes.isEmpty() ? "" : " besides the upscale pass")
+				: "every pass is turned off by its 'enabled'");
 		}
 		if (raysValue != null && rays == null) {
 			// no rays now: the passes go without, and their shaders see that LUMARIS_RAYS is missing

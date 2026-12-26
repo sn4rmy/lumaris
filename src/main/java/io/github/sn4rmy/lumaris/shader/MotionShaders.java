@@ -18,7 +18,7 @@ public final class MotionShaders {
 		layout(set=1,binding=0) uniform sampler2D sceneZ;
 		layout(set=1,binding=1) uniform sampler2D handZ;
 		layout(location=0) out vec2 velocity;
-		#ifdef MODEL
+		#ifdef LUMARIS_MODEL
 		#include <lumaris_entity.glsl>
 		layout(location=0) in vec2 texCoord;
 		layout(location=1) flat in vec3 delta;
@@ -29,7 +29,7 @@ public final class MotionShaders {
 		void main() {
 		    ivec2 p = ivec2(gl_FragCoord.xy);
 		    float z = texelFetch(sceneZ, p, 0).r;
-		#ifdef MODEL
+		#ifdef LUMARIS_MODEL
 		    if (abs(z - gl_FragCoord.z) > max(1e-7, z * 1e-5)) discard;
 		    if (texture(entityTexture, texCoord).a < entityAlphaCutout) discard;
 		#endif
@@ -46,7 +46,7 @@ public final class MotionShaders {
 
 	static void install(ShaderCompiler compiler) {
 		compiler.internal(PackDefinition.MOTION_PASS, FRAGMENT);
-		compiler.internal(ENTITY_FRAGMENT, FRAGMENT.replace("#version 460", "#version 460\n#define MODEL"));
+		compiler.internal(ENTITY_FRAGMENT, FRAGMENT.replace("#version 460", "#version 460\n#define LUMARIS_MODEL"));
 		compiler.internal(ENTITY_VERTEX, """
 			#version 460
 			#include <lumaris_entity.glsl>

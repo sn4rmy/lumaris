@@ -77,7 +77,7 @@ public record ResourceView(String resource, Channel channel, float gain, int zoo
 				vec4 value = vec4(0);
 				if (i < worldEntityCount) {
 				    WorldEntity e = worldEntities[i];
-				    value = vec4((e.boundsMin + e.boundsMax) / 128.0 + 0.5, e.flags / 7.0);
+				    value = vec4((e.boundsMin + e.boundsMax) / 128.0 + 0.5, e.flags / 511.0);
 				}
 				""";
 		} else if (buffer) {

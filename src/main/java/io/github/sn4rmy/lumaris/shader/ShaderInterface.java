@@ -26,8 +26,8 @@ public final class ShaderInterface {
 	 * {@code type} as {@link Resource#glsl()} names it; {@code size} of a uniform block or storage buffer in bytes; {@code access} for storage:
 	 * 1 read only, 2 read and write, 0 for anything else.
 	 */
-	private record Slot(String name, String type, @Nullable TextureFormat format, int size, boolean vertexOnly, int access, int spirvFormat) {
-		Slot(String name, String type, @Nullable TextureFormat format, int size, boolean vertexOnly) {
+	private record Slot(String name, String type, @Nullable TextureFormat format, long size, boolean vertexOnly, int access, int spirvFormat) {
+		Slot(String name, String type, @Nullable TextureFormat format, long size, boolean vertexOnly) {
 			this(name, type, format, size, vertexOnly, 0, format != null ? format.spirvFormat() : 0);
 		}
 	}
@@ -144,7 +144,7 @@ public final class ShaderInterface {
 
 	/** A storage buffer of {@code size} bytes; {@code write}: the pass may write it. */
 	public ShaderInterface storageBuffer(int set, int binding, String name, long size, boolean write) {
-		return slot(set, binding, new Slot(name, "storage buffer", null, (int) Math.min(size, Integer.MAX_VALUE), false, write ? 2 : 1, 0));
+		return slot(set, binding, new Slot(name, "storage buffer", null, size, false, write ? 2 : 1, 0));
 	}
 
 	public ShaderInterface uniforms(int set, int binding, String name, int size) {

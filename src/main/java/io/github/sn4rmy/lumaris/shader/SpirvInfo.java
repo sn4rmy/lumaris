@@ -62,7 +62,7 @@ public final class SpirvInfo {
 	 * A variable with a set and a binding. {@code count} is the array size (1 if it is none, 0 if unknown), {@code size} a uniform or storage
 	 * block's bytes (without a runtime array at its end), {@code writable} false for storage declared {@code readonly}.
 	 */
-	public record Resource(int set, int binding, Kind kind, @Nullable Image image, int count, int size, boolean writable) {
+	public record Resource(int set, int binding, Kind kind, @Nullable Image image, int count, long size, boolean writable) {
 		public String glsl() {
 			String type = switch (this.kind) {
 				case SAMPLER, TEXEL_BUFFER -> this.image.glsl("sampler");
@@ -324,11 +324,11 @@ public final class SpirvInfo {
 		}
 		Kind kind = Kind.OTHER;
 		Image image = null;
-		int size = 0;
+		long size = 0;
 		boolean writable = decoration(id, NON_WRITABLE, -1) < 0;
 		if (storage == STORAGE_BUFFER || storage == UNIFORM && decoration(type, BUFFER_BLOCK, -1) >= 0) {
 			kind = Kind.STORAGE_BUFFER;
-			size = (int) size(type);
+			size = size(type);
 			if (writable && t != null && t.op == OP_TYPE_STRUCT) {
 				writable = false;
 				for (int i = 0; i < t.operands.length; i++) {
@@ -337,7 +337,7 @@ public final class SpirvInfo {
 			}
 		} else if (storage == UNIFORM) {
 			kind = Kind.UNIFORM_BUFFER;
-			size = (int) size(type);
+			size = size(type);
 		} else if (t != null && t.op == OP_TYPE_ACCELERATION_STRUCTURE) {
 			kind = Kind.ACCELERATION_STRUCTURE;
 		} else if (t != null && t.op == OP_TYPE_SAMPLER) {

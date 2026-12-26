@@ -8,9 +8,13 @@ import java.util.function.ToDoubleFunction;
  * number or a bool option (1 or 0) or a GPU feature.
  */
 public final class Arithmetic {
+	/** Deeper nesting than any pack needs; the parser calls itself for every level. */
+	private static final int MAX_DEPTH = 64;
+
 	private final String text;
 	private final ToDoubleFunction<String> lookup;
 	private int at;
+	private int depth;
 
 	private Arithmetic(String text, ToDoubleFunction<String> lookup) {
 		this.text = text;
@@ -55,6 +59,15 @@ public final class Arithmetic {
 	}
 
 	private double factor() {
+		if (++this.depth > MAX_DEPTH) {
+			throw new IllegalArgumentException("the calculation is too deeply nested");
+		}
+		double value = operand();
+		this.depth--;
+		return value;
+	}
+
+	private double operand() {
 		if (eat('-')) {
 			return -factor();
 		}

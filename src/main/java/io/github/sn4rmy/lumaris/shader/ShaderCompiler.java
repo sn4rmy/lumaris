@@ -1286,8 +1286,10 @@ public final class ShaderCompiler {
 	/**
 	 * A preprocessed shader without what it does not use of its preamble, which is the same for the whole pack. Left in, a constant like the
 	 * dimension or the extensions for rays would make every shader a new one for the caches here and in the driver, not only those that look at it.
+	 * Lumaris's own shaders look at none of the pack's constants, but may have a variable that is called like one.
 	 */
-	private static String trimPreamble(String text) {
+	private static String trimPreamble(String path, String text) {
+		boolean own = path.startsWith("<lumaris:");
 		Matcher end = PREAMBLE_END.matcher(text);
 		if (!end.find()) {
 			return text;
@@ -1300,7 +1302,7 @@ public final class ShaderCompiler {
 		StringBuilder out = new StringBuilder(text.length());
 		for (String line : text.substring(0, end.start()).split("\n")) {
 			Matcher constant = PREAMBLE_CONSTANT.matcher(line);
-			boolean used = constant.matches() ? words.contains(constant.group(1)) : line.startsWith("#extension GL_EXT_") ? RayShaders.usedBy(words) : !line.isBlank();
+			boolean used = constant.matches() ? !own && words.contains(constant.group(1)) : line.startsWith("#extension GL_EXT_") ? RayShaders.usedBy(words) : !line.isBlank();
 			if (used) {
 				out.append(line).append('\n');
 			}
@@ -1341,7 +1343,7 @@ public final class ShaderCompiler {
 		result.get(0, bytes);
 		MemoryUtil.memFree(result);
 		if (key.preprocess) {
-			bytes = trimPreamble(new String(bytes, StandardCharsets.UTF_8)).getBytes(StandardCharsets.UTF_8);
+			bytes = trimPreamble(key.name, new String(bytes, StandardCharsets.UTF_8)).getBytes(StandardCharsets.UTF_8);
 		}
 		synchronized (CACHE) {
 			CACHE.put(key, new CacheEntry(bytes, includes == null ? Map.of() : Map.copyOf(includes.read), loads));
