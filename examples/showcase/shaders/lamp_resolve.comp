@@ -33,6 +33,11 @@ void main() {
         imageStore(lamp_history, cell, vec4(vec3(1.0), 0.0));
         return;
     }
+    if (all(lessThan(abs(ray[centre] - 0.5), vec3(0.25)))) {
+        // no lamp to ask about in any channel, whatever the neighbours and the last frame say
+        imageStore(lamp_history, cell, vec4(vec3(-1.0), 1.0));
+        return;
+    }
     vec3 mean = vec3(0.0), n = vec3(0.0);
     for (int y = -2; y <= 2; y++) {
         for (int x = -2; x <= 2; x++) {

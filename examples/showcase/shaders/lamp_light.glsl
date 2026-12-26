@@ -5,9 +5,10 @@
 layout(std430) readonly buffer lamps { int lampCount; int lampPad[3]; vec4 lampAt[LAMPS]; ivec4 lampBlock[LAMPS]; uint lampSide[6 * LAMPS]; };
 layout(std430) readonly buffer lamp_cells { uvec4 lampCell[]; };
 layout(std430) readonly buffer lamp_casters {
+    uint lampGroups[3];
     int carriedCount;
     int casterCount;
-    int casterPad[2];
+    int casterPad[3];
     vec4 carriedAt[CARRIED];
     ivec4 carriedBlock[CARRIED];
     vec4 casterBox[2 * CASTERS];

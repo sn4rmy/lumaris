@@ -43,6 +43,7 @@ const float LAMP_KEPT = 0.3;     // the same where bounced light tells what the 
 // Light of the lamps with their shadows (rgb) and how much of the game's block light here comes from them (a); the rest is from lamps
 // this pack does not follow: lava, lamps beyond the volume or past the length of the list.
 vec4 lampLight(ivec2 pixel, vec3 relative, vec3 n, bool thin, float blockLight) {
+    if (lampGroups[0] == 0u) return vec4(0.0);  // no lamps: the passes for them did not run, their images are old
     float dist = length(relative);
     vec4 sum;  // rgb: the channels, a: how much of the block light they explain
     vec3 arrives;

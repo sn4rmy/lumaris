@@ -126,7 +126,7 @@
 		// shadows of lamps (lamps.glsl): the lamps, 32 bytes for each 4-block cell of the voxel volume, carried lights and the bodies in the way
 		"lamps": { "buffer": 14296 },
 		"lamp_cells": { "buffer": 442368 },
-		"lamp_casters": { "buffer": 2348 },
+		"lamp_casters": { "buffer": 2364 },
 		"lamp_rays": { "format": "rgba8", "scale": "1 / lamp_shadow_step" },
 		"lamp_sum": { "format": "rgba16f", "scale": "1 / lamp_shadow_step" },
 		"lamp_guide": { "format": "rgba16f", "scale": "1 / lamp_shadow_step", "history": true },
@@ -238,7 +238,7 @@
 			"workgroups": { "buffer": "glow_list", "max": [2048] }
 		},
 		// shadows of lamps: where the lamps are and what they reach only when blocks change, then every frame the lights and bodies of
-		// entities, a ray per pixel to one lamp, and two filters
+		// entities, a ray per pixel to one lamp, and two filters; those three only while there is a lamp
 		"lamps": {
 			"enabled": "local_light && lamp_shadows",
 			"workgroups": [1],
@@ -266,17 +266,20 @@
 				"gbufferMaterial": { "resource": "gbuffer_material", "filter": "nearest" }
 			},
 			"storage": [{ "resource": "world_voxels", "access": "read" }, { "resource": "lamps", "access": "read" }, { "resource": "lamp_cells", "access": "read" }, { "resource": "lamp_casters", "access": "read" }],
-			"outputs": ["lamp_rays", "lamp_guide", "lamp_sum"]
+			"outputs": ["lamp_rays", "lamp_guide", "lamp_sum"],
+			"workgroups": { "buffer": "lamp_casters", "max": [2048, 2048, 1] }
 		},
 		"lamp_resolve": {
 			"enabled": "local_light && lamp_shadows",
 			"inputs": { "rays": "lamp_rays", "guide": "lamp_guide", "history": "prev:lamp_history", "lastGuide": "prev:lamp_guide", "velocity": "motion_vectors", "sceneDepth": "scene_depth" },
-			"outputs": ["lamp_history"]
+			"outputs": ["lamp_history"],
+			"workgroups": { "buffer": "lamp_casters", "max": [2048, 2048, 1] }
 		},
 		"lamp_filter": {
 			"enabled": "local_light && lamp_shadows",
 			"inputs": { "seen": "lamp_history", "guide": "lamp_guide" },
-			"outputs": ["lamp_shadow"]
+			"outputs": ["lamp_shadow"],
+			"workgroups": { "buffer": "lamp_casters", "max": [2048, 2048, 1] }
 		},
 		// falling leaves: compute moves them and starts new ones under leaf blocks it finds in the voxels; the terrain and shadow passes
 		// draw the live ones with their `generated` programs, as many as the compute pass counted
