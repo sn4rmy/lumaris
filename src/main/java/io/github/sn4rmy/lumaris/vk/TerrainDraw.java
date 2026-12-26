@@ -5,6 +5,7 @@ import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.pipeline.IndexType;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder;
@@ -121,10 +122,10 @@ final class TerrainDraw {
 	private boolean loggedShadowSections;
 	/** Added to the mip level of the block atlas while the world is drawn smaller than the window; 0 for shadows. */
 	float mipBias;
-	/** The copy of the game's sampler with a bias, and what it was made from. */
-	private long biasedSampler;
-	private @Nullable GpuSampler biasedOf;
-	private float biasedBy;
+	/** The copy of the game's sampler ({@link #atlasSampler}), and what it was made from. */
+	private long copiedSampler;
+	private @Nullable GpuSampler copiedFrom;
+	private float copiedBias;
 	private static boolean warnedNoCapture;
 	private static boolean warnedNoShadowTerrain;
 
@@ -153,8 +154,8 @@ final class TerrainDraw {
 		this.uniformBytes = MemoryUtil.memCalloc(UNIFORM_SIZE);
 		destroyers.add(() -> MemoryUtil.memFree(this.uniformBytes));
 		destroyers.add(() -> {
-			if (this.biasedSampler != 0L) {
-				vkDestroySampler(this.vk, this.biasedSampler, null);
+			if (this.copiedSampler != 0L) {
+				vkDestroySampler(this.vk, this.copiedSampler, null);
 			}
 		});
 		// pack shaders are compiled against the external header, so both passes need its vertex input
@@ -825,22 +826,22 @@ final class TerrainDraw {
 		return type == IndexType.INT ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16;
 	}
 
-	/** The game's terrain sampler, or a copy of it with {@link #mipBias}. */
+	/** The game's terrain sampler, or a copy of it with {@link #mipBias} and the linear filter: Sodium's is nearest unless the player changes it. */
 	private long atlasSampler(TerrainCapture.Frame captured) {
 		GpuSampler game = captured.atlasSampler();
-		if (this.mipBias == 0.0F) {
+		if (this.mipBias == 0.0F && game.getMagFilter() == FilterMode.LINEAR && game.getMinFilter() == FilterMode.LINEAR) {
 			return ((VulkanGpuSamplerAccessor) (Object) game).lumaris$vkSampler();
 		}
-		if (this.biasedOf != game || this.biasedBy != this.mipBias) {
-			long old = this.biasedSampler;
+		if (this.copiedFrom != game || this.copiedBias != this.mipBias) {
+			long old = this.copiedSampler;
 			if (old != 0L) {
 				VkBridge.encoder(this.device).queueForDestroy(() -> vkDestroySampler(this.vk, old, null));
 			}
-			this.biasedSampler = VkBridge.createSampler(this.vk, game, this.mipBias);
-			this.biasedOf = game;
-			this.biasedBy = this.mipBias;
+			this.copiedSampler = VkBridge.createSampler(this.vk, game, this.mipBias);
+			this.copiedFrom = game;
+			this.copiedBias = this.mipBias;
 		}
-		return this.biasedSampler;
+		return this.copiedSampler;
 	}
 
 	private long createFramePool(MemoryStack stack, int sets) {

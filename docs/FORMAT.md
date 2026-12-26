@@ -1922,7 +1922,7 @@ And in both stages:
 
 | Name | Meaning |
 |---|---|
-| `terrainAtlas` | `sampler2D`, the block texture atlas with the game's sampler (linear filtering, mipmaps as set in video options). |
+| `terrainAtlas` | `sampler2D`, the block texture atlas with linear filtering, mipmaps and anisotropy as set in video options, with Sodium too. |
 | `terrainSampleAtlas(vec2 uv)` | Fragment shader only. Samples the atlas the way the game shows blocks: texels stay sharp up close, only their borders are smoothed. Plain `texture(terrainAtlas, uv)` is bilinear and blurs magnified blocks. |
 | `terrainLightmap` | `sampler2D`, the game's lightmap; `terrainLightmapColor(vec2 light)` looks it up. |
 | `terrainAlphaCutout` | `float` specialization constant: 0 when drawing the solid layer, the game's threshold (0.5) for the cutout layer. Discard below it. |
@@ -1980,7 +1980,8 @@ When Sodium is installed, it builds and draws the chunks instead of the game. Lu
 - `LUMARIS_SODIUM` is defined, for the rare case where a pack wants to know.
 - While a pack with a terrain or shadow pass is active, Sodium's chunk vertices are 32 bytes instead of 20 (normal, tint, shade and block id are added for the pack), so chunk meshes take about 60% more video memory. Loading or unloading such a pack rebuilds all chunks once; until the rebuild has happened (usually the next frame), the terrain targets stay 0.
 - Sides of blocks that cannot matter are left out, as in Sodium itself: in the terrain pass the opaque sides the camera cannot see, in the shadow pass the sides of solid blocks (not of leaves and plants) that face away from the light. A vertex shader that moves terrain far, for example for a curved world, can turn such sides into view. **Use Block Face Culling** in Sodium's settings turns this off for both passes.
-- Some looks come from Sodium itself and are the same with any pack: the block atlas is read with Sodium's texture filter (**Pixel filtering**, nearest by default; without Sodium the atlas filters linearly, so `terrainSampleAtlas` smooths texel edges only there), Sodium's own smooth lighting next to water and other fluids differs slightly from the game's, and so does its fog and the sky colour seen under water.
+- Some looks come from Sodium itself and are the same with any pack: its smooth lighting next to water and other fluids differs slightly from the game's, and so does its fog and the sky colour seen under water. Its setting **Pixel filtering** does not reach packs: `terrainAtlas` filters linearly, as without Sodium.
+- `normal` is stored in two bytes, so on slanted faces it can be off by up to half a degree. Faces along the axes are exact.
 - Sodium versions are checked at startup: Lumaris reads Sodium internals that are not an API. With a version it does not know, a pack with terrain, translucent or shadow passes does not load and says so in the chat and in the pack list (packs that only work on the finished picture still do); the log says which versions are known.
 
 ### 6.3 Entity shaders

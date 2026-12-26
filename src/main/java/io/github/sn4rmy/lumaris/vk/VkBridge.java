@@ -120,13 +120,13 @@ public final class VkBridge {
 		}
 	}
 
-	/** A copy of one of the game's samplers (VulkanGpuSampler) that adds {@code mipBias} to the mip level. */
+	/** A copy of one of the game's samplers (VulkanGpuSampler) that filters linearly and adds {@code mipBias} to the mip level. */
 	static long createSampler(VkDevice device, GpuSampler game, float mipBias) {
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			float maxLod = (float) game.getMaxLod().orElse(VK_LOD_CLAMP_NONE);
 			var info = VkSamplerCreateInfo.calloc(stack).sType$Default()
-				.magFilter(VulkanConst.toVk(game.getMagFilter()))
-				.minFilter(VulkanConst.toVk(game.getMinFilter()))
+				.magFilter(VK_FILTER_LINEAR)
+				.minFilter(VK_FILTER_LINEAR)
 				.mipmapMode(maxLod > 0.25F ? VK_SAMPLER_MIPMAP_MODE_LINEAR : VK_SAMPLER_MIPMAP_MODE_NEAREST)
 				.addressModeU(VulkanConst.toVk(game.getAddressModeU()))
 				.addressModeV(VulkanConst.toVk(game.getAddressModeV()))

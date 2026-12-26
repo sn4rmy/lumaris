@@ -908,8 +908,7 @@ public final class ShaderCompiler {
 
 			#ifdef LUMARIS_FRAGMENT_SHADER
 			// The block atlas as the game shows it: each texel flat, only the border between two texels blended over about one
-			// screen pixel, mipmaps when minified. Without Sodium the atlas sampler filters linearly, so plain texture() blurs magnified
-			// blocks (Sodium reads it with its own filter, nearest by default).
+			// screen pixel, mipmaps when minified. The atlas sampler filters linearly, so plain texture() blurs magnified blocks.
 			vec4 terrainSampleAtlas(vec2 uv) {
 			    vec2 texel = uv * vec2(textureSize(terrainAtlas, 0));
 			    vec2 texelsPerPixel = min(fwidth(texel), vec2(1.0));
