@@ -6,6 +6,7 @@
 	"client": [
 		"ChunkBuilderMeshingTaskMixin",
 		"ChunkMeshFormatsMixin",
+		"FullTQuadMixin",
 		"RenderRegionMixin",
 		"RenderSectionManagerMixin",
 		"SodiumWorldRendererAccessor",

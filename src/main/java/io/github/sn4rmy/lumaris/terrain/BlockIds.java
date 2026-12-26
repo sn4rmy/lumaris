@@ -148,6 +148,11 @@ public final class BlockIds {
 		return CURRENT.get()[0];
 	}
 
+	/** A face of an earlier block is written now, with the {@link #current} id of that time. */
+	public static void resume(int id) {
+		CURRENT.get()[0] = id;
+	}
+
 	/** Bytes 24..27 of a 32-byte terrain face: the id of the block being meshed. Returns {@code face}. */
 	public static long writeInto(long face, int faceSize) {
 		if (faceSize >= FACE_ID_OFFSET + 4) {
