@@ -309,6 +309,15 @@ public final class RayScene {
 		return ((VulkanGpuTextureView) atlas()).vkImageView();
 	}
 
+	/** The game shows no world: lets go of the sections of the last one. */
+	void leaveWorld() {
+		if (this.started) {
+			this.started = false;
+			this.meshes.stop();
+			clear();
+		}
+	}
+
 	/** Between two full barriers: brings the scene up to date with the chunk meshes, the camera and the frame's models. */
 	void update(VkCommandBuffer cmd, FrameData frame, List<Draw> models, List<Draw> self) {
 		this.byDistance = null;

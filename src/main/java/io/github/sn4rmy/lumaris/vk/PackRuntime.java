@@ -128,6 +128,9 @@ public final class PackRuntime {
 		if (this.worldEntities != null) {
 			this.worldEntities.forget();
 		}
+		if (this.rays != null) {
+			this.rays.leaveWorld();
+		}
 	}
 	/** Set 2 of passes that have nothing there but bind storage in set 3. */
 	private long emptySetLayout;
