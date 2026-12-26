@@ -14,6 +14,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 
 import static io.github.sn4rmy.lumaris.pack.Fields.*;
@@ -37,7 +38,7 @@ final class PassesParser {
 			this.bypasses.put(pass.name(), parser.bypass(pass));
 			(parser.enabled ? this.passes : this.disabled).add(pass);
 		}
-		checkShadowLayers();
+		checkShadowSized();
 		boolean terrain = types.containsKey(PassType.TERRAIN);
 		if (types.containsKey(PassType.TRANSLUCENT) && !terrain) {
 			throw err(types.get(PassType.TRANSLUCENT), "a translucent pass needs a terrain pass: it draws over the world the terrain pass drew");
@@ -60,17 +61,23 @@ final class PassesParser {
 		return this.passes.stream().filter(pass -> pass.type() == type).findFirst().orElse(null);
 	}
 
-	/** A fullscreen pass draws one layer: with cascades, shadow-sized resources have one per cascade. */
-	private void checkShadowLayers() throws PackError {
-		Pass shadow = first(PassType.SHADOW);
-		if (shadow == null) {
-			shadow = this.disabled.stream().filter(pass -> pass.type() == PassType.SHADOW).findFirst().orElse(null);
+	/** An image with the shadow map's size needs a shadow pass. A fullscreen pass draws one layer: with cascades such an image has one per cascade. */
+	private void checkShadowSized() throws PackError {
+		List<Pass> all = Stream.concat(this.passes.stream(), this.disabled.stream()).toList();
+		Pass shadow = all.stream().filter(pass -> pass.type() == PassType.SHADOW).findFirst().orElse(null);
+		for (Pass pass : shadow == null ? all : List.<Pass>of()) {
+			for (String out : pass.outputs()) {
+				if (this.resources.isShadowSized(out)) {
+					throw new PackError(PackParser.PACK_JSON, this.resources.images.get(out).line(), "resource '" + out + "' has the size of the shadow map "
+						+ "(\"size\": \"shadow\"), and the pack has no shadow pass");
+				}
+			}
 		}
 		for (Pass pass : this.passes) {
 			for (String out : pass.type() == PassType.FULLSCREEN ? pass.outputs() : List.<String>of()) {
-				if (this.resources.isShadowSized(out) && (shadow == null || shadow.shadow().layered())) {
+				if (this.resources.isShadowSized(out) && shadow.shadow().layered()) {
 					throw new PackError(PackParser.PACK_JSON, pass.line(), "pass '" + pass.name() + "': '" + out + "' has a layer per shadow cascade; write it from a "
-						+ "compute pass (one z slice per cascade)" + (shadow == null ? " (and the pack has no shadow pass)" : ""));
+						+ "compute pass (one z slice per cascade)");
 				}
 			}
 		}

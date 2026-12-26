@@ -59,7 +59,7 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - A pack made for a newer Lumaris says "update Lumaris" before any other error, whatever else is new in it (`format_version`, `min_lumaris`, §2).
 - File names have to match in capital and small letters too, also in a folder on Windows, where the zip of the same pack would have failed. The error names the file that is there. Links that lead out of the pack's folder are not read (§1).
 - Clearer errors: a buffer listed in `inputs` or `outputs`, a world buffer missing from `storage`, `=`, `and`, `or`, quotes and `== true` in conditions, a compute pass that needs `invocations`, the line of `final` when nothing reaches the screen.
-- New errors for what went unnoticed: a `default` outside `min` and `max`, an `option_macros` that is not `true` or `false`, more than 1000 values, pages or resources in one list (§1).
+- New errors for what went unnoticed: a `default` outside `min` and `max`, an `option_macros` that is not `true` or `false`, more than 1000 values, pages or resources in one list (§1), an image with `"size": "shadow"` in a pack without a shadow pass (§3).
 - Options cannot be called like the GLSL functions `abs`, `any`, `ceil`, `equal`, `inversesqrt`, `isinf`, `isnan`, `round`, `sign` and `sqrt`, which the headers use. Names like `position` or `delta` no longer break Lumaris's own shaders.
 - A division by zero in a calculation (§5.4) is 0 on the spot, no longer only for the whole result.
 - `needs` of an option (§5): a condition like `"needs": "bloom"`. While it is false, the options screen greys the option out and tells the player what is missing.
