@@ -425,7 +425,8 @@ Light received from neighbours does not count. A source needs at least one open 
 cluster and the inside of a lava lake stay out; the surface of a lava lake still counts, and so does glowstone hidden under a carpet.
 A neighbour in a chunk that is not loaded counts as open until it arrives.
 
-The list follows section upload priority, then block order within a section, so the nearest sections win when it is full.
+Lamps come first and liquids (lava) after them, so a lake of lava takes only the room that lamps leave free. Within each the
+nearest sections come first, then block order within a section, so what is near wins when the list is full.
 Indices can change. When enabled, `worldLightTotal()` counts sources before truncation. Only index up to
 `worldLightCount() - 1`. Both functions return zero when disabled.
 

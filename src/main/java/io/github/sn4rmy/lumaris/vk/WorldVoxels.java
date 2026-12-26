@@ -16,6 +16,7 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.world.level.LightLayer;
+import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.DataLayer;
 import net.minecraft.world.level.chunk.LevelChunk;
@@ -62,6 +63,8 @@ public final class WorldVoxels {
 	private final ByteBuffer page;
 	/** Which blocks of {@link #page} fill their cell, for the light list. */
 	private final BitSet closed = new BitSet(4096);
+	/** Which of them are a liquid, not only wet: lava goes to the end of the light list. */
+	private final BitSet liquid = new BitSet(4096);
 	private WeakReference<ClientLevel> lastLevel = new WeakReference<>(null);
 	private int x, y, z;
 	/** The buffer still says that the volume was somewhere else in the last frame. */
@@ -286,7 +289,7 @@ public final class WorldVoxels {
 					if (old != NONE && old != section) {
 						removed(slot, old);
 					}
-					int[] before = lights != null && old == section ? lights.listed(slot) : null;
+					int[][] before = lights == null ? null : old == section ? lights.listed(slot) : new int[2][0];
 					LevelChunk chunk = level != null && sy >= level.getMinSectionY() && sy <= level.getMaxSectionY()
 						? level.getChunkSource().getChunk(sx, sz, ChunkStatus.FULL, false) : null;
 					if (chunk != null) {
@@ -295,7 +298,7 @@ public final class WorldVoxels {
 						air.set(slot, blocks.hasOnlyAir());
 						if (lights != null) {
 							Neighbours neighbours = new Neighbours(level, sx, sy, sz);
-							lights.scan(slot, page, closed, neighbours);
+							lights.scan(slot, page, closed, liquid, neighbours);
 							chunks |= neighbours.chunks;
 						}
 						asked[slot] = (short) chunks;
@@ -311,7 +314,9 @@ public final class WorldVoxels {
 								changes.section(WorldChanges.SECTION, sx, sy, sz, old != section ? FULL : changed);
 							}
 							if (lights != null) {
-								diffLights(sx, sy, sz, before != null ? before : new int[0], lights.listed(slot));
+								int[][] now = lights.listed(slot);
+								diffLights(sx, sy, sz, before[0], now[0]);
+								diffLights(sx, sy, sz, before[1], now[1]);
 							}
 						}
 					} else if (old == section) {
@@ -322,8 +327,15 @@ public final class WorldVoxels {
 			}
 			// a section that waits for its turn shows what it was before; another one's blocks in its slot never show
 			table.putInt(entry, held[slot] != section ? 0 : air.get(slot) ? offset | AIR : offset);
-			if (lights != null && held[slot] == section) {
-				totalLights += lights.append(slot, sx - x, sy - y, sz - z, table);
+		}
+		// a lake of lava has hundreds of sources: it takes what the lamps leave free
+		for (int kind = 0; kind < 2 && lights != null; kind++) {
+			for (Offset d : order) {
+				int sx = d.x + nx / 2, sy = d.y + ny / 2, sz = d.z + nz / 2;
+				int slot = slot(x + sx, y + sy, z + sz);
+				if (held[slot] == SectionPos.asLong(x + sx, y + sy, z + sz)) {
+					totalLights += lights.append(kind, slot, sx, sy, sz, table);
+				}
 			}
 		}
 		table.putInt(12, (table.position() - HEADER) / 4 - order.length).putInt(28, totalLights);
@@ -338,8 +350,10 @@ public final class WorldVoxels {
 		int sx = SectionPos.x(section), sy = SectionPos.y(section), sz = SectionPos.z(section);
 		if (changes != null) {
 			if (lights != null) {
-				for (int light : lights.listed(slot)) {
-					changes.light(WorldChanges.LIGHT_REMOVED, sx, sy, sz, light);
+				for (int[] kind : lights.listed(slot)) {
+					for (int light : kind) {
+						changes.light(WorldChanges.LIGHT_REMOVED, sx, sy, sz, light);
+					}
 				}
 			}
 			changes.section(WorldChanges.REMOVED, sx, sy, sz, FULL);
@@ -436,44 +450,43 @@ public final class WorldVoxels {
 	 * neighbour that neither fills its cell nor emits at least as much light, so buried blocks and the inside of a lava lake stay out.
 	 */
 	static final class Lights {
-		/** Per slot: block index in the section, emission << 12 and group << 16 of the first {@link #limit} sources. */
-		private final int[][] indices;
-		private final int[] counts;
+		/** Lamps and liquids, per slot: block index in the section, emission << 12 and group << 16 of the first {@link #limit} sources. */
+		private final int[][][] indices;
+		private final int[][] counts;
 		private final int limit;
 		private final int min;
 		private final BitSet excluded = new BitSet();
 
 		Lights(int slots, int limit, int min, List<Integer> excluded) {
-			this.indices = new int[slots][];
-			this.counts = new int[slots];
+			this.indices = new int[2][slots][];
+			this.counts = new int[2][slots];
 			this.limit = limit;
 			this.min = min;
 			excluded.forEach(this.excluded::set);
 		}
 
-		/** @param closed the blocks of the page that fill their cell, by index */
-		void scan(int slot, ByteBuffer page, BitSet closed, Border border) {
-			int count = 0;
-			// a new array: the old one is still compared with in WorldVoxels#diffLights
-			int[] found = null;
+		/** @param closed the blocks of the page that fill their cell, by index; {@code liquid} those that are lava or the like */
+		void scan(int slot, ByteBuffer page, BitSet closed, BitSet liquid, Border border) {
+			// new arrays: the old ones are still compared with in WorldVoxels#diffLights
+			clear(slot);
 			for (int i = 0; i < 4096; i++) {
 				int bits = page.getInt(4 * i);
 				int emission = (bits >>> 24) & 15;
 				if (emission < min || excluded.get(bits & 0xffff) || !open(page, closed, border, i, emission)) {
 					continue;
 				}
+				int kind = liquid.get(i) ? 1 : 0;
+				int count = counts[kind][slot]++;
 				if (count < limit) {
+					int[] found = indices[kind][slot];
 					if (found == null) {
-						found = new int[8];
+						found = indices[kind][slot] = new int[8];
 					} else if (count == found.length) {
-						found = Arrays.copyOf(found, 2 * count);
+						found = indices[kind][slot] = Arrays.copyOf(found, 2 * count);
 					}
 					found[count] = i | emission << 12 | (bits & 0xffff) << 16;
 				}
-				count++;
 			}
-			indices[slot] = found;
-			counts[slot] = count;
 		}
 
 		private static boolean open(ByteBuffer page, BitSet closed, Border border, int i, int emission) {
@@ -494,30 +507,40 @@ public final class WorldVoxels {
 			return (neighbour & CLOSED) == 0 && ((neighbour >>> 24) & 15) < emission;
 		}
 
-		int append(int slot, int x, int y, int z, ByteBuffer table) {
+		/** @param kind 0 for lamps, 1 for liquids */
+		int append(int kind, int slot, int x, int y, int z, ByteBuffer table) {
 			int base = x << 4 | y << 12 | z << 20;
-			int n = Math.min(counts[slot], table.remaining() / 4);
+			int count = counts[kind][slot];
+			int n = Math.min(count, table.remaining() / 4);
 			for (int i = 0; i < n; i++) {
-				int p = indices[slot][i] & 0xfff;
+				int p = indices[kind][slot][i] & 0xfff;
 				table.putInt(base | (p & 15) | (p & 0xf00) | ((p & 0xf0) << 12));
 			}
-			return counts[slot];
+			return count;
 		}
 
-		/** The sources of a slot that are in the list, at most {@link #limit}. */
-		int[] listed(int slot) {
-			int[] found = indices[slot];
-			return found == null ? new int[0] : Arrays.copyOf(found, Math.min(counts[slot], limit));
+		/** The sources of a slot that can be in the list, at most {@link #limit} lamps and as many liquids. */
+		int[][] listed(int slot) {
+			int[][] listed = new int[2][0];
+			for (int kind = 0; kind < 2; kind++) {
+				if (indices[kind][slot] != null) {
+					listed[kind] = Arrays.copyOf(indices[kind][slot], Math.min(counts[kind][slot], limit));
+				}
+			}
+			return listed;
 		}
 
 		void clear(int slot) {
-			indices[slot] = null;
-			counts[slot] = 0;
+			for (int kind = 0; kind < 2; kind++) {
+				indices[kind][slot] = null;
+				counts[kind][slot] = 0;
+			}
 		}
 
 		void clearAll() {
-			Arrays.fill(indices, null);
-			Arrays.fill(counts, 0);
+			for (int slot = 0; slot < counts[0].length; slot++) {
+				clear(slot);
+			}
 		}
 	}
 
@@ -531,9 +554,10 @@ public final class WorldVoxels {
 		BlockColours.Section colours = colour ? new BlockColours.Section() : null;
 		page.clear();
 		closed.clear();
+		liquid.clear();
 		BlockState last = null;
 		int lastBits = 0, lastShape = 0;
-		boolean lastClosed = false;
+		boolean lastClosed = false, lastLiquid = false;
 		for (int i = 0; i < 4096; i++) {
 			int bx = i & 15, by = i >> 8, bz = (i >> 4) & 15;
 			BlockState state = section.getBlockState(bx, by, bz);
@@ -545,9 +569,13 @@ public final class WorldVoxels {
 				lastBits = BlockIds.idOf(state) | (state.getLightEmission() << 24) | (flags << 28);
 				lastShape = shapes != null ? shapes.of(state) : 0;
 				lastClosed = closed(state);
+				lastLiquid = state.getBlock() instanceof LiquidBlock;
 			}
 			if (lastClosed) {
 				closed.set(i);
+			}
+			if (lastLiquid) {
+				liquid.set(i);
 			}
 			int block = blockLight != null ? blockLight.get(bx, by, bz) : 0;
 			int sky = skyColumns != null ? skyColumns[i & 255] : skyLight.get(bx, by, bz);
