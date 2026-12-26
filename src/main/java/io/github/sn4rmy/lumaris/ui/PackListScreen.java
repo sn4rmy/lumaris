@@ -108,21 +108,30 @@ public final class PackListScreen extends OptionsSubScreen {
 		Map<Boolean, List<Path>> dropped = files.stream().collect(Collectors.partitioningBy(PackCatalog::isPack));
 		List<Path> accepted = dropped.get(true);
 		List<Path> others = dropped.get(false);
-		Runnable refuseOthers = () -> this.minecraft.gui.setScreen(others.isEmpty() ? backToList() : new AlertScreen(
-			() -> this.minecraft.gui.setScreen(backToList()), Component.translatable("pack.dropRejected.title"),
-			Component.translatable("pack.dropRejected.message", names(others))));
+		Runnable back = () -> this.minecraft.gui.setScreen(backToList());
+		Runnable refuseOthers = others.isEmpty() ? back : () -> this.minecraft.gui.setScreen(new AlertScreen(back,
+			Component.translatable("pack.dropRejected.title"), Component.translatable("pack.dropRejected.message", names(others))) {
+			@Override
+			public void onClose() {
+				back.run();
+			}
+		});
 		if (accepted.isEmpty()) {
 			refuseOthers.run();
 			return;
 		}
 		this.minecraft.gui.setScreen(new ConfirmScreen(yes -> {
 			if (!yes) {
-				this.minecraft.gui.setScreen(backToList());
+				back.run();
 				return;
 			}
-			List<Path> failed = accepted.stream().filter(pack -> !PackCatalog.install(pack)).toList();
+			Map<Boolean, List<Path>> there = accepted.stream().collect(Collectors.partitioningBy(PackCatalog::isInstalled));
+			List<Path> failed = there.get(false).stream().filter(pack -> !PackCatalog.install(pack)).toList();
 			if (!failed.isEmpty()) {
 				SystemToast.onPackCopyFailure(this.minecraft, names(failed));
+			} else if (!there.get(true).isEmpty()) {
+				SystemToast.addOrUpdate(this.minecraft.gui.toastManager(), SystemToast.SystemToastId.PACK_COPY_FAILURE,
+					Component.translatable("pack.copyFailure"), Component.translatable("lumaris.packs.drop_exists", names(there.get(true))));
 			}
 			refuseOthers.run();
 		}, Component.translatable("lumaris.packs.drop_confirm"), Component.literal(names(accepted))));

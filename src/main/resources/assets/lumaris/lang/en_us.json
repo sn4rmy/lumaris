@@ -25,6 +25,7 @@
 	"lumaris.packs.bundled": "Comes with Lumaris",
 	"lumaris.packs.empty": "No packs found. Put packs into the lumarispacks folder.",
 	"lumaris.packs.drop_confirm": "Add these shader packs to Lumaris?",
+	"lumaris.packs.drop_exists": "Already in the pack folder, delete the old version first: %s",
 	"lumaris.packs.open_folder": "Pack Folder",
 	"lumaris.packs.options": "Pack Options...",
 	"lumaris.packs.options.none": "This pack has no options",

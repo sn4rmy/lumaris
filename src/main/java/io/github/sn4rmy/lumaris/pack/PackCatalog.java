@@ -110,13 +110,14 @@ public final class PackCatalog {
 		}
 	}
 
-	/** Copies a pack to {@link #packsDir}. False if that failed; what is there under this name stays as it is. */
+	/** Whether {@link #packsDir} has something of this name. */
+	public static boolean isInstalled(Path pack) {
+		return Files.exists(packsDir().resolve(pack.getFileName().toString()));
+	}
+
+	/** Copies a pack that is not {@link #isInstalled} to {@link #packsDir}. False if that failed. */
 	public static boolean install(Path pack) {
 		Path target = packsDir().resolve(pack.getFileName().toString());
-		if (Files.exists(target)) {
-			LumarisClient.LOGGER.warn("[Lumaris] Not copied, it is there already: {}", target);
-			return false;
-		}
 		try (Stream<Path> files = Files.walk(pack)) {
 			for (Path file : (Iterable<Path>) files::iterator) {
 				Files.copy(file, target.resolve(pack.relativize(file).toString()));
