@@ -52,23 +52,28 @@ public final class ShaderCompiler {
 		    ivec3 n = world_voxels.size.xyz >> 4;
 		    return world_voxels.data[s.x + n.x * (s.z + n.z * s.y)];
 		}
+		uint lumarisVoxelIndex(ivec3 p) {
+		    ivec3 q = p & 15;
+		    return uint(q.x + 16 * q.z + 256 * q.y);
+		}
 		// where the block's section starts in data, 0 for none; index: the block's place in the section
 		uint lumarisVoxelPage(ivec3 blockPos, out uint index) {
 		    ivec3 p = blockPos - world_voxels.origin.xyz;
 		    index = 0u;
 		    if (any(lessThan(p, ivec3(0))) || any(greaterThanEqual(p, world_voxels.size.xyz))) return 0u;
-		    ivec3 q = p & 15;
-		    index = uint(q.x + 16 * q.z + 256 * q.y);
+		    index = lumarisVoxelIndex(p);
 		    return lumarisSectionEntry(p >> 4) & ~LUMARIS_SECTION_AIR;
 		}
-		WorldVoxel worldVoxel(ivec3 blockPos) {
-		    uint index;
-		    uint page = lumarisVoxelPage(blockPos, index);
-		    uint v = page != 0u ? world_voxels.data[page + index] : 0u;
+		WorldVoxel lumarisUnpackVoxel(uint v) {
 		    // four bits for five flags: a block is always loaded, so there the lowest bit says whether light shines through it
 		    uint flags = v >> 28;
 		    if ((flags & VOXEL_BLOCK) != 0u) flags = flags | VOXEL_LOADED | (flags & 1u) << 4;
 		    return WorldVoxel(v & 65535u, (v >> 16) & 15u, (v >> 20) & 15u, (v >> 24) & 15u, flags);
+		}
+		WorldVoxel worldVoxel(ivec3 blockPos) {
+		    uint index;
+		    uint page = lumarisVoxelPage(blockPos, index);
+		    return lumarisUnpackVoxel(page != 0u ? world_voxels.data[page + index] : 0u);
 		}
 		#ifdef LUMARIS_VOXEL_COLOUR
 		// The block's average colour in the atlas's encoding (a texel of the block atlas), biome tint included; a: how opaque its faces are
@@ -252,10 +257,12 @@ public final class ShaderCompiler {
 		    }
 		    return t < endT;
 		}
-		// A ray in a section that has nothing to hit, only air or not loaded, goes on at once in the first cell behind it.
-		bool lumarisSkipSection(vec3 p, vec3 d, ivec3 stepDir, vec3 delta, uint mask, inout float t, inout ivec3 cell, inout vec3 normal, inout vec3 nextT) {
-		    uint section = lumarisSectionEntry(cell >> 4);
-		    if (section != 0u && ((section & LUMARIS_SECTION_AIR) == 0u || (mask & VOXEL_LOADED) != 0u)) return false;
+		// only air, or not loaded
+		bool lumarisNothingIn(uint section, uint mask) {
+		    return section == 0u || ((section & LUMARIS_SECTION_AIR) != 0u && (mask & VOXEL_LOADED) == 0u);
+		}
+		// The ray goes on at once in the first cell behind the section it is in.
+		void lumarisSkipSection(vec3 p, vec3 d, ivec3 stepDir, vec3 delta, inout float t, inout ivec3 cell, inout vec3 normal, inout vec3 nextT) {
 		    bvec3 parallel = equal(stepDir, ivec3(0));
 		    ivec3 low = cell & ~15;
 		    vec3 exitT = mix((vec3(low + 16 * max(stepDir, ivec3(0))) - p) * vec3(stepDir) * delta, vec3(1e30), parallel);
@@ -266,7 +273,6 @@ public final class ShaderCompiler {
 		    cell = mix(inside, low + mix(ivec3(-1), ivec3(16), greaterThan(stepDir, ivec3(0))), axes);
 		    normal = -vec3(stepDir) * vec3(axes);
 		    nextT = mix((vec3(cell + max(stepDir, ivec3(0))) - p) * vec3(stepDir) * delta, vec3(1e30), parallel);
-		    return true;
 		}
 		bool traceWorld(vec3 origin, vec3 direction, float reach, uint mask, out WorldHit hit) {
 		    if (!(reach > 0.0) || dot(direction, direction) == 0.0) return false;
@@ -283,9 +289,13 @@ public final class ShaderCompiler {
 		    vec3 nextT = mix(abs(boundary - p) * delta, vec3(1e30), equal(stepDir, ivec3(0)));
 		    for (int i = 0; i < size.x + size.y + size.z; ++i) {
 		        if (t >= endT || any(lessThan(cell, ivec3(0))) || any(greaterThanEqual(cell, size))) break;
-		        if (lumarisSkipSection(p, d, stepDir, delta, mask, t, cell, normal, nextT)) continue;
+		        uint section = lumarisSectionEntry(cell >> 4);
+		        if (lumarisNothingIn(section, mask)) {
+		            lumarisSkipSection(p, d, stepDir, delta, t, cell, normal, nextT);
+		            continue;
+		        }
 		        ivec3 block = world_voxels.origin.xyz + cell;
-		        WorldVoxel v = worldVoxel(block);
+		        WorldVoxel v = lumarisUnpackVoxel(world_voxels.data[(section & ~LUMARIS_SECTION_AIR) + lumarisVoxelIndex(cell)]);
 		        if ((v.flags & mask) != 0u) {
 		            hit = WorldHit(block, normal, t, v);
 		            return true;
@@ -350,9 +360,13 @@ public final class ShaderCompiler {
 		    vec3 nextT = mix(abs(boundary - p) * delta, vec3(1e30), equal(stepDir, ivec3(0)));
 		    for (int i = 0; i < size.x + size.y + size.z; ++i) {
 		        if (t >= endT || any(lessThan(cell, ivec3(0))) || any(greaterThanEqual(cell, size))) break;
-		        if (lumarisSkipSection(p, d, stepDir, delta, mask, t, cell, normal, nextT)) continue;
+		        uint section = lumarisSectionEntry(cell >> 4);
+		        if (lumarisNothingIn(section, mask)) {
+		            lumarisSkipSection(p, d, stepDir, delta, t, cell, normal, nextT);
+		            continue;
+		        }
 		        ivec3 block = world_voxels.origin.xyz + cell;
-		        WorldVoxel v = worldVoxel(block);
+		        WorldVoxel v = lumarisUnpackVoxel(world_voxels.data[(section & ~LUMARIS_SECTION_AIR) + lumarisVoxelIndex(cell)]);
 		        uint found = v.flags & mask;
 		        if (found != 0u) {
 		            // fluids and stained glass fill their cell
