@@ -1723,6 +1723,8 @@ Place UTF-8 JSON files under `lang/` at the pack root. For example, `lang/ru_ru.
 
 ```json
 {
+  "pack.name": "Мой пак",
+  "pack.description": "Мягкий свет и глубокие тени.",
   "option.bloom": "Свечение",
   "option.bloom.description": "Ореол вокруг ярких источников света.",
   "option.tonemap": "Тональная кривая",
@@ -1732,8 +1734,8 @@ Place UTF-8 JSON files under `lang/` at the pack root. For example, `lang/ru_ru.
 }
 ```
 
-Each key is local to this pack. The options screen checks the selected Minecraft language, then `lang/en_us.json`,
-then the literal name or description in `pack.json`. Missing names and enum values fall back to their IDs. Use the
+Each key is local to this pack. The screens check the selected Minecraft language, then `lang/en_us.json`,
+then the literal name or description in `pack.json`. `pack.name` and `pack.description` are for the list of packs. Missing names and enum values fall back to their IDs. Use the
 original IDs in conditions and shaders. Blank strings, non-string values and files with invalid JSON are ignored.
 
 ### 5.3 Pages

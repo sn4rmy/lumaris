@@ -1,18 +1,13 @@
 package io.github.sn4rmy.lumaris.ui;
 
 import io.github.sn4rmy.lumaris.LumarisConfig;
-import io.github.sn4rmy.lumaris.LumarisClient;
 import io.github.sn4rmy.lumaris.LumarisRenderer;
 import io.github.sn4rmy.lumaris.Upscaler;
 import io.github.sn4rmy.lumaris.Upscaling;
 import io.github.sn4rmy.lumaris.pack.Condition;
-import io.github.sn4rmy.lumaris.pack.Json;
-import io.github.sn4rmy.lumaris.pack.PackCatalog;
 import io.github.sn4rmy.lumaris.pack.PackDefinition;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.Option;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.Profile;
-import io.github.sn4rmy.lumaris.pack.PackError;
-import io.github.sn4rmy.lumaris.pack.PackSource;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -70,21 +65,15 @@ public final class PackOptionsScreen extends OptionsSubScreen {
 	private boolean upscalingChanged;
 
 	public PackOptionsScreen(Screen lastScreen, PackDefinition pack) {
-		super(lastScreen, Minecraft.getInstance().options, Component.translatable("lumaris.options.title", pack.name()));
+		this(lastScreen, pack, PackLabels.read(pack.id()));
+	}
+
+	private PackOptionsScreen(Screen lastScreen, PackDefinition pack, Map<String, String> labels) {
+		super(lastScreen, Minecraft.getInstance().options, Component.translatable("lumaris.options.title", PackLabels.name(pack, labels)));
 		this.pack = pack;
 		this.parent = null;
 		this.entries = pack.mainEntries();
-		this.labels = new HashMap<>();
-		try {
-			PackSource source = PackSource.open(PackCatalog.find(pack.id()));
-			readLanguage(source, "en_us");
-			String language = Minecraft.getInstance().getLanguageManager().getSelected();
-			if (!language.equals("en_us")) {
-				readLanguage(source, language);
-			}
-		} catch (PackError e) {
-			LumarisClient.LOGGER.warn("[Lumaris] Cannot read translations for {}: {}", pack.id(), e.getMessage());
-		}
+		this.labels = labels;
 		LumarisConfig config = LumarisConfig.load();
 		this.profile = config.profile(pack);
 		this.initial = config.optionValues(pack);
@@ -103,24 +92,6 @@ public final class PackOptionsScreen extends OptionsSubScreen {
 		this.labels = parent.labels;
 		this.initial = parent.initial;
 		this.values = parent.values;
-	}
-
-	private void readLanguage(PackSource source, String language) {
-		String file = "lang/" + language + ".json";
-		if (!source.exists(file)) {
-			return;
-		}
-		try {
-			if (Json.parse(file, source.read(file)) instanceof Json.Obj obj) {
-				obj.fields().forEach((key, value) -> {
-					if (value instanceof Json.Str text && !text.value().isBlank()) {
-						this.labels.put(key, text.value());
-					}
-				});
-			}
-		} catch (PackError e) {
-			LumarisClient.LOGGER.warn("[Lumaris] Cannot read {} in {}: {}", file, source.id(), e.getMessage());
-		}
 	}
 
 	private Component label(Option option) {

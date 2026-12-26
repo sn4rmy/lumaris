@@ -48,6 +48,8 @@ public final class PackListScreen extends OptionsSubScreen {
 	private static final int QUIET_TICKS = 20;
 
 	private List<PackCatalog.Entry> packs = List.of();
+	/** The packs' own texts by pack id. */
+	private final Map<String, Map<String, String>> labels = new HashMap<>();
 	private final @Nullable String selected = LumarisConfig.load().pack();
 	private final Map<String, Integer> nameCounts = new HashMap<>();
 	private final Map<String, Optional<Icon>> icons = new HashMap<>();
@@ -63,9 +65,13 @@ public final class PackListScreen extends OptionsSubScreen {
 
 	private void scan() {
 		this.packs = PackCatalog.scan();
+		this.labels.clear();
 		this.nameCounts.clear();
 		for (PackCatalog.Entry pack : this.packs) {
-			this.nameCounts.merge(pack.displayName(), 1, Integer::sum);
+			if (pack.definition() != null) {
+				this.labels.put(pack.id(), PackLabels.read(pack.id()));
+			}
+			this.nameCounts.merge(name(pack), 1, Integer::sum);
 		}
 	}
 
@@ -178,10 +184,14 @@ public final class PackListScreen extends OptionsSubScreen {
 	private String displayName(String id) {
 		for (PackCatalog.Entry entry : this.packs) {
 			if (entry.id().equals(id)) {
-				return entry.displayName();
+				return name(entry);
 			}
 		}
 		return id;
+	}
+
+	private String name(PackCatalog.Entry entry) {
+		return entry.definition() != null ? PackLabels.name(entry.definition(), this.labels.get(entry.id())) : entry.id();
 	}
 
 	@Override
@@ -196,17 +206,18 @@ public final class PackListScreen extends OptionsSubScreen {
 		String filter = this.query.strip().toLowerCase(Locale.ROOT);
 		boolean found = false;
 		for (PackCatalog.Entry entry : this.packs) {
-			if (!entry.displayName().toLowerCase(Locale.ROOT).contains(filter) && !entry.id().toLowerCase(Locale.ROOT).contains(filter)) {
+			String title = name(entry);
+			if (!title.toLowerCase(Locale.ROOT).contains(filter) && !entry.id().toLowerCase(Locale.ROOT).contains(filter)) {
 				continue;
 			}
 			found = true;
 			boolean isSelected = entry.id().equals(this.selected);
-			MutableComponent name = Component.literal(entry.displayName());
-			if (this.nameCounts.get(entry.displayName()) > 1) {
+			MutableComponent name = Component.literal(title);
+			if (this.nameCounts.get(title) > 1) {
 				name.append(Component.literal(" (" + entry.id() + ")").withStyle(ChatFormatting.GRAY));
 			}
 			if (entry.error() != null) {
-				name = Component.translatable("lumaris.packs.broken", entry.displayName()).withStyle(ChatFormatting.RED);
+				name = Component.translatable("lumaris.packs.broken", title).withStyle(ChatFormatting.RED);
 			}
 			Button button = new PackButton(entry, label(name, isSelected));
 			button.setTooltip(Tooltip.create(tooltip(entry)));
@@ -227,11 +238,12 @@ public final class PackListScreen extends OptionsSubScreen {
 		return selected ? Component.literal("> ").append(name.copy().withStyle(ChatFormatting.BOLD)).append(" <") : name;
 	}
 
-	private static Component tooltip(PackCatalog.Entry entry) {
+	private Component tooltip(PackCatalog.Entry entry) {
 		MutableComponent text = Component.empty();
 		PackDefinition pack = entry.definition();
-		if (pack != null && !pack.description().isBlank()) {
-			text.append(Component.literal(pack.description())).append("\n");
+		String description = pack != null ? this.labels.get(entry.id()).getOrDefault("pack.description", pack.description()) : "";
+		if (!description.isBlank()) {
+			text.append(Component.literal(description)).append("\n");
 		}
 		text.append((entry.bundled() ? Component.translatable("lumaris.packs.bundled") : Component.literal(entry.location().getFileName().toString()))
 			.withStyle(ChatFormatting.DARK_GRAY));

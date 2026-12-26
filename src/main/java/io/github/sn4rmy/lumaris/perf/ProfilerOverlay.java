@@ -1,6 +1,7 @@
 package io.github.sn4rmy.lumaris.perf;
 
 import io.github.sn4rmy.lumaris.LumarisRenderer;
+import io.github.sn4rmy.lumaris.pack.PackDefinition;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -19,8 +20,8 @@ public final class ProfilerOverlay implements HudElement {
 		Minecraft mc = Minecraft.getInstance();
 		Font font = mc.font;
 		List<String> header = new ArrayList<>();
-		String pack = LumarisRenderer.activePackName();
-		header.add("Lumaris: " + (pack != null ? pack : "no pack") + ", " + mc.getWindow().getWidth() + "x" + mc.getWindow().getHeight()
+		PackDefinition pack = LumarisRenderer.activePack();
+		header.add("Lumaris: " + (pack != null ? pack.name() : "no pack") + ", " + mc.getWindow().getWidth() + "x" + mc.getWindow().getHeight()
 			+ ", " + mc.options.getEffectiveRenderDistance() + " chunks");
 		header.add(String.format(Locale.ROOT, "%d fps, frame %.2f ms", mc.getFps(), GpuProfiler.cpuFrameMillis()));
 		if (GpuProfiler.unsupported()) {

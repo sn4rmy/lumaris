@@ -2,6 +2,8 @@ package io.github.sn4rmy.lumaris.mixin;
 
 import io.github.sn4rmy.lumaris.LumarisConfig;
 import io.github.sn4rmy.lumaris.LumarisRenderer;
+import io.github.sn4rmy.lumaris.pack.PackDefinition;
+import io.github.sn4rmy.lumaris.ui.PackLabels;
 import io.github.sn4rmy.lumaris.ui.PackListScreen;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Options;
@@ -54,8 +56,8 @@ abstract class VideoSettingsScreenMixin extends OptionsSubScreen {
 	@Unique
 	private static Component lumaris$label() {
 		String pack = LumarisConfig.load().pack();
-		String loaded = LumarisRenderer.activePackName();
+		PackDefinition loaded = LumarisRenderer.activePack();
 		return Component.translatable("lumaris.video.button", pack == null ? Component.translatable("lumaris.packs.none")
-			: loaded != null ? Component.literal(loaded) : Component.translatable("lumaris.packs.broken", pack));
+			: loaded != null ? Component.literal(PackLabels.name(loaded)) : Component.translatable("lumaris.packs.broken", pack));
 	}
 }

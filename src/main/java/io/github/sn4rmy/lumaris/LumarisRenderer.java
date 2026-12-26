@@ -387,10 +387,10 @@ public final class LumarisRenderer {
 		return active == null ? 0.0F : active.sunTilt();
 	}
 
-	/** Display name of the loaded pack, or null. */
-	public static @Nullable String activePackName() {
+	/** The loaded pack, or null. */
+	public static @Nullable PackDefinition activePack() {
 		PackRuntime active = runtime;
-		return active == null ? null : active.pack().name();
+		return active == null ? null : active.pack();
 	}
 
 	/** The error that disabled the last pack ("file:line: message"), or null if the last load succeeded. */

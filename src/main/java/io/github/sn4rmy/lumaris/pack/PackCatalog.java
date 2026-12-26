@@ -24,11 +24,7 @@ public final class PackCatalog {
 	private static final String EXTRA_PACK_DIR_PROPERTY = "lumaris.extraPackDir";
 
 	/** A pack that was found: parsed, or the error that makes it unusable. {@code bundled}: it is in the mod's jar. */
-	public record Entry(String id, Path location, boolean bundled, @Nullable PackDefinition definition, @Nullable PackError error) {
-		public String displayName() {
-			return this.definition != null ? this.definition.name() : this.id;
-		}
-	}
+	public record Entry(String id, Path location, boolean bundled, @Nullable PackDefinition definition, @Nullable PackError error) {}
 
 	private PackCatalog() {
 	}
