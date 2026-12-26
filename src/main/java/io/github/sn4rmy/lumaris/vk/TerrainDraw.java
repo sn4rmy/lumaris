@@ -42,13 +42,10 @@ import net.minecraft.client.renderer.pipeline.variant.TerrainRenderPipelineVaria
 import net.minecraft.client.renderer.texture.TextureAtlas;
 import org.joml.Matrix4f;
 import org.jspecify.annotations.Nullable;
-import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
-import org.lwjgl.util.vma.VmaAllocationCreateInfo;
 import org.lwjgl.vulkan.*;
 
-import static org.lwjgl.util.vma.Vma.*;
 import static org.lwjgl.vulkan.VK10.*;
 
 /**
@@ -173,20 +170,9 @@ final class TerrainDraw {
 			long layout = out.get(0);
 			this.setLayout = layout;
 			destroyers.add(() -> vkDestroyDescriptorSetLayout(this.vk, layout, null));
-
-			VkBufferCreateInfo bufferInfo = VkBufferCreateInfo.calloc(stack).sType$Default()
-				.size(this.shadow ? (long) UNIFORM_STRIDE * FrameData.MAX_CASCADES : UNIFORM_SIZE)
-				.usage(VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT)
-				.sharingMode(VK_SHARING_MODE_EXCLUSIVE);
-			VmaAllocationCreateInfo alloc = VmaAllocationCreateInfo.calloc(stack).usage(VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE);
-			LongBuffer buffer = stack.mallocLong(1);
-			PointerBuffer allocation = stack.mallocPointer(1);
-			VkBridge.check(vmaCreateBuffer(device.vma(), bufferInfo, alloc, buffer, allocation, null), "vmaCreateBuffer");
-			long b = buffer.get(0);
-			long a = allocation.get(0);
-			this.uniformBuffer = b;
-			destroyers.add(() -> vmaDestroyBuffer(device.vma(), b, a));
 		}
+		this.uniformBuffer = PackBuffer.gpu(device, this.shadow ? (long) UNIFORM_STRIDE * FrameData.MAX_CASCADES : UNIFORM_SIZE, PackBuffer.UNIFORMS)
+			.until(destroyers).handle();
 	}
 
 	/**
@@ -522,7 +508,7 @@ final class TerrainDraw {
 		long total = commandOffset + (long) commands.size() * 4;
 		HostRing.Slot slot = this.shadowBuffers.acquire(total, frame.frameIndex);
 		write(slot, instances, commands, commandOffset);
-		this.shadowBuffers.flush(slot, total);
+		slot.flush();
 		return new PreparedExternal(slot.buffer(), slot.offset(), commandOffset, groups);
 	}
 
@@ -695,7 +681,7 @@ final class TerrainDraw {
 		long total = commandOffset + (long) sections.commands.size() * 4;
 		HostRing.Slot slot = this.shadowBuffers.acquire(total, frame.frameIndex);
 		write(slot, sections.infos, sections.commands, commandOffset);
-		this.shadowBuffers.flush(slot, total);
+		slot.flush();
 
 		List<DrawGroup> groups = new ArrayList<>(sections.groups.size());
 		for (ShadowSections.Group g : sections.groups) {

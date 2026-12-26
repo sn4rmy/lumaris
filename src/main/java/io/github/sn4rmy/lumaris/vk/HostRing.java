@@ -2,16 +2,7 @@ package io.github.sn4rmy.lumaris.vk;
 
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
 import java.nio.ByteBuffer;
-import java.nio.LongBuffer;
-import org.lwjgl.PointerBuffer;
-import org.lwjgl.system.MemoryStack;
-import org.lwjgl.system.MemoryUtil;
-import org.lwjgl.util.vma.VmaAllocationCreateInfo;
-import org.lwjgl.util.vma.VmaAllocationInfo;
-import org.lwjgl.vulkan.VkBufferCreateInfo;
-
-import static org.lwjgl.util.vma.Vma.*;
-import static org.lwjgl.vulkan.VK10.*;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Host-written buffers for data the CPU builds every frame (draw commands, instance data). One buffer per frame slot, shared by all
@@ -23,10 +14,7 @@ final class HostRing {
 
 	private final VulkanDevice device;
 	private final int usage;
-	private final long[] buffers = new long[SLOTS];
-	private final long[] allocations = new long[SLOTS];
-	private final long[] mapped = new long[SLOTS];
-	private final long[] sizes = new long[SLOTS];
+	private final @Nullable PackBuffer[] buffers = new PackBuffer[SLOTS];
 	private int slot = -1;
 	private long frame = Long.MIN_VALUE;
 	/** Bytes of the current slot handed out this frame. */
@@ -38,9 +26,17 @@ final class HostRing {
 	}
 
 	/** {@code data} covers exactly the acquired range, which starts at {@code offset} in {@code buffer}. */
-	record Slot(long buffer, long allocation, long offset, ByteBuffer data) {}
+	record Slot(PackBuffer in, long offset, ByteBuffer data) {
+		long buffer() {
+			return this.in.handle();
+		}
 
-	/** A range of at least {@code size} bytes for this frame ({@code frame}: any number that changes every frame). Write it, then {@link #flush}. */
+		void flush() {
+			this.in.flush(this.offset, this.data.capacity());
+		}
+	}
+
+	/** A range of at least {@code size} bytes for this frame ({@code frame}: any number that changes every frame). Write it, then {@link Slot#flush}. */
 	Slot acquire(long size, long frame) {
 		if (frame != this.frame) {
 			this.frame = frame;
@@ -49,50 +45,27 @@ final class HostRing {
 		}
 		int slot = this.slot;
 		long offset = (this.used + 255L) & ~255L;
-		if (this.sizes[slot] < offset + size) {
+		PackBuffer buffer = this.buffers[slot];
+		if (buffer == null || buffer.size() < offset + size) {
 			// a new, larger buffer; the old one stays alive until the GPU is done with this frame, which may still read earlier ranges
-			if (this.buffers[slot] != 0L) {
-				long buffer = this.buffers[slot];
-				long allocation = this.allocations[slot];
-				VkBridge.encoder(this.device).queueForDestroy(() -> vmaDestroyBuffer(this.device.vma(), buffer, allocation));
-				this.buffers[slot] = 0L;
-				this.sizes[slot] = 0L;
+			if (buffer != null) {
+				buffer.destroyLater();
+				this.buffers[slot] = null;
 			}
-			create(slot, Math.max(64 * 1024, Long.highestOneBit(offset + size - 1) << 1));
+			buffer = PackBuffer.host(this.device, Math.max(64 * 1024, Long.highestOneBit(offset + size - 1) << 1), this.usage);
+			this.buffers[slot] = buffer;
 			offset = 0L;
 		}
 		this.used = offset + size;
-		return new Slot(this.buffers[slot], this.allocations[slot], offset, MemoryUtil.memByteBuffer(this.mapped[slot] + offset, (int) size));
-	}
-
-	void flush(Slot slot, long size) {
-		vmaFlushAllocation(this.device.vma(), slot.allocation(), slot.offset(), size);
-	}
-
-	private void create(int slot, long size) {
-		try (MemoryStack stack = MemoryStack.stackPush()) {
-			VkBufferCreateInfo info = VkBufferCreateInfo.calloc(stack).sType$Default().size(size).usage(this.usage).sharingMode(VK_SHARING_MODE_EXCLUSIVE);
-			VmaAllocationCreateInfo alloc = VmaAllocationCreateInfo.calloc(stack)
-				.usage(VMA_MEMORY_USAGE_AUTO)
-				.flags(VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT);
-			LongBuffer buffer = stack.mallocLong(1);
-			PointerBuffer allocation = stack.mallocPointer(1);
-			VmaAllocationInfo allocInfo = VmaAllocationInfo.calloc(stack);
-			VkBridge.check(vmaCreateBuffer(this.device.vma(), info, alloc, buffer, allocation, allocInfo), "vmaCreateBuffer");
-			this.buffers[slot] = buffer.get(0);
-			this.allocations[slot] = allocation.get(0);
-			this.mapped[slot] = allocInfo.pMappedData();
-			this.sizes[slot] = size;
-		}
+		return new Slot(buffer, offset, buffer.data(offset, size));
 	}
 
 	/** Frees every slot. The GPU must be idle. */
 	void destroy() {
 		for (int i = 0; i < SLOTS; i++) {
-			if (this.buffers[i] != 0L) {
-				vmaDestroyBuffer(this.device.vma(), this.buffers[i], this.allocations[i]);
-				this.buffers[i] = 0L;
-				this.sizes[i] = 0L;
+			if (this.buffers[i] != null) {
+				this.buffers[i].destroy();
+				this.buffers[i] = null;
 			}
 		}
 	}

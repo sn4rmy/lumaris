@@ -14,11 +14,8 @@ import org.lwjgl.PointerBuffer;
 import org.lwjgl.stb.STBImage;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
-import org.lwjgl.util.vma.VmaAllocationCreateInfo;
-import org.lwjgl.util.vma.VmaAllocationInfo;
 import org.lwjgl.vulkan.*;
 
-import static org.lwjgl.util.vma.Vma.*;
 import static org.lwjgl.vulkan.VK10.*;
 
 /**
@@ -113,49 +110,38 @@ final class TextureFiles {
 		int queueFamily = device.graphicsQueue().queueFamilyIndex();
 		VkQueue queue = device.graphicsQueue().vkQueue();
 		long size = texels.data().remaining();
+		PackBuffer staging = PackBuffer.host(device, size, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+		long pool = 0L;
+		long fence = 0L;
 		try (MemoryStack stack = MemoryStack.stackPush()) {
-			VkBufferCreateInfo bufferInfo = VkBufferCreateInfo.calloc(stack).sType$Default().size(size).usage(VK_BUFFER_USAGE_TRANSFER_SRC_BIT)
-				.sharingMode(VK_SHARING_MODE_EXCLUSIVE);
-			VmaAllocationCreateInfo alloc = VmaAllocationCreateInfo.calloc(stack).usage(VMA_MEMORY_USAGE_AUTO)
-				.flags(VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT);
-			LongBuffer bufferOut = stack.mallocLong(1);
-			PointerBuffer allocationOut = stack.mallocPointer(1);
-			VmaAllocationInfo allocationInfo = VmaAllocationInfo.calloc(stack);
-			VkBridge.check(vmaCreateBuffer(device.vma(), bufferInfo, alloc, bufferOut, allocationOut, allocationInfo), "vmaCreateBuffer");
-			long buffer = bufferOut.get(0);
-			long allocation = allocationOut.get(0);
-			long pool = 0L;
-			long fence = 0L;
-			try {
-				MemoryUtil.memCopy(MemoryUtil.memAddress(texels.data()), allocationInfo.pMappedData(), size);
-				vmaFlushAllocation(device.vma(), allocation, 0, size);
+			MemoryUtil.memCopy(MemoryUtil.memAddress(texels.data()), staging.mapped(), size);
+			staging.flush(0, size);
 
-				LongBuffer longOut = stack.mallocLong(1);
-				VkBridge.check(vkCreateCommandPool(vk, VkCommandPoolCreateInfo.calloc(stack).sType$Default().flags(VK_COMMAND_POOL_CREATE_TRANSIENT_BIT)
-					.queueFamilyIndex(queueFamily), null, longOut), "vkCreateCommandPool");
-				pool = longOut.get(0);
-				PointerBuffer cmdOut = stack.mallocPointer(1);
-				VkBridge.check(vkAllocateCommandBuffers(vk, VkCommandBufferAllocateInfo.calloc(stack).sType$Default().commandPool(pool)
-					.level(VK_COMMAND_BUFFER_LEVEL_PRIMARY).commandBufferCount(1), cmdOut), "vkAllocateCommandBuffers");
-				VkCommandBuffer cmd = new VkCommandBuffer(cmdOut.get(0), vk);
-				VkBridge.check(vkBeginCommandBuffer(cmd, VkCommandBufferBeginInfo.calloc(stack).sType$Default()
-					.flags(VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT)), "vkBeginCommandBuffer");
-				record(cmd, stack, buffer, image, texels);
-				VkBridge.check(vkEndCommandBuffer(cmd), "vkEndCommandBuffer");
+			LongBuffer longOut = stack.mallocLong(1);
+			VkBridge.check(vkCreateCommandPool(vk, VkCommandPoolCreateInfo.calloc(stack).sType$Default().flags(VK_COMMAND_POOL_CREATE_TRANSIENT_BIT)
+				.queueFamilyIndex(queueFamily), null, longOut), "vkCreateCommandPool");
+			pool = longOut.get(0);
+			PointerBuffer cmdOut = stack.mallocPointer(1);
+			VkBridge.check(vkAllocateCommandBuffers(vk, VkCommandBufferAllocateInfo.calloc(stack).sType$Default().commandPool(pool)
+				.level(VK_COMMAND_BUFFER_LEVEL_PRIMARY).commandBufferCount(1), cmdOut), "vkAllocateCommandBuffers");
+			VkCommandBuffer cmd = new VkCommandBuffer(cmdOut.get(0), vk);
+			VkBridge.check(vkBeginCommandBuffer(cmd, VkCommandBufferBeginInfo.calloc(stack).sType$Default()
+				.flags(VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT)), "vkBeginCommandBuffer");
+			record(cmd, stack, staging.handle(), image, texels);
+			VkBridge.check(vkEndCommandBuffer(cmd), "vkEndCommandBuffer");
 
-				VkBridge.check(vkCreateFence(vk, VkFenceCreateInfo.calloc(stack).sType$Default(), null, longOut), "vkCreateFence");
-				fence = longOut.get(0);
-				VkBridge.check(vkQueueSubmit(queue, VkSubmitInfo.calloc(stack).sType$Default().pCommandBuffers(stack.pointers(cmd)), fence), "vkQueueSubmit");
-				VkBridge.check(vkWaitForFences(vk, stack.longs(fence), true, Long.MAX_VALUE), "vkWaitForFences");
-			} finally {
-				if (fence != 0L) {
-					vkDestroyFence(vk, fence, null);
-				}
-				if (pool != 0L) {
-					vkDestroyCommandPool(vk, pool, null);
-				}
-				vmaDestroyBuffer(device.vma(), buffer, allocation);
+			VkBridge.check(vkCreateFence(vk, VkFenceCreateInfo.calloc(stack).sType$Default(), null, longOut), "vkCreateFence");
+			fence = longOut.get(0);
+			VkBridge.check(vkQueueSubmit(queue, VkSubmitInfo.calloc(stack).sType$Default().pCommandBuffers(stack.pointers(cmd)), fence), "vkQueueSubmit");
+			VkBridge.check(vkWaitForFences(vk, stack.longs(fence), true, Long.MAX_VALUE), "vkWaitForFences");
+		} finally {
+			if (fence != 0L) {
+				vkDestroyFence(vk, fence, null);
 			}
+			if (pool != 0L) {
+				vkDestroyCommandPool(vk, pool, null);
+			}
+			staging.destroy();
 		}
 	}
 

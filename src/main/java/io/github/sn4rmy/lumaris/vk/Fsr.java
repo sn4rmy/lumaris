@@ -13,13 +13,10 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import org.joml.Matrix4f;
-import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
-import org.lwjgl.util.vma.VmaAllocationCreateInfo;
 import org.lwjgl.vulkan.*;
 
-import static org.lwjgl.util.vma.Vma.*;
 import static org.lwjgl.vulkan.VK10.*;
 
 /**
@@ -173,28 +170,11 @@ public final class Fsr {
 		destroyers.add(() -> vkDestroySampler(this.vk, this.samplerNearest, null));
 		this.samplerLinear = VkBridge.createSampler(this.vk, false, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, VK_LOD_CLAMP_NONE);
 		destroyers.add(() -> vkDestroySampler(this.vk, this.samplerLinear, null));
-		this.uniformBuffer = createUniformBuffer(destroyers);
+		this.uniformBuffer = PackBuffer.gpu(device, UNIFORM_BYTES, PackBuffer.UNIFORMS).until(destroyers).handle();
 		for (Pass pass : Pass.values()) {
 			long layout = createLayout(pass, destroyers);
 			builds.add(() -> Pipelines.compute(this.vk, "<fsr:" + pass.name().toLowerCase(Locale.ROOT) + ">", text(pass, outputFormat), layout),
 				pipeline -> this.pipelines[pass.ordinal()] = pipeline);
-		}
-	}
-
-	private long createUniformBuffer(List<Runnable> destroyers) {
-		try (MemoryStack stack = MemoryStack.stackPush()) {
-			VkBufferCreateInfo info = VkBufferCreateInfo.calloc(stack).sType$Default()
-				.size(UNIFORM_BYTES)
-				.usage(VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT)
-				.sharingMode(VK_SHARING_MODE_EXCLUSIVE);
-			VmaAllocationCreateInfo alloc = VmaAllocationCreateInfo.calloc(stack).usage(VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE);
-			LongBuffer buffer = stack.mallocLong(1);
-			PointerBuffer allocation = stack.mallocPointer(1);
-			VkBridge.check(vmaCreateBuffer(this.device.vma(), info, alloc, buffer, allocation, null), "vmaCreateBuffer");
-			long b = buffer.get(0);
-			long a = allocation.get(0);
-			destroyers.add(() -> vmaDestroyBuffer(this.device.vma(), b, a));
-			return b;
 		}
 	}
 

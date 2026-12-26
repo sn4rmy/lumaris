@@ -10,13 +10,10 @@ import io.github.sn4rmy.lumaris.shader.ShaderInterface;
 import java.nio.ByteBuffer;
 import java.nio.LongBuffer;
 import java.util.List;
-import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
-import org.lwjgl.util.vma.VmaAllocationCreateInfo;
 import org.lwjgl.vulkan.*;
 
-import static org.lwjgl.util.vma.Vma.*;
 import static org.lwjgl.vulkan.VK10.*;
 
 /**
@@ -67,7 +64,7 @@ final class HandDraw {
 		this.translucent = translucent;
 		this.uniformBytes = MemoryUtil.memCalloc(TerrainDraw.UNIFORM_SIZE);
 		destroyers.add(() -> MemoryUtil.memFree(this.uniformBytes));
-		this.uniformBuffer = createUniformBuffer(device, destroyers);
+		this.uniformBuffer = PackBuffer.gpu(device, TerrainDraw.UNIFORM_SIZE, PackBuffer.UNIFORMS).until(destroyers).handle();
 		this.renderPass = TerrainDraw.loadRenderPass(this.vk, colorFormats, depthFormat, false,
 			rp -> destroyers.add(() -> vkDestroyRenderPass(this.vk, rp, null)));
 		this.entities = new EntityDraw(device, destroyers, translucent ? EntityDraw.Mode.TRANSLUCENT_HAND : EntityDraw.Mode.GBUFFER, frameSetLayout,
@@ -88,23 +85,6 @@ final class HandDraw {
 		}
 		this.clearPipeline = createClearPipeline();
 		destroyers.add(() -> vkDestroyPipeline(this.vk, this.clearPipeline, null));
-	}
-
-	private static long createUniformBuffer(VulkanDevice device, List<Runnable> destroyers) {
-		try (MemoryStack stack = MemoryStack.stackPush()) {
-			VkBufferCreateInfo info = VkBufferCreateInfo.calloc(stack).sType$Default()
-				.size(TerrainDraw.UNIFORM_SIZE)
-				.usage(VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT)
-				.sharingMode(VK_SHARING_MODE_EXCLUSIVE);
-			VmaAllocationCreateInfo alloc = VmaAllocationCreateInfo.calloc(stack).usage(VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE);
-			LongBuffer buffer = stack.mallocLong(1);
-			PointerBuffer allocation = stack.mallocPointer(1);
-			VkBridge.check(vmaCreateBuffer(device.vma(), info, alloc, buffer, allocation, null), "vmaCreateBuffer");
-			long b = buffer.get(0);
-			long a = allocation.get(0);
-			destroyers.add(() -> vmaDestroyBuffer(device.vma(), b, a));
-			return b;
-		}
 	}
 
 	/** A full-screen triangle at the far plane that passes the depth test only where the hand is (reverse-Z: hand depth > 0). */

@@ -24,14 +24,10 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import org.joml.Matrix4f;
-import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
-import org.lwjgl.util.vma.VmaAllocationCreateInfo;
-import org.lwjgl.util.vma.VmaAllocationInfo;
 import org.lwjgl.vulkan.*;
 
-import static org.lwjgl.util.vma.Vma.*;
 import static org.lwjgl.vulkan.VK10.*;
 
 /**
@@ -49,6 +45,7 @@ final class GameDraw {
 	}
 
 	static final int UNIFORM_SIZE = 2 * 64;
+	private static final int CONSTANT_BYTES = 32;
 	private static final int FLAG_COLOR = 1;
 	private static final int FLAG_UV = 2;
 	private static final int FLAG_LIGHT = 4;
@@ -60,6 +57,7 @@ final class GameDraw {
 	private final String what;
 	private final long setLayout;
 	private final long pipelineLayout;
+	/** Zeros. */
 	private final long constantBuffer;
 	final long uniformBuffer;
 	private final ByteBuffer uniformBytes;
@@ -107,30 +105,12 @@ final class GameDraw {
 			long pipelineLayout = out.get(0);
 			this.pipelineLayout = pipelineLayout;
 			destroyers.add(() -> vkDestroyPipelineLayout(this.vk, pipelineLayout, null));
-
-			this.constantBuffer = createBuffer(stack, 32, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_UNIFORM_TEXEL_BUFFER_BIT, true);
-			this.uniformBuffer = createBuffer(stack, UNIFORM_SIZE, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, false);
 		}
-	}
-
-	private long createBuffer(MemoryStack stack, int size, int usage, boolean zeroed) {
-		VkBufferCreateInfo bufferInfo = VkBufferCreateInfo.calloc(stack).sType$Default().size(size).usage(usage).sharingMode(VK_SHARING_MODE_EXCLUSIVE);
-		VmaAllocationCreateInfo alloc = VmaAllocationCreateInfo.calloc(stack).usage(VMA_MEMORY_USAGE_AUTO);
-		if (zeroed) {
-			alloc.flags(VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT);
-		}
-		LongBuffer buffer = stack.mallocLong(1);
-		PointerBuffer allocation = stack.mallocPointer(1);
-		VmaAllocationInfo allocInfo = VmaAllocationInfo.calloc(stack);
-		VkBridge.check(vmaCreateBuffer(this.device.vma(), bufferInfo, alloc, buffer, allocation, allocInfo), "vmaCreateBuffer");
-		if (zeroed) {
-			MemoryUtil.memSet(allocInfo.pMappedData(), 0, size);
-			vmaFlushAllocation(this.device.vma(), allocation.get(0), 0, size);
-		}
-		long b = buffer.get(0);
-		long a = allocation.get(0);
-		this.destroyers.add(() -> vmaDestroyBuffer(this.device.vma(), b, a));
-		return b;
+		PackBuffer constants = PackBuffer.host(device, CONSTANT_BYTES, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_UNIFORM_TEXEL_BUFFER_BIT).until(destroyers);
+		MemoryUtil.memSet(constants.data(0, CONSTANT_BYTES), 0);
+		constants.flush(0, CONSTANT_BYTES);
+		this.constantBuffer = constants.handle();
+		this.uniformBuffer = PackBuffer.gpu(device, UNIFORM_SIZE, PackBuffer.UNIFORMS).until(destroyers).handle();
 	}
 
 	/** Compiles the program and makes the pipelines for {@code known}, for {@code renderPass}. */
@@ -305,7 +285,7 @@ final class GameDraw {
 		long pool = out.get(0);
 		encoder.queueForDestroy(() -> vkDestroyDescriptorPool(this.vk, pool, null));
 		// every set needs a texel buffer: draws without clouds get a view of the zero buffer
-		long zeroView = bufferView(stack, encoder, this.constantBuffer, 0L, 32L);
+		long zeroView = bufferView(stack, encoder, this.constantBuffer, 0L, CONSTANT_BYTES);
 
 		vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, this.pipelineLayout, 0, stack.longs(frameSet, inputSet), null);
 		RenderPipeline bound = null;

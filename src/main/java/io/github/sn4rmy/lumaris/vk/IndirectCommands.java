@@ -5,12 +5,9 @@ import io.github.sn4rmy.lumaris.pack.PackError;
 import java.nio.ByteBuffer;
 import java.nio.LongBuffer;
 import java.util.List;
-import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
-import org.lwjgl.util.vma.VmaAllocationCreateInfo;
 import org.lwjgl.vulkan.*;
 
-import static org.lwjgl.util.vma.Vma.*;
 import static org.lwjgl.vulkan.VK10.*;
 
 /**
@@ -64,18 +61,9 @@ final class IndirectCommands {
 	IndirectCommands(VulkanDevice device, int slots, List<Runnable> destroyers) throws PackError {
 		this.vk = device.vkDevice();
 		this.sets = new long[slots];
+		this.buffer = PackBuffer.gpu(device, (long) STRIDE * slots, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT).until(destroyers).handle();
 		try (MemoryStack stack = MemoryStack.stackPush()) {
-			VkBufferCreateInfo info = VkBufferCreateInfo.calloc(stack).sType$Default().size((long) STRIDE * slots)
-				.usage(VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT).sharingMode(VK_SHARING_MODE_EXCLUSIVE);
-			VmaAllocationCreateInfo alloc = VmaAllocationCreateInfo.calloc(stack).usage(VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE);
 			LongBuffer out = stack.mallocLong(1);
-			PointerBuffer allocation = stack.mallocPointer(1);
-			VkBridge.check(vmaCreateBuffer(device.vma(), info, alloc, out, allocation, null), "vmaCreateBuffer");
-			long b = out.get(0);
-			long a = allocation.get(0);
-			this.buffer = b;
-			destroyers.add(() -> vmaDestroyBuffer(device.vma(), b, a));
-
 			VkDescriptorSetLayoutBinding.Buffer bindings = VkDescriptorSetLayoutBinding.calloc(2, stack);
 			for (int i = 0; i < 2; i++) {
 				bindings.get(i).binding(i).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).descriptorCount(1).stageFlags(VK_SHADER_STAGE_COMPUTE_BIT);

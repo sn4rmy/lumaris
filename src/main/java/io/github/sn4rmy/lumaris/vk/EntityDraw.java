@@ -16,14 +16,10 @@ import java.nio.ByteBuffer;
 import java.nio.LongBuffer;
 import java.util.List;
 import java.util.function.Consumer;
-import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
-import org.lwjgl.util.vma.VmaAllocationCreateInfo;
-import org.lwjgl.util.vma.VmaAllocationInfo;
 import org.lwjgl.vulkan.*;
 
-import static org.lwjgl.util.vma.Vma.*;
 import static org.lwjgl.vulkan.VK10.*;
 
 /**
@@ -124,24 +120,13 @@ final class EntityDraw {
 			long pipelineLayout = out.get(0);
 			this.pipelineLayout = pipelineLayout;
 			destroyers.add(() -> vkDestroyPipelineLayout(this.vk, pipelineLayout, null));
-
-			VkBufferCreateInfo bufferInfo = VkBufferCreateInfo.calloc(stack).sType$Default().size(16).usage(VK_BUFFER_USAGE_VERTEX_BUFFER_BIT)
-				.sharingMode(VK_SHARING_MODE_EXCLUSIVE);
-			VmaAllocationCreateInfo alloc = VmaAllocationCreateInfo.calloc(stack).usage(VMA_MEMORY_USAGE_AUTO)
-				.flags(VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT);
-			LongBuffer buffer = stack.mallocLong(1);
-			PointerBuffer allocation = stack.mallocPointer(1);
-			VmaAllocationInfo allocInfo = VmaAllocationInfo.calloc(stack);
-			VkBridge.check(vmaCreateBuffer(device.vma(), bufferInfo, alloc, buffer, allocation, allocInfo), "vmaCreateBuffer");
-			ByteBuffer data = MemoryUtil.memByteBuffer(allocInfo.pMappedData(), 16);
-			MemoryUtil.memSet(data, 0);
-			data.putShort(0, (short) 0).putShort(2, NO_OVERLAY_V);
-			vmaFlushAllocation(device.vma(), allocation.get(0), 0, 16);
-			long b = buffer.get(0);
-			long a = allocation.get(0);
-			this.constantBuffer = b;
-			destroyers.add(() -> vmaDestroyBuffer(device.vma(), b, a));
 		}
+		PackBuffer constants = PackBuffer.host(device, 16, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT).until(destroyers);
+		ByteBuffer data = constants.data(0, 16);
+		MemoryUtil.memSet(data, 0);
+		data.putShort(2, NO_OVERLAY_V);
+		constants.flush(0, 16);
+		this.constantBuffer = constants.handle();
 	}
 
 	void createPipelines(Pass pass, Program program, ShaderCompiler compiler, ShaderInterface shaders, long renderPass, OptionConstants options,

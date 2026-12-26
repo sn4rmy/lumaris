@@ -53,13 +53,10 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import org.joml.Vector3f;
 import org.jspecify.annotations.Nullable;
-import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
-import org.lwjgl.util.vma.VmaAllocationCreateInfo;
 import org.lwjgl.vulkan.*;
 
-import static org.lwjgl.util.vma.Vma.*;
 import static org.lwjgl.vulkan.VK10.*;
 import static org.lwjgl.vulkan.VK11.VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
 import static org.lwjgl.vulkan.VK11.VK_FORMAT_FEATURE_TRANSFER_SRC_BIT;
@@ -359,7 +356,7 @@ public final class PackRuntime {
 	}
 
 	/** A storage buffer of the pack, allocated when the pack loads or, if its size follows the picture, with the images. */
-	private record StorageBuffer(long buffer, long allocation, long size, boolean clear, Barriers.State sync) {}
+	private record StorageBuffer(long buffer, long size, boolean clear, Barriers.State sync) {}
 
 	/** The built-in {@code <lumaris_terrain.glsl>} for the running game version. */
 	public static String terrainHeader() {
@@ -478,7 +475,7 @@ public final class PackRuntime {
 				!VkBridge.hasFormatFeatures(this.vk, VK_FORMAT_D32_SFLOAT, VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT));
 			this.staticDestroyers.add(() -> vkDestroySampler(this.vk, this.samplerShadow, null));
 
-			this.uniformBuffer = createUniformBuffer();
+			this.uniformBuffer = PackBuffer.gpu(device, this.frameBytes.capacity(), PackBuffer.UNIFORMS).until(this.staticDestroyers).handle();
 			this.frameSetLayout = createFrameSetLayout();
 
 			int samplerCount = 0;
@@ -1221,23 +1218,6 @@ public final class PackRuntime {
 		}
 	}
 
-	private long createUniformBuffer() {
-		try (MemoryStack stack = MemoryStack.stackPush()) {
-			VkBufferCreateInfo info = VkBufferCreateInfo.calloc(stack).sType$Default()
-				.size(this.frameBytes.capacity())
-				.usage(VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT)
-				.sharingMode(VK_SHARING_MODE_EXCLUSIVE);
-			VmaAllocationCreateInfo alloc = VmaAllocationCreateInfo.calloc(stack).usage(VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE);
-			LongBuffer buffer = stack.mallocLong(1);
-			PointerBuffer allocation = stack.mallocPointer(1);
-			VkBridge.check(vmaCreateBuffer(this.device.vma(), info, alloc, buffer, allocation, null), "vmaCreateBuffer");
-			long b = buffer.get(0);
-			long a = allocation.get(0);
-			this.staticDestroyers.add(() -> vmaDestroyBuffer(this.device.vma(), b, a));
-			return b;
-		}
-	}
-
 	private long createSetLayout(int type, int count, int stages) {
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			VkDescriptorSetLayoutBinding.Buffer bindings = VkDescriptorSetLayoutBinding.calloc(Math.max(count, 1), stack);
@@ -1562,7 +1542,7 @@ public final class PackRuntime {
 			}
 			if (b.size().followsScreen(this.pack.options())) {
 				this.screenBuffers.add(b);
-				this.buffers.put(b.name(), new StorageBuffer(0L, 0L, this.limits.storageBufferRange(), b.clear(), new Barriers.State()));
+				this.buffers.put(b.name(), new StorageBuffer(0L, this.limits.storageBufferRange(), b.clear(), new Barriers.State()));
 				continue;
 			}
 			StorageBuffer created = createBuffer(b, bufferBytes(b, null), this.staticDestroyers);
@@ -1585,18 +1565,10 @@ public final class PackRuntime {
 	}
 
 	private StorageBuffer createBuffer(PackDefinition.Buffer b, long size, List<Runnable> destroyers) {
-		try (MemoryStack stack = MemoryStack.stackPush()) {
-			VkBufferCreateInfo info = VkBufferCreateInfo.calloc(stack).sType$Default().size(size)
-				.usage(VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT).sharingMode(VK_SHARING_MODE_EXCLUSIVE);
-			VmaAllocationCreateInfo alloc = VmaAllocationCreateInfo.calloc(stack).usage(VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE);
-			LongBuffer buffer = stack.mallocLong(1);
-			PointerBuffer allocation = stack.mallocPointer(1);
-			VkBridge.check(vmaCreateBuffer(this.device.vma(), info, alloc, buffer, allocation, null), "vmaCreateBuffer");
-			StorageBuffer created = new StorageBuffer(buffer.get(0), allocation.get(0), size, b.clear(), new Barriers.State());
-			destroyers.add(() -> vmaDestroyBuffer(this.device.vma(), created.buffer(), created.allocation()));
-			this.buffers.put(b.name(), created);
-			return created;
-		}
+		long buffer = PackBuffer.gpu(this.device, size, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT).until(destroyers).handle();
+		StorageBuffer created = new StorageBuffer(buffer, size, b.clear(), new Barriers.State());
+		this.buffers.put(b.name(), created);
+		return created;
 	}
 
 	/** One slot of {@link #indirect} per pass that takes counts from a buffer, checked against the buffer's size. */
