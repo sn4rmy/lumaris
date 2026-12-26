@@ -73,39 +73,6 @@ public final class PackRuntime {
 	private @Nullable IndirectCommands indirect;
 	/** The buffer each slot of {@link #indirect} takes its counts from. */
 	private final List<String> indirectSources = new ArrayList<>();
-
-	public boolean tracesRays() {
-		return this.rays != null;
-	}
-
-	/** How far from the camera chunk sections it does not see matter, in blocks: they cast shadows or are hit by rays. 0 if they don't. */
-	public float meshDistance() {
-		return Math.max(this.shadow.reach(), this.rays != null ? this.pack.rays().distance() : 0.0F);
-	}
-
-	/** Sections, quads and bytes of the ray tracing scene, and whether it is complete; null without one. For tests. */
-	public RayScene.@Nullable Stats rayStats() {
-		return this.rays != null ? this.rays.stats() : null;
-	}
-
-	public @Nullable WorldVoxels voxels() {
-		return this.voxels;
-	}
-
-	/** A pass reads the list of new particles. */
-	public boolean readsNewParticles() {
-		return this.worldParticles != null;
-	}
-
-	/** The game shows no world: nothing here may keep the last one in memory. */
-	public void leaveWorld() {
-		if (this.worldEntities != null) {
-			this.worldEntities.forget();
-		}
-		if (this.rays != null) {
-			this.rays.leaveWorld();
-		}
-	}
 	/** Set 2 of passes that have nothing there but bind storage in set 3. */
 	private long emptySetLayout;
 	/** Samplers of pack inputs by filter and wrap ({@link #samplerKey}); they reach every mip level. */
@@ -148,6 +115,7 @@ public final class PackRuntime {
 	private long skyView;
 	private boolean entitiesDrawn;
 	private final float sunTilt;
+
 	private final List<Runnable> staticDestroyers = new ArrayList<>();
 	private final List<Runnable> sizedDestroyers = new ArrayList<>();
 
@@ -506,6 +474,39 @@ public final class PackRuntime {
 	/** How far the path of sun and moon is tilted, in radians (sun_tilt). */
 	public float sunTilt() {
 		return this.sunTilt;
+	}
+
+	public boolean tracesRays() {
+		return this.rays != null;
+	}
+
+	/** How far from the camera chunk sections it does not see matter, in blocks: they cast shadows or are hit by rays. 0 if they don't. */
+	public float meshDistance() {
+		return Math.max(this.shadow.reach(), this.rays != null ? this.pack.rays().distance() : 0.0F);
+	}
+
+	/** Sections, quads and bytes of the ray tracing scene, and whether it is complete; null without one. For tests. */
+	public RayScene.@Nullable Stats rayStats() {
+		return this.rays != null ? this.rays.stats() : null;
+	}
+
+	public @Nullable WorldVoxels voxels() {
+		return this.voxels;
+	}
+
+	/** A pass reads the list of new particles. */
+	public boolean readsNewParticles() {
+		return this.worldParticles != null;
+	}
+
+	/** The game shows no world: nothing here may keep the last one in memory. */
+	public void leaveWorld() {
+		if (this.worldEntities != null) {
+			this.worldEntities.forget();
+		}
+		if (this.rays != null) {
+			this.rays.leaveWorld();
+		}
 	}
 
 	// ---------------------------------------------------------------- creation
