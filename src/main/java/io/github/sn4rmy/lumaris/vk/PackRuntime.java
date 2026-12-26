@@ -20,7 +20,6 @@ import io.github.sn4rmy.lumaris.pack.PackDefinition.Mipmaps;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.Pass;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.PassType;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.Program;
-import io.github.sn4rmy.lumaris.pack.PackDefinition.RayVolume;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.Resource;
 import io.github.sn4rmy.lumaris.pack.PackError;
 import io.github.sn4rmy.lumaris.pack.PackParser;
@@ -39,7 +38,6 @@ import io.github.sn4rmy.lumaris.shadow.ShadowFrustum;
 import io.github.sn4rmy.lumaris.shadow.ShadowVolume;
 import java.nio.ByteBuffer;
 import java.nio.LongBuffer;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumMap;
@@ -97,7 +95,6 @@ public final class PackRuntime {
 	private final List<Object> optionValues;
 	private @Nullable WorldVoxels voxels;
 	private @Nullable RayScene rays;
-	private long raySampler;
 	private @Nullable GpuTextureView boundAtlas;
 	private @Nullable WorldEntities worldEntities;
 	private @Nullable WorldParticles worldParticles;
@@ -183,10 +180,6 @@ public final class PackRuntime {
 	/** For rays: all models of the frame, seen or not, and the camera's own entity in first person. */
 	private List<EntityCapture.Draw> rayDraws = List.of();
 	private List<EntityCapture.Draw> raySelfDraws = List.of();
-	/** Sets 0 the GPU is done with: with models in the scene for rays every frame has its own, for their textures. */
-	private final ArrayDeque<Long> freeFrameSets = new ArrayDeque<>();
-	/** The scene for rays that set 0 names, 0 if it has to be made anew. */
-	private long frameSetScene;
 	/** The game's translucent models of this frame (level, hand), drawn by the translucent pass. */
 	private List<EntityCapture.Draw> translucentDraws = List.of();
 	private List<EntityCapture.Draw> handDraws = List.of();
@@ -226,8 +219,7 @@ public final class PackRuntime {
 	private final long samplerNearest;
 	/** Depth comparison sampler for {@code compare} inputs of shadow_depth. */
 	private final long samplerShadow;
-	private final long frameSetLayout;
-	private final long uniformBuffer;
+	private final FrameSet frameSet;
 	private final long descriptorPool;
 	private final List<PassObjects> passes = new ArrayList<>();
 	private final ByteBuffer frameBytes;
@@ -236,7 +228,6 @@ public final class PackRuntime {
 
 	// size-dependent state. A resource with history has two images that swap roles every frame (ping-pong).
 	private final Map<String, GpuImage[]> images = new LinkedHashMap<>();
-	private long frameSet;
 	/** The size the world is drawn at, and the window's: with upscaling the first is smaller (docs/FORMAT.md §4.18). */
 	private int screenWidth = -1;
 	private int screenHeight = -1;
@@ -432,8 +423,7 @@ public final class PackRuntime {
 			this.samplerShadow = freeLater(VkBridge.createShadowSampler(this.vk,
 				!VkBridge.hasFormatFeatures(this.vk, VK_FORMAT_D32_SFLOAT, VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT)));
 
-			this.uniformBuffer = PackBuffer.gpu(device, this.frameBytes.capacity(), PackBuffer.UNIFORMS).until(this.staticDestroyers).handle();
-			this.frameSetLayout = createFrameSetLayout();
+			this.frameSet = new FrameSet(device, this.staticDestroyers, this.frameBytes.capacity(), this.rays, rayEntityDistance() > 0);
 
 			int samplerCount = 0;
 			int storageCount = 0;
@@ -476,13 +466,13 @@ public final class PackRuntime {
 					objects.outputSetLayout = createSetLayout(VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, pass.outputs().size(), VK_SHADER_STAGE_COMPUTE_BIT);
 					storageCount += copies * pass.outputs().size();
 					setCount += copies;
-					objects.pipelineLayout = createPipelineLayout(objects, this.frameSetLayout, objects.inputSetLayout, objects.outputSetLayout);
+					objects.pipelineLayout = createPipelineLayout(objects, this.frameSet.layout, objects.inputSetLayout, objects.outputSetLayout);
 					createComputePipeline(objects, compiler, builds);
 				} else if (pass.type() == PassType.TERRAIN) {
 					this.terrain = createTerrain(objects, TerrainDraw.Mode.TERRAIN, depthFormat, compiler, builds);
 					this.terrainObjects = objects;
 					if (pass.hand() != null) {
-						this.hand = new HandDraw(device, this.staticDestroyers, pass, pass.hand(), compiler, passInterface(pass), this.frameSetLayout, objects.inputSetLayout,
+						this.hand = new HandDraw(device, this.staticDestroyers, pass, pass.hand(), compiler, passInterface(pass), this.frameSet.layout, objects.inputSetLayout,
 							objects.storageSetLayout, colorFormats(pass, sceneFormat), sceneFormat, handDepthFormat, this.constants, false, builds);
 					}
 					if (pass.entities() != null) {
@@ -507,13 +497,13 @@ public final class PackRuntime {
 						this.translucentEntities = createEntities(objects, EntityDraw.Mode.TRANSLUCENT, pass.entities(), compiler, builds);
 					}
 					if (pass.hand() != null) {
-						this.translucentHand = new HandDraw(device, this.staticDestroyers, pass, pass.hand(), compiler, passInterface(pass), this.frameSetLayout,
+						this.translucentHand = new HandDraw(device, this.staticDestroyers, pass, pass.hand(), compiler, passInterface(pass), this.frameSet.layout,
 							objects.inputSetLayout, objects.storageSetLayout, colorFormats(pass, sceneFormat), sceneFormat, handDepthFormat, this.constants, true, builds);
 					}
 					for (GameCategory category : List.of(GameCategory.PARTICLES, GameCategory.CLOUDS, GameCategory.WEATHER)) {
 						Program program = pass.gamePrograms().get(category);
 						if (program != null) {
-							GameDraw game = new GameDraw(device, this.staticDestroyers, GameDraw.Mode.TRANSLUCENT, category.key, this.frameSetLayout,
+							GameDraw game = new GameDraw(device, this.staticDestroyers, GameDraw.Mode.TRANSLUCENT, category.key, this.frameSet.layout,
 								objects.inputSetLayout, objects.storageSetLayout);
 							game.prepare(pass, program, compiler, passInterface(pass), objects.renderPass, this.constants,
 								GameCapture.known(category), builds);
@@ -522,16 +512,16 @@ public final class PackRuntime {
 					}
 				} else if (pass.type() == PassType.SKY) {
 					objects.renderPass = RenderPasses.create(this.vk, this.staticDestroyers, colorFormats(pass, sceneFormat), cleared(pass), VK_FORMAT_UNDEFINED, false);
-					GameDraw game = new GameDraw(device, this.staticDestroyers, GameDraw.Mode.SKY, "sky", this.frameSetLayout, objects.inputSetLayout, 0L);
+					GameDraw game = new GameDraw(device, this.staticDestroyers, GameDraw.Mode.SKY, "sky", this.frameSet.layout, objects.inputSetLayout, 0L);
 					game.prepare(pass, pass.program(), compiler, shaderInterface(pass), objects.renderPass, this.constants, GameCapture.known(GameCategory.SKY), builds);
 					this.sky = game;
 				} else {
-					objects.pipelineLayout = createPipelineLayout(objects, this.frameSetLayout, objects.inputSetLayout);
+					objects.pipelineLayout = createPipelineLayout(objects, this.frameSet.layout, objects.inputSetLayout);
 					objects.renderPass = RenderPasses.create(this.vk, this.staticDestroyers, colorFormats(pass, sceneFormat), new boolean[pass.outputs().size()],
 						VK_FORMAT_UNDEFINED, false);
 					createFullscreenPipeline(objects, compiler, builds);
 					if (pass.name().equals(PackDefinition.MOTION_PASS) && pack.drawsHand()) {
-						this.handMotion = new HandMotion(device, this.staticDestroyers, pass, compiler, passInterface(pass), objects.renderPass, this.frameSetLayout,
+						this.handMotion = new HandMotion(device, this.staticDestroyers, pass, compiler, passInterface(pass), objects.renderPass, this.frameSet.layout,
 							objects.inputSetLayout, this.constants, builds);
 					}
 					if (pass.name().equals(PackDefinition.MOTION_PASS) && pack.drawsEntities()) {
@@ -543,7 +533,7 @@ public final class PackRuntime {
 			}
 			if (this.terrainObjects != null && this.translucentEntities != null) {
 				PassObjects objects = this.terrainObjects;
-				this.modelDepth = new EntityDraw(device, this.staticDestroyers, EntityDraw.Mode.DEPTH, this.frameSetLayout, objects.inputSetLayout, 0L);
+				this.modelDepth = new EntityDraw(device, this.staticDestroyers, EntityDraw.Mode.DEPTH, this.frameSet.layout, objects.inputSetLayout, 0L);
 				this.modelDepth.createDepthPipelines(objects.renderPass, objects.def.outputs().size(), this.staticDestroyers);
 			}
 			if (this.hand != null && this.translucentObjects != null) {
@@ -1074,78 +1064,6 @@ public final class PackRuntime {
 		return Descriptors.setLayout(this.vk, this.staticDestroyers, stages, types);
 	}
 
-	/** Set 0: the frame uniforms, for a pack that traces rays also the scene and the block atlas. */
-	private long createFrameSetLayout() {
-		if (this.rays == null) {
-			return createSetLayout(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_ALL);
-		}
-		try (MemoryStack stack = MemoryStack.stackPush()) {
-			int[] types = {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, KHRAccelerationStructure.VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR,
-				VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, VK_DESCRIPTOR_TYPE_SAMPLER};
-			int count = rayEntityDistance() > 0 ? types.length : 3;
-			VkDescriptorSetLayoutBinding.Buffer bindings = VkDescriptorSetLayoutBinding.calloc(count, stack);
-			for (int i = 0; i < count; i++) {
-				bindings.get(i).binding(i).descriptorType(types[i]).descriptorCount(types[i] == VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE ? RayVolume.TEXTURES : 1)
-					.stageFlags(VK_SHADER_STAGE_ALL);
-			}
-			return Descriptors.setLayout(this.vk, this.staticDestroyers, bindings);
-		}
-	}
-
-	private void writeFrameSet(MemoryStack stack) {
-		VkWriteDescriptorSet.Buffer write = VkWriteDescriptorSet.calloc(1, stack);
-		Descriptors.uniforms(stack, write.get(0), this.frameSet, 0, this.uniformBuffer, 0, this.frameBytes.capacity());
-		vkUpdateDescriptorSets(this.vk, write, null);
-		if (this.rays != null) {
-			writeRays(stack);
-		}
-	}
-
-	/**
-	 * Another set 0, for a pack that traces rays: the scene may be another one, and with models in it every frame has their textures. Unused
-	 * places in the array hold the block atlas: none may be empty.
-	 */
-	private void nextFrameSet(MemoryStack stack) {
-		long old = this.frameSet;
-		if (old != 0L) {
-			this.rays.later(() -> this.freeFrameSets.add(old));
-		}
-		this.frameSetScene = this.rays.handle();
-		Long free = this.freeFrameSets.poll();
-		long set;
-		if (free != null) {
-			set = free;
-		} else {
-			long pool = Descriptors.pool(this.vk, this.staticDestroyers, 1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1,
-				KHRAccelerationStructure.VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1,
-				VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, RayVolume.TEXTURES, VK_DESCRIPTOR_TYPE_SAMPLER, 1);
-			set = Descriptors.allocate(this.vk, pool, this.frameSetLayout);
-		}
-		this.frameSet = set;
-		writeFrameSet(stack);
-		if (rayEntityDistance() == 0) {
-			return;
-		}
-		List<Long> textures = this.rays.modelTextures();
-		VkDescriptorImageInfo.Buffer images = VkDescriptorImageInfo.calloc(RayVolume.TEXTURES, stack);
-		for (int i = 0; i < RayVolume.TEXTURES; i++) {
-			images.get(i).imageView(i < textures.size() ? textures.get(i) : RayScene.atlasView()).imageLayout(VK_IMAGE_LAYOUT_GENERAL);
-		}
-		VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(2, stack);
-		writes.get(0).sType$Default().dstSet(set).dstBinding(3).descriptorType(VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).descriptorCount(RayVolume.TEXTURES).pImageInfo(images);
-		Descriptors.sampler(stack, writes.get(1), set, 4, this.raySampler);
-		vkUpdateDescriptorSets(this.vk, writes, null);
-	}
-
-	private void writeRays(MemoryStack stack) {
-		VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(2, stack);
-		writes.get(0).sType$Default().dstSet(this.frameSet).dstBinding(1).descriptorType(KHRAccelerationStructure.VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR)
-			.descriptorCount(1).pNext(VkWriteDescriptorSetAccelerationStructureKHR.calloc(stack).sType$Default()
-				.pAccelerationStructures(stack.longs(this.rays.handle())));
-		Descriptors.texture(stack, writes.get(1), this.frameSet, 2, RayScene.atlasView(), this.raySampler);
-		vkUpdateDescriptorSets(this.vk, writes, null);
-	}
-
 	private static final int REPEAT_BYTES = 2 * Integer.BYTES;
 
 	private static int repeatStages(Pass pass) {
@@ -1330,7 +1248,6 @@ public final class PackRuntime {
 			StorageBuffer created = createBuffer(b, bufferBytes(b, null), this.staticDestroyers);
 			if (b.name().equals(PackDefinition.WORLD_RAYS)) {
 				this.rays = new RayScene(this.device, this.pack.rays(), created.buffer(), this.staticDestroyers);
-				this.raySampler = freeLater(VkBridge.createSampler(this.vk, true, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, VK_LOD_CLAMP_NONE));
 			} else if (b.name().equals(PackDefinition.WORLD_VOXELS)) {
 				this.voxels = new WorldVoxels(this.pack.voxels(), created.buffer());
 			} else if (b.name().equals(PackDefinition.WORLD_ENTITIES)) {
@@ -1445,7 +1362,7 @@ public final class PackRuntime {
 	private TerrainDraw createTerrain(PassObjects objects, TerrainDraw.Mode mode, int depthFormat, ShaderCompiler compiler, PipelineBuilds builds) throws PackError {
 		Pass pass = objects.def;
 		TerrainDraw draw = new TerrainDraw(this.device, this.staticDestroyers, mode, pass.shadow() != null && pass.shadow().translucent() != null);
-		objects.pipelineLayout = createPipelineLayout(objects, this.frameSetLayout, objects.inputSetLayout, draw.setLayout);
+		objects.pipelineLayout = createPipelineLayout(objects, this.frameSet.layout, objects.inputSetLayout, draw.setLayout);
 		// the terrain pass clears the game's depth (to 0, reverse-Z), the shadow pass its own (to 1), the translucent pass loads a copy of the scene's
 		objects.renderPass = RenderPasses.create(this.vk, this.staticDestroyers, colorFormats(pass, VK_FORMAT_UNDEFINED), cleared(pass), depthFormat,
 			mode != TerrainDraw.Mode.TRANSLUCENT);
@@ -1454,7 +1371,7 @@ public final class PackRuntime {
 	}
 
 	private EntityDraw createEntities(PassObjects objects, EntityDraw.Mode mode, Program program, ShaderCompiler compiler, PipelineBuilds builds) throws PackError {
-		EntityDraw draw = new EntityDraw(this.device, this.staticDestroyers, mode, this.frameSetLayout, objects.inputSetLayout, objects.storageSetLayout);
+		EntityDraw draw = new EntityDraw(this.device, this.staticDestroyers, mode, this.frameSet.layout, objects.inputSetLayout, objects.storageSetLayout);
 		draw.createPipelines(objects.def, program, compiler, passInterface(objects.def), objects.renderPass, this.constants, builds);
 		return draw;
 	}
@@ -1598,16 +1515,7 @@ public final class PackRuntime {
 		this.handDepthView = handDepthView;
 		this.skyView = sky != null ? ((VulkanGpuTextureView) sky).vkImageView() : 0L;
 		VkBridge.check(vkResetDescriptorPool(this.vk, this.descriptorPool, 0), "vkResetDescriptorPool");
-		try (MemoryStack stack = MemoryStack.stackPush()) {
-			if (this.rays != null) {
-				// beginFrame makes one, with the block atlas there is now
-				this.frameSetScene = 0L;
-			} else {
-				this.frameSet = allocateSet(this.frameSetLayout);
-				writeFrameSet(stack);
-			}
-		}
-
+		this.frameSet.recreate(this.descriptorPool);
 		if (this.handCover != null) {
 			try (MemoryStack stack = MemoryStack.stackPush()) {
 				this.handCoverSet = allocateSet(this.handCover.setLayout);
@@ -1884,9 +1792,7 @@ public final class PackRuntime {
 				// the game's buffers behind them are only good for this frame
 				this.rayDraws = List.of();
 				this.raySelfDraws = List.of();
-				if (rayEntityDistance() > 0 || this.frameSetScene != this.rays.handle()) {
-					nextFrameSet(stack);
-				}
+				this.frameSet.beginFrame();
 			}
 			if (this.voxels != null) {
 				this.voxels.update(cmd, frame);
@@ -1907,7 +1813,7 @@ public final class PackRuntime {
 			if (this.motionEntities != null) {
 				EntityMotion.write(this.frameBytes, FrameData.SIZE);
 			}
-			vkCmdUpdateBuffer(cmd, this.uniformBuffer, 0, this.frameBytes);
+			this.frameSet.upload(cmd, this.frameBytes);
 			if (this.terrain != null) {
 				this.terrain.updateUniforms(cmd, frame.drawProjection, frame.view, frame);
 			}
@@ -1995,7 +1901,7 @@ public final class PackRuntime {
 			if (this.handMotion != null) {
 				this.handMotion.remember(cmd, stack, draws);
 			}
-			hand.record(cmd, stack, draws, this.frameSet, terrain.bindings[0].inputSet[this.parity], this.parity, this.samplerLinear, this.samplerNearest);
+			hand.record(cmd, stack, draws, this.frameSet.handle(), terrain.bindings[0].inputSet[this.parity], this.parity, this.samplerLinear, this.samplerNearest);
 			GpuProfiler.mark(cmd, GpuProfiler.HAND_END);
 			this.handDraws = List.of();
 			this.handDrawn = true;
@@ -2220,7 +2126,7 @@ public final class PackRuntime {
 					VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT);
 			}
 			this.barriers.flush(cmd, stack);
-			this.translucentHand.record(cmd, stack, this.handTranslucentDraws, this.frameSet, b.inputSet[parity], parity, this.samplerLinear,
+			this.translucentHand.record(cmd, stack, this.handTranslucentDraws, this.frameSet.handle(), b.inputSet[parity], parity, this.samplerLinear,
 				this.samplerNearest);
 		}
 	}
@@ -2284,8 +2190,8 @@ public final class PackRuntime {
 		if (p.def.type() == PassType.COMPUTE) {
 			vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, p.pipeline);
 			vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, p.pipelineLayout, 0,
-				p.storageSetLayout != 0L ? stack.longs(this.frameSet, b.inputSet[parity], b.outputSet[parity], b.storageSet[parity])
-					: stack.longs(this.frameSet, b.inputSet[parity], b.outputSet[parity]), null);
+				p.storageSetLayout != 0L ? stack.longs(this.frameSet.handle(), b.inputSet[parity], b.outputSet[parity], b.storageSet[parity])
+					: stack.longs(this.frameSet.handle(), b.inputSet[parity], b.outputSet[parity]), null);
 			if (p.indirectSlot >= 0) {
 				vkCmdDispatchIndirect(cmd, this.indirect.buffer(), IndirectCommands.offset(p.indirectSlot));
 				return;
@@ -2324,7 +2230,7 @@ public final class PackRuntime {
 		RenderPasses.begin(cmd, p.renderPass, b.framebuffer[parity], b.width, b.height, clear);
 		if (!skyPass) {
 			// the sky pass's program binds its own sets
-			vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p.pipelineLayout, 0, stack.longs(this.frameSet, b.inputSet[parity]), null);
+			vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p.pipelineLayout, 0, stack.longs(this.frameSet.handle(), b.inputSet[parity]), null);
 		}
 		if (terrainPass && this.terrain != null) {
 			boolean drawn;
@@ -2338,18 +2244,18 @@ public final class PackRuntime {
 			}
 			this.terrainDrawn = drawn;
 			if (this.entities != null) {
-				this.entities.draw(cmd, stack, this.entityDraws, this.frameSet, b.inputSet[parity], this.terrain.uniformBuffer,
+				this.entities.draw(cmd, stack, this.entityDraws, this.frameSet.handle(), b.inputSet[parity], this.terrain.uniformBuffer,
 					this.samplerLinear, this.samplerNearest);
 				this.entitiesDrawn = true;
 			}
 			drawGenerated(cmd, stack, p, this.terrain, b.inputSet[parity], 0);
 			if (this.modelDepth != null) {
-				this.modelDepth.draw(cmd, stack, this.translucentDraws, this.frameSet, b.inputSet[parity], this.terrain.uniformBuffer,
+				this.modelDepth.draw(cmd, stack, this.translucentDraws, this.frameSet.handle(), b.inputSet[parity], this.terrain.uniformBuffer,
 					this.samplerLinear, this.samplerNearest);
 			}
 		} else if (skyPass) {
 			if (this.sky != null) {
-				this.sky.draw(cmd, stack, GameCapture.draws(GameCategory.SKY), this.frameSet, b.inputSet[parity], this.samplerLinear, this.samplerNearest);
+				this.sky.draw(cmd, stack, GameCapture.draws(GameCategory.SKY), this.frameSet.handle(), b.inputSet[parity], this.samplerLinear, this.samplerNearest);
 			}
 		} else if (translucentPass) {
 			// the game's order: opaque particles, translucent models, translucent terrain back to front, translucent particles, clouds, weather
@@ -2359,15 +2265,15 @@ public final class PackRuntime {
 			List<GameCapture.Draw> particles = GameCapture.draws(GameCategory.PARTICLES);
 			GameDraw particleDraw = this.gameDraws.get(GameCategory.PARTICLES);
 			if (particleDraw != null) {
-				particleDraw.draw(cmd, stack, particles.stream().filter(d -> !GameDraw.blended(d.pipeline())).toList(), this.frameSet, b.inputSet[parity],
+				particleDraw.draw(cmd, stack, particles.stream().filter(d -> !GameDraw.blended(d.pipeline())).toList(), this.frameSet.handle(), b.inputSet[parity],
 					this.samplerLinear, this.samplerNearest);
 			}
 			if (this.translucentEntities != null && this.translucentTerrain != null) {
-				this.translucentEntities.draw(cmd, stack, this.translucentDraws, this.frameSet, b.inputSet[parity], this.translucentTerrain.uniformBuffer,
+				this.translucentEntities.draw(cmd, stack, this.translucentDraws, this.frameSet.handle(), b.inputSet[parity], this.translucentTerrain.uniformBuffer,
 					this.samplerLinear, this.samplerNearest);
 			}
 			if (translucentTerrain) {
-				vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p.pipelineLayout, 0, stack.longs(this.frameSet, b.inputSet[parity]), null);
+				vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p.pipelineLayout, 0, stack.longs(this.frameSet.handle(), b.inputSet[parity]), null);
 				if (this.translucentTerrain.usesExternal()) {
 					if (preparedExternal != null) {
 						this.translucentTerrain.drawExternal(cmd, stack, p.pipelineLayout, this.samplerLinear, preparedExternal);
@@ -2380,13 +2286,13 @@ public final class PackRuntime {
 				drawGenerated(cmd, stack, p, this.translucentTerrain, b.inputSet[parity], 0);
 			}
 			if (particleDraw != null) {
-				particleDraw.draw(cmd, stack, particles.stream().filter(d -> GameDraw.blended(d.pipeline())).toList(), this.frameSet, b.inputSet[parity],
+				particleDraw.draw(cmd, stack, particles.stream().filter(d -> GameDraw.blended(d.pipeline())).toList(), this.frameSet.handle(), b.inputSet[parity],
 					this.samplerLinear, this.samplerNearest);
 			}
 			for (GameCategory category : List.of(GameCategory.CLOUDS, GameCategory.WEATHER)) {
 				GameDraw game = this.gameDraws.get(category);
 				if (game != null) {
-					game.draw(cmd, stack, GameCapture.draws(category), this.frameSet, b.inputSet[parity], this.samplerLinear, this.samplerNearest);
+					game.draw(cmd, stack, GameCapture.draws(category), this.frameSet.handle(), b.inputSet[parity], this.samplerLinear, this.samplerNearest);
 				}
 			}
 			if (coversHand() && this.pack.readAfter(p.def, PackDefinition.TRANSLUCENT_DEPTH)) {
@@ -2401,11 +2307,11 @@ public final class PackRuntime {
 				vkCmdDraw(cmd, p.def.draw().vertices(), p.def.draw().instances(), 0, 0);
 			}
 			if (this.motionEntities != null && p.def.name().equals(PackDefinition.MOTION_PASS) && this.entitiesDrawn) {
-				this.motionEntities.draw(cmd, stack, this.entityDraws, this.frameSet, b.inputSet[parity], this.terrain.uniformBuffer,
+				this.motionEntities.draw(cmd, stack, this.entityDraws, this.frameSet.handle(), b.inputSet[parity], this.terrain.uniformBuffer,
 					this.samplerLinear, this.samplerNearest);
 			}
 			if (this.handMotion != null && this.handDrawn && p.def.name().equals(PackDefinition.MOTION_PASS)) {
-				this.handMotion.record(cmd, stack, this.frameSet, b.inputSet[parity], this.hand.uniformBuffer(), this.samplerLinear, this.samplerNearest);
+				this.handMotion.record(cmd, stack, this.frameSet.handle(), b.inputSet[parity], this.hand.uniformBuffer(), this.samplerLinear, this.samplerNearest);
 			}
 		}
 		vkCmdEndRenderPass(cmd);
@@ -2456,7 +2362,7 @@ public final class PackRuntime {
 			beginShadowPass(cmd, stack, p, p.renderPass, p.layerFramebuffers[parity][c], clear, parity);
 			drawShadowPhase(cmd, stack, p, shadow, preparedShadow[c], preparedExternal[c], c, translucent ? TerrainDraw.Phase.OPAQUE : TerrainDraw.Phase.ALL);
 			if (this.shadowEntities != null) {
-				this.shadowEntities.draw(cmd, stack, entityDraws, this.frameSet, p.bindings[0].inputSet[parity], shadow.uniformBuffer, TerrainDraw.uniformOffset(c),
+				this.shadowEntities.draw(cmd, stack, entityDraws, this.frameSet.handle(), p.bindings[0].inputSet[parity], shadow.uniformBuffer, TerrainDraw.uniformOffset(c),
 					this.samplerLinear, this.samplerNearest);
 			}
 			drawGenerated(cmd, stack, p, shadow, p.bindings[0].inputSet[parity], c);
@@ -2487,7 +2393,7 @@ public final class PackRuntime {
 
 	private void drawGenerated(VkCommandBuffer cmd, MemoryStack stack, PassObjects p, TerrainDraw draw, long inputSet, int cascade) {
 		long indirectBuffer = p.generatedSlot >= 0 ? this.indirect.buffer() : 0L;
-		draw.drawGenerated(cmd, stack, p.pipelineLayout, this.frameSet, inputSet, this.samplerLinear, cascade, indirectBuffer,
+		draw.drawGenerated(cmd, stack, p.pipelineLayout, this.frameSet.handle(), inputSet, this.samplerLinear, cascade, indirectBuffer,
 			IndirectCommands.offset(Math.max(0, p.generatedSlot)));
 	}
 
@@ -2505,7 +2411,7 @@ public final class PackRuntime {
 	private void beginShadowPass(VkCommandBuffer cmd, MemoryStack stack, PassObjects p, long renderPass, long framebuffer,
 		VkClearValue.@Nullable Buffer clear, int parity) {
 		RenderPasses.begin(cmd, renderPass, framebuffer, p.bindings[0].width, p.bindings[0].height, clear);
-		vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p.pipelineLayout, 0, stack.longs(this.frameSet, p.bindings[0].inputSet[parity]), null);
+		vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p.pipelineLayout, 0, stack.longs(this.frameSet.handle(), p.bindings[0].inputSet[parity]), null);
 	}
 
 	private void drawShadowPhase(VkCommandBuffer cmd, MemoryStack stack, PassObjects p, TerrainDraw shadow, TerrainDraw.@Nullable PreparedShadow prepared,
