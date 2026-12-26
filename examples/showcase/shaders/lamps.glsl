@@ -1,6 +1,7 @@
 #ifndef AMBER_LAMPS_GLSL
 #define AMBER_LAMPS_GLSL
 #include <lumaris_trace.glsl>
+#include "shaders/common.glsl"
 // Lamps that cast shadows. `lamps` picks the lamps out of the light list of world_voxels and finds where in its block each one shines
 // from, `lamp_cells` notes for every 4-block cell of the volume which lamps reach it (both only when the world changes),
 // `lamp_casters` adds the lights entities carry and the bodies that stand in the light (every frame). `lamp_rays` then sends one ray
@@ -8,15 +9,19 @@
 // multiplies the light the lamps would give without shadows (lamp_light.glsl) by the part that arrives.
 //
 // All of that has three channels. With glass_light they are the red, green and blue of the light, so between a lamp behind red glass and
-// one behind blue a post has a blue and a red shadow. With it off they are the warm lamps and the cool ones, the third is empty.
+// one behind blue a post has a blue and a red shadow. With it off they are the warm lamps, the cool ones and the violet portals.
 //
 // Positions of lamps are in blocks from worldVoxelOrigin(), so what is worked out once stays right while the camera moves.
 
 //
-// A lamp is two vectors. The first is all that is needed to work out its light: xyz the middle of the light, w its level, negative for
-// the cool light of soul fire, and half a level more when there is stained glass beside it (lampSide has its colours then). The second is for the ray: xyz the block it is in, w half its size in 1/256 block (how soft its shadows
-// are) and, for a lamp that fills its block (glowstone), LAMP_WHOLE and its open sides from bit 16 on.
+// A lamp is two vectors. The first is all that is needed to work out its light: xyz the middle of the light, w its level, 16 times its
+// kind (LIGHT_), half a level more when there is stained glass beside it (lampSide has its colours then) and 64 for a portal. The second
+// is for the ray: xyz the block it is in, w half its size in 1/256 block (how soft its shadows are) and, for a lamp that fills its block
+// (glowstone), LAMP_WHOLE and its open sides from bit 16 on. A portal is one lamp, however large: a flat one, w is the axis it is flat
+// along and from bits 2 and 7 on its size along the two others.
 const int LAMP_WHOLE = 0x8000;
+const int LAMP_PORTAL = 0x4000;
+const float PORTAL_EDGE = 1.2;  // blocks: its light counts as coming from the nearest point that is this far inside
 const int LAMPS = 255;        // placed lamps; 255 in lamp_cells means "none"
 const int CARRIED = 8;        // lamps carried by entities, numbers LAMPS and up
 const int CASTERS = 32;       // entities that cast shadows
@@ -41,12 +46,34 @@ layout(std430) buffer lamp_casters {
     uint casterMask[];
 };
 
-const vec3 LAMP_WARM = vec3(1.0, 0.52, 0.22);
-const vec3 LAMP_COLD = vec3(0.16, 0.72, 1.0);
-// How strong coloured lamplight is, as one number: 1 for both colours above, and about 1 for that of a pane made as bright as they are.
+// How strong coloured lamplight is, as one number: 1 for LIGHT_COLOUR (violet a little more), and about 1 for that of a pane
+// made as bright as they are.
 const vec3 LAMP_STRENGTH = vec3(0.6, 0.556, 0.504);
 
-const int LAMP_CHANNELS = glass_light == glass_light_off ? 2 : 3;
+float lampLevel(float w) {
+    return float(int(w) & 15);
+}
+
+int lampKind(float w) {
+    return (int(w) >> 4) & 3;
+}
+
+// Half the size of a lamp to each side: 0 for all but portals.
+vec3 lampHalf(int i, float w) {
+    if (w < 64.0) return vec3(0.0);
+    int size = lampBlock[i].w, axis = size & 3;
+    vec3 h = vec3(0.0);
+    h[(axis + 1) % 3] = 0.5 * float(size >> 2 & 31);
+    h[(axis + 2) % 3] = 0.5 * float(size >> 7 & 31);
+    return h;
+}
+
+// The point of lamp i its light on p comes from.
+vec3 lampPoint(int i, vec4 lamp, vec3 p) {
+    if (lamp.w < 64.0) return lamp.xyz;
+    vec3 h = max(lampHalf(i, lamp.w) - PORTAL_EDGE, vec3(0.0));
+    return clamp(p, lamp.xyz - h, lamp.xyz + h);
+}
 
 float mean3(vec3 c) {
     return (c.r + c.g + c.b) / 3.0;
@@ -94,10 +121,10 @@ vec3 cameraInVolume() {
     return vec3(frame.cameraBlock.xyz - worldVoxelOrigin()) + frame.cameraFract.xyz;
 }
 
-// How bright a lamp is at the squared distance r2, without its colour: soft near the flame, and gone a little before the game's light
-// ends, which fades there anyway.
+// How bright a lamp (its w) is at the squared distance r2, without its colour: soft near the flame, and gone a little before the
+// game's light ends, which fades there anyway.
 float lampFalloff(float level, float r2) {
-    level = floor(abs(level));
+    level = lampLevel(level);
     float x = r2 / (0.72 * level * level);
     if (x >= 1.0) return 0.0;
     float window = 1.0 - x * x;

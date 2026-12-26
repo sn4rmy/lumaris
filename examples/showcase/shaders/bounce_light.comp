@@ -116,8 +116,8 @@ vec3 lampsOn(vec3 relative, vec3 n, float blockLight, vec2 u) {
     int pick = -1;
     for (int k = 0, i; (i = nextLamp(near, k)) >= 0;) {
         vec4 lamp = lampOf(i);
-        if (explained < 1.0) explained = max(explained, lampExplains(lamp, p, blockLight, camera));
-        float w = lampOn(lamp, p, n, false, camera);
+        if (explained < 1.0) explained = max(explained, lampExplains(i, lamp, p, blockLight, camera));
+        float w = lampOn(i, lamp, p, n, false, camera);
         if (w <= 0.0) continue;
         vec3 light = w * lampChannels(i, lamp, p);
         float strength = lampStrength(light);
@@ -135,7 +135,7 @@ vec3 lampsOn(vec3 relative, vec3 n, float blockLight, vec2 u) {
     vec3 light = torchLight(blockLight) * (1.0 - explained);
     if (pick < 0 || all_ < 0.002) return light;
     ivec4 block = lampPlace(pick);
-    vec3 d = pointOn(lampOf(pick).xyz, block, p, u) - p;
+    vec3 d = pointOn(pick, p, u) - p;
     float reach = length(d);
     d /= max(reach, 1e-4);
     float open = beforeLamp(block, p, d, reach);

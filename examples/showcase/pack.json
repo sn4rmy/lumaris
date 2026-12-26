@@ -38,6 +38,9 @@
 		"snow": "snow snow_block powder_snow",
 		"emissive": "glowstone torch wall_torch lantern jack_o_lantern shroomlight lava",
 		"azure": "soul_torch soul_wall_torch soul_lantern sea_lantern soul_fire soul_campfire",
+		// blue light like that of soul fire, and violet light
+		"end_portal": "end_portal end_gateway",
+		"nether_portal": "nether_portal",
 		// colours the light of lamps (glass_light)
 		"stained_glass": [
 			"white_stained_glass light_gray_stained_glass gray_stained_glass black_stained_glass brown_stained_glass red_stained_glass",
@@ -370,7 +373,8 @@
 			"fragment": "shaders/gbuffer_terrain.frag",
 			"entities": "shaders/gbuffer_entity.frag",
 			"hand": "shaders/gbuffer_entity.frag",
-			"storage": [{ "resource": "leaf_list", "access": "read" }, { "resource": "chips", "access": "read" }, { "resource": "chip_list", "access": "read" }],
+			"end_portals": "shaders/end_portal.frag",
+			"storage": [{ "resource": "world_voxels", "access": "read" }, { "resource": "leaf_list", "access": "read" }, { "resource": "chips", "access": "read" }, { "resource": "chip_list", "access": "read" }],
 			"generated": { "enabled": "falling_leaves || block_chips", "vertex": "shaders/litter.vert", "fragment": "shaders/litter.frag", "draw": { "buffer": "leaf_draw", "max": [6, 7168] } },
 			"outputs": { "outAlbedo": "gbuffer_albedo", "outNormal": "gbuffer_normal", "outMaterial": "gbuffer_material" }
 		},

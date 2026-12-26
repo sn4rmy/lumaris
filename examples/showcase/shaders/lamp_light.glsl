@@ -44,8 +44,8 @@ float lampFade(vec3 at, vec3 camera) {
 }
 
 // Light of a lamp on a surface at p with normal n, without its colour. thin: leaves and grass, lit from both sides.
-float lampOn(vec4 lamp, vec3 p, vec3 n, bool thin, vec3 camera) {
-    vec3 d = lamp.xyz - p;
+float lampOn(int i, vec4 lamp, vec3 p, vec3 n, bool thin, vec3 camera) {
+    vec3 d = lampPoint(i, lamp, p) - p;
     float ndl = dot(n, d);
     if (ndl <= 0.0 && !thin) return 0.0;
     float r2 = dot(d, d);
@@ -59,10 +59,10 @@ float lampOn(vec4 lamp, vec3 p, vec3 n, bool thin, vec3 camera) {
 
 // The part of a lamp's light at p in each of the three channels.
 vec3 lampChannels(int i, vec4 lamp, vec3 p) {
-    bool cool = lamp.w < 0.0;
-    if (glass_light == glass_light_off) return cool ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
-    vec3 own = cool ? LAMP_COLD : LAMP_WARM;
-    if (i >= LAMPS || fract(abs(lamp.w)) == 0.0) return own;
+    int kind = lampKind(lamp.w);
+    if (glass_light == glass_light_off) return vec3(kind == LIGHT_WARM, kind == LIGHT_COOL, kind == LIGHT_VIOLET);
+    vec3 own = LIGHT_COLOUR[kind];
+    if (i >= LAMPS || fract(lamp.w) == 0.0) return own;
     // from the three sides of its block that p can see, each as much as it faces p; a closed one gives nothing
     vec3 away = p - vec3(lampBlock[i].xyz) - 0.5;
     vec4 sum = vec4(0.0);
@@ -75,17 +75,18 @@ vec3 lampChannels(int i, vec4 lamp, vec3 p) {
 
 // The colour of light given in those channels, and how strong it is.
 vec3 lampColour(vec3 channels) {
-    return glass_light == glass_light_off ? LAMP_WARM * channels.r + LAMP_COLD * channels.g : channels;
+    return glass_light == glass_light_off ? mat3(LIGHT_COLOUR[0], LIGHT_COLOUR[1], LIGHT_COLOUR[2]) * channels : channels;
 }
 
 float lampStrength(vec3 channels) {
-    return glass_light == glass_light_off ? channels.r + channels.g : dot(channels, LAMP_STRENGTH);
+    return glass_light == glass_light_off ? channels.r + channels.g + channels.b : dot(channels, LAMP_STRENGTH);
 }
 
 // How much of the game's block light at p comes from this lamp or one like it: that light loses a level per block, counted along the axes.
-float lampExplains(vec4 lamp, vec3 p, float blockLight, vec3 camera) {
-    vec3 d = abs(lamp.xyz - p);
-    float level = floor(abs(lamp.w)) - (d.x + d.y + d.z) - 15.0 * blockLight;
+float lampExplains(int i, vec4 lamp, vec3 p, float blockLight, vec3 camera) {
+    // every block of a portal shines in the game
+    vec3 d = max(abs(lamp.xyz - p) - max(lampHalf(i, lamp.w) - 0.5, vec3(0.0)), vec3(0.0));
+    float level = lampLevel(lamp.w) - (d.x + d.y + d.z) - 15.0 * blockLight;
     return level > -3.5 ? lampFade(lamp.xyz, camera) * smoothstep(-3.5, -1.0, level) : 0.0;
 }
 
@@ -97,7 +98,22 @@ float lampGain(vec3 sum) {
 
 // A point of the lamp to look at from p. The light of a full block comes out of its open sides: the point is a little in front of one
 // of them, past a carpet or in the gap under a raised slab.
-vec3 pointOn(vec3 at, ivec4 block, vec3 p, vec2 u) {
+vec3 pointOn(int i, vec3 p, vec2 u) {
+    vec4 lamp = lampOf(i);
+    ivec4 block = lampPlace(i);
+    vec3 at = lamp.xyz;
+    if (lamp.w >= 64.0) {
+        // of a portal, the part around the point the light is reckoned from
+        int axis = block.w & 3;
+        vec3 h = lampHalf(i, lamp.w) - 0.1;
+        h[axis] = 0.0;
+        vec3 middle = lampPoint(i, lamp, p);
+        vec3 low = max(middle - PORTAL_EDGE, at - h), high = min(middle + PORTAL_EDGE, at + h);
+        vec3 r = vec3(0.5);
+        r[(axis + 1) % 3] = u.x;
+        r[(axis + 2) % 3] = u.y;
+        return mix(low, high, r);
+    }
     if ((block.w & LAMP_WHOLE) == 0) {
         vec3 to = normalize(p - at);
         vec3 a = normalize(abs(to.y) < 0.9 ? vec3(to.z, 0.0, -to.x) : vec3(0.0, to.z, -to.y));
@@ -128,7 +144,7 @@ vec3 pointOn(vec3 at, ivec4 block, vec3 p, vec2 u) {
 
 // How far a ray from p along d has to look for blocks: it ends in front of the lamp's own, a torch does not shade itself.
 float beforeLamp(ivec4 block, vec3 p, vec3 d, float reach) {
-    if ((block.w & LAMP_WHOLE) != 0) return reach;
+    if ((block.w & (LAMP_WHOLE | LAMP_PORTAL)) != 0) return reach;
     vec3 inverse = 1.0 / mix(d, vec3(1e-6), lessThan(abs(d), vec3(1e-6)));
     vec3 a = (vec3(block.xyz) - p) * inverse;
     vec3 nearest = min(a, a + inverse);

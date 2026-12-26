@@ -67,7 +67,7 @@ float sees(int i, vec3 p, vec3 n, bool thin, bool onEntity, vec2 u) {
     ivec4 block = lampPlace(i);
     vec3 camera = cameraInVolume();
     vec3 start = p;
-    vec3 target = pointOn(lampOf(i).xyz, block, p, u);
+    vec3 target = pointOn(i, p, u);
     vec3 d = target - start;
     float reach = length(d);
     d /= max(reach, 1e-4);
@@ -123,8 +123,8 @@ void main() {
         ivec3 pick = ivec3(-1);
         for (int k = 0, i; (i = nextLamp(near, k)) >= 0;) {
             vec4 lamp = lampOf(i);
-            if (known < 1.0) known = max(known, lampExplains(lamp, p, blockLight, camera));
-            float w = lampOn(lamp, p, n, thin || id == block_leaves, camera);
+            if (known < 1.0) known = max(known, lampExplains(i, lamp, p, blockLight, camera));
+            float w = lampOn(i, lamp, p, n, thin || id == block_leaves, camera);
             if (w <= 0.0) continue;
             vec3 light = w * lampChannels(i, lamp, p);
             sum += light;
@@ -133,7 +133,7 @@ void main() {
             pick = mix(pick, ivec3(i), taken);
             choice = mix((choice - share) / max(1.0 - share, vec3(1e-4)), choice / max(share, vec3(1e-12)), taken);
         }
-        for (int c = 0; c < LAMP_CHANNELS; c++) {
+        for (int c = 0; c < 3; c++) {
             if (pick[c] < 0 || sum[c] <= 0.0005) continue;
             if (c > 0 && pick[c] == pick[0] && sum[0] > 0.0005) seen[c] = seen[0];
             else if (c > 1 && pick[c] == pick[1] && sum[1] > 0.0005) seen[c] = seen[1];

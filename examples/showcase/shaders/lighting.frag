@@ -80,9 +80,9 @@ vec4 lampLight(ivec2 pixel, vec3 relative, vec3 n, bool thin, float blockLight) 
             sum = vec4(0.0);
             for (int k = 0, i; (i = nextLamp(near, k)) >= 0;) {
                 vec4 lamp = lampOf(i);
-                float w = lampOn(lamp, p, n, thin, camera);
+                float w = lampOn(i, lamp, p, n, thin, camera);
                 if (w > 0.0) sum.rgb += w * lampChannels(i, lamp, p);
-                sum.a = max(sum.a, lampExplains(lamp, p, blockLight, camera));
+                sum.a = max(sum.a, lampExplains(i, lamp, p, blockLight, camera));
             }
         }
     }
@@ -94,6 +94,14 @@ vec4 lampLight(ivec2 pixel, vec3 relative, vec3 n, bool thin, float blockLight) 
 vec3 glassTorchLight(float blockLight, vec4 glass, float fade) {
     vec3 torch = torchLight(blockLight);
     return glass.a > 0.0 ? mix(torch, glass.rgb * (mean3(torch) / glass.a), fade) : torch;
+}
+
+// The same without glass_light. The game's light is orange whatever gives it: around soul fire and portals it takes the colour of the voxel
+// light.
+vec3 colouredTorchLight(float blockLight, vec3 near, float fade) {
+    vec3 torch = torchLight(blockLight);
+    float cool = smoothstep(0.15, 0.5, near.b / max(near.r + near.b, 1e-4));
+    return mix(torch, near * (mean3(torch) / max(mean3(near), 1e-4)), cool * fade);
 }
 
 // How deep a surface lies under water (0: not under water), from the voxels: the water block in front of it and those above.
@@ -179,7 +187,7 @@ void main() {
 
     float wet = 0.0;
     float puddle = 0.0;
-    if (wet_ground != wet_ground_off && hand == 0.0 && normal.a != SURFACE_ENTITY && blockId != block_snow && groundWetness() > 0.001) {
+    if (wet_ground != wet_ground_off && hand == 0.0 && normal.a != SURFACE_ENTITY && blockId != block_snow && blockId != block_end_portal && groundWetness() > 0.001) {
         bool plant = blockId == block_foliage || blockId == block_leaves;
         vec2 rain = rainOn(relative, n, skyLight, wet_ground == wet_ground_puddles && n.y > 0.95 && !plant, sqrt(luminance(base)));
         wet = rain.x * groundWetness() * (plant ? 0.5 : mix(0.55, 1.0, max(n.y, 0.0)));
@@ -249,7 +257,7 @@ void main() {
     }
     vec3 lit = base * incomingLight(ndl, visibility, soft, blockLight, ao);
     vec3 torch = torchLight(blockLight);  // is in there already
-    vec3 torchHere = glassTorchLight(blockLight, nearGlass, nearFade);
+    vec3 torchHere = glass_light == glass_light_off ? colouredTorchLight(blockLight, near, nearFade) : glassTorchLight(blockLight, nearGlass, nearFade);
     float spread = 1.0;  // how much of the shadowless lamplight stays
     if (local_light && lamp_shadows && hand == 0.0) {
         vec4 lamps_ = lampLight(pixel, relative, n, blockId == block_foliage || blockId == block_leaves, blockLight);
@@ -262,6 +270,11 @@ void main() {
     lit += base * surface.emission;
     if (blockId == block_emissive || blockId == block_azure) {
         lit += base * 1.5;
+    }
+    if (blockId == block_end_portal && hand == 0.0) {
+        // a window, not a surface: nothing shines on it (end_portal.frag)
+        lit = base * (1.0 + 5.0 * luminance(base));
+        near = vec3(0.0);
     }
     vec3 surfaceColor;
     if (hand == 0.0) {

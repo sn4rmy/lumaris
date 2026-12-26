@@ -130,7 +130,7 @@ vec3 reflectedBlock(WorldHit hit, vec3 point) {
     vec3 soft = skyOn(n, skyLight);
     if (bounced_light) soft = softLight(point + frame.cameraFract.xyz + 0.5 * n, n, soft, skyLight, 1.0, bounceFade(point)).rgb;
     vec3 c = albedo * incomingLight(ndl, visibility, soft, blockLight, 1.0);
-    if (group == block_emissive || group == block_azure) c += vec3(1.0, 0.55, 0.25) * float(hit.voxel.emission) / 15.0;
+    if (group == block_emissive || group == block_azure) c += LIGHT_COLOUR[lightKind(group)] * float(hit.voxel.emission) / 15.0;
     return c;
 }
 

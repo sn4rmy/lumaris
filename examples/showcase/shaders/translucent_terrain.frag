@@ -23,6 +23,10 @@ void main() {
     outMask = vec4(0.0, blockId == block_water ? 0.25 : 0.0, 0.0, 0.0);
     if (blockId == block_water) {
         outColor = waterOutput(shadeWater(base, n, position, light, n.y < -0.5));
+    } else if (blockId == block_nether_portal) {
+        // shines by itself, the bright threads of its texture most
+        vec3 own = vec3(1.0 + 9.0 * luminance(base));
+        outColor = shadeTranslucent(base, albedo.a, n, position, light, airyLight(position, n, light.y, true) + own);
     } else {
         outColor = shadeTranslucent(base, albedo.a, n, position, light);
     }

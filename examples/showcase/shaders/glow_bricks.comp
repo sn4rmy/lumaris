@@ -12,15 +12,27 @@ layout(std430) buffer glow_list { uint brickCount; uint bricks[]; };  // cleared
 layout(std430) buffer glow_age { uint framesLeft[]; };                // kept from frame to frame
 shared ivec4 sources[320];  // cell, level
 shared int carried;
+shared int found;
 
 void main() {
-    int lights = min(worldLightCount(), 256);
-    if (gl_LocalInvocationIndex == 0u) carried = 0;
-    for (int i = int(gl_LocalInvocationIndex); i < lights; i += 64) {
-        ivec3 block = worldLightBlock(i);
-        sources[i] = ivec4(block - frame.cameraBlock.xyz + 32, int(worldVoxel(block).emission));
+    if (gl_LocalInvocationIndex == 0u) {
+        carried = 0;
+        found = 0;
     }
     barrier();
+    // the first 256 of the list; a large portal would fill them alone, a quarter of its blocks reach as far
+    for (int i = int(gl_LocalInvocationIndex); i < 1024; i += 64) {
+        if (i < worldLightCount() && found < 256) {
+            ivec3 block = worldLightBlock(i);
+            WorldVoxel v = worldVoxel(block);
+            if (int(v.groupId) != block_nether_portal || (((block.x + block.z) | block.y) & 1) == 0) {
+                int slot = atomicAdd(found, 1);
+                if (slot < 256) sources[slot] = ivec4(block - frame.cameraBlock.xyz + 32, int(v.emission));
+            }
+        }
+        barrier();
+    }
+    int lights = min(found, 256);
     for (int i = int(gl_LocalInvocationIndex); i < min(worldEntityCount, 64); i += 64) {
         ivec4 cell = entityLightCell(worldEntities[i]);
         if (cell.w > 0) sources[lights + atomicAdd(carried, 1)] = ivec4(cell.xyz, cell.w & 15);

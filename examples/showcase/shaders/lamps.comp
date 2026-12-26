@@ -4,7 +4,8 @@
 #include "shaders/common.glsl"
 // The lamps around the camera, the nearest sections first: every source of the light list except lava, which lights without shadows
 // like before. The shape of the block says where in it the light sits: at the tip of a torch or candle, in the body of a lantern,
-// outside the open sides of a full block. With glass_light it also looks for stained glass around the lamp. One workgroup; runs when the world changes.
+// outside the open sides of a full block. All blocks of a portal are one lamp. With glass_light it also looks for
+// stained glass around the lamp. One workgroup; runs when the world changes.
 layout(local_size_x = 128) in;
 shared int count;
 
@@ -52,6 +53,30 @@ int openSides(ivec3 block) {
     return sides;
 }
 
+// How many blocks of this group follow in that direction. The game's portals are 21 blocks wide at most.
+int blocksOn(ivec3 block, ivec3 way, int group) {
+    int n = 0;
+    while (n < 21 && int(worldVoxel(block + way * (n + 1)).groupId) == group) n++;
+    return n;
+}
+
+// Makes a portal one lamp, kept by its lowest corner; false for its other blocks.
+bool portal(ivec3 block, int group, inout vec3 at, inout ivec4 where) {
+    int axis = 1;
+    if (group == block_nether_portal) {
+        axis = int(worldVoxel(block + SIDE[0]).groupId) == group || int(worldVoxel(block + SIDE[1]).groupId) == group ? 2 : 0;
+    }
+    ivec3 a = ivec3(0), b = ivec3(0);
+    a[(axis + 1) % 3] = 1;
+    b[(axis + 2) % 3] = 1;
+    if (int(worldVoxel(block - a).groupId) == group || int(worldVoxel(block - b).groupId) == group) return false;
+    int wide = blocksOn(block, a, group), high = blocksOn(block, b, group);
+    at += 0.5 * vec3(a * wide + b * high);
+    if (axis == 1) at.y += 0.3;  // the surface of a portal to the End is three quarters up its block
+    where.w = LAMP_PORTAL | axis | (wide + 1) << 2 | (high + 1) << 7;
+    return true;
+}
+
 bool fullLamp(ivec3 block) {
     return worldVoxel(block).emission > 3u && worldVoxelShape(block) == SHAPE_WHOLE;
 }
@@ -92,7 +117,11 @@ void main() {
             ivec4 where = ivec4(block - worldVoxelOrigin(), LAMP_WHOLE);
             vec3 at = vec3(where.xyz) + 0.5;
             bool shines = v.emission > 3u && (v.flags & VOXEL_FLUID) == 0u;
-            if (shines && shape == SHAPE_WHOLE) {
+            int group = int(v.groupId);
+            bool isPortal = group == block_nether_portal || group == block_end_portal;
+            if (shines && isPortal) {
+                shines = portal(block, group, at, where);
+            } else if (shines && shape == SHAPE_WHOLE) {
                 int sides = openSides(block);
                 vec3 out_ = vec3(0.0);
                 for (int s = 0; s < 6; s++) out_ += (sides >> s & 1) != 0 ? vec3(SIDE[s]) : vec3(0.0);
@@ -111,22 +140,22 @@ void main() {
                 int slot = atomicAdd(count, 1);
                 if (slot < LAMPS) {
                     float level = float(v.emission);
-                    bool cool = int(v.groupId) == block_azure;
-                    if (glass_light != glass_light_off) {
+                    int kind = lightKind(group);
+                    if (glass_light != glass_light_off && !isPortal) {
                         bool stained = false;
                         // of a 2x2x2 group of full lamps that counts as one, the sides of all of them
-                        bool group = shape == SHAPE_WHOLE && (block & 1) == ivec3(0);
+                        bool several = shape == SHAPE_WHOLE && (block & 1) == ivec3(0);
                         for (int s = 0; s < 6; s++) {
                             vec4 side = vec4(0.0);
-                            for (int k = 0; k < (group ? 8 : 1); k++) {
+                            for (int k = 0; k < (several ? 8 : 1); k++) {
                                 ivec3 one = block + ivec3(k & 1, k >> 1 & 1, k >> 2);
-                                if (k == 0 || fullLamp(one)) side += sideColour(one, s, cool ? LAMP_COLD : LAMP_WARM, stained);
+                                if (k == 0 || fullLamp(one)) side += sideColour(one, s, LIGHT_COLOUR[kind], stained);
                             }
                             lampSide[6 * slot + s] = packSide(side / max(side.a, 1.0));
                         }
                         if (stained) level += 0.5;
                     }
-                    lampAt[slot] = vec4(at, cool ? -level : level);
+                    lampAt[slot] = vec4(at, level + float(16 * kind + (isPortal ? 64 : 0)));
                     lampBlock[slot] = where;
                 }
             }

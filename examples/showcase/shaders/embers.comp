@@ -2,6 +2,7 @@
 #include <lumaris_trace.glsl>
 #include <lumaris_world_entities.glsl>
 #include "shaders/sparks.glsl"
+#include "shaders/common.glsl"
 // Embers rising from light sources (the light list of world_voxels) and from burning or glowing entities (world_entities), hidden
 // where the voxels block the view from the camera. The visible ones are packed at the front of `sparks`, and their number becomes the
 // instance count of the fireflies draw: no slots drawn off screen, nothing read back.
@@ -21,7 +22,13 @@ void main() {
         ivec3 b = worldLightBlock(i);
         WorldVoxel v = worldVoxel(b);
         if (v.emission < 7u) return;
-        if (int(v.groupId) == block_azure) tint = vec3(0.18, 1.8, 3.1);
+        int kind = lightKind(int(v.groupId));
+        if (kind == LIGHT_COOL) tint = vec3(0.18, 1.8, 3.1);
+        if (kind == LIGHT_VIOLET) {
+            // a portal has many blocks and dust of its own
+            if (((b.x + b.z) & 1) != 0 || (b.y & 1) != 0) return;
+            tint = vec3(1.7, 0.4, 3.1);
+        }
         p = vec3(b - frame.cameraBlock.xyz) + 0.5 - frame.cameraFract.xyz;
         phase = dot(vec3(b & 255), vec3(0.1543, 0.421, 0.681));
     } else {

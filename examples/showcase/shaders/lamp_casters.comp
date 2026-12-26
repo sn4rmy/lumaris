@@ -68,7 +68,7 @@ void main() {
             bool cool = !burning && int(group) == block_azure;
             vec3 at = lightOf(e) + cameraInVolume();
             float level = float(entityLight(e));
-            carriedLight[lamp] = vec4(at, cool ? -level : level);
+            carriedLight[lamp] = vec4(at, level + float(16 * (cool ? LIGHT_COOL : LIGHT_WARM)));
             carriedAt[lamp] = carriedLight[lamp];
             carriedBlock[lamp] = ivec4(floor(at), burning ? 77 : 26);
             atomicAdd(carriedTotal, 1);
@@ -94,10 +94,11 @@ void main() {
             WorldEntity e = worldEntities[casterEntity[k]];
             vec4 lamp = isCarried ? carriedLight[i - LAMPS] : lampAt[i];
             vec3 at = lamp.xyz - camera;
-            vec3 d = at - clamp(at, e.boundsMin, e.boundsMax);
+            vec3 h = isCarried ? vec3(0.0) : lampHalf(i, lamp.w);
+            vec3 d = max(max(at - h - e.boundsMax, e.boundsMin - at - h), vec3(0.0));
             // a lamp inside the box shines out of it
             float r2 = dot(d, d);
-            if (r2 > 0.0 && lampFalloff(lamp.w, r2) > 0.0) mask |= 1u << k;
+            if ((r2 > 0.0 || lamp.w >= 64.0) && lampFalloff(lamp.w, r2) > 0.0) mask |= 1u << k;
         }
         casterMask[i] = mask;
     }

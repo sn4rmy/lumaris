@@ -18,7 +18,7 @@ uniform sampler3D lastGlass;
 uniform writeonly image3D glow_glass;  // a: how bright the light would be here without glass, rgb: that times the colour of the block light
 #endif
 layout(std430) readonly buffer glow_list { uint brickCount; uint bricks[]; };
-shared ivec4 carriers[16];  // entity lights inside this brick: cell, level (+16: cool)
+shared ivec4 carriers[16];  // entity lights inside this brick: cell, level (+16: LIGHT_COOL)
 shared int carried;
 
 // The shape of the block the light comes from. A full block holds light only when it is a lamp, and then lets it out.
@@ -69,17 +69,19 @@ void main() {
     float power = float(voxel.emission) / 15.0;
     int id = int(voxel.groupId);
     power = max(power, blockMaterial(id).emission);
-    bool cool = id == block_azure;
+    int kind = lightKind(id);
     for (int i = 0; i < min(carried, 16); i++) {
         if (all(equal(carriers[i].xyz, p)) && float(carriers[i].w & 15) / 15.0 > power) {
             power = float(carriers[i].w & 15) / 15.0;
-            cool = carriers[i].w >= 16;
+            kind = carriers[i].w >> 4;
         }
     }
-    vec3 tint = cool ? vec3(0.12, 0.8, 1.0) : vec3(1.0, 0.40, 0.095);
+    const vec3 TINT[3] = vec3[](vec3(1.0, 0.40, 0.095), vec3(0.12, 0.8, 1.0), vec3(0.5, 0.13, 1.0));
+    vec3 tint = TINT[kind];
     vec3 light = tint * power * power * 2.5;
 #ifdef AMBER_GLASS
-    vec4 gameLight = mean3(light) * vec4(TORCH_COLOUR / mean3(TORCH_COLOUR), 1.0);
+    vec3 gameTint = kind == LIGHT_WARM ? TORCH_COLOUR : tint;
+    vec4 gameLight = mean3(light) * vec4(gameTint / mean3(gameTint), 1.0);
 #endif
     if (frame.historyValid != 0 && (voxel.flags & VOXEL_LOADED) != 0u && shape != SHAPE_WHOLE) {
         // The grid moves in whole blocks, even when a slow camera crosses a boundary.

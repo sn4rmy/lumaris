@@ -64,6 +64,7 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - A division by zero in a calculation (§5.4) is 0 on the spot, no longer only for the whole result.
 - `needs` of an option (§5): a condition like `"needs": "bloom"`. While it is false, the options screen greys the option out and tells the player what is missing.
 - `pack.name` and `pack.description` in the language files (§5.2) translate the name and the description in the list of packs.
+- `end_portals` in the terrain pass (§4.5): a program of the pack's own for the starry surfaces of End portals and gateways, which only the game could draw before.
 - For mods: `LumarisApi.packActive()` tells whether a shader pack is on (`docs/MOD_API.md`).
 - `terrainAtlas` (§6.1) has linear filtering with Sodium too, and `blockId` and the normals of slanted faces (§6.2) are the same with and without it.
 - Groups that name tags (§4.4, §4.6) follow a data pack that changes those tags, for entities as well as for blocks. Chunks are rebuilt only when a block really is in another group now.
@@ -96,6 +97,8 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - All three can be turned off on the settings page "Particles" (Leaves and Embers before). Low keeps the game's own particles. They cost next to nothing while nothing flies.
 - Drops of water have the colour of the light around them in any weather, and blue flames no longer turn pale in the rain.
 - The torch in your hand keeps shining after a potion of invisibility.
+- Portals glow. A portal to the End and the gateways there are a window onto deep blue space with stars at different depths, and light up the room in blue. A portal to the Nether shines violet, itself and on everything around it, with shadows. Before, both gave the orange light of a torch.
+- The faint light in the shadows around soul torches and soul lanterns is blue too, no longer orange.
 
 ## [0.1.0-alpha.1] - unreleased
 
