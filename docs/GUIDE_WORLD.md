@@ -397,7 +397,7 @@ float sunlight(vec3 position, vec3 normal, float skyLight) {
     }
     // the map ends at shadow_distance: beyond it, a place that sees the whole sky is in the sun
     float edge = smoothstep(0.85, 0.98, max(abs(s.x), abs(s.y)));
-    // in a cave the map can have holes, the game has not built everything above it: no light of the sky, no sun
+    // just after joining a world the map is still filling: in a cave, without any light of the sky, there is no sun
     return mix(sum / 16.0 * smoothstep(0.0, 0.3, skyLight), smoothstep(0.8, 1.0, skyLight), edge);
 }
 

@@ -104,6 +104,11 @@ public final class PackRuntime {
 		return this.rays != null;
 	}
 
+	/** How far from the camera chunk sections it does not see matter, in blocks: they cast shadows or are hit by rays. 0 if they don't. */
+	public float meshDistance() {
+		return Math.max(this.shadow != null ? this.shadowDistance + ShadowFrustum.TOWARDS_LIGHT : 0.0F, this.rays != null ? this.pack.rays().distance() : 0.0F);
+	}
+
 	/** Sections, quads and bytes of the ray tracing scene, and whether it is complete; null without one. For the overlay and tests. */
 	public RayScene.@Nullable Stats rayStats() {
 		return this.rays != null ? this.rays.stats() : null;

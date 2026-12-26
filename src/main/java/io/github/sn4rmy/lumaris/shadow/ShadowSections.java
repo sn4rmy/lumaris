@@ -23,9 +23,8 @@ import org.jspecify.annotations.Nullable;
 /**
  * The opaque terrain sections inside the shadow frustum, as draw commands for the game's own chunk buffers. Same data the game
  * builds for its camera view (LevelRenderer.extractSectionDrawGroups), but for another set of sections: every section with a built mesh
- * that the shadow box touches, including sections behind the camera that cast shadows into view. Without Sodium the game builds meshes
- * only for sections the camera has seen, so after a rebuild (F6, options, F3+A, teleport) what is behind the player casts no shadow
- * until it has been in view.
+ * that the shadow box touches, including sections behind the camera that cast shadows into view. The game builds meshes only for what
+ * the camera sees; UnseenSections has the rest built.
  */
 public final class ShadowSections {
 	/** Per section instance: ivec3 render origin, float visibility, ivec2 texel offsets (the game's ChunkSectionInfo). */

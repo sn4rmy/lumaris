@@ -34,6 +34,7 @@ import io.github.sn4rmy.lumaris.terrain.BlockIds;
 import io.github.sn4rmy.lumaris.terrain.ExternalTerrain;
 import io.github.sn4rmy.lumaris.terrain.TerrainCapture;
 import io.github.sn4rmy.lumaris.terrain.TerrainSupport;
+import io.github.sn4rmy.lumaris.terrain.UnseenSections;
 import io.github.sn4rmy.lumaris.vk.FrameData;
 import io.github.sn4rmy.lumaris.vk.Fsr;
 import io.github.sn4rmy.lumaris.vk.GpuFeatures;
@@ -515,6 +516,7 @@ public final class LumarisRenderer {
 			GameCapture.install(gameCategories);
 			ParticleIds.install(pack.particleGroups(), pack.hide(), gameCategories.contains(GameCategory.PARTICLES));
 			NewParticles.install(loaded.readsNewParticles());
+			UnseenSections.install(loaded.meshDistance());
 			WorldFrame.install(pack.biomeGroups(), pack.wetnessTime());
 			runtime = loaded;
 			upscaling = config.upscaling();
@@ -592,6 +594,7 @@ public final class LumarisRenderer {
 		GameCapture.install(Set.of());
 		ParticleIds.install(List.of(), Set.of(), false);
 		NewParticles.install(false);
+		UnseenSections.install(0.0F);
 	}
 
 	/**

@@ -736,7 +736,7 @@ To trace on behind a pane of glass or a water surface, start again a little behi
 
 What is not in the scene: the hand, particles, text on signs, name tags, the glint of enchanted things, and without `entities` all models: mobs, but also blocks the game
 draws as models (chests, signs, beds). Take those from a shadow map or the screen. A half transparent model (a slime) counts where its texture is mostly
-opaque. `entityId` needs the pack to draw entities (§4.5) for models in view; without that it is 0. Without Sodium the game builds a section only once the camera has seen it, so what was never in view is missing, as in the shadow map.
+opaque. `entityId` needs the pack to draw entities (§4.5) for models in view; without that it is 0. Chunk sections entirely under the ground that the camera has not seen can be missing.
 When a block changes, the scene follows as soon as the game has rebuilt the chunk section; when a world loads, it grows from the camera outwards. `rayDistance()` says how far it is.
 
 **Cost.** Nothing is built while neither the camera nor a block moves. A face takes about 160 bytes of video memory in the first frames and
@@ -840,7 +840,7 @@ How the map is built:
 - **Rasterisation:** no face culling by the GPU (thin geometry casts shadows from both sides; what Lumaris leaves out with Sodium is in §6.2), depth test `LESS_OR_EQUAL`, depth written, no depth bias: bias belongs in the lookup (see below).
 - **Entities:** with an `entities` program, the models of §4.5 are drawn: those the camera sees, entities and block entities outside its view (mobs up to `entity_distance`, block entities up to 128 blocks and never past the game's own view distance for them, usually 64), and **the player in first person** (body, armour, held items). Models the game draws only for the camera's sake (name tags, the hand) are not. Player skins, which the game blends, are drawn as cutout (`entityAlphaCutout` 0.1). Player skins the camera sees carry their entity id (§4.6) only if the translucent pass has an `entities` program; everything else always carries it. `entity_distance: 0` leaves the models the camera sees and the player.
 - The translucent layer (§4.8 lists its blocks: plain glass is one of them) is drawn only with a `translucent` program. Particles cast no shadow.
-- Without Sodium, the game builds a chunk section the first time the camera sees it: a section that was never in view (just after joining or a teleport, behind the camera) casts no shadow yet. **The sun then shines into caves and closed rooms.** Multiply the shadow by the sky light of the surface, as below: where no light of the sky gets, there is no sun either. For light in the air (god rays), `skyLight` of `world_voxels` (§3.5) does the same.
+- What the camera has not seen yet casts shadows too: a wall behind the player, the hill above a cave. (Without Sodium the game builds only what is in view, so Lumaris has the rest built. It leaves out what lies entirely under the ground, where no light from above gets.) Just after joining a world or a teleport the map takes a moment to fill. **Until then the sun can shine into caves and closed rooms**, and beyond `distance` it always can. Multiply the shadow by the sky light of the surface, as below: where no light of the sky gets, there is no sun either. For light in the air (god rays), `skyLight` of `world_voxels` (§3.5) does the same.
 - It works with the game's chunk renderer and with Sodium (§6.2). With a Sodium version Lumaris does not support, the pack does not load, and a message says why. With any other chunk renderer the map stays clear (everything lit) and a warning is logged once.
 
 Looking up the map (without `cascades`). `frame.shadowViewMatrix` and `frame.shadowProjectionMatrix` take a camera-relative position (the `relative` of §7) to the shadow clip space; x and y map to the texture like screen positions (`uv = clip.xy * 0.5 + 0.5`), z is the depth to compare. With a comparison input, `texture()` on a `sampler2DShadow` returns 1 where the given depth is `<=` the stored one (lit) and 0 otherwise. With linear filtering, which is the default, the GPU blends the four nearest comparisons (2×2 PCF). Outside the map the sampler returns 1 (lit).
@@ -858,7 +858,7 @@ float sunShadow(vec3 relative, vec3 normal, float skyLight) {
     for (int y = 0; y < 4; y++)                                       // 4x4 taps of 2x2 PCF
         for (int x = 0; x < 4; x++)
             lit += texture(shadowMap, vec3(uv + (vec2(x, y) - 1.5) * frame.shadowMapSize.zw, s.z - 0.0005));
-    return lit / 16.0 * smoothstep(0.0, 0.3, skyLight);               // underground the map can have holes, see above
+    return lit / 16.0 * smoothstep(0.0, 0.3, skyLight);               // no light of the sky, no sun: the map may still be filling
 }
 ```
 
@@ -967,7 +967,7 @@ finish (fullscreen)             exposure, tone curve, linearToSrgb: "final"
 
 ### Common traps
 
-- **The sun in caves.** The shadow map has holes where the game has not built the world yet: multiply it by the sky light (§4, `shadow`).
+- **The sun in caves.** The shadow map takes a moment to fill after joining a world, and ends at `distance`: multiply it by the sky light (§4, `shadow`).
 - **The hand is not in the world.** It has a projection of its own: rebuild its position with `handProjectionMatrixInverse` where `hand_depth > 0` (§4.7), and keep it out of temporal reprojection, motion blur and depth of field.
 - **The overlay trembles** when it is put over the picture after temporal anti-aliasing (§4.3).
 - **Shadows under glass.** Plain glass and panes are in the translucent layer like stained glass: without a `translucent` program they cast no shadow, and with one the pack decides what each block does to the light (§4.8).

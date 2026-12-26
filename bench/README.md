@@ -50,8 +50,8 @@ world back. Results from different worlds can't be compared: make a new baseline
 | scene `only` | optional pack names measured in this scene |
 | scene `third_person` | optional `true`: the camera behind the player (F5), who is then in the picture |
 
-Every scene is measured at every distance with every pack. Before that the game loads all chunks, looks around once (it builds only what
-was seen, and the shadow map shows everything built) and waits until nothing changes any more. Weather, daylight cycle, mob spawning and
+Every scene is measured at every distance with every pack. Before that the game loads all chunks, looks around once (without a pack it builds only
+what was seen) and waits until nothing changes any more. Weather, daylight cycle, mob spawning and
 random ticks are off.
 
 Don't put a scene right on the border of a chunk section (a multiple of 16): the game then changes its mind about what is visible, and the
