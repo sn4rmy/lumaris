@@ -79,6 +79,8 @@ public final class PackRuntime {
 	private final Set<String> blendedResources = new HashSet<>();
 	/** Resources some scheduled pass or 'final' uses; unused ones are not allocated. */
 	private final Set<String> usedResources = new HashSet<>();
+	/** Resources whose size matters to a shader, because it reads them by texel or asks for it. */
+	private final Set<String> texelResources = new HashSet<>();
 	/** The format of each used resource on this GPU: the declared one or its substitute (VK-14). */
 	private final Map<String, TextureFormat> formats = new HashMap<>();
 	/** Resources this GPU cannot filter linearly: their inputs use nearest filtering. */
@@ -482,6 +484,7 @@ public final class PackRuntime {
 				PassObjects objects = new PassObjects(pass);
 				this.passes.add(objects);
 				if (pass.type() == PassType.UPSCALE) {
+					pass.inputs().forEach(input -> this.texelResources.add(input.baseName()));
 					if (pack.upscaler() == Upscaler.FSR) {
 						this.fsr = new Fsr(device, format(pass.outputs().getFirst()).glsl(), this.staticDestroyers, builds);
 					}
@@ -1343,6 +1346,7 @@ public final class PackRuntime {
 			| VK_SHADER_STAGE_COMPUTE_BIT), this.limits.varyingLocations(), this.limits.stages(),
 			GpuFeatures.capabilities(this.features), this.features.stream().map(GpuFeatures.Feature::id).collect(java.util.stream.Collectors.toSet()))
 			.names(new ShaderNames(this.pack, pass))
+			.texels(binding -> this.texelResources.add(pass.inputs().get(binding).baseName()))
 			.uniforms(0, 0, "the frame uniforms", this.frameBytes.capacity())
 			.outputs(pass.colorOutputs(), pass.colorOutputs().stream().map(this::numbers).toList());
 		if (this.rays != null) {
@@ -1713,6 +1717,12 @@ public final class PackRuntime {
 		return this.scales.getOrDefault(r.name(), 1.0F);
 	}
 
+	/** Nothing writes it now, so it is all of one colour: a single texel does, unless a shader looks at texels or at the size. */
+	private boolean oneTexel(String resource) {
+		return this.pack.unwritten().contains(resource) && !this.texelResources.contains(resource) && !this.storageResources.contains(resource)
+			&& !resource.equals(this.pack.finalResource());
+	}
+
 	private static int scaled(int size, float scale) {
 		return Math.max(1, (int) Math.floor(size * scale));
 	}
@@ -1765,7 +1775,10 @@ public final class PackRuntime {
 			int vkFormat = format(r.name()).vkFormat();
 			int[] fixed = this.fixedSizes.get(r.name());
 			boolean full = this.pack.displaySized().contains(r.name());
-			int[] size = fixed != null ? fixed : new int[] {scaled(full ? display.width : w, scale(r)), scaled(full ? display.height : h, scale(r))};
+			int[] size = fixed != null ? fixed.clone() : new int[] {scaled(full ? display.width : w, scale(r)), scaled(full ? display.height : h, scale(r))};
+			if (oneTexel(r.name())) {
+				Arrays.fill(size, 1);
+			}
 			int depth = size.length > 2 ? size[2] : 1;
 			int mips = r.mipmaps() != Mipmaps.NONE ? GpuImage.fullMipChain(size[0], size[1], depth) : 1;
 			GpuImage[] pair = new GpuImage[r.history() ? 2 : 1];

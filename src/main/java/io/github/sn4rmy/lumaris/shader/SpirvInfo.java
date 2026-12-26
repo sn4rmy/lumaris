@@ -5,6 +5,7 @@ import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -60,9 +61,10 @@ public final class SpirvInfo {
 
 	/**
 	 * A variable with a set and a binding. {@code count} is the array size (1 if it is none, 0 if unknown), {@code size} a uniform or storage
-	 * block's bytes (without a runtime array at its end), {@code writable} false for storage declared {@code readonly}.
+	 * block's bytes (without a runtime array at its end), {@code writable} false for storage declared {@code readonly}. {@code texels}: the
+	 * shader reads single texels of the sampler ({@code texelFetch}) or asks for its size or levels, so these matter.
 	 */
-	public record Resource(int set, int binding, Kind kind, @Nullable Image image, int count, long size, boolean writable) {
+	public record Resource(int set, int binding, Kind kind, @Nullable Image image, int count, long size, boolean writable, boolean texels) {
 		public String glsl() {
 			String type = switch (this.kind) {
 				case SAMPLER, TEXEL_BUFFER -> this.image.glsl("sampler");
@@ -106,8 +108,15 @@ public final class SpirvInfo {
 	private static final int OP_SPEC_CONSTANT = 50;
 	private static final int OP_SPEC_CONSTANT_COMPOSITE = 51;
 	private static final int OP_VARIABLE = 59;
+	private static final int OP_LOAD = 61;
 	private static final int OP_DECORATE = 71;
 	private static final int OP_MEMBER_DECORATE = 72;
+	private static final int OP_IMAGE_FETCH = 95;
+	private static final int OP_IMAGE = 100;
+	private static final int OP_IMAGE_QUERY_SIZE_LOD = 103;
+	private static final int OP_IMAGE_QUERY_SIZE = 104;
+	private static final int OP_IMAGE_QUERY_LOD = 105;
+	private static final int OP_IMAGE_QUERY_LEVELS = 106;
 	private static final int OP_TYPE_ACCELERATION_STRUCTURE = 5341;
 
 	private static final int EXECUTION_MODE_LOCAL_SIZE = 17;
@@ -166,6 +175,10 @@ public final class SpirvInfo {
 	private boolean patchVariable;
 
 	private final Map<Integer, Instruction> definitions = new HashMap<>();
+	/** The variable a value was loaded from, for samplers and what is made of them. */
+	private final Map<Integer, Integer> loaded = new HashMap<>();
+	/** Variables with {@link Resource#texels}; 0 for one that could not be told. */
+	private final Set<Integer> texels = new HashSet<>();
 	/** Decorations with their first argument (0 without one), per id and per struct member ({@code member(id, index)}). */
 	private final Map<Long, Map<Integer, Integer>> decorations = new HashMap<>();
 	private final @Nullable ByteBuffer specData;
@@ -210,6 +223,19 @@ public final class SpirvInfo {
 						variables.add(w[1]);
 					}
 				}
+				case OP_LOAD -> {
+					Instruction from = this.definitions.get(w[2]);
+					if (from != null && from.op == OP_VARIABLE && from.operands[1] == UNIFORM_CONSTANT) {
+						this.loaded.put(w[1], w[2]);
+					}
+				}
+				case OP_IMAGE -> {
+					if (this.loaded.containsKey(w[2])) {
+						this.loaded.put(w[1], this.loaded.get(w[2]));
+					}
+				}
+				case OP_IMAGE_FETCH, OP_IMAGE_QUERY_SIZE_LOD, OP_IMAGE_QUERY_SIZE, OP_IMAGE_QUERY_LOD, OP_IMAGE_QUERY_LEVELS ->
+					this.texels.add(this.loaded.getOrDefault(w[2], 0));
 				default -> {
 				}
 			}
@@ -356,7 +382,8 @@ public final class SpirvInfo {
 				kind = t.op == OP_TYPE_SAMPLED_IMAGE ? Kind.SAMPLER : Kind.TEXTURE;
 			}
 		}
-		this.resources.add(new Resource(decoration(id, DESCRIPTOR_SET, 0), decoration(id, BINDING, 0), kind, image, count, size, writable));
+		this.resources.add(new Resource(decoration(id, DESCRIPTOR_SET, 0), decoration(id, BINDING, 0), kind, image, count, size, writable,
+			this.texels.contains(id) || this.texels.contains(0)));
 	}
 
 	/** Adds one entry per location; blocks and arrays of them have their locations on the members or counted from the variable's. */

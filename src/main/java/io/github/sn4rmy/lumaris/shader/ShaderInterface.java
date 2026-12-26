@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.IntConsumer;
 import org.jspecify.annotations.Nullable;
 
 import static org.lwjgl.vulkan.VK10.*;
@@ -95,6 +96,8 @@ public final class ShaderInterface {
 	private final Set<String> features;
 	private final StageLimits stageLimits;
 	private ShaderNames names;
+	private IntConsumer texels = binding -> {
+	};
 
 	public ShaderInterface(String pass, int subgroupOperations, int varyingLocations, StageLimits stageLimits, Map<Integer, String> featureCapabilities, Set<String> features) {
 		this.pass = pass;
@@ -113,6 +116,12 @@ public final class ShaderInterface {
 
 	public ShaderNames names() {
 		return this.names;
+	}
+
+	/** {@code taker} gets the bindings in set 1 whose size matters to a shader that is checked ({@link Resource#texels}). */
+	public ShaderInterface texels(IntConsumer taker) {
+		this.texels = taker;
+		return this;
 	}
 
 	private ShaderInterface slot(int set, int binding, Slot slot) {
@@ -385,6 +394,9 @@ public final class ShaderInterface {
 			throw compiler.declarations(path, stage).at("\\bpush_constant\\b", where() + "push constants are not available to packs (use an option or a uniform)");
 		}
 		for (Resource r : info.resources) {
+			if (r.set() == 1 && r.texels()) {
+				this.texels.accept(r.binding());
+			}
 			String problem = problem(r, stage);
 			if (problem != null) {
 				throw compiler.declarations(path, stage).atBinding(r.set(), r.binding(), where() + problem);
