@@ -236,7 +236,7 @@ public final class PackParser {
 		Program program = new Program(null, null, null, null, PackDefinition.MOTION_PASS, null, Map.of());
 		return new Pass(PackDefinition.MOTION_PASS, PassType.FULLSCREEN, program, null,
 			List.of(Input.unfiltered(PackDefinition.SCENE_DEPTH), Input.unfiltered(PackDefinition.HAND_DEPTH)), List.of(PackDefinition.MOTION), List.of(), null, false,
-			null, null, null, Map.of(), new Names(List.of(PackDefinition.SCENE_DEPTH, PackDefinition.HAND_DEPTH), List.of(PackDefinition.MOTION), List.of()),
+			null, null, null, null, Map.of(), new Names(List.of(PackDefinition.SCENE_DEPTH, PackDefinition.HAND_DEPTH), List.of(PackDefinition.MOTION), List.of()),
 			Draw.TRIANGLE, null, Map.of(), 1, null, null, null);
 	}
 

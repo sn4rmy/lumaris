@@ -692,6 +692,7 @@ public record PackDefinition(
 		@Nullable ShadowSettings shadow,
 		@Nullable Program entities,
 		@Nullable Program hand,
+		@Nullable Program endPortals,
 		Map<GameCategory, Program> gamePrograms,
 		Names names,
 		Draw draw,
@@ -717,7 +718,7 @@ public record PackDefinition(
 
 		public Pass withInputs(List<Input> inputs) {
 			return new Pass(this.name, this.type, this.program, this.compute, List.copyOf(inputs), this.outputs, this.storage, this.invocations, this.workgroups, this.shadow,
-				this.entities, this.hand, this.gamePrograms, this.names, this.draw, this.repeat, this.outputMips, this.line, this.indirect, this.generated, this.update);
+				this.entities, this.hand, this.endPortals, this.gamePrograms, this.names, this.draw, this.repeat, this.outputMips, this.line, this.indirect, this.generated, this.update);
 		}
 
 		/** The pass without the storage named {@code resource}. */
@@ -731,7 +732,7 @@ public record PackDefinition(
 				}
 			}
 			return kept.size() == this.storage.size() ? this : new Pass(this.name, this.type, this.program, this.compute, this.inputs, this.outputs, List.copyOf(kept),
-				this.invocations, this.workgroups, this.shadow, this.entities, this.hand, this.gamePrograms,
+				this.invocations, this.workgroups, this.shadow, this.entities, this.hand, this.endPortals, this.gamePrograms,
 				new Names(this.names.inputs(), this.names.outputs(), List.copyOf(shaderNames)), this.draw, this.repeat, this.outputMips, this.line, this.indirect,
 				this.generated, this.update);
 		}
@@ -775,6 +776,9 @@ public record PackDefinition(
 			}
 			if (this.hand != null) {
 				out.add(new PassProgram("hand", this.hand, blends));
+			}
+			if (this.endPortals != null) {
+				out.add(new PassProgram("end_portals", this.endPortals, blends));
 			}
 			this.gamePrograms.forEach((category, p) -> out.add(new PassProgram(category.key, p, blends)));
 			if (this.shadow != null && this.shadow.translucent() != null) {

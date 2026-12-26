@@ -99,8 +99,12 @@ public final class EntityTags {
 		current = EntityMotion.track(state, current);
 	}
 
+	public static int groupId(BlockEntityType<?> type) {
+		return BLOCK_ENTITY_IDS.computeIfAbsent(type, EntityTags::idOf);
+	}
+
 	public static void beginBlockEntity(BlockEntityType<?> type) {
-		current = BLOCK_ENTITY_IDS.computeIfAbsent(type, EntityTags::idOf);
+		current = groupId(type);
 	}
 
 	/**

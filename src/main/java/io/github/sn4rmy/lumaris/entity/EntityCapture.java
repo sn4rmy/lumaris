@@ -105,7 +105,7 @@ public final class EntityCapture {
 		recording = true;
 		takes = what;
 		try {
-			if (what.opaque()) {
+			if (what.fromSolidPhase()) {
 				translucentPhase = false;
 				frame.executeSolid(RECORDING_PASS);
 			}
@@ -216,6 +216,15 @@ public final class EntityCapture {
 				default -> {
 				}
 			}
+		}
+		if (kind.endPortal() && overlaySampler != null) {
+			// the game has the sky behind the stars first; for a pack the stars are the texture
+			GpuTextureView sky = texture;
+			GpuSampler skySampler = textureSampler;
+			texture = overlay;
+			textureSampler = overlaySampler;
+			overlay = sky;
+			overlaySampler = skySampler;
 		}
 		if (texture == null || textureSampler == null) {
 			throw new IllegalStateException("render type " + type.name() + " has no Sampler0");

@@ -82,6 +82,7 @@ public final class PackRuntime {
 	private final ShadowMap shadow;
 	/** Entity program of the terrain pass. */
 	private @Nullable EntityDraw entities;
+	private @Nullable EntityDraw endPortals;
 	private @Nullable EntityDraw motionEntities;
 	/** Of the hand the pack draws, if anything reads motion_vectors. */
 	private @Nullable HandMotion handMotion;
@@ -112,6 +113,7 @@ public final class PackRuntime {
 	private long handDepthView;
 	private long skyView;
 	private boolean entitiesDrawn;
+	private boolean endPortalsDrawn;
 	private final float sunTilt;
 
 	private final List<Runnable> staticDestroyers = new ArrayList<>();
@@ -286,6 +288,9 @@ public final class PackRuntime {
 					if (pass.entities() != null) {
 						this.entities = createEntities(objects, EntityDraw.Mode.GBUFFER, pass.entities(), compiler, builds);
 					}
+					if (pass.endPortals() != null) {
+						this.endPortals = createEntities(objects, EntityDraw.Mode.END_PORTALS, pass.endPortals(), compiler, builds);
+					}
 				} else if (pass.type() == PassType.SHADOW) {
 					this.shadow.terrain = createTerrain(objects, TerrainDraw.Mode.SHADOW, VK_FORMAT_D32_SFLOAT, compiler, builds);
 					this.shadow.createRenderPasses(this.vk, this.staticDestroyers, colorFormats(pass, sceneFormat));
@@ -406,7 +411,7 @@ public final class PackRuntime {
 
 	/** What to record from the level's models: opaque ones for entity programs of the terrain or shadow pass, translucent ones for the translucent pass. */
 	public Takes worldTakes() {
-		return new Takes(this.entities != null || this.shadow.entities != null, false, this.translucentEntities != null);
+		return new Takes(this.entities != null || this.shadow.entities != null, false, this.translucentEntities != null, false, this.endPortals != null);
 	}
 
 	/** What to record from the hand's models: the hand programs of the terrain pass (with player skins) and of the translucent pass. */
@@ -447,6 +452,11 @@ public final class PackRuntime {
 	/** Whether the terrain pass's entity program drew this frame's models (the game then skips them). */
 	public boolean entitiesDrawn() {
 		return this.entitiesDrawn;
+	}
+
+	/** The same for the surfaces of end portals and the terrain pass's end_portals program. */
+	public boolean endPortalsDrawn() {
+		return this.endPortalsDrawn;
 	}
 
 	/** Whether the pack's terrain pass drew this frame's opaque terrain (the game then skips its own). */
@@ -1148,6 +1158,7 @@ public final class PackRuntime {
 		int parity = this.parity;
 		this.terrainDrawn = false;
 		this.entitiesDrawn = false;
+		this.endPortalsDrawn = false;
 		if (this.handMotion != null) {
 			this.handMotion.beginFrame();
 		}
@@ -1506,6 +1517,9 @@ public final class PackRuntime {
 				if (this.entities != null) {
 					this.entities.storageSet = set;
 				}
+				if (this.endPortals != null) {
+					this.endPortals.storageSet = set;
+				}
 				if (this.hand != null) {
 					this.hand.storageSet(set);
 				}
@@ -1596,6 +1610,11 @@ public final class PackRuntime {
 				this.entities.draw(cmd, stack, this.models.opaque, this.frameSet.handle(), b.inputSet[parity], this.terrain.uniformBuffer,
 					this.samplerLinear, this.samplerNearest);
 				this.entitiesDrawn = true;
+			}
+			if (this.endPortals != null) {
+				this.endPortals.draw(cmd, stack, this.models.opaque, this.frameSet.handle(), b.inputSet[parity], this.terrain.uniformBuffer,
+					this.samplerLinear, this.samplerNearest);
+				this.endPortalsDrawn = true;
 			}
 			this.terrain.drawGenerated(cmd, stack, p, this.frameSet.handle(), b.inputSet[parity], this.samplerLinear, 0, indirectBuffer());
 			if (this.modelDepth != null) {

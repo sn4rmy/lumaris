@@ -48,7 +48,8 @@ EntityVertex entityVertex() {
     v.uv = lumaris_UV0;
     v.light = clamp(vec2(lumaris_UV2) / 240.0, 0.0, 1.0);
     v.overlay = lumaris_UV1 & 15;
-    v.entityId = (lumaris_UV1.x >> 4) | ((lumaris_UV1.y >> 4) << 11);
+    // end portals have no overlay to carry it in: theirs is the number of the instance, 0 for everything else
+    v.entityId = ((lumaris_UV1.x >> 4) | ((lumaris_UV1.y >> 4) << 11)) + gl_InstanceIndex;
 #ifdef LUMARIS_ENTITY_MOTION
     if ((v.entityId & 65536) != 0) v.entityId = int(frame.entityMotion[v.entityId & 511].w);
 #endif

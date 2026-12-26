@@ -805,6 +805,7 @@ Draws the world's opaque terrain (the solid and cutout layers: everything except
 | `fragment` | Fragment shader path. `outputs[i]` is `layout(location = i) out vec4`, or goes by name (§6). |
 | `entities` | Optional `{ "vertex": ..., "fragment": ... }` or the path of the fragment shader: the entity program, §4.5. It draws entities, block entities and items in the world into the same outputs, after the terrain. |
 | `hand` | Optional, like `entities`: the hand program, §4.7. It draws the first-person hand and held items into the same outputs, later in the frame. |
+| `end_portals` | Optional, like `entities`: draws the starry surfaces of End portals and End gateways into the same outputs, §4.5 "End portals". |
 
 - At most one terrain pass per pack.
 - Outputs are pack resources with `scale` 1.0, never `scene_color`. They are cleared to 0 every frame, so a pixel no terrain covers reads as 0; write a non-zero alpha somewhere to tell terrain from the rest.
@@ -1064,11 +1065,45 @@ The ids are written into the chunk meshes when they are built. Loading a pack wi
 
 With an `entities` program in the terrain pass, the pack also draws the opaque models of the frame: mobs, players, armour, armour stands, minecarts, block entities (chests, signs, beds, banners, heads...), items in item frames and on the ground, held items of mobs, blocks carried by entities. The game then skips them; they write the gbuffer and the game's depth like the terrain, so everything the game still draws is occluded by them.
 
-What stays with the game (drawn into the overlay, lit by the game): anything with blending (translucent parts, slime outer layer (in the shadow pass it casts a solid shadow, like the inner body), armour trims and decals; with an `entities` program in the translucent pass (§4.8) the translucent parts and the slime's outer layer move there), enchantment glint, glowing parts (spider and enderman eyes), animated textures (charged creeper, wither armour), dissolving models, particles, text, name tags, leashes, the block outline, and items with glint. A pack can recognise game-drawn things in the overlay only by colour, so keep this list in mind.
+What stays with the game (drawn into the overlay, lit by the game): anything with blending (translucent parts, slime outer layer (in the shadow pass it casts a solid shadow, like the inner body), armour trims and decals; with an `entities` program in the translucent pass (§4.8) the translucent parts and the slime's outer layer move there), enchantment glint, glowing parts (spider and enderman eyes), animated textures (charged creeper, wither armour), dissolving models, particles, text, name tags, leashes, the block outline, items with glint, and the surfaces of End portals and gateways (unless the pack has a program for them, see below). A pack can recognise game-drawn things in the overlay only by colour, so keep this list in mind.
 
 The entity program runs inside the terrain pass's render pass, with the same outputs, inputs (set 1) and depth. Its shaders use `<lumaris_entity.glsl>` (§6.3). Models carry the id of their entity or block entity type (§4.6); held and worn items get the id of the mob that holds them. Blocks that the game draws as block models get id 0 and a zero normal (§6.3), whoever carries them: falling blocks, blocks moved by pistons, the contents of minecarts, primed TNT, the block an enderman holds, a snow golem's pumpkin, item frames, `block_display` entities. Tell them apart by the texture or by the zero normal.
 
 The shadow pass gets entity ids only for models the terrain pass takes: a pack with an `entities` program in the shadow pass but none in the terrain pass sees id 0 on every model there.
+
+#### End portals
+
+The game draws the surface of an End portal and of an End gateway with a shader of its own: a black window with layers of stars. With an `end_portals` program in the terrain pass the pack draws these surfaces itself, into its gbuffer and the game's depth, so they can glow, cast bloom and show whatever the author likes behind the window:
+
+```json
+"gbuffer": {
+  "type": "terrain",
+  "entities": "shaders/entity.frag",
+  "end_portals": "shaders/end_portal.frag",
+  "outputs": ["albedo", "normal"]
+}
+```
+
+It is an entity program (§6.3) and works with or without an `entities` program. The game gives these surfaces nothing but positions, so most fields of `EntityVertex` are constant:
+
+| Field | Value |
+|---|---|
+| `position` | The point on the surface, relative to the camera. Everything else can be worked out from it. |
+| `normal` | (0, 0, 0): take it from the surface, `normalize(cross(dFdx(position), dFdy(position)))`, turned towards the camera. |
+| `entityId` | The group (§4.6) of the block entity type: `end_portal` or `end_gateway`. |
+| `color`, `light` | 1 |
+| `uv`, `overlay` | (0, 0) and the texel without a flash |
+
+`entityTexture` is the game's texture of stars (bright dots on black, it repeats) and `entityOverlayTexture` its texture of the sky behind them, both from the player's resource pack. `entityOverlayColor` has no use here. For depth, move the point along the view behind the surface before looking up the texture, further for each layer:
+
+```glsl
+vec3 view = normalize(position);
+vec3 world = position + frame.cameraFract.xyz + vec3(frame.cameraBlock.xyz & 4095);
+vec2 behind = world.xz + view.xz / max(abs(view.y), 0.2) * depth;   // for a surface that lies flat
+vec3 stars = texture(entityTexture, behind / 4.0).rgb;
+```
+
+The beam of a gateway, the smoke over a portal and the light of both are not part of it: the beam stays with the game, the light is in the voxels (§3.5). The surfaces cast no shadow and rays (§3.9) do not meet them. Without the program the game draws them into the overlay as before.
 
 Requires world mode (a terrain pass). In the shadow pass, an `entities` program draws the same models into `shadow_depth`, and more: models outside the camera's view and the player in first person (§4, `shadow`).
 
@@ -1841,7 +1876,7 @@ A file included everywhere may declare more than a pass has. Only a name that th
 |---|---|
 | fullscreen | `vec2 uv` |
 | terrain, the translucent pass's own program, the shadow pass's `translucent` | the fields of `TerrainVertex` (§6.1): `vec3 position`, `vec3 normal`, `vec3 tint`, `float shade`, `vec2 uv`, `vec2 midUv`, `vec2 light`, `flat int blockId`, `float visibility` |
-| `entities`, `hand` | the fields of `EntityVertex` (§6.3): `vec3 position`, `vec3 normal`, `vec4 color`, `vec2 uv`, `vec2 light`, `flat ivec2 overlay`, `flat int entityId` |
+| `entities`, `hand`, `end_portals` | the fields of `EntityVertex` (§6.3): `vec3 position`, `vec3 normal`, `vec4 color`, `vec2 uv`, `vec2 light`, `flat ivec2 overlay`, `flat int entityId` |
 | sky, `particles`, `weather`, `clouds` | the fields of `GameVertex` (§6.4): `vec3 position`, `vec4 color` (times `gameDraw.colorModulator`), `vec2 uv`, `vec2 light`, `vec3 normal`, `flat int particleId`, `flat int blockId` |
 
 A shadow pass needs no fragment shader either: the built-in one writes depth and cuts out the gaps in leaves and plants, without colours. `"entities": true` does the same for models.

@@ -712,8 +712,9 @@ public final class LumarisRenderer {
 		if (!translucent) {
 			active.models().dropTranslucent();
 		}
-		if (features != null && (active.entitiesDrawn() || translucent)) {
-			EntityCapture.markDrawn(features, new Takes(active.entitiesDrawn(), false, translucent));
+		Takes drawn = new Takes(active.entitiesDrawn(), false, translucent, false, active.endPortalsDrawn());
+		if (features != null && drawn.any()) {
+			EntityCapture.markDrawn(features, drawn);
 		}
 	}
 

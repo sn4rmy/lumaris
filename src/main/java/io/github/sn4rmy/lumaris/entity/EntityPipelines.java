@@ -32,7 +32,10 @@ public final class EntityPipelines {
 		BLOCK_TRANSLUCENT(true, 0.1F, true, true),
 		/** Enchanted compasses and clocks: only rays see them. */
 		GLINT_SPECIAL(false, 0.1F, true, false),
-		GLINT_SPECIAL_TRANSLUCENT(false, 0.1F, true, true);
+		GLINT_SPECIAL_TRANSLUCENT(false, 0.1F, true, true),
+		/** The starry surfaces, bare positions: only the end_portals program draws them (docs/FORMAT.md §4.7). */
+		END_PORTAL(false, 0.0F, true, false),
+		END_GATEWAY(false, 0.0F, true, false);
 
 		/** The game's BLOCK vertex layout (no overlay, no normal) instead of ENTITY. */
 		public final boolean blockFormat;
@@ -52,6 +55,10 @@ public final class EntityPipelines {
 		public boolean onlyForRays() {
 			return this == GLINT_SPECIAL || this == GLINT_SPECIAL_TRANSLUCENT;
 		}
+
+		public boolean endPortal() {
+			return this == END_PORTAL || this == END_GATEWAY;
+		}
 	}
 
 	private static @Nullable Map<RenderPipeline, Kind> taken;
@@ -60,20 +67,29 @@ public final class EntityPipelines {
 	/** Those of them whose shader in the game does not read the overlay: armour. */
 	private static final Set<RenderPipeline> ENCHANTED_WITHOUT_OVERLAY = Collections.newSetFromMap(new IdentityHashMap<>());
 	private static @Nullable RenderPipeline skin;
+	private static final Map<RenderPipeline, Kind> END_PORTALS = new IdentityHashMap<>();
 
 	private EntityPipelines() {
 	}
 
-	/** What a pack takes from a feature frame (docs/FORMAT.md §4.5–4.8). {@code enchanted}: models with a glint too, without the glint. */
-	public record Takes(boolean opaque, boolean skins, boolean translucent, boolean enchanted) {
+	/**
+	 * What a pack takes from a feature frame (docs/FORMAT.md §4.5–4.8). {@code enchanted}: models with a glint too, without the glint.
+	 * {@code endPortals}: the surfaces of end portals and gateways.
+	 */
+	public record Takes(boolean opaque, boolean skins, boolean translucent, boolean enchanted, boolean endPortals) {
 		public static final Takes NONE = new Takes(false, false, false);
 
 		public Takes(boolean opaque, boolean skins, boolean translucent) {
-			this(opaque, skins, translucent, false);
+			this(opaque, skins, translucent, false, false);
 		}
 
 		public boolean any() {
-			return this.opaque || this.skins || this.translucent;
+			return this.fromSolidPhase() || this.fromTranslucentPhase();
+		}
+
+		/** Something from the game's solid phase. */
+		public boolean fromSolidPhase() {
+			return this.opaque || this.endPortals;
 		}
 
 		/** Something from the game's translucent phase. */
@@ -95,6 +111,10 @@ public final class EntityPipelines {
 	 */
 	public static @Nullable Kind kindOf(RenderPipeline pipeline, Takes takes, boolean translucentPhase) {
 		if (!translucentPhase) {
+			Kind portal = takes.endPortals ? endPortals().get(pipeline) : null;
+			if (portal != null) {
+				return portal;
+			}
 			Kind kind = takes.opaque ? kindOf(pipeline, takes) : null;
 			return kind != null && !kind.translucent ? kind : null;
 		}
@@ -141,6 +161,14 @@ public final class EntityPipelines {
 			skin = RenderPipelines.entity(new RenderPipelines.EntityParameters(EntityRenderPipelineVariant.TRANSLUCENT, null));
 		}
 		return skin;
+	}
+
+	private static Map<RenderPipeline, Kind> endPortals() {
+		if (END_PORTALS.isEmpty()) {
+			END_PORTALS.put(RenderPipelines.endPortal(new RenderPipelines.EndPortalParameters(false, false)), Kind.END_PORTAL);
+			END_PORTALS.put(RenderPipelines.endPortal(new RenderPipelines.EndPortalParameters(true, false)), Kind.END_GATEWAY);
+		}
+		return END_PORTALS;
 	}
 
 	private static Map<RenderPipeline, Kind> build() {

@@ -53,6 +53,7 @@ final class PassParser {
 	private @Nullable Program program;
 	private @Nullable Program entities;
 	private @Nullable Program hand;
+	private @Nullable Program endPortals;
 	private final Map<GameCategory, Program> game = new EnumMap<>(GameCategory.class);
 	private @Nullable Generated generated;
 	private @Nullable String compute;
@@ -100,7 +101,7 @@ final class PassParser {
 			case FULLSCREEN -> new String[] {"type", "enabled", "bypass", "vertex", "fragment", "blend", "inputs", "outputs", "storage", "repeat", "draw", "update"};
 			case COMPUTE -> new String[] {"type", "enabled", "bypass", "compute", "inputs", "outputs", "storage", "invocations", "workgroups", "repeat", "update"};
 			case TERRAIN -> new String[] {"type", "enabled", "bypass", "vertex", "tess_control", "tess_evaluation", "geometry", "fragment", "writes", "blend",
-				"entities", "hand", "generated", "inputs", "outputs", "storage"};
+				"entities", "hand", "end_portals", "generated", "inputs", "outputs", "storage"};
 			case TRANSLUCENT -> new String[] {"type", "enabled", "bypass", "vertex", "tess_control", "tess_evaluation", "geometry", "fragment", "writes", "blend",
 				"entities", "hand", "particles", "weather", "clouds", "generated", "inputs", "outputs", "storage"};
 			case SKY -> new String[] {"type", "enabled", "bypass", "vertex", "geometry", "fragment", "writes", "blend", "inputs", "outputs"};
@@ -140,7 +141,7 @@ final class PassParser {
 		}
 		Pass pass = new Pass(this.name, this.type, this.program, this.compute, List.copyOf(this.access.inputs), List.copyOf(this.access.outputs),
 			List.copyOf(this.access.storage), this.invocations != null ? List.copyOf(this.invocations) : null, this.workgroups, this.shadow, this.entities, this.hand,
-			Map.copyOf(this.game), this.access.names(), this.draw, this.repeat, Map.copyOf(this.access.outputMips), this.pass.line(), this.indirect, this.generated,
+			this.endPortals, Map.copyOf(this.game), this.access.names(), this.draw, this.repeat, Map.copyOf(this.access.outputMips), this.pass.line(), this.indirect, this.generated,
 			update(this.pass.get("update")));
 		checkBlending(pass);
 		return pass;
@@ -195,6 +196,7 @@ final class PassParser {
 		this.program = this.programs.read(this.pass, OwnShaders.TERRAIN_VERTEX, null);
 		this.entities = this.programs.models(this.pass, "entities");
 		this.hand = this.programs.models(this.pass, "hand");
+		this.endPortals = this.programs.models(this.pass, "end_portals");
 		this.generated = generated(null);
 		for (GameCategory category : GameCategory.values()) {
 			Program program = this.programs.game(this.pass, category);

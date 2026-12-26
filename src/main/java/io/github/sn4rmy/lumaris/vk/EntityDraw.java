@@ -5,6 +5,7 @@ import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
 import io.github.sn4rmy.lumaris.entity.EntityCapture;
 import io.github.sn4rmy.lumaris.entity.EntityPipelines.Kind;
+import io.github.sn4rmy.lumaris.entity.EntityTags;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.Blend;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.Pass;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.Program;
@@ -13,6 +14,7 @@ import io.github.sn4rmy.lumaris.shader.ShaderCompiler;
 import io.github.sn4rmy.lumaris.shader.ShaderInterface;
 import java.nio.ByteBuffer;
 import java.util.List;
+import net.minecraft.world.level.block.entity.BlockEntityTypes;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.vulkan.*;
@@ -27,6 +29,8 @@ final class EntityDraw {
 	enum Mode {
 		/** Opaque models into the gbuffer, writing depth. */
 		GBUFFER,
+		/** The surfaces of end portals and gateways into the gbuffer, writing depth. */
+		END_PORTALS,
 		MOTION,
 		/** The hand into motion_vectors, with last frame's vertices next to this frame's ({@link HandMotion}). */
 		HAND_MOTION,
@@ -84,8 +88,11 @@ final class EntityDraw {
 	private final boolean shadow;
 	private final long setLayout;
 	private final long pipelineLayout;
-	/** Overlay coordinates and normal for vertex formats that lack them: read with stride 0. */
+	/** What a vertex format lacks, read with stride 0: overlay coordinates, normal, colour, light, texture coordinates (4, 4, 4, 4, 8 bytes). */
 	private final long constantBuffer;
+	private static final int CONSTANTS = 24;
+	/** The lightmap coordinate of light 15. */
+	private static final short FULL_LIGHT = 240;
 	private final long[] pipelines = new long[Kind.values().length];
 
 	/** Set 3 of the pass in this frame, its storage; 0 without storage. */
@@ -101,11 +108,13 @@ final class EntityDraw {
 			VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER);
 		this.pipelineLayout = Descriptors.pipelineLayout(this.vk, destroyers, 0, 0,
 			Descriptors.drawSetLayouts(frameSetLayout, inputSetLayout, this.setLayout, storageSetLayout));
-		PackBuffer constants = PackBuffer.host(device, 16, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT).until(destroyers);
-		ByteBuffer data = constants.data(0, 16);
+		PackBuffer constants = PackBuffer.host(device, CONSTANTS, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT).until(destroyers);
+		ByteBuffer data = constants.data(0, CONSTANTS);
 		MemoryUtil.memSet(data, 0);
 		data.putShort(2, NO_OVERLAY_V);
-		constants.flush(0, 16);
+		data.putInt(8, -1);
+		data.putShort(12, FULL_LIGHT).putShort(14, FULL_LIGHT);
+		constants.flush(0, CONSTANTS);
 		this.constantBuffer = constants.handle();
 	}
 
@@ -115,7 +124,7 @@ final class EntityDraw {
 			.uniforms(2, 3, "the entity pass uniforms", TerrainDraw.UNIFORM_SIZE).uniforms(2, 4, "the entity draw uniforms", 64);
 		ProgramStages stages = builds.stages(program, compiler, attributes(shaders));
 		for (Kind kind : Kind.values()) {
-			if (kind.onlyForRays()) {
+			if (kind.onlyForRays() || kind.endPortal() != (this.mode == Mode.END_PORTALS)) {
 				continue;
 			}
 			builds.add(() -> createPipeline(pass, program, kind, stages, renderPass, options),
@@ -134,7 +143,7 @@ final class EntityDraw {
 
 
 	private static VertexFormat format(Kind kind) {
-		return kind.onlyForRays() ? DefaultVertexFormat.ENTITY_GLINT_SPECIAL : kind.blockFormat ? DefaultVertexFormat.BLOCK : DefaultVertexFormat.ENTITY;
+		return kind.endPortal() ? DefaultVertexFormat.POSITION : kind.onlyForRays() ? DefaultVertexFormat.ENTITY_GLINT_SPECIAL : kind.blockFormat ? DefaultVertexFormat.BLOCK : DefaultVertexFormat.ENTITY;
 	}
 
 	/** Bytes of one vertex. */
@@ -161,10 +170,12 @@ final class EntityDraw {
 		bindings.get(1).binding(1).stride(0).inputRate(VK_VERTEX_INPUT_RATE_VERTEX);
 		VkVertexInputAttributeDescription.Buffer attributes = VkVertexInputAttributeDescription.calloc(previous ? 7 : 6, stack);
 		attributes.get(0).location(0).binding(0).format(VK_FORMAT_R32G32B32_SFLOAT).offset(offset(format, "Position"));
-		attributes.get(1).location(1).binding(0).format(VK_FORMAT_R8G8B8A8_UNORM).offset(offset(format, "Color"));
-		attributes.get(2).location(2).binding(0).format(VK_FORMAT_R32G32_SFLOAT).offset(offset(format, "UV0"));
-		attributes.get(4).location(4).binding(0).format(VK_FORMAT_R16G16_SINT).offset(offset(format, "UV2"));
-		if (kind.blockFormat) {
+		boolean bare = kind.endPortal();
+		int own = bare ? 1 : 0;
+		attributes.get(1).location(1).binding(own).format(VK_FORMAT_R8G8B8A8_UNORM).offset(bare ? 8 : offset(format, "Color"));
+		attributes.get(2).location(2).binding(own).format(VK_FORMAT_R32G32_SFLOAT).offset(bare ? 16 : offset(format, "UV0"));
+		attributes.get(4).location(4).binding(own).format(VK_FORMAT_R16G16_SINT).offset(bare ? 12 : offset(format, "UV2"));
+		if (kind.blockFormat || bare) {
 			attributes.get(3).location(3).binding(1).format(VK_FORMAT_R16G16_SINT).offset(0);
 			attributes.get(5).location(5).binding(1).format(VK_FORMAT_R8G8B8A8_SNORM).offset(4);
 		} else {
@@ -219,6 +230,15 @@ final class EntityDraw {
 		}
 	}
 
+	/** The vertices of end portals have no room for the id of their entity group: it goes along as the number of the instance. */
+	private static int endPortalId(Kind kind) {
+		return switch (kind) {
+			case END_PORTAL -> EntityTags.groupId(BlockEntityTypes.END_PORTAL);
+			case END_GATEWAY -> EntityTags.groupId(BlockEntityTypes.END_GATEWAY);
+			default -> 0;
+		};
+	}
+
 	/**
 	 * Draws the captured models inside the pass's begun render pass. {@code passUniform} is the pass's LumarisTerrain buffer (its w
 	 * component says whether the draw's own model-view applies); samplers stand in where a draw has none of its own.
@@ -271,7 +291,7 @@ final class EntityDraw {
 					vkCmdDrawIndexed(cmd, draw.indexCount(), 1, draw.firstIndex(), 0, 0);
 				} else {
 					vkCmdBindVertexBuffers(cmd, 0, frame.longs(draw.vertexBuffer(), this.constantBuffer), frame.longs(0L, 0L));
-					vkCmdDrawIndexed(cmd, draw.indexCount(), 1, draw.firstIndex(), draw.baseVertex(), 0);
+					vkCmdDrawIndexed(cmd, draw.indexCount(), 1, draw.firstIndex(), draw.baseVertex(), endPortalId(draw.kind()));
 				}
 			}
 		}

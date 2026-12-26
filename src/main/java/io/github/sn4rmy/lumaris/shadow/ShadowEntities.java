@@ -43,7 +43,7 @@ public final class ShadowEntities {
 	/** Opaque models, and player skins, which the game draws in its translucent phase (EntityPipelines.skin). */
 	public static final Takes TAKES = new Takes(true, true, false);
 	/** Rays also meet what is mostly opaque of translucent models, and enchanted ones. */
-	public static final Takes RAY_TAKES = new Takes(true, true, true, true);
+	public static final Takes RAY_TAKES = new Takes(true, true, true, true, false);
 	/** Block entities are looked for this far away at most; nearly all renderers stop at 64 blocks. */
 	private static final float BLOCK_ENTITY_DISTANCE = 128.0F;
 
