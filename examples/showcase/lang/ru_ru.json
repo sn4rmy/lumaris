@@ -152,8 +152,6 @@
 	"page.advanced.description": "Технические настройки. Обычно менять их не нужно.",
 	"option.ray_distance": "Дальность лучей",
 	"option.ray_distance.description": "На сколько блоков от камеры тени и отражения лучами видят мир. Дальше: больше видеопамяти. За этим расстоянием работают карта теней и небо.",
-	"option.cloud_tiling": "Облака по участкам",
-	"option.cloud_tiling.description": "Видеокарта сама находит участки экрана, где видны облака, и считает только их.",
 	"option.bloom_threshold": "Порог свечения",
 	"option.bloom_threshold.description": "Насколько ярким должно быть место, чтобы засветиться.",
 	"option.taa_blend": "Новый кадр TAA",

@@ -19,7 +19,6 @@
 	"cloud_quality": { "values": ["off", "low", "medium", "high"], "default": "medium" },
 	"cloud_cycle": { "values": [1, 2, 4], "default": 2 },
 	"cloud_weather": ["auto", "fair", "front", "storm"],
-	"cloud_tiling": true,
 	"water_reflections": { "values": ["rays", "world", "screen", "sky"], "default": "world" },
 	"water_caustics": true,
 	"wet_ground": { "values": ["off", "wet", "puddles"], "default": "puddles" },

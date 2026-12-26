@@ -23,7 +23,7 @@
 		"rain": "wet_ground puddle_amount rain_splashes",
 		"particles": "soft_smoke block_chips hot_sparks embers falling_leaves",
 		"camera": "tonemap taa bloom bloom_strength vignette vignette_strength",
-		"advanced": "ray_distance cloud_tiling bloom_threshold taa_blend taa_clamp debug_view"
+		"advanced": "ray_distance bloom_threshold taa_blend taa_clamp debug_view"
 	},
 	"world_rays": { "distance": "ray_distance", "entities": { "distance": 64, "enabled": "water_reflections == rays" }, "enabled": "(shadows && ray_shadows) || water_reflections == rays" },
 	"block_groups": {
@@ -180,24 +180,16 @@
 			"outputs": ["cloud_shadow"],
 			"update": { "every": 4, "moved": 4, "sun": 0.5 }
 		},
-		// clouds: one pixel in every cloud_cycle x cloud_cycle block is marched per frame, clouds_resolve rebuilds the rest from history
-		"clouds": {
-			"enabled": "cloud_quality != off && !cloud_tiling",
-			"inputs": {
-				"field": { "resource": "cloud_noise", "wrap": "repeat" },
-				"weatherMap": { "resource": "weather_map", "wrap": "repeat" },
-				"optics": { "resource": "cloud_optics", "wrap": "repeat" }
-			},
-			"outputs": ["cloud_trace", "cloud_trace_range"]
-		},
+		// clouds: one pixel in every cloud_cycle x cloud_cycle block is marched per frame, in the tiles of the screen where clouds can
+		// show; clouds_resolve rebuilds the rest from history
 		"cloud_tiles": {
-			"enabled": "cloud_quality != off && cloud_tiling",
+			"enabled": "cloud_quality != off",
 			"inputs": { "depth": { "resource": "scene_depth", "filter": "nearest" } },
 			"outputs": ["cloud_trace", "cloud_trace_range"],
 			"storage": ["cloud_tiles"]
 		},
 		"clouds_tiled": {
-			"enabled": "cloud_quality != off && cloud_tiling",
+			"enabled": "cloud_quality != off",
 			"compute": "shaders/clouds_tiled.comp",
 			"inputs": {
 				"field": { "resource": "cloud_noise", "wrap": "repeat" },

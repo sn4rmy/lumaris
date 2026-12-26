@@ -1,7 +1,7 @@
 #ifndef AMBER_CLOUD_MARCH_GLSL
 #define AMBER_CLOUD_MARCH_GLSL
 
-// The cloud march along one view ray, shared by clouds.frag and clouds_tiled.comp. Each texel of cloud_trace marches one pixel of
+// The cloud march along one view ray, for clouds_tiled.comp. Each texel of cloud_trace marches one pixel of
 // cloud_light: the one cloudCycleOffset picks this frame in its cloud_cycle x cloud_cycle block. clouds_resolve puts the samples
 // together over the cycle.
 //

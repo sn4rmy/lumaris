@@ -152,8 +152,6 @@
 	"page.advanced.description": "Technical settings. There is usually no need to change them.",
 	"option.ray_distance": "Ray distance",
 	"option.ray_distance.description": "How far from the camera, in blocks, ray traced shadows and reflections see the world. Further takes more video memory; beyond it the shadow map and the sky stand in.",
-	"option.cloud_tiling": "Cloud tiling",
-	"option.cloud_tiling.description": "Find the screen tiles where clouds can show on the GPU and march only those.",
 	"option.bloom_threshold": "Bloom threshold",
 	"option.bloom_threshold.description": "How bright a spot has to be before it glows.",
 	"option.taa_blend": "TAA new frame",
