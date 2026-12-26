@@ -17,6 +17,12 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - A shader pack for OptiFine or Iris in the packs folder is listed now, with the reason why Lumaris cannot run it.
 - Zips with file names in Russian or other old encodings open.
 - When a pack runs out of video memory, the message says so and what to do about it.
+- The quality profile you chose is remembered by name. When an update of a pack changes a profile, you get the new version of it and keep your own changes. Until now an update could leave you with a mix of old and new values.
+- Settings that change nothing at the moment are grey, and their tooltip says what to turn on first.
+- Messages from the start of the game, like "Lumaris needs Vulkan" or an error in a pack, wait for the end of the loading screen instead of getting lost behind it.
+- The list of packs notices new packs in the folder by itself, and you can drop zips and folders into the window.
+- The button in the video settings shows the pack you have just chosen, no longer the one from before.
+- A key for the list of packs: "Shader packs" in the controls, with no button assigned at first.
 
 ### For pack authors
 - The `upscale` pass (`docs/FORMAT.md` §4.18) and `frame.displaySize`. Resources written after the pass have the window's size on their own. The condition `upscaling` and the macro `LUMARIS_UPSCALING` tell a pack that it is on, `temporal_upscaling` and `LUMARIS_TEMPORAL_UPSCALING` that the upscaler (FSR) averages frames in place of the pack's own anti-aliasing, and the pack can give the pass a `reactive` mask of what moves on its own and `motion` vectors of its own, for glass or leaves that sway.
@@ -39,9 +45,13 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - New errors for what went unnoticed: a `default` outside `min` and `max`, an `option_macros` that is not `true` or `false`, more than 1000 values, pages or resources in one list (§1).
 - Options cannot be called like the GLSL functions `abs`, `any`, `ceil`, `equal`, `inversesqrt`, `isinf`, `isnan`, `round`, `sign` and `sqrt`, which the headers use. Names like `position` or `delta` no longer break Lumaris's own shaders.
 - A division by zero in a calculation (§5.4) is 0 on the spot, no longer only for the whole result.
+- `needs` of an option (§5): a condition like `"needs": "bloom"`. While it is false, the options screen greys the option out and tells the player what is missing.
+- `pack.name` and `pack.description` in the language files (§5.2) translate the name and the description in the list of packs.
+- For mods: `LumarisApi.packActive()` tells whether a shader pack is on (`docs/MOD_API.md`).
 - The flash in the End's sky is documented: the sky pass gets it as `GAME_CELESTIAL` (§4.9).
 
 ### Amber Hour
+- Plainer names of settings: "Voxel lighting" is "Coloured lamp light" now, "Lamp bounce" is "Coloured light strength", "Block light" is "Lamp brightness", "Caustics" is "Light on the bottom". The two settings of shadow cascades moved to the page "Advanced".
 - Faster, with the same picture: water seen from above, water and glass behind a wall, a day without lamps around, the Nether. With shadows turned off the shadow map is no longer drawn, which frees 192 MB of video memory in High and 432 MB in Ultra.
 - Ultra is faster and takes 336 MB less video memory: its shadow map is a little smaller, but no longer spent on land out of sight. The old size is still there as "Resolution" on the page "Shadows".
 - The setting "Cloud tiling" is gone: turning it off only made clouds slower. On 5K screens the finest clouds no longer miss a part of the sky.

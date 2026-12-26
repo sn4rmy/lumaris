@@ -40,7 +40,7 @@ import net.minecraft.util.PngInfo;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Shader pack selection: one button per pack in lumarispacks/ and in the mod's jar, plus "none". Opened from the video settings. Follows changes in
+ * Shader pack selection: one button per pack in lumarispacks/ and in the mod's jar, plus "none". Opened from the video settings or with a key. Follows changes in
  * the folder and takes packs that are dropped into the window, like the game's own screen for resource packs.
  */
 public final class PackListScreen extends OptionsSubScreen {
@@ -58,7 +58,7 @@ public final class PackListScreen extends OptionsSubScreen {
 	private @Nullable FolderWatcher watcher;
 	private int ticksToScan;
 
-	public PackListScreen(Screen lastScreen) {
+	public PackListScreen(@Nullable Screen lastScreen) {
 		super(lastScreen, Minecraft.getInstance().options, Component.translatable("lumaris.packs.title"));
 		scan();
 	}

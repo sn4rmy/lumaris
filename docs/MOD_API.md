@@ -19,6 +19,12 @@ Use the registered block or entity type id. Entity registrations also cover bloc
 The two numbers are normalized emission and reflectivity hints in [0,1]. The pack chooses how to shade them.
 They leave the game's light engine unchanged. Repeating an identical registration is safe. A different material for the same id throws.
 
+## Asking whether a pack is on
+
+`LumarisApi.packActive()` (`io.github.sn4rmy.lumaris.api.LumarisApi`) is true while a shader pack is loaded and draws the world. A mod
+that draws a sky, clouds or fog of its own can step aside then. The player can turn packs on and off at any time, so ask in every frame.
+Always false on OpenGL.
+
 ## Reading materials
 
 Set `"mod_materials": true` at the root of pack.json. Lumaris appends material groups after the pack's own groups.

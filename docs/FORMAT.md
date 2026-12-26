@@ -53,6 +53,8 @@ The active pack is chosen in the game: **Options → Video Settings → Shader P
 
 Press **F6** (rebindable, category *Lumaris*) to reload the config and the active pack from disk.
 
+The list of packs has a key too, *Shader packs*, with no button assigned. While the list is open it follows changes in the folder, and packs dropped into the window are copied there.
+
 The search field matches part of a pack's display name or ID, ignoring case. Put an optional square `icon.png` next to
 `pack.json` (up to 256 × 256 pixels and 1 MiB). The list shows it at 16 × 16 GUI units. An invalid icon is ignored.
 

@@ -9,6 +9,7 @@ import io.github.sn4rmy.lumaris.perf.GpuProfiler;
 import io.github.sn4rmy.lumaris.perf.ProfilerOverlay;
 import io.github.sn4rmy.lumaris.terrain.BlockIds;
 import io.github.sn4rmy.lumaris.terrain.TerrainSupport;
+import io.github.sn4rmy.lumaris.ui.PackListScreen;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -30,6 +31,7 @@ public class LumarisClient implements ClientModInitializer {
 		PackParser.runtimeVersion = FabricLoader.getInstance().getModContainer(MOD_ID)
 			.map(c -> c.getMetadata().getVersion().getFriendlyString()).orElse(null);
 		KeyMapping.Category category = KeyMapping.Category.register(Identifier.fromNamespaceAndPath(MOD_ID, "main"));
+		KeyMapping packsKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.lumaris.packs", InputConstants.UNKNOWN.getValue(), category));
 		KeyMapping reloadKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.lumaris.reload", InputConstants.KEY_F6, category));
 		KeyMapping profilerKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.lumaris.profiler", InputConstants.KEY_F7, category));
 		KeyMapping resources = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.lumaris.resources", InputConstants.KEY_F8, category));
@@ -53,6 +55,9 @@ public class LumarisClient implements ClientModInitializer {
 			Notify.tick();
 			LumarisRenderer.updateDimension();
 			LumarisRenderer.updateRunningMarker();
+			while (packsKey.consumeClick()) {
+				client.gui.setScreen(new PackListScreen(null));
+			}
 			while (reloadKey.consumeClick()) {
 				LumarisRenderer.reload();
 			}
