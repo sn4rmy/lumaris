@@ -6,13 +6,15 @@ import java.io.UncheckedIOException;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.InvalidPathException;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
@@ -39,25 +41,12 @@ public abstract class PackSource {
 
 	/** Reads a text file. {@code path} is relative to the pack root and uses '/'. */
 	public String read(String path) throws PackError {
-		String normalized = normalize(path);
-		byte[] bytes;
-		try {
-			bytes = contains(normalized) ? readBytes(normalized, MAX_FILE_BYTES + 1) : null;
-		} catch (IOException e) {
-			throw new PackError(normalized, "cannot read file: " + e.getMessage());
-		}
-		if (bytes == null) {
-			throw new PackError(null, "file not found in pack: '" + normalized + "'");
-		}
-		if (bytes.length > MAX_FILE_BYTES) {
-			throw new PackError(normalized, "file is larger than " + (MAX_FILE_BYTES >> 20) + " MB");
-		}
-		String text = new String(bytes, StandardCharsets.UTF_8);
+		String text = new String(readBinary(path, MAX_FILE_BYTES), StandardCharsets.UTF_8);
 		// some Windows editors start a file with a byte order mark
 		return text.startsWith("\uFEFF") ? text.substring(1) : text;
 	}
 
-	/** Reads a binary file (a texture) of at most {@code limit} bytes. */
+	/** Reads a file of at most {@code limit} bytes. */
 	public byte[] readBinary(String path, int limit) throws PackError {
 		String normalized = normalize(path);
 		byte[] bytes;
@@ -67,7 +56,7 @@ public abstract class PackSource {
 			throw new PackError(normalized, "cannot read file: " + e.getMessage());
 		}
 		if (bytes == null) {
-			throw new PackError(null, "file not found in pack: '" + normalized + "'");
+			throw new PackError(null, missing(normalized));
 		}
 		if (bytes.length > limit) {
 			throw new PackError(normalized, "file is larger than " + (limit >> 20) + " MB");
@@ -83,7 +72,21 @@ public abstract class PackSource {
 		}
 	}
 
-	protected abstract boolean contains(String normalizedPath) throws PackError;
+	/** The message for a file that {@link #exists} does not find. */
+	public String missing(String path) {
+		return "file not found in pack: '" + path + "'" + hint(path);
+	}
+
+	/** Why a file is not found though something like it is there, in brackets; empty if nothing is. */
+	String hint(String path) {
+		return "";
+	}
+
+	private static String otherName(String name) {
+		return " (there is '" + name + "': names must match exactly, capital letters too)";
+	}
+
+	protected abstract boolean contains(String normalizedPath);
 
 	/** Whether this is a pack for OptiFine or Iris, by itself or in a folder of its own. */
 	boolean isForOptiFine() {
@@ -198,19 +201,63 @@ public abstract class PackSource {
 
 	private static final class Folder extends PackSource {
 		private final Path root;
+		/** The names in the folders of the pack that were asked for, by path from the root. */
+		private final Map<String, Set<String>> folders = new HashMap<>();
 
 		Folder(String id, Path root) {
 			super(id);
 			this.root = root;
 		}
 
+		/**
+		 * Goes by the names in the folder: Windows also finds {@code lib/light.glsl} as {@code lib/Light.glsl}, a zip and Linux do not, and a
+		 * pack must not work for its author alone. Neither may it reach out of its folder through a link.
+		 */
 		@Override
-		protected boolean contains(String normalizedPath) throws PackError {
-			try {
-				return Files.isRegularFile(this.root.resolve(normalizedPath));
-			} catch (InvalidPathException e) {
-				throw new PackError(null, "invalid path: " + e.getMessage());
+		protected boolean contains(String path) {
+			if (!isListed(path)) {
+				return false;
 			}
+			Path file = this.root.resolve(path);
+			return Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) || Files.isRegularFile(file) && isInside(file);
+		}
+
+		private boolean isListed(String path) {
+			int slash = path.lastIndexOf('/');
+			String folder = slash < 0 ? "" : path.substring(0, slash);
+			Set<String> names = this.folders.get(folder);
+			if (names == null) {
+				names = new HashSet<>();
+				if (folder.isEmpty() || isListed(folder) && isInside(this.root.resolve(folder))) {
+					for (Path child : children(this.root.resolve(folder))) {
+						names.add(child.getFileName().toString());
+					}
+				}
+				this.folders.put(folder, names);
+			}
+			return names.contains(path.substring(slash + 1));
+		}
+
+		private boolean isInside(Path file) {
+			try {
+				return file.toRealPath().startsWith(this.root.toRealPath());
+			} catch (IOException e) {
+				// some drives cannot tell, like RAM disks
+				return true;
+			}
+		}
+
+		@Override
+		String hint(String path) {
+			Path at = this.root;
+			for (String part : path.split("/")) {
+				at = children(at).stream().filter(child -> part.equalsIgnoreCase(child.getFileName().toString())).findFirst().orElse(null);
+				if (at == null) {
+					return "";
+				}
+			}
+			String name = this.root.relativize(at).toString().replace('\\', '/');
+			return !name.equals(path) ? otherName(name) : isInside(at) ? "" : " (it is a link to a file outside the pack)";
 		}
 
 		@Override
@@ -272,6 +319,11 @@ public abstract class PackSource {
 		@Override
 		protected boolean contains(String normalizedPath) {
 			return this.entries.containsKey(normalizedPath);
+		}
+
+		@Override
+		String hint(String path) {
+			return this.entries.keySet().stream().filter(path::equalsIgnoreCase).findFirst().map(PackSource::otherName).orElse("");
 		}
 
 		@Override

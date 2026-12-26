@@ -41,7 +41,8 @@ final class PackShorthand {
 					throw error(path, "'" + section + "': " + e.detail());
 				}
 				if (!name.endsWith(".json") || !this.source.exists(name)) {
-					throw error(path, "'" + section + "' is an object or the path of a JSON file in the pack, and there is no file '" + name + "'");
+					throw error(path, "'" + section + "' is an object or the path of a JSON file in the pack: "
+						+ (name.endsWith(".json") ? this.source.missing(name) : "'" + name + "' does not end with .json"));
 				}
 				fields.put(section, Json.parse(name, this.source.read(name)));
 				this.files.put(section, name);

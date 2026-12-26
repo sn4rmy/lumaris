@@ -121,7 +121,7 @@ public final class PackParser {
 			throw new PackError(null, "this is a shader pack for OptiFine or Iris, and Lumaris cannot run those: it takes packs made for Lumaris");
 		}
 		if (!source.exists(PACK_JSON)) {
-			throw new PackError(PACK_JSON, "missing pack.json at the root of pack '" + source.id() + "'");
+			throw new PackError(PACK_JSON, "missing pack.json at the root of pack '" + source.id() + "'" + source.hint(PACK_JSON));
 		}
 		Json.Obj root = object(Json.parse(PACK_JSON, source.read(PACK_JSON)), "pack.json root");
 		// versions before anything else: a pack for a newer Lumaris should say so, not fail on a field or a short form this one does not know
@@ -1148,7 +1148,7 @@ public final class PackParser {
 			throw err(fileValue, "resource '" + name + "': " + e.getMessage());
 		}
 		if (!source.exists(path)) {
-			throw err(fileValue, "resource '" + name + "': file not found in pack: '" + path + "'");
+			throw err(fileValue, "resource '" + name + "': " + source.missing(path));
 		}
 		for (String field : List.of("scale", "history", "clear")) {
 			if (o.fields().containsKey(field)) {
@@ -2276,7 +2276,7 @@ public final class PackParser {
 			throw err(value, e.detail());
 		}
 		if (!source.exists(normalized)) {
-			throw err(value, "shader file not found: " + normalized);
+			throw err(value, "shader " + source.missing(normalized));
 		}
 		return normalized;
 	}
