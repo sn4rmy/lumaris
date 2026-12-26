@@ -114,10 +114,13 @@ float depthUnderWater(vec3 relative, vec3 n) {
     return max(depth - 0.11, 0.0);
 }
 
-// A net of bright lines like those on the floor of a pool: where a sum of three bent, drifting waves comes near zero.
-float causticNet(vec2 p, float t) {
-    vec2 q = p + 0.45 * vec2(sin(p.y * 1.7 + t * 0.9), sin(p.x * 1.9 - t * 0.8));
-    float f = sin(q.x * 4.1 + t * 0.7) + sin(q.y * 4.6 - t * 0.6) + sin((q.x - q.y) * 3.3 + t * 0.9);
+// A net of bright lines like those on the floor of a pool: where a sum of three bent, drifting waves comes near zero. Whole waves on
+// 1024 blocks and whole swings an hour, like the waves above it (waves.glsl).
+float causticNet(vec2 p) {
+    p *= TURN / 1024.0;
+    float t = frame.time * TURN / 3600.0;
+    vec2 q = p + 0.45 * TURN / 1024.0 * vec2(sin(p.y * 277.0 + t * 516.0), sin(p.x * 310.0 - t * 458.0));
+    float f = sin(q.x * 668.0 + t * 401.0) + sin(q.y * 750.0 - t * 344.0) + sin((q.x - q.y) * 538.0 + t * 516.0);
     return exp(-4.0 * f * f);
 }
 
@@ -131,7 +134,7 @@ float caustics(vec3 relative, float depth) {
     float broad = mix(1.0, 0.86 / max(focus, 0.22), exp(-depth / 7.0));
     float strength = smoothstep(0.2, 1.5, depth) * exp(-depth / 9.0) * (1.0 - smoothstep(10.0, 28.0, dist)) * (1.0 - 0.6 * frame.rain);
     // the net averages to about 0.28, so the light stays the same on the whole
-    return broad * mix(1.0, 0.5 + 1.8 * causticNet(p, frame.time), strength);
+    return broad * mix(1.0, 0.5 + 1.8 * causticNet(p), strength);
 }
 
 // A wet surface is darker and richer in colour: water fills its pores, and light bounces around in them before it comes out. The bottom
