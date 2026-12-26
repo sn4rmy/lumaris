@@ -95,7 +95,13 @@ final class Conditions {
 					this.tokens.add(String.valueOf(c));
 					i++;
 				} else {
-					throw error("unexpected '" + c + "'");
+					throw error("unexpected '" + c + "'" + switch (c) {
+						case '=' -> ", equal is ==";
+						case '&' -> ", and is &&";
+						case '|' -> ", or is ||";
+						case '\'', '"' -> ", names and values have no quotes";
+						default -> "";
+					});
 				}
 			}
 		}
@@ -107,7 +113,12 @@ final class Conditions {
 		boolean evaluate() throws PackError {
 			boolean result = or();
 			if (this.at < this.tokens.size()) {
-				throw error("unexpected '" + this.tokens.get(this.at) + "'");
+				String token = this.tokens.get(this.at);
+				throw error("unexpected '" + token + "'" + switch (token.toLowerCase(Locale.ROOT)) {
+					case "and" -> ", and is &&";
+					case "or" -> ", or is ||";
+					default -> "";
+				});
 			}
 			return result;
 		}
@@ -150,14 +161,14 @@ final class Conditions {
 		private boolean comparison() throws PackError {
 			String name = word("an option, 'dimension', 'upscaling', 'temporal_upscaling' or 'feature.<name>'");
 			if (name.equals("true") || name.equals("false")) {
-				return name.equals("true");
+				return flag(name, name.equals("true"));
 			}
 			if (name.startsWith("feature.")) {
 				String id = name.substring("feature.".length());
 				if (!GpuFeatures.known(id)) {
 					throw error("unknown GPU feature '" + id + "'");
 				}
-				return Conditions.this.features.contains(id);
+				return flag(name, Conditions.this.features.contains(id));
 			}
 			if (name.equals("dimension")) {
 				boolean equal = equality("dimension");
@@ -174,13 +185,13 @@ final class Conditions {
 				}
 			}
 			if (index < 0 && name.equals("upscaling")) {
-				return Conditions.this.upscaler != null;
+				return flag(name, Conditions.this.upscaler != null);
 			}
 			if (index < 0 && name.equals("temporal_upscaling")) {
-				return Conditions.this.upscaler != null && Conditions.this.upscaler.temporal;
+				return flag(name, Conditions.this.upscaler != null && Conditions.this.upscaler.temporal);
 			}
 			if (index < 0) {
-				throw error("there is no option '" + name + "'");
+				throw error("there is no option '" + name + "'" + (name.equals("not") ? ", not is !" : ""));
 			}
 			Option option = Conditions.this.options.get(index);
 			if (option.dynamic()) {
@@ -188,7 +199,7 @@ final class Conditions {
 			}
 			Object value = Conditions.this.values.get(index);
 			if (option.type() == OptionType.BOOL) {
-				return (Boolean) value;
+				return flag(name, (Boolean) value);
 			}
 			if (option.type() == OptionType.ENUM) {
 				boolean equal = equality("option '" + name + "'");
@@ -222,6 +233,14 @@ final class Conditions {
 				case ">" -> own > other;
 				default -> own >= other;
 			};
+		}
+
+		/** What is true or false by itself; comparing it is a mistake easily made. */
+		private boolean flag(String name, boolean value) throws PackError {
+			if (this.at < this.tokens.size() && List.of("==", "!=", "<", "<=", ">", ">=").contains(this.tokens.get(this.at))) {
+				throw error("'" + name + "' is true or false by itself: write '" + name + "' or '!" + name + "'");
+			}
+			return value;
 		}
 
 		/** True for {@code ==}, false for {@code !=}. */

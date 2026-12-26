@@ -105,7 +105,8 @@ final class PackShorthand {
 			if (list.items().size() == 3 && list.items().stream().allMatch(v -> v instanceof Json.Num)) {
 				return with(with(object("default", list.items().get(0)), "min", list.items().get(1)), "max", list.items().get(2));
 			}
-			throw error(value, "option '" + id.value() + "': a list is [default, min, max] for a number, or the names to choose from (the first is the default)");
+			throw error(value, "option '" + id.value() + "': a list is [default, min, max] for a number, or the names to choose from (the first is the default); "
+				+ "for a few numbers write { \"values\": [1, 2, 4] }");
 		}
 		return value;
 	}

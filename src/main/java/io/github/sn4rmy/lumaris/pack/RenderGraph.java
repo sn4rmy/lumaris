@@ -30,8 +30,12 @@ public final class RenderGraph {
 	private RenderGraph() {
 	}
 
-	/** {@code fileResources}: resources no pass has to write: loaded from files, or left at their clear value by disabled passes. */
-	public static Result build(List<Pass> passes, @Nullable String finalResource, Set<String> fileResources) throws PackError {
+	/**
+	 * {@code finalValue}: {@code final} as the pack has it, which may name another resource than {@code finalResource} while a pass is off, or
+	 * the passes if it has none. {@code fileResources}: resources no pass has to write: loaded from files, or left at their clear value by
+	 * disabled passes.
+	 */
+	static Result build(List<Pass> passes, @Nullable String finalResource, Json.Value finalValue, Set<String> fileResources) throws PackError {
 		// by resource, in the order listed in pack.json
 		Map<String, List<Integer>> writers = new HashMap<>();
 		for (int i = 0; i < passes.size(); i++) {
@@ -52,7 +56,7 @@ public final class RenderGraph {
 				+ "' writes scene_color, but 'final' would overwrite it; use one or the other");
 		}
 		if (sceneWriter == null && finalResource == null) {
-			throw new PackError(PackParser.PACK_JSON, passes.getFirst().line(), "nothing reaches the screen: no pass writes scene_color and 'final' is not set");
+			throw new PackError(PackParser.PACK_JSON, finalValue.line(), "nothing reaches the screen: no pass writes scene_color and 'final' is not set");
 		}
 
 		for (Pass pass : passes) {
@@ -72,7 +76,8 @@ public final class RenderGraph {
 			}
 		}
 		if (finalResource != null && !writers.containsKey(finalResource)) {
-			throw new PackError(PackParser.PACK_JSON, passes.getFirst().line(), "'final' names '" + finalResource + "', but no pass writes it");
+			throw new PackError(PackParser.PACK_JSON, finalValue.line(), "'final' names " + (finalValue instanceof Json.Str s && !s.value().equals(finalResource)
+				? "'" + s.value() + "', for which '" + finalResource + "' stands in now" : "'" + finalResource + "'") + ", but no pass writes it");
 		}
 
 		// liveness: start from what reaches the screen, follow inputs (prev: too: last frame's writers must still run) and earlier writers

@@ -135,6 +135,10 @@ public final class PackParser {
 		allowFields(obj, "format_version", "min_lumaris", "name", "description", "options", "profiles", "resources", "passes", "final", "jitter", "block_groups", "entity_groups", "particle_groups", "hide",
 			"requires", "dimensions", "biome_groups", "pages", "option_macros", "sun_tilt", "fog_culling", "directional_shade", "wetness_time", "world_voxels", "world_entities", "world_particles", "world_changes", "world_rays", "mod_materials");
 
+		if (obj.fields().containsKey("option_macros")) {
+			// carried out by PackShorthand
+			bool(obj.fields().get("option_macros"), "option_macros");
+		}
 		String name = string(required(obj, "name"), "name");
 		String description = obj.fields().containsKey("description") ? string(obj.fields().get("description"), "description") : "";
 
@@ -327,7 +331,7 @@ public final class PackParser {
 					List.of(PackDefinition.SCENE_DEPTH, PackDefinition.HAND_DEPTH), List.of(PackDefinition.MOTION), List.of()), PackDefinition.Draw.TRIANGLE, null, Map.of(), 1,
 				null, null, null));
 		}
-		RenderGraph.Result graph = RenderGraph.build(passes, finalResource, ready);
+		RenderGraph.Result graph = RenderGraph.build(passes, finalResource, finalValue != null ? finalValue : passesValue, ready);
 		return new PackDefinition(source.id(), name, description, List.copyOf(options), List.copyOf(profiles), List.copyOf(resources), List.copyOf(passes),
 			graph.schedule(), graph.unused(), finalResource, jitter, List.copyOf(blockGroups), List.copyOf(entityGroups), List.copyOf(particleGroups), Set.copyOf(hide), graph.worldSlot(),
 			requires, List.copyOf(buffers), voxels, rays, modMaterials,
@@ -866,9 +870,10 @@ public final class PackParser {
 				throw err(idValue, "duplicate option id '" + id + "'");
 			}
 			declare(constants, idValue, id, "option '" + id + "'");
+			// without a default there is no type either, unless the pack gives one
+			Json.Value def = required(o, "default");
 			Json.Value typeValue = required(o, "type");
 			String typeName = string(typeValue, "type");
-			Json.Value def = required(o, "default");
 			Double min = o.fields().containsKey("min") ? number(o.fields().get("min"), "min") : null;
 			Double max = o.fields().containsKey("max") ? number(o.fields().get("max"), "max") : null;
 			if (min != null && max != null && min > max) {
@@ -886,12 +891,14 @@ public final class PackParser {
 				case "int" -> {
 					List<Double> steps = steps(o, id, min, max, true);
 					int d = integer(def, "default");
+					checkRange(def, id, min, max, d);
 					checkStep(def, id, steps, d);
 					options.add(new Option(id, OptionType.INT, d, min, max, List.of(), steps, displayName, description, preprocessor, dynamic));
 				}
 				case "float" -> {
 					List<Double> steps = steps(o, id, min, max, false);
 					double d = number(def, "default");
+					checkRange(def, id, min, max, d);
 					checkStep(def, id, steps, (float) d);
 					options.add(new Option(id, OptionType.FLOAT, (float) d, min, max, List.of(), steps, displayName, description, preprocessor, dynamic));
 				}
@@ -1438,7 +1445,8 @@ public final class PackParser {
 							throw err(in, "pass '" + name + "': '" + input.resource() + "' needs \"history\": true on resource '" + base + "'");
 						}
 					} else if (!builtIn && !resourceNames.contains(base)) {
-						throw err(in, "pass '" + name + "': unknown input resource '" + base + "'");
+						throw err(in, "pass '" + name + "': " + (isBuffer(buffers, base) ? "'" + base + "' is a buffer: list it in 'storage', not in 'inputs'"
+							: "unknown input resource '" + base + "'"));
 					}
 					if (type.world() && PackDefinition.isFrameResource(base)) {
 						throw err(in, "pass '" + name + "': " + typeName + " passes run before the game draws the rest of the frame and cannot read " + base);
@@ -1467,6 +1475,9 @@ public final class PackParser {
 				}
 			}
 
+			if (type == PassType.COMPUTE && invocations == null && !o.fields().containsKey("outputs")) {
+				throw err(o, "pass '" + name + "': a compute pass needs 'outputs', or 'invocations' if it writes only what is in its 'storage'");
+			}
 			// a compute pass with its own dispatch size may write only storage
 			Json.Value outputsValue = invocations != null && !o.fields().containsKey("outputs") ? new Json.Arr(List.of(), o.line()) : required(o, "outputs");
 			List<String> outputs = new ArrayList<>();
@@ -1527,7 +1538,8 @@ public final class PackParser {
 						throw err(out, "pass '" + name + "': sky passes write pack resources, not scene_color");
 					}
 				} else if (!resourceNames.contains(outName)) {
-					throw err(out, "pass '" + name + "': unknown output resource '" + outName + "'");
+					throw err(out, "pass '" + name + "': " + (isBuffer(buffers, outName) ? "'" + outName + "' is a buffer: list it in 'storage', not in 'outputs'"
+						: "unknown output resource '" + outName + "'"));
 				} else if ((type == PassType.TERRAIN || type == PassType.TRANSLUCENT) && (!find(resources, outName).scale().equals(PackDefinition.Setting.ONE)
 					|| find(resources, outName).size() != null)) {
 					throw err(out, "pass '" + name + "': " + typeName + " outputs must have the screen's size, scale 1.0 (they share the game's depth buffer)");
@@ -1728,9 +1740,9 @@ public final class PackParser {
 				}
 			}
 			Resource image = resources.stream().filter(r -> r.name().equals(resource)).findFirst().orElse(null);
-			boolean buffer = buffers.stream().anyMatch(b -> b.name().equals(resource));
-			if (image == null && !buffer) {
-				throw err(item, "pass '" + pass + "': storage '" + resource + "' is not a pack resource or buffer");
+			if (image == null && !isBuffer(buffers, resource)) {
+				throw err(item, "pass '" + pass + "': storage '" + resource + "' " + (PackDefinition.isWorldBuffer(resource)
+					? "is there only when pack.json has the field '" + resource + "'" : "is not a pack resource or buffer"));
 			}
 			boolean namedBuffer = PackDefinition.isWorldBuffer(resource);
 			if (namedBuffer && write) {
@@ -1863,7 +1875,7 @@ public final class PackParser {
 		}
 		Json.Value bufferValue = o.fields().get("buffer");
 		String buffer = string(bufferValue, "buffer");
-		if (buffers.stream().noneMatch(b -> b.name().equals(buffer))) {
+		if (!isBuffer(buffers, buffer)) {
 			throw err(bufferValue, "pass '" + pass + "': '" + field + "' takes its counts from '" + buffer + "', which is not a buffer of the pack");
 		}
 		int offset = 0;
@@ -2296,6 +2308,10 @@ public final class PackParser {
 		throw new IllegalStateException("resource " + name);
 	}
 
+	private static boolean isBuffer(List<PackDefinition.Buffer> buffers, String name) {
+		return buffers.stream().anyMatch(buffer -> buffer.name().equals(name));
+	}
+
 	private static void noRange(Json.Obj o, String id, @Nullable Double min, @Nullable Double max) throws PackError {
 		if (min != null || max != null) {
 			throw err(o, "option '" + id + "': min/max are only allowed for int and float options");
@@ -2329,6 +2345,13 @@ public final class PackParser {
 			throw err(valuesValue, "option '" + id + "': 'values' is empty");
 		}
 		return List.copyOf(steps);
+	}
+
+	private static void checkRange(Json.Value at, String id, @Nullable Double min, @Nullable Double max, double value) throws PackError {
+		if (min != null && value < min || max != null && value > max) {
+			throw err(at, "option '" + id + "': default " + fmt(value) + " is " + (min != null && value < min ? "less than min " + fmt(min) : "more than max " + fmt(max))
+				+ " (as a list: [default, min, max])");
+		}
 	}
 
 	private static void checkStep(Json.Value at, String id, List<Double> steps, double value) throws PackError {

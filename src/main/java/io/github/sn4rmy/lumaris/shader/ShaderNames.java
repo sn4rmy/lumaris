@@ -126,9 +126,12 @@ public final class ShaderNames {
 		if (set == 1) {
 			return "the shader samples '" + name + "', but the pass has " + (this.samplers.isEmpty() ? "no inputs" : "only the inputs " + list(this.samplers));
 		}
+		if (PackDefinition.isWorldBuffer(name)) {
+			return "the shader or a header in it reads '" + name + "', but the pass does not list it in its 'storage'";
+		}
 		List<Bound> bound = new ArrayList<>(this.images);
 		bound.addAll(this.buffers);
-		return "the shader uses '" + name + "', but " + (bound.isEmpty() ? "the pass has no images or buffers to write"
+		return "the shader uses '" + name + "', but " + (bound.isEmpty() ? "the pass has no images or buffers (they are listed in 'storage')"
 			: "the pass has only " + list(bound) + " among its " + (this.images.stream().anyMatch(b -> b.set == 2) ? "outputs and storage" : "storage"));
 	}
 
