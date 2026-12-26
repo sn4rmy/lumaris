@@ -120,16 +120,12 @@ public final class PackParser {
 		if (!source.exists(PACK_JSON)) {
 			throw new PackError(PACK_JSON, "missing pack.json at the root of pack '" + source.id() + "'");
 		}
-		Json.Value root = Json.parse(PACK_JSON, source.read(PACK_JSON));
+		Json.Obj root = object(Json.parse(PACK_JSON, source.read(PACK_JSON)), "pack.json root");
+		// versions before anything else: a pack for a newer Lumaris should say so, not fail on a field or a short form this one does not know
+		checkMinLumaris(root.fields().get("min_lumaris"));
+		checkFormatVersion(required(root, "format_version"));
 		PackShorthand shorthand = new PackShorthand(source);
-		Json.Obj obj = shorthand.expand(object(root, "pack.json root"));
-		// versions first: a pack for a newer Lumaris should say so, not fail on a field this one does not know
-		Json.Value versionValue = required(obj, "format_version");
-		int version = integer(versionValue, "format_version");
-		if (version != FORMAT_VERSION) {
-			throw err(versionValue, "unsupported format_version " + version + " (this version of Lumaris reads format " + FORMAT_VERSION + ")");
-		}
-		checkMinLumaris(obj.fields().get("min_lumaris"));
+		Json.Obj obj = shorthand.expand(root);
 		allowFields(obj, "format_version", "min_lumaris", "name", "description", "options", "profiles", "resources", "passes", "final", "jitter", "block_groups", "entity_groups", "particle_groups", "hide",
 			"requires", "dimensions", "biome_groups", "pages", "option_macros", "sun_tilt", "fog_culling", "directional_shade", "wetness_time", "world_voxels", "world_entities", "world_particles", "world_changes", "world_rays", "mod_materials");
 
@@ -2361,6 +2357,14 @@ public final class PackParser {
 				String newer = runtimeVersion != null ? "; if it is not a typo, the pack may need a newer Lumaris than " + runtimeVersion : "";
 				throw new PackError(PACK_JSON, key.getValue(), "unknown field '" + key.getKey() + "' (allowed: " + String.join(", ", allowed) + ")" + newer);
 			}
+		}
+	}
+
+	private static void checkFormatVersion(Json.Value value) throws PackError {
+		int version = integer(value, "format_version");
+		if (version != FORMAT_VERSION) {
+			throw err(value, "this pack is made for version " + version + " of the pack format, this Lumaris" + (runtimeVersion != null ? " (" + runtimeVersion + ")" : "")
+				+ " reads version " + FORMAT_VERSION + ": " + (version > FORMAT_VERSION ? "update Lumaris" : "the pack needs an update"));
 		}
 	}
 

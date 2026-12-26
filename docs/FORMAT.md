@@ -76,7 +76,7 @@ This complete manifest expects a fragment shader at `shaders/grade.frag`. The [g
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
-| `format_version` | int | yes | Must be `0`. |
+| `format_version` | int | yes | Must be `0`. This and `min_lumaris` are checked before anything else, so a pack that is too new says "update Lumaris", whatever else is new in it. |
 | `min_lumaris` | string | no | The oldest Lumaris that has everything the pack uses, like `"0.6"` or `"1.2.0"`. An older Lumaris refuses the pack with "this pack needs Lumaris 0.6 or newer, this is 0.5: update Lumaris" instead of an error about something it does not know. Set it when the pack uses something added after the version it was first written for (CHANGELOG.md says when each thing came). It also turns on names that newer versions add to the headers, §2.2. |
 | `name` | string | yes | Display name. |
 | `description` | string | no | Free text. |
