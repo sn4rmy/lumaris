@@ -18,8 +18,3 @@ jobs:
         run: chmod +x ./gradlew
       - name: build
         run: ./gradlew build
-      - name: upload jar
-        uses: actions/upload-artifact@v7
-        with:
-          name: lumaris
-          path: build/libs/
