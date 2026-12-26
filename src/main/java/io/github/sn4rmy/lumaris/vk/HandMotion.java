@@ -13,7 +13,6 @@ import java.nio.ByteBuffer;
 import java.nio.LongBuffer;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Consumer;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
@@ -44,11 +43,11 @@ final class HandMotion {
 	private @Nullable Copy current;
 
 	HandMotion(VulkanDevice device, List<Runnable> destroyers, Pass pass, ShaderCompiler compiler, ShaderInterface shaders, long renderPass, long frameSetLayout,
-		long inputSetLayout, ByteBuffer specData, int optionCount, Consumer<Long> register) throws PackError {
+		long inputSetLayout, ByteBuffer specData, int optionCount, PipelineBuilds builds) throws PackError {
 		this.device = device;
 		this.draw = new EntityDraw(device, destroyers, EntityDraw.Mode.HAND_MOTION, frameSetLayout, inputSetLayout, 0L);
 		this.draw.createPipelines(pass, new PackDefinition.Program(MotionShaders.HAND_VERTEX, null, null, null, MotionShaders.HAND_FRAGMENT, null, Map.of()),
-			compiler, shaders, renderPass, specData, optionCount, register);
+			compiler, shaders, renderPass, specData, optionCount, builds);
 		destroyers.add(() -> {
 			for (int i = 0; i < 2; i++) {
 				if (this.buffers[i] != 0L) {

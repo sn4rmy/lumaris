@@ -61,8 +61,8 @@ final class HandDraw {
 	private int height;
 
 	HandDraw(VulkanDevice device, List<Runnable> destroyers, Pass pass, Program program, ShaderCompiler compiler, ShaderInterface shaders, long frameSetLayout,
-		long inputSetLayout, long storageSetLayout, List<Integer> colorFormats, int sceneFormat, ByteBuffer specData, int optionCount, boolean translucent)
-		throws PackError {
+		long inputSetLayout, long storageSetLayout, List<Integer> colorFormats, int sceneFormat, ByteBuffer specData, int optionCount, boolean translucent,
+		PipelineBuilds builds) throws PackError {
 		this.vk = device.vkDevice();
 		this.translucent = translucent;
 		this.uniformBytes = MemoryUtil.memCalloc(TerrainDraw.UNIFORM_SIZE);
@@ -72,8 +72,7 @@ final class HandDraw {
 			rp -> destroyers.add(() -> vkDestroyRenderPass(this.vk, rp, null)));
 		this.entities = new EntityDraw(device, destroyers, translucent ? EntityDraw.Mode.TRANSLUCENT_HAND : EntityDraw.Mode.GBUFFER, frameSetLayout,
 			inputSetLayout, storageSetLayout);
-		this.entities.createPipelines(pass, program, compiler, shaders, this.renderPass, specData, optionCount,
-			pipeline -> destroyers.add(() -> vkDestroyPipeline(this.vk, pipeline, null)));
+		this.entities.createPipelines(pass, program, compiler, shaders, this.renderPass, specData, optionCount, builds);
 		if (translucent) {
 			return;
 		}

@@ -106,6 +106,7 @@ public final class ShaderNames {
 	public ShaderNames program(@Nullable Program program) {
 		this.written = program != null ? program.writes() : null;
 		this.varyings = Map.of();
+		this.unknown.clear();
 		this.unknownVaryings.clear();
 		return this;
 	}

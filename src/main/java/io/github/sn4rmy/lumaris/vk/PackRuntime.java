@@ -370,6 +370,7 @@ public final class PackRuntime {
 			MemoryUtil.memFree(this.frameBytes);
 		});
 		boolean ok = false;
+		PipelineBuilds builds = new PipelineBuilds(this.vk, this.staticDestroyers);
 		try {
 			writeOptions(optionValues);
 			for (Pass pass : pack.schedule()) {
@@ -453,6 +454,7 @@ public final class PackRuntime {
 					});
 				}
 			}
+			compiler.compileAhead(pack, builds.threads);
 			loadFiles(compiler);
 			createBuffers(optionValues);
 			this.samplerShadow = VkBridge.createShadowSampler(this.vk,
@@ -510,7 +512,7 @@ public final class PackRuntime {
 					storageCount += copies * pass.outputs().size();
 					setCount += copies;
 					objects.pipelineLayout = createPipelineLayout(objects, this.frameSetLayout, objects.inputSetLayout, objects.outputSetLayout);
-					createComputePipeline(objects, compiler);
+					createComputePipeline(objects, compiler, builds);
 				} else if (pass.type() == PassType.TERRAIN) {
 					TerrainDraw draw = new TerrainDraw(device, this.staticDestroyers, TerrainDraw.Mode.TERRAIN);
 					this.terrain = draw;
@@ -520,19 +522,17 @@ public final class PackRuntime {
 						formats.add(format(out).vkFormat());
 					}
 					objects.renderPass = draw.renderPass(formats, cleared(pass), depthFormat, rp -> this.staticDestroyers.add(() -> vkDestroyRenderPass(this.vk, rp, null)));
-					draw.createPipelines(pass, compiler, passInterface(pass), objects.pipelineLayout, objects.renderPass, this.specData, pack.options().size(),
-						pipeline -> this.staticDestroyers.add(() -> vkDestroyPipeline(this.vk, pipeline, null)));
+					draw.createPipelines(pass, compiler, passInterface(pass), objects.pipelineLayout, objects.renderPass, this.specData, pack.options().size(), builds);
 					this.terrainObjects = objects;
 					if (pass.hand() != null) {
 						this.hand = new HandDraw(device, this.staticDestroyers, pass, pass.hand(), compiler, passInterface(pass), this.frameSetLayout, objects.inputSetLayout,
 							objects.storageSetLayout, formats,
-							sceneFormat, this.specData, pack.options().size(), false);
+							sceneFormat, this.specData, pack.options().size(), false, builds);
 					}
 					if (pass.entities() != null) {
 						this.entities = new EntityDraw(device, this.staticDestroyers, EntityDraw.Mode.GBUFFER, this.frameSetLayout, objects.inputSetLayout,
 							objects.storageSetLayout);
-						this.entities.createPipelines(pass, pass.entities(), compiler, passInterface(pass), objects.renderPass, this.specData, pack.options().size(),
-							pipeline -> this.staticDestroyers.add(() -> vkDestroyPipeline(this.vk, pipeline, null)));
+						this.entities.createPipelines(pass, pass.entities(), compiler, passInterface(pass), objects.renderPass, this.specData, pack.options().size(), builds);
 					}
 				} else if (pass.type() == PassType.SHADOW) {
 					TerrainDraw draw = new TerrainDraw(device, this.staticDestroyers, TerrainDraw.Mode.SHADOW, pass.shadow().translucent() != null);
@@ -548,13 +548,11 @@ public final class PackRuntime {
 						rp -> this.staticDestroyers.add(() -> vkDestroyRenderPass(this.vk, rp, null)));
 					objects.translucentRenderPass = TerrainDraw.loadRenderPass(this.vk, formats, VK_FORMAT_D32_SFLOAT, true,
 						rp -> this.staticDestroyers.add(() -> vkDestroyRenderPass(this.vk, rp, null)));
-					draw.createPipelines(pass, compiler, passInterface(pass), objects.pipelineLayout, objects.renderPass, this.specData, pack.options().size(),
-						pipeline -> this.staticDestroyers.add(() -> vkDestroyPipeline(this.vk, pipeline, null)));
+					draw.createPipelines(pass, compiler, passInterface(pass), objects.pipelineLayout, objects.renderPass, this.specData, pack.options().size(), builds);
 					if (pass.entities() != null) {
 						this.shadowEntities = new EntityDraw(device, this.staticDestroyers, EntityDraw.Mode.SHADOW, this.frameSetLayout, objects.inputSetLayout,
 							objects.storageSetLayout);
-						this.shadowEntities.createPipelines(pass, pass.entities(), compiler, passInterface(pass), objects.renderPass, this.specData, pack.options().size(),
-							pipeline -> this.staticDestroyers.add(() -> vkDestroyPipeline(this.vk, pipeline, null)));
+						this.shadowEntities.createPipelines(pass, pass.entities(), compiler, passInterface(pass), objects.renderPass, this.specData, pack.options().size(), builds);
 					}
 				} else if (pass.type() == PassType.TRANSLUCENT) {
 					if (depthFormat != VK_FORMAT_D32_SFLOAT) {
@@ -569,17 +567,15 @@ public final class PackRuntime {
 						formats.add(format(out).vkFormat());
 					}
 					objects.renderPass = draw.renderPass(formats, cleared(pass), depthFormat, rp -> this.staticDestroyers.add(() -> vkDestroyRenderPass(this.vk, rp, null)));
-					draw.createPipelines(pass, compiler, passInterface(pass), objects.pipelineLayout, objects.renderPass, this.specData, pack.options().size(),
-						pipeline -> this.staticDestroyers.add(() -> vkDestroyPipeline(this.vk, pipeline, null)));
+					draw.createPipelines(pass, compiler, passInterface(pass), objects.pipelineLayout, objects.renderPass, this.specData, pack.options().size(), builds);
 					if (pass.entities() != null) {
 						this.translucentEntities = new EntityDraw(device, this.staticDestroyers, EntityDraw.Mode.TRANSLUCENT, this.frameSetLayout,
 							objects.inputSetLayout, objects.storageSetLayout);
-						this.translucentEntities.createPipelines(pass, pass.entities(), compiler, passInterface(pass), objects.renderPass, this.specData, pack.options().size(),
-							pipeline -> this.staticDestroyers.add(() -> vkDestroyPipeline(this.vk, pipeline, null)));
+						this.translucentEntities.createPipelines(pass, pass.entities(), compiler, passInterface(pass), objects.renderPass, this.specData, pack.options().size(), builds);
 					}
 					if (pass.hand() != null) {
 						this.translucentHand = new HandDraw(device, this.staticDestroyers, pass, pass.hand(), compiler, passInterface(pass), this.frameSetLayout,
-							objects.inputSetLayout, objects.storageSetLayout, formats, sceneFormat, this.specData, pack.options().size(), true);
+							objects.inputSetLayout, objects.storageSetLayout, formats, sceneFormat, this.specData, pack.options().size(), true, builds);
 					}
 					for (GameCategory category : List.of(GameCategory.PARTICLES, GameCategory.CLOUDS, GameCategory.WEATHER)) {
 						Program program = pass.gamePrograms().get(category);
@@ -587,7 +583,7 @@ public final class PackRuntime {
 							GameDraw game = new GameDraw(device, this.staticDestroyers, GameDraw.Mode.TRANSLUCENT, category.key, this.frameSetLayout,
 								objects.inputSetLayout, objects.storageSetLayout);
 							game.prepare(pass, program, compiler, passInterface(pass), objects.renderPass, this.specData, pack.options().size(),
-								GameCapture.known(category));
+								GameCapture.known(category), builds);
 							this.gameDraws.put(category, game);
 						}
 					}
@@ -595,22 +591,20 @@ public final class PackRuntime {
 					objects.renderPass = createRenderPass(pass, sceneFormat, true);
 					GameDraw game = new GameDraw(device, this.staticDestroyers, GameDraw.Mode.SKY, "sky", this.frameSetLayout, objects.inputSetLayout, 0L);
 					game.prepare(pass, pass.program(), compiler, shaderInterface(pass), objects.renderPass, this.specData,
-						pack.options().size(), GameCapture.known(GameCategory.SKY));
+						pack.options().size(), GameCapture.known(GameCategory.SKY), builds);
 					this.sky = game;
 				} else {
 					objects.pipelineLayout = createPipelineLayout(objects, this.frameSetLayout, objects.inputSetLayout);
 					objects.renderPass = createRenderPass(pass, sceneFormat, false);
-					createFullscreenPipeline(objects, compiler);
+					createFullscreenPipeline(objects, compiler, builds);
 					if (pass.name().equals(PackDefinition.MOTION_PASS) && pack.drawsHand()) {
 						this.handMotion = new HandMotion(device, this.staticDestroyers, pass, compiler, passInterface(pass), objects.renderPass, this.frameSetLayout,
-							objects.inputSetLayout, this.specData, pack.options().size(),
-							pipeline -> this.staticDestroyers.add(() -> vkDestroyPipeline(this.vk, pipeline, null)));
+							objects.inputSetLayout, this.specData, pack.options().size(), builds);
 					}
 					if (pass.name().equals(PackDefinition.MOTION_PASS) && pack.drawsEntities()) {
 						this.motionEntities = new EntityDraw(device, this.staticDestroyers, EntityDraw.Mode.MOTION, this.frameSetLayout, objects.inputSetLayout, 0L);
 						var program = new PackDefinition.Program(MotionShaders.ENTITY_VERTEX, null, null, null, MotionShaders.ENTITY_FRAGMENT, null, Map.of());
-						this.motionEntities.createPipelines(pass, program, compiler, passInterface(pass), objects.renderPass, this.specData, pack.options().size(),
-							pipeline -> this.staticDestroyers.add(() -> vkDestroyPipeline(this.vk, pipeline, null)));
+						this.motionEntities.createPipelines(pass, program, compiler, passInterface(pass), objects.renderPass, this.specData, pack.options().size(), builds);
 					}
 				}
 				compiler.storageFormats(Map.of());
@@ -629,8 +623,10 @@ public final class PackRuntime {
 			}
 			createIndirect(device);
 			this.descriptorPool = createDescriptorPool(setCount, samplerCount, storageCount, bufferCount);
+			builds.finish();
 			ok = true;
 		} finally {
+			builds.close();
 			if (!ok) {
 				destroyAll(this.staticDestroyers);
 			}
@@ -1391,12 +1387,11 @@ public final class PackRuntime {
 			: name.equals(PackDefinition.SHADOW_DEPTH) || name.equals(PackDefinition.SHADOW_DEPTH_TRANSLUCENT));
 	}
 
-	private void createComputePipeline(PassObjects objects, ShaderCompiler compiler) throws PackError {
+	private void createComputePipeline(PassObjects objects, ShaderCompiler compiler, PipelineBuilds builds) throws PackError {
 		String path = objects.def.compute();
 		ShaderInterface shaders = passInterface(objects.def);
 		ByteBuffer spirv = compiler.compile(path, ShaderCompiler.Stage.COMPUTE, shaders.names().program(null));
-		long module = 0L;
-		try (MemoryStack stack = MemoryStack.stackPush()) {
+		try {
 			SpirvInfo contents = new SpirvInfo(spirv, this.specData);
 			if (contents.workgroupSize == null) {
 				throw new PackError(path, "compute shader has no local_size (use layout(local_size_x = ..., local_size_y = ...) in;)");
@@ -1421,9 +1416,18 @@ public final class PackRuntime {
 			shaders.checkCompute(compiler, path, contents);
 			shaders.checkWorkgroup(compiler, path, contents, this.limits.workgroupSize(), this.limits.workgroupInvocations(), this.limits.sharedBytes(),
 				objects.invocations != null || this.pack.resource(outputs.getFirst()).volume());
-			module = Pipelines.module(this.vk, spirv);
+			long module = Pipelines.module(this.vk, spirv);
+			builds.afterwards(() -> Pipelines.destroyModule(this.vk, module));
+			builds.add(() -> computePipeline(objects.def, objects.pipelineLayout, module), pipeline -> objects.pipeline = pipeline);
+		} finally {
+			MemoryUtil.memFree(spirv);
+		}
+	}
+
+	private long computePipeline(Pass pass, long layout, long module) throws PackError {
+		try (MemoryStack stack = MemoryStack.stackPush()) {
 			VkComputePipelineCreateInfo.Buffer info = VkComputePipelineCreateInfo.calloc(1, stack);
-			info.get(0).sType$Default().layout(objects.pipelineLayout).stage(
+			info.get(0).sType$Default().layout(layout).stage(
 				VkPipelineShaderStageCreateInfo.calloc(stack).sType$Default()
 					.stage(VK_SHADER_STAGE_COMPUTE_BIT)
 					.module(module)
@@ -1433,16 +1437,9 @@ public final class PackRuntime {
 			LongBuffer out = stack.mallocLong(1);
 			int result = Pipelines.compute(this.vk, info, out);
 			if (result != VK_SUCCESS) {
-				throw new PackError(path, "pass '" + objects.def.name() + "': vkCreateComputePipelines failed (VkResult " + result + ")");
+				throw new PackError(pass.compute(), "pass '" + pass.name() + "': vkCreateComputePipelines failed (VkResult " + result + ")");
 			}
-			long pipeline = out.get(0);
-			objects.pipeline = pipeline;
-			this.staticDestroyers.add(() -> vkDestroyPipeline(this.vk, pipeline, null));
-		} finally {
-			if (module != 0L) {
-				Pipelines.destroyModule(this.vk, module);
-			}
-			MemoryUtil.memFree(spirv);
+			return out.get(0);
 		}
 	}
 
@@ -1654,9 +1651,13 @@ public final class PackRuntime {
 		}
 	}
 
-	private void createFullscreenPipeline(PassObjects objects, ShaderCompiler compiler) throws PackError {
-		Pass pass = objects.def;
-		try (MemoryStack stack = MemoryStack.stackPush(); ProgramStages program = ProgramStages.compile(this.vk, pass.program(), compiler, passInterface(pass))) {
+	private void createFullscreenPipeline(PassObjects objects, ShaderCompiler compiler, PipelineBuilds builds) throws PackError {
+		ProgramStages stages = builds.stages(objects.def.program(), compiler, passInterface(objects.def));
+		builds.add(() -> fullscreenPipeline(objects.def, stages, objects.pipelineLayout, objects.renderPass), pipeline -> objects.pipeline = pipeline);
+	}
+
+	private long fullscreenPipeline(Pass pass, ProgramStages stages, long layout, long renderPass) throws PackError {
+		try (MemoryStack stack = MemoryStack.stackPush()) {
 			VkPipelineVertexInputStateCreateInfo vertexInput = VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default();
 			VkPipelineViewportStateCreateInfo viewport = VkPipelineViewportStateCreateInfo.calloc(stack).sType$Default().viewportCount(1).scissorCount(1);
 			VkPipelineRasterizationStateCreateInfo raster = VkPipelineRasterizationStateCreateInfo.calloc(stack).sType$Default()
@@ -1679,18 +1680,16 @@ public final class PackRuntime {
 				.pMultisampleState(multisample)
 				.pColorBlendState(blend)
 				.pDynamicState(dynamic)
-				.layout(objects.pipelineLayout)
-				.renderPass(objects.renderPass)
+				.layout(layout)
+				.renderPass(renderPass)
 				.subpass(0);
-			program.apply(info.get(0), stack, specialization(stack), VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
+			stages.apply(info.get(0), stack, specialization(stack), VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
 			LongBuffer out = stack.mallocLong(1);
 			int result = Pipelines.graphics(this.vk, info, out);
 			if (result != VK_SUCCESS) {
 				throw new PackError(pass.fragment(), "pass '" + pass.name() + "': vkCreateGraphicsPipelines failed (VkResult " + result + ")");
 			}
-			long pipeline = out.get(0);
-			objects.pipeline = pipeline;
-			this.staticDestroyers.add(() -> vkDestroyPipeline(this.vk, pipeline, null));
+			return out.get(0);
 		}
 	}
 

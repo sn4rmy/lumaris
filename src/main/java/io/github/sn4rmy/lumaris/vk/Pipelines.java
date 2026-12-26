@@ -3,8 +3,8 @@ package io.github.sn4rmy.lumaris.vk;
 import io.github.sn4rmy.lumaris.shader.SpirvInfo;
 import java.nio.ByteBuffer;
 import java.nio.LongBuffer;
-import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
@@ -22,13 +22,14 @@ import static org.lwjgl.vulkan.VK10.*;
 /**
  * Shader modules and pipelines of packs, made through one {@code VkPipelineCache} that lives as long as the game: a reload (F6, an option,
  * a profile) makes the same pipelines again and gets them from the cache. Each stage gets only the specialization constants its module
- * declares, so changing an option leaves the pipelines that do not use it identical. Render thread only.
+ * declares, so changing an option leaves the pipelines that do not use it identical. While a pack loads, {@link PipelineBuilds} makes
+ * pipelines on several threads.
  */
 public final class Pipelines {
 	private static @Nullable VkDevice cacheDevice;
 	private static long cache;
 	/** The constant ids each live shader module declares. */
-	private static final Map<Long, int[]> SPEC_IDS = new HashMap<>();
+	private static final Map<Long, int[]> SPEC_IDS = new ConcurrentHashMap<>();
 
 	private Pipelines() {
 	}
@@ -78,7 +79,7 @@ public final class Pipelines {
 		cacheDevice = null;
 	}
 
-	private static long cache(VkDevice vk) {
+	private static synchronized long cache(VkDevice vk) {
 		if (cache == 0L) {
 			try (MemoryStack stack = MemoryStack.stackPush()) {
 				LongBuffer out = stack.mallocLong(1);

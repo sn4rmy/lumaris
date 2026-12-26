@@ -146,14 +146,13 @@ final class EntityDraw {
 	}
 
 	void createPipelines(Pass pass, Program program, ShaderCompiler compiler, ShaderInterface shaders, long renderPass, ByteBuffer optionSpecData, int optionCount,
-		Consumer<Long> register) throws PackError {
+		PipelineBuilds builds) throws PackError {
 		shaders.texture(2, 0, "the entity texture", false, false).texture(2, 1, "the overlay texture", false, false).texture(2, 2, "the lightmap", false, false)
 			.uniforms(2, 3, "the entity pass uniforms", TerrainDraw.UNIFORM_SIZE).uniforms(2, 4, "the entity draw uniforms", 64);
-		try (ProgramStages stages = ProgramStages.compile(this.vk, program, compiler, attributes(shaders))) {
-			for (Kind kind : Kind.values()) {
-				this.pipelines[kind.ordinal()] = createPipeline(pass, program, kind, stages, renderPass, optionSpecData, optionCount);
-				register.accept(this.pipelines[kind.ordinal()]);
-			}
+		ProgramStages stages = builds.stages(program, compiler, attributes(shaders));
+		for (Kind kind : Kind.values()) {
+			builds.add(() -> createPipeline(pass, program, kind, stages, renderPass, optionSpecData, optionCount),
+				pipeline -> this.pipelines[kind.ordinal()] = pipeline);
 		}
 	}
 

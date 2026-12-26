@@ -276,7 +276,7 @@ final class TerrainDraw {
 	 * translucent layer with the pass's translucent program.
 	 */
 	void createPipelines(Pass pass, ShaderCompiler compiler, ShaderInterface shaders, long pipelineLayout, long renderPass, ByteBuffer optionSpecData, int optionCount,
-		Consumer<Long> register) throws PackError {
+		PipelineBuilds builds) throws PackError {
 		PackDefinition.Program main = pass.program();
 		PackDefinition.Program translucent = this.shadow && pass.shadow() != null ? pass.shadow().translucent() : null;
 		// a blending translucent layer tints without hiding what lies further from the light; its depth comes from a second draw
@@ -288,27 +288,26 @@ final class TerrainDraw {
 				shaders.attribute(attribute.location(), attribute.format());
 			}
 		}
-		try (ProgramStages mainStages = ProgramStages.compile(this.vk, main, compiler, shaders);
-			ProgramStages translucentStages = translucent != null ? ProgramStages.compile(this.vk, translucent, compiler, shaders) : null) {
-			for (int i = 0; i < this.layers.length; i++) {
-				TerrainRenderPipelineVariant variant = switch (this.layers[i]) {
-					case CUTOUT -> TerrainRenderPipelineVariant.CUTOUT;
-					case TRANSLUCENT -> TerrainRenderPipelineVariant.TRANSLUCENT;
-					default -> TerrainRenderPipelineVariant.SOLID;
-				};
-				float cutout = variant.hasAlphaCutout() ? variant.alphaCutoutThreshold() : 0.0F;
-				boolean shadowTranslucent = this.shadow && this.layers[i] == ChunkSectionLayer.TRANSLUCENT;
-				ProgramStages stages = shadowTranslucent && translucentStages != null ? translucentStages : mainStages;
-				PackDefinition.Program program = shadowTranslucent ? translucent : main;
-				this.pipelines[i] = createPipeline(pass, program, stages, pipelineLayout, renderPass, optionSpecData, optionCount, cutout,
-					!(shadowTranslucent && tints));
-				register.accept(this.pipelines[i]);
-				if (shadowTranslucent && tints) {
-					PackDefinition.Program depthOnly = new PackDefinition.Program(program.vertex(), program.tessControl(), program.tessEvaluation(), program.geometry(),
-						program.fragment(), List.of(), Map.of());
-					this.translucentDepthPipeline = createPipeline(pass, depthOnly, stages, pipelineLayout, renderPass, optionSpecData, optionCount, cutout, true);
-					register.accept(this.translucentDepthPipeline);
-				}
+		ProgramStages mainStages = builds.stages(main, compiler, shaders);
+		ProgramStages translucentStages = translucent != null ? builds.stages(translucent, compiler, shaders) : null;
+		for (int i = 0; i < this.layers.length; i++) {
+			int layer = i;
+			TerrainRenderPipelineVariant variant = switch (this.layers[i]) {
+				case CUTOUT -> TerrainRenderPipelineVariant.CUTOUT;
+				case TRANSLUCENT -> TerrainRenderPipelineVariant.TRANSLUCENT;
+				default -> TerrainRenderPipelineVariant.SOLID;
+			};
+			float cutout = variant.hasAlphaCutout() ? variant.alphaCutoutThreshold() : 0.0F;
+			boolean shadowTranslucent = this.shadow && this.layers[i] == ChunkSectionLayer.TRANSLUCENT;
+			ProgramStages stages = shadowTranslucent && translucentStages != null ? translucentStages : mainStages;
+			PackDefinition.Program program = shadowTranslucent ? translucent : main;
+			builds.add(() -> createPipeline(pass, program, stages, pipelineLayout, renderPass, optionSpecData, optionCount, cutout, !(shadowTranslucent && tints)),
+				pipeline -> this.pipelines[layer] = pipeline);
+			if (shadowTranslucent && tints) {
+				PackDefinition.Program depthOnly = new PackDefinition.Program(program.vertex(), program.tessControl(), program.tessEvaluation(), program.geometry(),
+					program.fragment(), List.of(), Map.of());
+				builds.add(() -> createPipeline(pass, depthOnly, stages, pipelineLayout, renderPass, optionSpecData, optionCount, cutout, true),
+					pipeline -> this.translucentDepthPipeline = pipeline);
 			}
 		}
 		if (pass.generated() != null) {
@@ -317,9 +316,10 @@ final class TerrainDraw {
 			shaders.noAttributes();
 			ShaderNames names = shaders.names();
 			names.generated(true);
-			try (ProgramStages stages = ProgramStages.compile(this.vk, program, compiler, shaders)) {
-				this.generatedPipeline = createPipeline(pass, program, stages, pipelineLayout, renderPass, optionSpecData, optionCount, 0.0F, true, true);
-				register.accept(this.generatedPipeline);
+			try {
+				ProgramStages stages = builds.stages(program, compiler, shaders);
+				builds.add(() -> createPipeline(pass, program, stages, pipelineLayout, renderPass, optionSpecData, optionCount, 0.0F, true, true),
+					pipeline -> this.generatedPipeline = pipeline);
 			} finally {
 				names.generated(false);
 			}

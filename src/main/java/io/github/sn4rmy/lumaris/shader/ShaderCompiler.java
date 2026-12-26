@@ -21,6 +21,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Future;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
@@ -1147,14 +1150,82 @@ public final class ShaderCompiler {
 	 * and must be freed by the caller.
 	 */
 	public ByteBuffer compile(String path, Stage stage, ShaderNames names) throws PackError {
-		String whole = injectPreamble(path, shaderText(path), stage, names.repeated, names.generated);
-		String text = names.resolve(stage, path, new String(cached(path, whole, stage, true), StandardCharsets.UTF_8));
+		String text = text(path, stage, names);
 		this.resolved.put(stage + path, text);
 		ByteBuffer spirv = compileSource(path, text, stage);
 		if (!this.storageFormats.isEmpty()) {
 			SpirvInfo.patchStorageFormats(spirv, this.storageFormats);
 		}
 		return spirv;
+	}
+
+	/** What {@link #compile} gives to the compiler: macros and includes expanded, declarations by name with their numbers. */
+	private String text(String path, Stage stage, ShaderNames names) throws PackError {
+		String whole = injectPreamble(path, shaderText(path), stage, names.repeated, names.generated);
+		return names.resolve(stage, path, new String(cached(path, whole, stage, true), StandardCharsets.UTF_8));
+	}
+
+	/** Shaders that other threads compile for {@link #compile}. */
+	private final Map<CacheKey, Future<byte[]>> ahead = new HashMap<>();
+
+	/**
+	 * Starts compiling all shaders of the pack on {@code threads}; {@link #compile} then waits for the one it is asked for. Only the
+	 * compiler proper runs there: shaderc calls Java for every include, and such calls from other threads have crashed the JVM in the game.
+	 */
+	public void compileAhead(PackDefinition pack, ExecutorService threads) {
+		for (PackDefinition.Pass pass : pack.schedule()) {
+			if (pass.type() == PackDefinition.PassType.UPSCALE) {
+				// no shaders of the pack
+				continue;
+			}
+			ShaderNames names = new ShaderNames(pack, pass);
+			if (pass.compute() != null) {
+				names.program(null);
+				compileAhead(pass.compute(), Stage.COMPUTE, names, threads);
+			}
+			for (PackDefinition.PassProgram used : pass.programs()) {
+				names.program(used.program()).generated(pass.generated() != null && used.program() == pass.generated().program());
+				for (Stage stage : Stage.values()) {
+					String path = used.program().shader(stage);
+					if (path != null) {
+						compileAhead(path, stage, names, threads);
+					}
+				}
+			}
+		}
+	}
+
+	private void compileAhead(String path, Stage stage, ShaderNames names, ExecutorService threads) {
+		String text;
+		try {
+			text = text(path, stage, names);
+		} catch (PackError e) {
+			// compile() comes across it again when it is this shader's turn
+			return;
+		}
+		CacheKey key = new CacheKey(path, stage, digest(text), this.terrainHeader, false);
+		synchronized (CACHE) {
+			if (CACHE.containsKey(key)) {
+				return;
+			}
+		}
+		this.ahead.computeIfAbsent(key, k -> threads.submit(() -> build(k, text, null)));
+	}
+
+	/** The result of work on another thread, or what went wrong there. */
+	public static <T> T await(Future<T> work) throws PackError {
+		try {
+			return work.get();
+		} catch (ExecutionException e) {
+			switch (e.getCause()) {
+				case PackError error -> throw error;
+				case RuntimeException error -> throw error;
+				case Error error -> throw error;
+				default -> throw new IllegalStateException(e.getCause());
+			}
+		} catch (InterruptedException e) {
+			throw new IllegalStateException("interrupted while loading a pack", e);
+		}
 	}
 
 	/** Compiles one of Lumaris's own shaders: no pack options or includes. Free the result with MemoryUtil. */
@@ -1259,16 +1330,21 @@ public final class ShaderCompiler {
 			}
 			return entry.result;
 		}
-		Includes includes = new Includes();
-		ByteBuffer result = run(name, text, stage, preprocess, includes);
+		Future<byte[]> started = this.ahead.remove(key);
+		return started != null ? await(started) : build(key, text, new Includes());
+	}
+
+	/** Fills in what the cache lacks. {@code includes} is null on other threads than the game's: there the text must have none. */
+	private byte[] build(CacheKey key, String text, @Nullable Includes includes) throws PackError {
+		ByteBuffer result = run(key.name, text, key.stage, key.preprocess, includes);
 		byte[] bytes = new byte[result.remaining()];
 		result.get(0, bytes);
 		MemoryUtil.memFree(result);
-		if (preprocess) {
+		if (key.preprocess) {
 			bytes = trimPreamble(new String(bytes, StandardCharsets.UTF_8)).getBytes(StandardCharsets.UTF_8);
 		}
 		synchronized (CACHE) {
-			CACHE.put(key, new CacheEntry(bytes, Map.copyOf(includes.read), loads));
+			CACHE.put(key, new CacheEntry(bytes, includes == null ? Map.of() : Map.copyOf(includes.read), loads));
 		}
 		return bytes;
 	}
@@ -1297,19 +1373,19 @@ public final class ShaderCompiler {
 	}
 
 	/** Compiles to SPIR-V, or only expands macros and includes ({@code preprocess}: the result is text). */
-	private ByteBuffer run(String name, String text, Stage stage, boolean preprocess, Includes includes) throws PackError {
+	private ByteBuffer run(String name, String text, Stage stage, boolean preprocess, @Nullable Includes includes) throws PackError {
 		long compiler = shaderc_compiler_initialize();
 		long options = shaderc_compile_options_initialize();
 		if (compiler == 0L || options == 0L) {
 			throw new PackError(name, "cannot initialize shaderc");
 		}
-		ShadercIncludeResultRelease release = ShadercIncludeResultRelease.create((userData, resultPtr) -> {
+		ShadercIncludeResultRelease release = includes == null ? null : ShadercIncludeResultRelease.create((userData, resultPtr) -> {
 			// by address: LWJGL's getters look for a terminating zero, and these strings have none (shaderc takes their lengths)
 			MemoryUtil.nmemFree(MemoryUtil.memGetAddress(resultPtr + ShadercIncludeResult.SOURCE_NAME));
 			MemoryUtil.nmemFree(MemoryUtil.memGetAddress(resultPtr + ShadercIncludeResult.CONTENT));
 			MemoryUtil.nmemFree(resultPtr);
 		});
-		ShadercIncludeResolve resolve = ShadercIncludeResolve.create((userData, requestedSource, type, requestingSource, includeDepth) -> {
+		ShadercIncludeResolve resolve = includes == null ? null : ShadercIncludeResolve.create((userData, requestedSource, type, requestingSource, includeDepth) -> {
 			String resolvedName;
 			String content;
 			try {
@@ -1333,7 +1409,9 @@ public final class ShaderCompiler {
 		try {
 			shaderc_compile_options_set_target_env(options, shaderc_target_env_vulkan, shaderc_env_version_vulkan_1_2);
 			shaderc_compile_options_set_optimization_level(options, shaderc_optimization_level_performance);
-			shaderc_compile_options_set_include_callbacks(options, resolve, release, 0L);
+			if (includes != null) {
+				shaderc_compile_options_set_include_callbacks(options, resolve, release, 0L);
+			}
 			result = preprocess ? shaderc_compile_into_preprocessed_text(compiler, sourceBuffer, stage.kind, nameBuffer, entryBuffer, options)
 				: shaderc_compile_into_spv(compiler, sourceBuffer, stage.kind, nameBuffer, entryBuffer, options);
 			if (result == 0L) {
@@ -1356,8 +1434,10 @@ public final class ShaderCompiler {
 			}
 			shaderc_compile_options_release(options);
 			shaderc_compiler_release(compiler);
-			resolve.free();
-			release.free();
+			if (includes != null) {
+				resolve.free();
+				release.free();
+			}
 			MemoryUtil.memFree(sourceBuffer);
 			MemoryUtil.memFree(nameBuffer);
 			MemoryUtil.memFree(entryBuffer);

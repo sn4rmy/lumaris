@@ -137,7 +137,7 @@ final class GameDraw {
 
 	/** Compiles the program and makes the pipelines for {@code known}, for {@code renderPass}. */
 	void prepare(Pass pass, Program program, ShaderCompiler compiler, ShaderInterface shaders, long renderPass, ByteBuffer optionSpecData, int optionCount,
-		List<RenderPipeline> known) throws PackError {
+		List<RenderPipeline> known, PipelineBuilds builds) throws PackError {
 		ProgramStages stages = ProgramStages.compile(this.vk, program, compiler, shaders.texture(2, 0, "the game's texture", false, false)
 			.texture(2, 1, "the lightmap", false, false).uniforms(2, 2, "the game pass uniforms", UNIFORM_SIZE).uniforms(2, 3, "the game draw uniforms", 160)
 			.uniforms(2, 4, "the cloud uniforms", 48).texelBuffer(2, 5, "the cloud faces", "isamplerBuffer", false).pushConstants(16)
@@ -160,14 +160,8 @@ final class GameDraw {
 			MemoryUtil.memFree(spec);
 			entries.free();
 		});
-		this.destroyers.add(() -> {
-			for (long pipeline : this.pipelines.values()) {
-				vkDestroyPipeline(this.vk, pipeline, null);
-			}
-			this.pipelines.clear();
-		});
 		for (RenderPipeline source : known) {
-			addPipeline(source);
+			builds.add(() -> newPipeline(source), pipeline -> this.pipelines.put(source, pipeline));
 		}
 	}
 
@@ -181,22 +175,22 @@ final class GameDraw {
 			return known;
 		}
 		try {
-			return addPipeline(source);
+			long pipeline = newPipeline(source);
+			this.destroyers.add(() -> vkDestroyPipeline(this.vk, pipeline, null));
+			this.pipelines.put(source, pipeline);
+			return pipeline;
 		} catch (PackError e) {
 			throw new IllegalStateException(e.getMessage(), e);
 		}
 	}
 
-	private long addPipeline(RenderPipeline source) throws PackError {
-		long pipeline;
+	private long newPipeline(RenderPipeline source) throws PackError {
 		try {
-			pipeline = createPipeline(source);
+			return createPipeline(source);
 		} catch (RuntimeException e) {
 			throw new PackError(this.program.fragment(), "pass '" + this.pass.name() + "', " + this.what + ": cannot draw the game's "
 				+ source.getLocation() + ": " + e.getMessage());
 		}
-		this.pipelines.put(source, pipeline);
-		return pipeline;
 	}
 
 	/** True if the game blends the pipeline's draws (translucent particles), false for opaque ones. */
