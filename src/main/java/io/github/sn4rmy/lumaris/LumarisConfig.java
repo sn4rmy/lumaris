@@ -3,11 +3,13 @@ package io.github.sn4rmy.lumaris;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonElement;
+import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
 import io.github.sn4rmy.lumaris.pack.PackDefinition;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.Option;
+import io.github.sn4rmy.lumaris.pack.PackDefinition.Profile;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -18,19 +20,24 @@ import java.util.List;
 import net.fabricmc.loader.api.FabricLoader;
 import org.jspecify.annotations.Nullable;
 
-/** config/lumaris.json: the selected pack, per-pack option overrides and the upscaling. Render thread only. */
+/** config/lumaris.json: the selected pack, the profile and the option overrides of every pack, and the upscaling. Render thread only. */
 public final class LumarisConfig {
 	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().serializeNulls().create();
 
+	private final Path file;
 	private @Nullable String pack;
+	/** By pack id: the profile the player chose, or null for none. Options it sets and {@link #options} leaves out come from it. */
+	private final JsonObject profiles;
 	private final JsonObject options;
 	private Upscaling upscaling = Upscaling.OFF;
 	private Upscaler upscaler = Upscaler.FSR;
 	/** The file on disk could not be read, and this config is empty because of it: {@link #save} puts the file aside first. */
 	private boolean unreadable;
 
-	private LumarisConfig(@Nullable String pack, JsonObject options) {
+	private LumarisConfig(Path file, @Nullable String pack, JsonObject profiles, JsonObject options) {
+		this.file = file;
 		this.pack = pack;
+		this.profiles = profiles;
 		this.options = options;
 	}
 
@@ -43,9 +50,12 @@ public final class LumarisConfig {
 	 * the next {@link #save}.
 	 */
 	public static LumarisConfig load() {
-		Path path = path();
+		return load(path());
+	}
+
+	static LumarisConfig load(Path path) {
 		if (!Files.exists(path)) {
-			LumarisConfig config = new LumarisConfig(null, new JsonObject());
+			LumarisConfig config = new LumarisConfig(path, null, new JsonObject(), new JsonObject());
 			config.save();
 			return config;
 		}
@@ -56,8 +66,7 @@ public final class LumarisConfig {
 			}
 			JsonObject obj = root.getAsJsonObject();
 			String pack = obj.has("pack") && obj.get("pack").isJsonPrimitive() ? obj.get("pack").getAsString() : null;
-			JsonObject options = obj.has("options") && obj.get("options").isJsonObject() ? obj.getAsJsonObject("options") : new JsonObject();
-			LumarisConfig config = new LumarisConfig(pack == null || pack.isBlank() ? null : pack, options);
+			LumarisConfig config = new LumarisConfig(path, pack == null || pack.isBlank() ? null : pack, object(obj, "profiles"), object(obj, "options"));
 			if (obj.has("upscaling")) {
 				Upscaling mode = obj.get("upscaling").isJsonPrimitive() ? Upscaling.byId(obj.get("upscaling").getAsString()) : null;
 				if (mode == null) {
@@ -77,10 +86,15 @@ public final class LumarisConfig {
 			return config;
 		} catch (Exception e) {
 			LumarisClient.LOGGER.error("[Lumaris] Cannot read {}: {}. Using no pack.", path, e.getMessage());
-			LumarisConfig config = new LumarisConfig(null, new JsonObject());
+			LumarisConfig config = new LumarisConfig(path, null, new JsonObject(), new JsonObject());
 			config.unreadable = true;
 			return config;
 		}
+	}
+
+	/** The object {@code key} of {@code parent}, a new one if there is none. */
+	private static JsonObject object(JsonObject parent, String key) {
+		return parent.has(key) && parent.get(key).isJsonObject() ? parent.getAsJsonObject(key) : new JsonObject();
 	}
 
 	/** What the running-pack marker says. {@code again}: the session before that one ended the same way, with the same pack. */
@@ -132,9 +146,10 @@ public final class LumarisConfig {
 		}
 		root.addProperty("upscaling", this.upscaling.id);
 		root.addProperty("upscaler", this.upscaler.id);
+		root.add("profiles", this.profiles);
 		root.add("options", this.options);
+		Path path = this.file;
 		try {
-			Path path = path();
 			Files.createDirectories(path.getParent());
 			if (this.unreadable) {
 				Path bad = path.resolveSibling(path.getFileName() + ".bad");
@@ -153,7 +168,7 @@ public final class LumarisConfig {
 				Files.deleteIfExists(written);
 			}
 		} catch (IOException e) {
-			LumarisClient.LOGGER.warn("[Lumaris] Cannot write {}: {}", path(), e.getMessage());
+			LumarisClient.LOGGER.warn("[Lumaris] Cannot write {}: {}", path, e.getMessage());
 		}
 	}
 
@@ -182,14 +197,22 @@ public final class LumarisConfig {
 	}
 
 	/**
-	 * Stores an option value (Boolean, Integer, Float, or the value index for enums). A value equal to the default is removed, so the
-	 * file only lists what the player changed.
+	 * Stores the option values of a pack (Boolean, Integer, Float, or the value index for enums) and the profile they start from. The file
+	 * only lists what differs from the profile, or from the defaults without one: the rest follows the pack when an update changes it.
 	 */
-	public void setOption(String packId, Option option, Object value) {
-		JsonObject overrides = this.options.has(packId) && this.options.get(packId).isJsonObject() ? this.options.getAsJsonObject(packId) : new JsonObject();
-		if (value.equals(option.defaultValue())) {
-			overrides.remove(option.id());
-		} else {
+	public void setOptions(PackDefinition pack, @Nullable Profile profile, List<Object> values) {
+		setOptions(pack.id(), pack.options(), !pack.profiles().isEmpty(), profile, values);
+	}
+
+	private void setOptions(String packId, List<Option> options, boolean profiles, @Nullable Profile profile, List<Object> values) {
+		JsonObject overrides = object(this.options, packId);
+		for (int i = 0; i < options.size(); i++) {
+			Option option = options.get(i);
+			Object value = values.get(i);
+			if (value.equals(base(option, profile))) {
+				overrides.remove(option.id());
+				continue;
+			}
 			switch (option.type()) {
 				case BOOL -> overrides.addProperty(option.id(), (Boolean) value);
 				case INT, FLOAT -> overrides.addProperty(option.id(), (Number) value);
@@ -201,36 +224,101 @@ public final class LumarisConfig {
 		} else {
 			this.options.add(packId, overrides);
 		}
+		if (profile != null) {
+			this.profiles.addProperty(packId, profile.id());
+		} else if (profiles && !overrides.isEmpty()) {
+			this.profiles.add(packId, JsonNull.INSTANCE);
+		} else {
+			this.profiles.remove(packId);
+		}
 	}
 
-	public void resetOptions(String packId) {
-		this.options.remove(packId);
+	/** The profile the player chose for the pack, also if they have changed some of its values since. */
+	public @Nullable Profile profile(PackDefinition pack) {
+		return profile(pack.id(), pack.options(), pack.profiles());
 	}
 
-	/** Option values for a pack: config overrides (clamped, type-checked) or defaults. Same order as the pack's options. */
-	public List<Object> optionValues(PackDefinition pack) {
-		return optionValues(pack.id(), pack.options());
+	private @Nullable Profile profile(String packId, List<Option> options, List<Profile> profiles) {
+		JsonElement chosen = this.profiles.get(packId);
+		if (chosen == null) {
+			return recognise(packId, options, profiles);
+		}
+		if (chosen.isJsonNull()) {
+			return null;
+		}
+		for (Profile profile : profiles) {
+			if (chosen.isJsonPrimitive() && profile.id().equals(chosen.getAsString())) {
+				return profile;
+			}
+		}
+		LumarisClient.LOGGER.warn("[Lumaris] Ignoring unknown profile {} of pack '{}'", chosen, packId);
+		return null;
 	}
 
-	public List<Object> optionValues(String packId, List<Option> options) {
-		JsonObject overrides = this.options.has(packId) && this.options.get(packId).isJsonObject()
-			? this.options.getAsJsonObject(packId)
-			: new JsonObject();
-		List<Object> values = new ArrayList<>();
-		for (Option option : options) {
-			Object value = option.defaultValue();
-			JsonElement override = overrides.get(option.id());
-			if (override != null && override.isJsonPrimitive()) {
-				Object parsed = parse(option, override.getAsJsonPrimitive());
-				if (parsed != null) {
-					value = parsed;
-				} else {
-					LumarisClient.LOGGER.warn("[Lumaris] Ignoring invalid value {} for option '{}' of pack '{}'", override, option.id(), packId);
+	/**
+	 * 0.1.0-alpha.1 did not write down the profile, only its values that are not the defaults. Without the profile everything an update adds
+	 * would start as in the default one, also for a player who chose "Low". So the profile is the one most of whose values are in the file, and
+	 * it is written down.
+	 */
+	private @Nullable Profile recognise(String packId, List<Option> options, List<Profile> profiles) {
+		JsonObject overrides = object(this.options, packId);
+		Profile best = null;
+		double bestShare = 0.5;
+		for (Profile profile : profiles) {
+			int changes = 0;
+			int found = 0;
+			for (Option option : options) {
+				Object value = base(option, profile);
+				if (!value.equals(option.defaultValue())) {
+					changes++;
+					found += value.equals(override(option, overrides)) ? 1 : 0;
 				}
 			}
-			values.add(value);
+			if (found > changes * bestShare) {
+				best = profile;
+				bestShare = (double) found / changes;
+			}
+		}
+		if (best == null) {
+			return null;
+		}
+		if (packId.equals("amber-hour") && best.id().equals("ultra") && new JsonPrimitive(4096).equals(overrides.get("shadow_resolution"))) {
+			// what Ultra was in 0.1.0-alpha.1, not a choice of the player
+			overrides.remove("shadow_resolution");
+		}
+		setOptions(packId, options, true, best, optionValues(packId, options, best));
+		save();
+		return best;
+	}
+
+	/** Option values for a pack: config overrides (clamped, type-checked), else those of the profile, else defaults. Same order as the pack's options. */
+	public List<Object> optionValues(PackDefinition pack) {
+		return optionValues(pack.id(), pack.options(), pack.profiles());
+	}
+
+	public List<Object> optionValues(String packId, List<Option> options, List<Profile> profiles) {
+		return optionValues(packId, options, profile(packId, options, profiles));
+	}
+
+	private List<Object> optionValues(String packId, List<Option> options, @Nullable Profile profile) {
+		JsonObject overrides = object(this.options, packId);
+		List<Object> values = new ArrayList<>();
+		for (Option option : options) {
+			Object value = override(option, overrides);
+			if (value == null && overrides.has(option.id())) {
+				LumarisClient.LOGGER.warn("[Lumaris] Ignoring invalid value {} for option '{}' of pack '{}'", overrides.get(option.id()), option.id(), packId);
+			}
+			values.add(value != null ? value : base(option, profile));
 		}
 		return values;
+	}
+
+	private static Object base(Option option, @Nullable Profile profile) {
+		return profile != null ? profile.values().getOrDefault(option.id(), option.defaultValue()) : option.defaultValue();
+	}
+
+	private static @Nullable Object override(Option option, JsonObject overrides) {
+		return overrides.get(option.id()) instanceof JsonPrimitive value ? parse(option, value) : null;
 	}
 
 	private static @Nullable Object parse(Option option, JsonPrimitive p) {

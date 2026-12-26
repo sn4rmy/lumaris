@@ -49,7 +49,7 @@ The active pack is chosen in the game: **Options → Video Settings → Shader P
 }
 ```
 
-`"pack": null` (or no config file) means no pack: the game renders exactly as vanilla. `options` holds per-pack overrides of option defaults (see §5); the options screen writes only values that differ from the default.
+`"pack": null` (or no config file) means no pack: the game renders exactly as vanilla. `options` holds per-pack overrides of option defaults (see §5). The options screen also writes the profile the player chose, `"profiles": { "amber-hour": "low" }` (§5.1), and then only the values that differ from it; without a profile, those that differ from the defaults.
 
 Press **F6** (rebindable, category *Lumaris*) to reload the config and the active pack from disk.
 
@@ -1632,7 +1632,7 @@ An option is a value, a list (§2.1) or an object with these fields:
 - Each `id` must be unique and match `[a-z][a-z0-9_]*`. It names a GLSL constant or dynamic field. Avoid GLSL keywords, reserved words (`filter`, `sample`, `input`, `output`, `common`, `half`), names used by Lumaris (`frame`, `terrain`, `uv`, `texture`, `mix`, `min`, `max`, `clamp`, `length`, `round`, `sign`) and names that start with `gl_` or `lumaris` (§2.2). Also avoid collisions with constants for enum values (`<id>_<value>`), block groups (`block_<name>`) and entity groups (`entity_<name>`).
 - `min`/`max` are optional for `int` and `float`; values outside are clamped. With a list of numbers in `values` (instead of `min` and `max`) the option takes only those, like `#define PIXEL_SIZE 4 // [1 2 3 4 6 8]` in OptiFine: a value from the config that is not in the list moves to the closest one. The type is `int` when every number is whole.
 - `name` (optional): the label on the options screen; without it the `id` in words, "Bloom Strength" for `bloom_strength`. `description` (optional): its tooltip. A language file (§5.2) can hold both.
-- Values come from `config/lumaris.json` (`options.<pack id>.<option id>`), falling back to `default`.
+- Values come from `config/lumaris.json` (`options.<pack id>.<option id>`), falling back to the chosen profile and then to `default`.
 
 The options screen shows options in the listed order. Booleans, enums and numbers with `values` cycle through values. Other numbers get a slider when both `min` and `max` are present, otherwise a text field. A `float` slider moves in decimal steps of about 1/100 of the range (0.01 for 0–1, 1 for 0–256). Closing the screen saves and applies the batch.
 
@@ -1703,7 +1703,8 @@ Option values stand next to the three fields below, or in an object `options` (n
 - The options that at least one profile names belong to the profiles. Choosing a profile sets **all** of them: to its own value, else the inherited one, else the option's `default`. A profile without `options`, like `high` above, is the defaults.
 - Options that no profile names (exposure, a debug view...) are the player's own: profiles never change them.
 - The order in the file is the order of the button. Two profiles with the same values are an error, as is a list of profiles that names no option.
-- Only option values are saved, not the profile. The button shows the profile whose values match the current ones, and "Custom" when none does. If an update of the pack changes a profile, players who had chosen it see "Custom". Give one profile the default values, or new players start with "Custom".
+- The choice is saved with the player's own changes on top. If an update of the pack changes a profile or adds an option to it, players who had chosen that profile get the new values, and what they had changed themselves stays: an effect that `low` turns off stays off for everyone on `low`. So name every costly new option in the profiles for slow GPUs.
+- The button shows the profile whose values match the current ones, and "Custom" when none does. Give one profile the default values, or new players start with "Custom".
 
 ### 5.2 Translations
 

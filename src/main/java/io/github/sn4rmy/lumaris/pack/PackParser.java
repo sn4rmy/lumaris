@@ -22,7 +22,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.function.Function;
+import java.util.function.BiFunction;
 import java.util.regex.Pattern;
 import io.github.sn4rmy.lumaris.shader.ShaderCompiler;
 import io.github.sn4rmy.lumaris.vk.FrameData;
@@ -86,18 +86,18 @@ public final class PackParser {
 	/**
 	 * What {@code "enabled"} conditions depend on.
 	 *
-	 * @param optionValues the configured values of the pack's options
+	 * @param optionValues the configured values of the pack's options, which may come from one of its profiles
 	 * @param dimension id of the dimension the player is in, null for no world
 	 * @param features ids of the optional GPU features that are on
 	 * @param upscaler what enlarges the picture, null if the world is drawn at the window's size
 	 */
-	public record Environment(Function<List<Option>, List<Object>> optionValues, @Nullable String dimension, Collection<String> features,
+	public record Environment(BiFunction<List<Option>, List<PackDefinition.Profile>, List<Object>> optionValues, @Nullable String dimension, Collection<String> features,
 		@Nullable Upscaler upscaler) {
 		/** Default option values, no world, every GPU feature: for reading a pack without running it. */
-		public static final Environment DEFAULT = new Environment(options -> options.stream().map(Option::defaultValue).toList(), null,
+		public static final Environment DEFAULT = new Environment((options, profiles) -> options.stream().map(Option::defaultValue).toList(), null,
 			Arrays.stream(GpuFeatures.Feature.values()).map(GpuFeatures.Feature::id).toList());
 
-		public Environment(Function<List<Option>, List<Object>> optionValues, @Nullable String dimension, Collection<String> features) {
+		public Environment(BiFunction<List<Option>, List<PackDefinition.Profile>, List<Object>> optionValues, @Nullable String dimension, Collection<String> features) {
 			this(optionValues, dimension, features, null);
 		}
 	}
@@ -149,9 +149,9 @@ public final class PackParser {
 		String dimension = PackDefinition.dimensionGroup(dimensions, environment.dimension());
 		List<String> dimensionNames = new ArrayList<>(List.of(PackDefinition.DEFAULT_DIMENSION));
 		dimensions.forEach(group -> dimensionNames.add(group.name()));
-		List<Object> values = environment.optionValues().apply(options);
-		Conditions conditions = new Conditions(options, values, dimensionNames, dimension, environment.features(), environment.upscaler());
 		List<PackDefinition.Profile> profiles = shorthand.in("profiles", () -> parseProfiles(obj.fields().get("profiles"), options));
+		List<Object> values = environment.optionValues().apply(options, profiles);
+		Conditions conditions = new Conditions(options, values, dimensionNames, dimension, environment.features(), environment.upscaler());
 		List<PackDefinition.Buffer> buffers = new ArrayList<>();
 		List<Resource> resources = parseResources(obj.fields().get("resources"), options, source, buffers);
 		PackDefinition.VoxelVolume voxels = null;

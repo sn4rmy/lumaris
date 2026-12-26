@@ -353,6 +353,10 @@ public final class Bench implements ClientModInitializer {
 		com.google.gson.JsonObject options = new com.google.gson.JsonObject();
 		if (pack.id() != null && pack.options() != null) {
 			options.add(pack.id(), pack.options());
+			// what the step does not name is the default, whatever profile it looks like
+			com.google.gson.JsonObject profiles = new com.google.gson.JsonObject();
+			profiles.add(pack.id(), com.google.gson.JsonNull.INSTANCE);
+			root.add("profiles", profiles);
 		}
 		root.add("options", options);
 		if (pack.upscaling() != null) {

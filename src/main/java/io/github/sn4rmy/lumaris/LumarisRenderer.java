@@ -479,9 +479,9 @@ public final class LumarisRenderer {
 			Upscaler chosen = chosenUpscaler(config);
 			// read once, so that a wrong value in the config is reported once
 			List<Object> optionValues = new ArrayList<>();
-			PackDefinition pack = PackParser.parse(source, new PackParser.Environment(options -> {
+			PackDefinition pack = PackParser.parse(source, new PackParser.Environment((options, profiles) -> {
 				if (optionValues.isEmpty()) {
-					optionValues.addAll(config.optionValues(id, options));
+					optionValues.addAll(config.optionValues(id, options, profiles));
 				}
 				return optionValues;
 			}, dimensionId(), features, chosen));

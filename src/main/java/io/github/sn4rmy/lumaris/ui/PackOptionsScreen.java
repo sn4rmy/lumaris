@@ -55,6 +55,8 @@ public final class PackOptionsScreen extends OptionsSubScreen {
 	/** By option on this page: makes its widget show the current value. */
 	private final Map<Integer, Runnable> refreshers = new HashMap<>();
 	private @Nullable CycleButton<Optional<Profile>> profileButton;
+	/** The profile the player chose last; it stays behind the values when they change some of them. */
+	private @Nullable Profile profile;
 	/** The upscaler, empty for none, and the size the world is drawn at with it. */
 	private Optional<Upscaler> upscaler = Optional.empty();
 	private Upscaling upscaling = Upscaling.QUALITY;
@@ -77,6 +79,7 @@ public final class PackOptionsScreen extends OptionsSubScreen {
 			LumarisClient.LOGGER.warn("[Lumaris] Cannot read translations for {}: {}", pack.id(), e.getMessage());
 		}
 		LumarisConfig config = LumarisConfig.load();
+		this.profile = config.profile(pack);
 		this.initial = config.optionValues(pack);
 		this.values = new ArrayList<>(this.initial);
 		this.upscaler = Optional.ofNullable(LumarisRenderer.chosenUpscaler(config));
@@ -137,7 +140,10 @@ public final class PackOptionsScreen extends OptionsSubScreen {
 				.withValues(this.pack.profiles().stream().map(Optional::of).toList())
 				.withTooltip(p -> p.isEmpty() ? Tooltip.create(Component.translatable("lumaris.options.profile.custom.tooltip"))
 					: description("profile." + p.get().id(), p.get().description()))
-				.create(Component.translatable("lumaris.options.profile"), (button, p) -> setAll(this.pack.applyProfile(p.orElseThrow(), this.values)));
+				.create(Component.translatable("lumaris.options.profile"), (button, p) -> {
+					this.profile = p.orElseThrow();
+					setAll(this.pack.applyProfile(this.profile, this.values));
+				});
 			this.list.addBig(this.profileButton);
 		}
 		if (this.parent == null) {
@@ -402,8 +408,11 @@ public final class PackOptionsScreen extends OptionsSubScreen {
 	@Override
 	protected void addFooter() {
 		LinearLayout footer = LinearLayout.horizontal().spacing(8);
-		footer.addChild(Button.builder(Component.translatable("lumaris.options.reset"),
-			b -> setAll(defaults())).width(150).build());
+		footer.addChild(Button.builder(Component.translatable("lumaris.options.reset"), b -> {
+			// the first page resets everything, the profile too
+			this.profile = null;
+			setAll(defaults());
+		}).width(150).build());
 		footer.addChild(Button.builder(CommonComponents.GUI_DONE, b -> this.onClose()).width(150).build());
 		this.layout.addToFooter(footer);
 	}
@@ -421,9 +430,8 @@ public final class PackOptionsScreen extends OptionsSubScreen {
 				config.setUpscaling(this.upscaler.isPresent() ? this.upscaling : Upscaling.OFF);
 				this.upscaler.ifPresent(config::setUpscaler);
 			}
-			for (int i = 0; i < this.pack.options().size(); i++) {
-				config.setOption(this.pack.id(), this.pack.options().get(i), this.values.get(i));
-			}
+			Profile exact = this.pack.currentProfile(this.values);
+			config.setOptions(this.pack, exact != null ? exact : this.profile, this.values);
 			config.save();
 			if (this.pack.id().equals(config.pack())) {
 				LumarisRenderer.applyOptions(this.pack, this.values);
