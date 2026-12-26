@@ -1,6 +1,7 @@
 #version 460
 #include <lumaris.glsl>
 #include "shaders/bounce.glsl"
+#include "shaders/gbuffer.glsl"
 // The cells of bounced light (bounce.glsl) that the screen shows: 240 x 136 pixels spread over it, others every frame, each ask for one of
 // the cells they are lit by. The first eight invocations ask for those around the camera, for the hand.
 layout(local_size_x = 8, local_size_y = 8) in;
@@ -24,7 +25,7 @@ void main() {
         vec4 view = frame.projectionMatrixInverse * vec4(st * 2.0 - 1.0, texelFetch(sceneDepth, pixel, 0).r, 1.0);
         vec3 relative = (frame.viewMatrixInverse * vec4(view.xyz / view.w, 1.0)).xyz;
         if (any(greaterThan(abs(relative), vec3(39.0)))) return;
-        vec3 n = normalize(texelFetch(gbufferNormal, pixel, 0).xyz);
+        vec3 n = unpackNormal(texelFetch(gbufferNormal, pixel, 0).xyz);
         vec3 u = vec3((random >> 6) & 255u, (random >> 14) & 255u, (random >> 22) & 255u) / 256.0;
         // one of the cells it mixes, as often as it counts
         at = relative + frame.cameraFract.xyz + 0.5 * n - 0.5 + 0.02 + 0.96 * u;

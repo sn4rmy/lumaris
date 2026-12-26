@@ -1,6 +1,7 @@
 #version 460
 #include <lumaris.glsl>
 #include "shaders/common.glsl"
+#include "shaders/gbuffer.glsl"
 // What the upscaler has to know of each pixel. Only while upscaling, in place of taa.comp.
 //
 // color: the frame with all its layers.
@@ -42,8 +43,7 @@ void main() {
         amount = max(amount, glow / (glow + dot(texelFetch(litColor, p, 0).rgb, vec3(1.0)) + 1e-4));
     }
     if (block_chips) {
-        float kind = texelFetch(gbufferNormal, p, 0).a;
-        if (kind > 0.2 && kind < 0.3) amount = max(amount, 0.8);
+        if (abs(texelFetch(gbufferNormal, p, 0).a - SURFACE_FLYING) < 0.1) amount = max(amount, 0.8);
     }
     // more than this makes the picture flicker
     reactive = min(amount, 0.9);

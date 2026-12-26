@@ -1,6 +1,7 @@
 #version 460
 #include <lumaris.glsl>
 #include "shaders/common.glsl"
+#include "shaders/gbuffer.glsl"
 
 // Deferred lighting of the gbuffer (terrain, entities, the hand), over the sky pass's sky. The pack has a terrain pass, so it is in
 // world mode: what the game still draws (particles, glint...) is an overlay in scene_color, put on top by the taa pass after the
@@ -148,19 +149,19 @@ void main() {
     vec3 clearSky = packSky(imageLoad(skyImage, pixel));
     vec4 clouds = cloudsAt(uv);
     vec4 albedo = texelFetch(gbufferAlbedo, pixel, 0);
-    if (albedo.a == 0.0 || debug_view == debug_view_scene) {
+    int blockId = surfaceId(albedo.a);
+    if (blockId < 0 || debug_view == debug_view_scene) {
         vec3 sky = skyBehindClouds(clearSky, texelFetch(sunDisc, pixel, 0).rgb, clouds);
         vec4 fogNear = fogInFront(vec3(0.0), uv, true);
         outColor = vec4(sky * fogNear.a + fogNear.rgb, 0.0);
         return;
     }
     vec4 normal = texelFetch(gbufferNormal, pixel, 0);
-    vec3 n = normalize(normal.xyz);
-    vec4 material = texelFetch(gbufferMaterial, pixel, 0);
+    vec3 n = unpackNormal(normal.xyz);
+    vec3 material = texelFetch(gbufferMaterial, pixel, 0).rgb;
     float blockLight = material.r;
     float skyLight = material.g;
     float ao = material.b;
-    int blockId = int(material.a * 65535.0 + 0.5);
 
     if (debug_view == debug_view_albedo) { outColor = vec4(srgbToLinear(albedo.rgb), 1.0); return; }
     if (debug_view == debug_view_normal) { outColor = vec4(srgbToLinear(n * 0.5 + 0.5), 1.0); return; }
@@ -178,7 +179,7 @@ void main() {
 
     float wet = 0.0;
     float puddle = 0.0;
-    if (wet_ground != wet_ground_off && hand == 0.0 && normal.a < 0.5 && blockId != block_snow && groundWetness() > 0.001) {
+    if (wet_ground != wet_ground_off && hand == 0.0 && normal.a != SURFACE_ENTITY && blockId != block_snow && groundWetness() > 0.001) {
         bool plant = blockId == block_foliage || blockId == block_leaves;
         vec2 rain = rainOn(relative, n, skyLight, wet_ground == wet_ground_puddles && n.y > 0.95 && !plant, sqrt(luminance(base)));
         wet = rain.x * groundWetness() * (plant ? 0.5 : mix(0.55, 1.0, max(n.y, 0.0)));

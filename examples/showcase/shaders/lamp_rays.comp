@@ -1,6 +1,7 @@
 #version 460
 #include <lumaris.glsl>
 #include "shaders/lamp_light.glsl"
+#include "shaders/gbuffer.glsl"
 // Does the light of the lamps arrive? For every pixel (or one in 2x2) a lamp is picked at random for each channel (lamps.glsl), as often
 // as its share of that channel's light there, and a ray through the shapes of the blocks tells whether it is seen. The channels share
 // one random number, so mostly they pick the same lamp and one ray does for all. Averaged, the answers are the part of the lamplight
@@ -9,7 +10,7 @@
 layout(local_size_x = 8, local_size_y = 8) in;
 uniform sampler2D sceneDepth;
 uniform sampler2D gbufferAlbedo;
-uniform sampler2D gbufferNormal;    // w: 1 on entities
+uniform sampler2D gbufferNormal;
 uniform sampler2D gbufferMaterial;
 uniform sampler2D handDepth;
 uniform writeonly image2D lamp_rays;
@@ -104,18 +105,18 @@ void main() {
     vec4 guide = vec4(0.0);
     vec3 sum = vec3(0.0);
     float known = 0.0;
-    if (texelFetch(gbufferAlbedo, pixel, 0).a > 0.0 && texelFetch(handDepth, pixel, 0).r == 0.0) {
+    int id = surfaceId(texelFetch(gbufferAlbedo, pixel, 0).a);
+    if (id >= 0 && texelFetch(handDepth, pixel, 0).r == 0.0) {
         vec2 st = (vec2(pixel) + 0.5 - frame.jitter.xy) * frame.screenSize.zw;
         vec4 view = frame.projectionMatrixInverse * vec4(st * 2.0 - 1.0, texelFetch(sceneDepth, pixel, 0).r, 1.0);
         vec3 relative = mat3(frame.viewMatrixInverse) * (view.xyz / view.w);
         vec4 normal = texelFetch(gbufferNormal, pixel, 0);
-        vec3 n = normalize(normal.xyz);
+        vec3 n = unpackNormal(normal.xyz);
         float dist = length(relative);
         guide = vec4(n, dist);
         vec3 camera = cameraInVolume();
         vec3 p = relative + camera + n * (0.02 + 0.001 * dist);
-        vec4 material = texelFetch(gbufferMaterial, pixel, 0);
-        int id = int(material.a * 65535.0 + 0.5);
+        float blockLight = texelFetch(gbufferMaterial, pixel, 0).r;
         bool thin = id == block_foliage;
         vec2 at = vec2(cell);
         vec3 u = vec3(gradientNoise(at), gradientNoise(at + vec2(47.0, 17.0)), gradientNoise(at + vec2(113.0, 59.0)));
@@ -125,7 +126,7 @@ void main() {
         ivec3 pick = ivec3(-1);
         for (int k = 0, i; (i = nextLamp(near, k)) >= 0;) {
             vec4 lamp = lampOf(i);
-            if (known < 1.0) known = max(known, lampExplains(lamp, p, material.r, camera));
+            if (known < 1.0) known = max(known, lampExplains(lamp, p, blockLight, camera));
             float w = lampOn(lamp, p, n, thin || id == block_leaves, camera);
             if (w <= 0.0) continue;
             vec3 light = w * lampChannels(i, lamp, p);
@@ -139,7 +140,7 @@ void main() {
             if (pick[c] < 0 || sum[c] <= 0.0005) continue;
             if (c > 0 && pick[c] == pick[0] && sum[0] > 0.0005) seen[c] = seen[0];
             else if (c > 1 && pick[c] == pick[1] && sum[1] > 0.0005) seen[c] = seen[1];
-            else seen[c] = sees(pick[c], p, n, thin, normal.w > 0.5, u.xy);
+            else seen[c] = sees(pick[c], p, n, thin, normal.w == SURFACE_ENTITY, u.xy);
         }
     }
     imageStore(lamp_rays, cell, vec4(seen, 0.0));

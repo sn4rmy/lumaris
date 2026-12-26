@@ -1,6 +1,7 @@
 #version 460
 #include <lumaris.glsl>
 #include "shaders/sun_rays.glsl"
+#include "shaders/gbuffer.glsl"
 // A ray to a random point of the sun's disc from every other pixel, the rest are next in the next frame: 1 when it arrives, 0 when a block is
 // in the way, SKIPPED for the rest and NOT_ASKED where it does not matter (the sky, the hand, faces turned away from the light). The sun is
 // wide, so a shadow is sharp where it begins and soft far from what casts it.
@@ -19,17 +20,16 @@ float gradientNoise(vec2 p) {
 }
 
 float arrives(ivec2 pixel) {
-    if (texelFetch(gbufferAlbedo, pixel, 0).a == 0.0 || texelFetch(handDepth, pixel, 0).r > 0.0) return NOT_ASKED;
-    vec4 material = texelFetch(gbufferMaterial, pixel, 0);
-    if (material.g <= 0.0) return NOT_ASKED;  // no light of the sky, no sun
+    int id = surfaceId(texelFetch(gbufferAlbedo, pixel, 0).a);
+    if (id < 0 || texelFetch(handDepth, pixel, 0).r > 0.0) return NOT_ASKED;
+    if (texelFetch(gbufferMaterial, pixel, 0).g <= 0.0) return NOT_ASKED;  // no light of the sky, no sun
     vec2 st = (vec2(pixel) + 0.5 - frame.jitter.xy) * frame.screenSize.zw;
     vec4 view = frame.projectionMatrixInverse * vec4(st * 2.0 - 1.0, texelFetch(sceneDepth, pixel, 0).r, 1.0);
     vec3 relative = mat3(frame.viewMatrixInverse) * (view.xyz / view.w);
     if (sunRayShare(relative) <= 0.0) return NOT_ASKED;
 
     vec3 light = sunRayDirection();
-    vec3 n = normalize(texelFetch(gbufferNormal, pixel, 0).xyz);
-    int id = int(material.a * 65535.0 + 0.5);
+    vec3 n = unpackNormal(texelFetch(gbufferNormal, pixel, 0).xyz);
     float facing = dot(n, light);
     if (id == block_foliage) n = facing < 0.0 ? -n : n;  // blades have two sides
     else if (facing <= 0.0 && id != block_leaves) return NOT_ASKED;

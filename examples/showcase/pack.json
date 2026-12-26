@@ -74,9 +74,10 @@
 	// no sun there: the shadow map has nothing to show
 	"dimensions": { "nether": "the_nether" },
 	"resources": {
+		// what is in them: shaders/gbuffer.glsl
 		"gbuffer_albedo": "rgba8",
-		"gbuffer_normal": "rgba16f",
-		"gbuffer_material": "rgba16",
+		"gbuffer_normal": "rgb10a2",
+		"gbuffer_material": "rgb10a2",
 		"sky": "rgba16f",
 		// the sun alone, as the sky pass adds it: clouds hide it much more than the sky around it
 		"sun_disc": "r11g11b10f",

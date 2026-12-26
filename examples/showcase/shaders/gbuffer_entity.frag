@@ -1,6 +1,7 @@
 #version 460
 #include <lumaris.glsl>
 #include <lumaris_entity.glsl>
+#include "shaders/gbuffer.glsl"
 
 in vec2 uv;
 in vec4 color;
@@ -31,9 +32,9 @@ void main() {
     } else if (!gl_FrontFacing) {
         n = -n;  // two-sided parts (wings, capes) seen from behind
     }
-    outAlbedo = vec4(albedo.rgb * (1.0 + entityMaterial(entityId).emission), 1.0);
-    outNormal = vec4(normalize(n), 1.0);  // a: 1 on entities
     // mobs that glow (blazes, magma cubes) use the terrain's emissive id; everything else no block id
     int id = entityId == entity_glowing ? block_emissive : 0;
-    outMaterial = vec4(light, 1.0, float(id) / 65535.0);
+    outAlbedo = vec4(albedo.rgb * (1.0 + entityMaterial(entityId).emission), packId(id));
+    outNormal = vec4(packNormal(n), SURFACE_ENTITY);
+    outMaterial = vec4(light, 1.0, 0.0);
 }

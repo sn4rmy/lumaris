@@ -1,0 +1,26 @@
+#ifndef AMBER_GBUFFER_GLSL
+#define AMBER_GBUFFER_GLSL
+// What the terrain pass leaves for the others, in three images of 32 bits per pixel:
+// gbuffer_albedo    rgb: the colour (sRGB-encoded), a: 0 where nothing was drawn, else the block's group (surfaceId)
+// gbuffer_normal    rgb: the normal (packNormal), a: what it is, one of these four
+// gbuffer_material  r: block light, g: light of the sky, b: ambient occlusion
+const float SURFACE_TERRAIN = 0.0, SURFACE_FLYING = 1.0 / 3.0, SURFACE_ENTITY = 1.0;  // flying: chips that move on their own
+
+float packId(int blockId) {
+    return float(blockId + 1) / 255.0;
+}
+
+// The id of the block's group, 0 for none; -1 where nothing was drawn.
+int surfaceId(float a) {
+    return int(a * 255.0 + 0.5) - 1;
+}
+
+// Ten bits an axis. 0, 1 and -1 come back exactly: most faces look along an axis.
+vec3 packNormal(vec3 n) {
+    return (normalize(n) * 511.0 + 512.0) / 1023.0;
+}
+
+vec3 unpackNormal(vec3 c) {
+    return normalize(round(c * 1023.0) - 512.0);
+}
+#endif
