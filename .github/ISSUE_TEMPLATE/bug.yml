@@ -1,0 +1,37 @@
+name: Something does not work
+description: A crash, a wrong picture, a pack that does not load
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens
+      description: What you did, what you saw and what you expected. A screenshot (F2) helps a lot.
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      placeholder: Lumaris 0.1.0-alpha.1, Minecraft 26.4.1, Sodium 0.9.4 or none
+    validations:
+      required: true
+  - type: input
+    id: gpu
+    attributes:
+      label: Graphics card, driver version and operating system
+      placeholder: Radeon RX 6600, driver 26.11.1, Windows 11
+    validations:
+      required: true
+  - type: input
+    id: pack
+    attributes:
+      label: Shader pack and profile
+      placeholder: Amber Hour, High
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: Drag the file .minecraft/logs/latest.log here (after a crash also the newest file from crash-reports). It contains your player name and folder names; remove them if you like.
+    validations:
+      required: true

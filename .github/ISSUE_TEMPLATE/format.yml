@@ -1,0 +1,11 @@
+name: Pack format
+description: A question, or something the format lacks or makes hard
+labels: [question]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What are you trying to do?
+      description: The effect you have in mind, and where the format or the guides got in the way.
+    validations:
+      required: true

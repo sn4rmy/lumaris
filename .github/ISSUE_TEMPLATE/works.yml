@@ -1,0 +1,16 @@
+name: It works on my graphics card
+description: Lumaris has been tested on one card so far, so this helps too
+body:
+  - type: input
+    id: gpu
+    attributes:
+      label: Graphics card, driver version and operating system
+    validations:
+      required: true
+  - type: textarea
+    id: how
+    attributes:
+      label: How it runs
+      description: Profile, resolution, render distance, FPS, and anything that looks odd.
+    validations:
+      required: true
