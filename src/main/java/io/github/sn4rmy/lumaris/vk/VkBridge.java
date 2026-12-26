@@ -8,6 +8,7 @@ import com.mojang.renderpearl.backend.vulkan.VulkanConst;
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
 import com.mojang.renderpearl.frontend.FrontendGpuDevice;
 import io.github.sn4rmy.lumaris.mixin.FrontendGpuDeviceAccessor;
+import io.github.sn4rmy.lumaris.pack.PackError;
 import java.nio.LongBuffer;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.system.MemoryStack;
@@ -88,6 +89,10 @@ public final class VkBridge {
 	}
 
 	public static void check(int result, String what) {
+		if (result == VK_ERROR_OUT_OF_DEVICE_MEMORY || result == VK_ERROR_OUT_OF_HOST_MEMORY) {
+			throw new MemoryException("not enough " + (result == VK_ERROR_OUT_OF_DEVICE_MEMORY ? "video memory" : "memory")
+				+ " for this pack: choose a lower profile in its settings, or a smaller window");
+		}
 		if (result != VK_SUCCESS) {
 			throw new VulkanException(what + " failed: VkResult " + result);
 		}
@@ -177,8 +182,20 @@ public final class VkBridge {
 		}
 	}
 
-	public static final class VulkanException extends RuntimeException {
+	/** What the player is told about {@code e}, which stopped a pack; {@code what} is for errors nobody expected. */
+	public static PackError packError(String what, Throwable e) {
+		return e instanceof MemoryException ? new PackError(e.getMessage(), e) : e.getCause() instanceof PackError error ? error : new PackError(what + ": " + e, e);
+	}
+
+	public static class VulkanException extends RuntimeException {
 		public VulkanException(String message) {
+			super(message);
+		}
+	}
+
+	/** No memory left, which is no mistake of the pack: the message says what the player can do. */
+	static final class MemoryException extends VulkanException {
+		MemoryException(String message) {
 			super(message);
 		}
 	}

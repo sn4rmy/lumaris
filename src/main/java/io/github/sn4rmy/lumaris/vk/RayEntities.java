@@ -197,7 +197,7 @@ final class RayEntities {
 			long quadsAt = RayScene.align(sizes.accelerationStructureSize(), 256);
 			RayMemory.Buffer buffer = this.memory.create(quadsAt + (long) (model.solidRoom + model.holesRoom) * RayShaders.QUAD_BYTES, STRUCTURE);
 			if (buffer == null) {
-				throw new VkBridge.VulkanException("no video memory left for the models in the ray tracing scene");
+				throw new VkBridge.MemoryException("not enough video memory for the models in the ray tracing scene: turn ray tracing off in the pack's settings");
 			}
 			model.buffer = buffer;
 			model.quadsAt = quadsAt;

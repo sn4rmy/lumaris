@@ -90,7 +90,7 @@ final class RayMemory {
 		}
 		Buffer larger = create(Math.max(1L << 20, Long.highestOneBit(size - 1) << 1), usage);
 		if (larger == null) {
-			throw new VkBridge.VulkanException("no video memory left to build the ray tracing scene");
+			throw new VkBridge.MemoryException("not enough video memory for the ray tracing scene: turn ray tracing off in the pack's settings");
 		}
 		if (buffer != null) {
 			later(() -> free(buffer));

@@ -537,7 +537,7 @@ public final class LumarisRenderer {
 		} catch (RuntimeException | Error e) {
 			// errors too: no pack may take the game down, whatever it makes the parser or the compiler run out of
 			discard(loaded);
-			fail(id, new PackError("unexpected error while loading: " + e, e));
+			fail(id, VkBridge.packError("unexpected error while loading", e));
 		} finally {
 			updateRunningMarker();
 		}
@@ -583,7 +583,7 @@ public final class LumarisRenderer {
 		runtime = null;
 		VkBridge.encoder(device).queueForDestroy(failed::destroy);
 		uninstall();
-		fail(failed.pack().id(), e.getCause() instanceof PackError error ? error : new PackError("error while rendering: " + e, e));
+		fail(failed.pack().id(), VkBridge.packError("error while rendering", e));
 	}
 
 	/** Takes back what a pack changes in the game outside its runtime. */
