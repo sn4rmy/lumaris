@@ -29,6 +29,7 @@ import io.github.sn4rmy.lumaris.shader.ShaderCompiler;
 import io.github.sn4rmy.lumaris.shader.ShaderInterface;
 import io.github.sn4rmy.lumaris.shader.ShaderNames;
 import io.github.sn4rmy.lumaris.shader.SpirvInfo;
+import io.github.sn4rmy.lumaris.vk.StorageBuffers.StorageBuffer;
 import io.github.sn4rmy.lumaris.entity.EntityCapture;
 import io.github.sn4rmy.lumaris.entity.EntityPipelines.Takes;
 import java.nio.ByteBuffer;
@@ -38,7 +39,6 @@ import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -61,12 +61,7 @@ public final class PackRuntime {
 	private final PackImages images;
 	/** Passes whose skipped repetitions have been logged. */
 	private final Set<String> loggedLevels = new HashSet<>();
-	/** Storage buffers of the pack by name (docs/FORMAT.md §3.4). */
-	private final Map<String, StorageBuffer> buffers = new LinkedHashMap<>();
-	/** Those of {@link #buffers} whose size follows the picture: {@link #ensureSized} makes them, never smaller than what a shader or a pass needs. */
-	private final List<PackDefinition.Buffer> screenBuffers = new ArrayList<>();
-	private final Map<String, Long> leastBytes = new HashMap<>();
-	private final Map<String, Long> screenBytes = new HashMap<>();
+	private final StorageBuffers buffers;
 	/** For what is worked out again when the size of the picture changes. The options in such calculations are never dynamic. */
 	private final List<Object> optionValues;
 	private @Nullable WorldVoxels voxels;
@@ -199,9 +194,6 @@ public final class PackRuntime {
 	private final Barriers.State skySync = new Barriers.State();
 	private boolean loggedSchedule;
 
-	/** A storage buffer of the pack, allocated when the pack loads or, if its size follows the picture, with the images. */
-	private record StorageBuffer(long buffer, long size, boolean clear, Barriers.State sync) {}
-
 	/** The built-in {@code <lumaris_terrain.glsl>} for the running game version. */
 	public static String terrainHeader() {
 		return TerrainDraw.header();
@@ -268,7 +260,8 @@ public final class PackRuntime {
 			}
 			compiler.compileAhead(pack, builds.threads);
 			this.images.loadFiles(compiler, this.staticDestroyers);
-			createBuffers();
+			this.buffers = new StorageBuffers(device, pack, this.limits, this::sizeValue, this.staticDestroyers);
+			createWorld();
 			this.samplerShadow = freeLater(VkBridge.createShadowSampler(this.vk,
 				!VkBridge.hasFormatFeatures(this.vk, VK_FORMAT_D32_SFLOAT, VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT)));
 
@@ -302,7 +295,7 @@ public final class PackRuntime {
 				if (!pass.storage().isEmpty()) {
 					objects.storageSetLayout = createStorageSetLayout(pass);
 					for (PackDefinition.Storage storage : pass.storage()) {
-						if (this.buffers.containsKey(storage.resource())) {
+						if (this.buffers.get(storage.resource()) != null) {
 							bufferCount += copies;
 						} else {
 							storageCount += copies;
@@ -553,6 +546,10 @@ public final class PackRuntime {
 		return setting.resolve(this.pack.options(), optionValues, this::hasFeature, null);
 	}
 
+	private double sizeValue(PackDefinition.Setting setting, PackDefinition.@Nullable Screen screen) {
+		return setting.resolve(this.pack.options(), this.optionValues, this::hasFeature, screen);
+	}
+
 	/** What compute passes cover, the limits of counts from buffers and the sizes of buffers, checked against the GPU, for a picture of this size. */
 	private void resolveCounts(PackDefinition.Screen screen) throws PackError {
 		for (PassObjects p : this.passes) {
@@ -567,14 +564,11 @@ public final class PackRuntime {
 				p.generatedMax = drawCounts(p.def.generated().indirect(), screen);
 			}
 		}
-		for (PackDefinition.Buffer b : this.screenBuffers) {
-			this.screenBytes.put(b.name(), bufferBytes(b, screen));
-		}
+		this.buffers.resolve(screen);
 	}
 
 	private int[] counts(List<PackDefinition.Setting> settings, PackDefinition.Screen screen) {
-		return settings.stream().mapToInt(setting -> (int) Math.clamp(
-			Math.round(setting.resolve(this.pack.options(), this.optionValues, this::hasFeature, screen)), 1, PackParser.MAX_INVOCATIONS)).toArray();
+		return settings.stream().mapToInt(setting -> (int) Math.clamp(Math.round(sizeValue(setting, screen)), 1, PackParser.MAX_INVOCATIONS)).toArray();
 	}
 
 	/** The parser has checked plain numbers; those that follow the picture stay within the same limit here. */
@@ -596,15 +590,6 @@ public final class PackRuntime {
 						+ ", this GPU allows " + this.limits.workgroupCount()[i] + " (use a larger local_size)"));
 			}
 		}
-	}
-
-	private long bufferBytes(PackDefinition.Buffer b, PackDefinition.@Nullable Screen screen) throws PackError {
-		double bytes = b.size().resolve(this.pack.options(), this.optionValues, this::hasFeature, screen);
-		long size = Math.max(Math.clamp(Math.round(bytes), 4L, PackParser.MAX_BUFFER_BYTES), this.leastBytes.getOrDefault(b.name(), 0L)) + 3 & ~3L;
-		if (size > this.limits.storageBufferRange()) {
-			throw new PackError(PackParser.PACK_JSON, b.line(), "buffer '" + b.name() + "' has " + size + " bytes, this GPU allows " + this.limits.storageBufferRange());
-		}
-		return size;
 	}
 
 	private boolean hasFeature(String id) {
@@ -679,12 +664,7 @@ public final class PackRuntime {
 			StorageBuffer buffer = this.buffers.get(name);
 			if (buffer != null) {
 				if (buffer.buffer() == 0L) {
-					out.blocks((binding, bytes) -> {
-						String declared = pass.storage().get(binding).resource();
-						if (this.screenBuffers.stream().anyMatch(b -> b.name().equals(declared))) {
-							this.leastBytes.merge(declared, bytes, Math::max);
-						}
-					});
+					out.blocks((binding, bytes) -> this.buffers.needs(pass.storage().get(binding).resource(), bytes));
 				}
 				out.storageBuffer(3, i, "buffer '" + name + "'", buffer.size(), storage.write());
 			} else {
@@ -788,56 +768,31 @@ public final class PackRuntime {
 	/** Set 3 of a pass: its storage, in the listed order, images and buffers, for every stage. */
 	private long createStorageSetLayout(Pass pass) {
 		return Descriptors.setLayout(this.vk, this.staticDestroyers, VK_SHADER_STAGE_ALL, pass.storage().stream()
-			.mapToInt(storage -> this.buffers.containsKey(storage.resource()) ? VK_DESCRIPTOR_TYPE_STORAGE_BUFFER : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE).toArray());
+			.mapToInt(storage -> this.buffers.get(storage.resource()) != null ? VK_DESCRIPTOR_TYPE_STORAGE_BUFFER : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE).toArray());
 	}
 
-	/** Allocates the storage buffers scheduled passes use; they are filled with zeros before the first frame. */
-	private void createBuffers() throws PackError {
-		Set<String> used = new HashSet<>();
-		for (Pass pass : this.pack.schedule()) {
-			for (PackDefinition.Storage storage : pass.storage()) {
-				used.add(storage.resource());
-			}
-			pass.indirectSources().forEach(source -> used.add(source.buffer()));
-			if (pass.update() != null && pass.update().world()) {
-				used.add(PackDefinition.WORLD_VOXELS);
-			}
+	/** What fills the buffers that hold the world. */
+	private void createWorld() throws PackError {
+		StorageBuffer rays = this.buffers.get(PackDefinition.WORLD_RAYS);
+		if (rays != null) {
+			this.rays = new RayScene(this.device, this.pack.rays(), rays.buffer(), this.staticDestroyers);
 		}
-		if (used.contains(PackDefinition.WORLD_CHANGES)) {
-			// the voxels see the changes
-			used.add(PackDefinition.WORLD_VOXELS);
+		StorageBuffer voxels = this.buffers.get(PackDefinition.WORLD_VOXELS);
+		if (voxels != null) {
+			this.voxels = new WorldVoxels(this.pack.voxels(), voxels.buffer());
 		}
-		for (PackDefinition.Buffer b : this.pack.buffers()) {
-			if (!used.contains(b.name())) {
-				continue;
-			}
-			if (b.size().followsScreen(this.pack.options())) {
-				this.screenBuffers.add(b);
-				this.buffers.put(b.name(), new StorageBuffer(0L, this.limits.storageBufferRange(), b.clear(), new Barriers.State()));
-				continue;
-			}
-			StorageBuffer created = createBuffer(b, bufferBytes(b, null), this.staticDestroyers);
-			if (b.name().equals(PackDefinition.WORLD_RAYS)) {
-				this.rays = new RayScene(this.device, this.pack.rays(), created.buffer(), this.staticDestroyers);
-			} else if (b.name().equals(PackDefinition.WORLD_VOXELS)) {
-				this.voxels = new WorldVoxels(this.pack.voxels(), created.buffer());
-			} else if (b.name().equals(PackDefinition.WORLD_ENTITIES)) {
-				this.worldEntities = new WorldEntities(created.buffer(), (int) created.size());
-			} else if (b.name().equals(PackDefinition.WORLD_PARTICLES)) {
-				this.worldParticles = new WorldParticles(created.buffer(), (int) created.size());
-			}
+		StorageBuffer entities = this.buffers.get(PackDefinition.WORLD_ENTITIES);
+		if (entities != null) {
+			this.worldEntities = new WorldEntities(entities.buffer(), (int) entities.size());
+		}
+		StorageBuffer particles = this.buffers.get(PackDefinition.WORLD_PARTICLES);
+		if (particles != null) {
+			this.worldParticles = new WorldParticles(particles.buffer(), (int) particles.size());
 		}
 		StorageBuffer changes = this.buffers.get(PackDefinition.WORLD_CHANGES);
 		if (changes != null) {
 			this.voxels.changes(new WorldChanges(changes.buffer(), (int) ((changes.size() - WorldChanges.HEADER_BYTES) / 16)));
 		}
-	}
-
-	private StorageBuffer createBuffer(PackDefinition.Buffer b, long size, List<Runnable> destroyers) {
-		long buffer = PackBuffer.gpu(this.device, size, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT).until(destroyers).handle();
-		StorageBuffer created = new StorageBuffer(buffer, size, b.clear(), new Barriers.State());
-		this.buffers.put(b.name(), created);
-		return created;
 	}
 
 	/** One slot of {@link #indirect} per pass that takes counts from a buffer, checked against the buffer's size. */
@@ -863,9 +818,7 @@ public final class PackRuntime {
 			throw new PackError(PackParser.PACK_JSON, pass.line(), "pass '" + pass.name() + "': its counts end at byte " + end + " of buffer '" + source.buffer()
 				+ "'" + (buffer == null ? ", which no pass uses" : ", which has " + buffer.size()));
 		}
-		if (buffer.buffer() == 0L) {
-			this.leastBytes.merge(source.buffer(), end, Math::max);
-		}
+		this.buffers.needs(source.buffer(), end);
 		sources.add(source.buffer());
 		return sources.size() - 1;
 	}
@@ -997,9 +950,7 @@ public final class PackRuntime {
 		int w = scene.width;
 		int h = scene.height;
 		this.displayColorSync = scene == display ? this.sceneColorSync : new Barriers.State();
-		for (PackDefinition.Buffer b : this.screenBuffers) {
-			createBuffer(b, this.screenBytes.get(b.name()), this.sizedDestroyers);
-		}
+		this.buffers.resize(this.sizedDestroyers);
 		for (int slot = 0; slot < this.indirectSources.size(); slot++) {
 			this.indirect.source(slot, this.buffers.get(this.indirectSources.get(slot)).buffer());
 		}
@@ -1179,7 +1130,10 @@ public final class PackRuntime {
 			case PackDefinition.SCENE_DEPTH -> this.sceneDepthSync;
 			case PackDefinition.HAND_DEPTH -> this.handDepthSync;
 			case PackDefinition.SKY_COLOR -> this.skySync;
-			default -> this.buffers.containsKey(name) ? this.buffers.get(name).sync() : this.images.get(name, parity).sync(level);
+			default -> {
+				StorageBuffer buffer = this.buffers.get(name);
+				yield buffer != null ? buffer.sync() : this.images.get(name, parity).sync(level);
+			}
 		};
 	}
 
@@ -1209,7 +1163,8 @@ public final class PackRuntime {
 			frame.historyValid = !this.needsInit;
 			boolean reset = this.needsInit;
 			if (this.needsInit) {
-				initResources(cmd, stack);
+				this.buffers.init(cmd);
+				this.images.init(cmd, stack);
 				this.shadow.invalidate();
 				this.needsInit = false;
 			}
@@ -1260,11 +1215,7 @@ public final class PackRuntime {
 				game.updateUniforms(cmd, frame.drawProjection, frame.view);
 			}
 			this.images.clear(cmd, stack, parity);
-			for (StorageBuffer buffer : this.buffers.values()) {
-				if (buffer.clear()) {
-					vkCmdFillBuffer(cmd, buffer.buffer(), 0, VK_WHOLE_SIZE, 0);
-				}
-			}
+			this.buffers.clear(cmd);
 			VkBridge.fullBarrier(cmd);
 		}
 	}
@@ -1429,9 +1380,7 @@ public final class PackRuntime {
 		this.handDepthSync.reset();
 		this.skySync.reset();
 		this.images.resetSyncs();
-		for (StorageBuffer buffer : this.buffers.values()) {
-			buffer.sync().reset();
-		}
+		this.buffers.resetSyncs();
 	}
 
 	private void runPass(VkCommandBuffer cmd, MemoryStack stack, PassObjects p, FrameData frame) {
@@ -1720,16 +1669,6 @@ public final class PackRuntime {
 
 	private long indirectBuffer() {
 		return this.indirect != null ? this.indirect.buffer() : 0L;
-	}
-
-	/** Everything of the pack starts from zeros. */
-	private void initResources(VkCommandBuffer cmd, MemoryStack stack) {
-		for (var entry : this.buffers.entrySet()) {
-			if (!PackDefinition.isWorldBuffer(entry.getKey())) {
-				vkCmdFillBuffer(cmd, entry.getValue().buffer(), 0, VK_WHOLE_SIZE, 0);
-			}
-		}
-		this.images.init(cmd, stack);
 	}
 
 	// ---------------------------------------------------------------- teardown
