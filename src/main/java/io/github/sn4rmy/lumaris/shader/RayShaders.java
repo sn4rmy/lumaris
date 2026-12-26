@@ -93,18 +93,27 @@ public final class RayShaders {
 		vec2 lumarisRayUv(uvec4 corners, uvec3 c, vec3 weight) {
 		    return unpackUnorm2x16(corners[c.x]) * weight.x + unpackUnorm2x16(corners[c.y]) * weight.y + unpackUnorm2x16(corners[c.z]) * weight.z;
 		}
+		#ifdef LUMARIS_RAY_ENTITIES
+		// a model whose texture repeats, like the beam of an end crystal: bit 7 of its look
+		vec2 lumarisRayModelUv(uvec4 corners, uint look, uvec3 c, vec3 weight) {
+		    if ((look & 128u) == 0u) return lumarisRayUv(corners, c, weight);
+		    return fract(unpackHalf2x16(corners[c.x]) * weight.x + unpackHalf2x16(corners[c.y]) * weight.y + unpackHalf2x16(corners[c.z]) * weight.z);
+		}
+		#endif
 		bool lumarisRayCovered(int mesh, int geometry, int primitive, vec2 b) {
 		    uint at;
 		    LumarisRayQuads quads = lumarisRayQuad(mesh, geometry, primitive, at);
-		    vec2 uv = lumarisRayUv(quads.data[at], lumarisRayCorners(primitive), vec3(1.0 - b.x - b.y, b));
+		    uvec3 c = lumarisRayCorners(primitive);
+		    vec3 weight = vec3(1.0 - b.x - b.y, b);
 		#ifdef LUMARIS_RAY_ENTITIES
 		    if (world_rays.meshes[mesh].w >= RAYS_ENTITIES) {
 		        uvec4 look = quads.data[at + 1u];
+		        vec2 uv = lumarisRayModelUv(quads.data[at], look.x, c, weight);
 		        float alpha = textureLod(sampler2D(lumarisRayTextures[nonuniformEXT(look.x & 127u)], lumarisRaySampler), uv, 0.0).a;
 		        return alpha * float(look.z >> 24u) >= float(look.x >> 16u & 255u);
 		    }
 		#endif
-		    return textureLod(rayAtlas, uv, 0.0).a >= (world_rays.meshes[mesh].w == RAYS_TERRAIN ? world_rays.cutout.x : 0.01);
+		    return textureLod(rayAtlas, lumarisRayUv(quads.data[at], c, weight), 0.0).a >= (world_rays.meshes[mesh].w == RAYS_TERRAIN ? world_rays.cutout.x : 0.01);
 		}
 		// false for a ray that hits nothing anyway, and for one the GPU must not get: a direction or an origin that is no number
 		bool lumarisRayStart(vec3 origin, vec3 direction, float reach, out vec3 p, out vec3 d) {
@@ -138,7 +147,6 @@ public final class RayShaders {
 		    vec3 weight = vec3(1.0 - b.x - b.y, b);
 		    hit.distance = rayQueryGetIntersectionTEXT(query, true);
 		    hit.position = origin + d * hit.distance;
-		    hit.uv = lumarisRayUv(quads.data[at], c, weight);
 		    vec2 octahedral = unpackSnorm4x8(look.y).zw;
 		    vec3 n = vec3(octahedral, 1.0 - abs(octahedral.x) - abs(octahedral.y));
 		    float fold = max(-n.z, 0.0);
@@ -150,6 +158,7 @@ public final class RayShaders {
 		    hit.look = 0u;
 		#ifdef LUMARIS_RAY_ENTITIES
 		    if (hit.kind >= RAYS_ENTITIES) {
+		        hit.uv = lumarisRayModelUv(quads.data[at], look.x, c, weight);
 		        hit.blockId = 0;
 		        hit.entityId = int(look.y & 0xFFFFu);
 		#ifdef LUMARIS_ENTITY_MOTION
@@ -161,6 +170,7 @@ public final class RayShaders {
 		        return true;
 		    }
 		#endif
+		    hit.uv = lumarisRayUv(quads.data[at], c, weight);
 		    hit.entityId = 0;
 		    hit.blockId = int(look.y & 0xFFFFu);
 		    vec4 shade = unpackUnorm4x8(look.x);
@@ -272,7 +282,8 @@ public final class RayShaders {
 
 	/**
 	 * Turns the game's vertices of models, four for each quad, into positions and 32 bytes per quad: the uv of the corners, then texture, overlay
-	 * and the alpha that counts, group and normal, colour, light. Unlike blocks a model has one light and one colour per quad.
+	 * and the alpha that counts, group and normal, colour, light. Unlike blocks a model has one light and one colour per quad, the colour being
+	 * the average of its corners. Where a texture repeats, the uv are half floats instead of 16 bits of 0..1, which are finer.
 	 */
 	public static String models() {
 		return """
@@ -299,11 +310,20 @@ public final class RayShaders {
 			    if (i >= args.count) return;
 			    Source source = Source(args.source);
 			    vec3 corner[4];
-			    uint uv[4];
+			    vec2 uv[4];
+			    vec4 color = vec4(0.0);
 			    for (uint k = 0u; k < 4u; k++) {
 			        uint at = (i * 4u + k) * part(0u);
 			        corner[k] = uintBitsToFloat(uvec3(source.words[at], source.words[at + 1u], source.words[at + 2u]));
-			        uv[k] = packUnorm2x16(uintBitsToFloat(uvec2(source.words[at + part(2u)], source.words[at + part(2u) + 1u])));
+			        uv[k] = uintBitsToFloat(uvec2(source.words[at + part(2u)], source.words[at + part(2u) + 1u]));
+			        color += unpackUnorm4x8(source.words[at + part(1u)]) * 0.25;
+			    }
+			    vec2 least = min(min(uv[0], uv[1]), min(uv[2], uv[3])), most = max(max(uv[0], uv[1]), max(uv[2], uv[3]));
+			    bool repeats = any(lessThan(least, vec2(0.0))) || any(greaterThan(most, vec2(1.0)));
+			    uvec4 corners;
+			    for (uint k = 0u; k < 4u; k++) {
+			        // whole repeats do not matter, and near zero half floats are finer
+			        corners[k] = repeats ? packHalf2x16(uv[k] - floor(least)) : packUnorm2x16(uv[k]);
 			    }
 			    const uint order[6] = uint[6](0u, 1u, 2u, 2u, 3u, 0u);
 			    Positions positions = Positions(args.positions);
@@ -327,10 +347,10 @@ public final class RayShaders {
 			    uint light = source.words[first + part(4u)];
 			    vec2 lit = clamp(vec2(light & 0xFFFFu, light >> 16) / 240.0, 0.0, 1.0);
 			    Quads quads = Quads(args.quads);
-			    quads.data[i * 2u] = uvec4(uv[0], uv[1], uv[2], uv[3]);
-			    quads.data[i * 2u + 1u] = uvec4(args.look | (overlay & 15u) << 8 | (overlay >> 16 & 15u) << 12 | (group >> 16 & 1u) << 24,
+			    quads.data[i * 2u] = corners;
+			    quads.data[i * 2u + 1u] = uvec4(args.look | (repeats ? 128u : 0u) | (overlay & 15u) << 8 | (overlay >> 16 & 15u) << 12 | (group >> 16 & 1u) << 24,
 			        (group & 0xFFFFu) | packSnorm4x8(vec4(0.0, 0.0, octahedral)) & 0xFFFF0000u,
-			        source.words[first + part(1u)], packUnorm4x8(vec4(lit, 0.0, 0.0)));
+			        packUnorm4x8(color), packUnorm4x8(vec4(lit, 0.0, 0.0)));
 			}
 			""";
 	}
