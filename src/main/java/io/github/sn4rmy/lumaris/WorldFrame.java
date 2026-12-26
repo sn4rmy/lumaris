@@ -110,12 +110,11 @@ final class WorldFrame {
 		if (level == null) {
 			return;
 		}
-		updateLevel(frame, mc, level, camera, sky, pos, partial, snap);
+		updateLevel(frame, mc, level, sky, pos, partial, snap);
 		updatePlayer(frame, mc, camera, partial);
 	}
 
-	private static void updateLevel(FrameData frame, Minecraft mc, ClientLevel level, CameraRenderState camera, SkyRenderState sky, BlockPos pos, float partial,
-		boolean snap) {
+	private static void updateLevel(FrameData frame, Minecraft mc, ClientLevel level, SkyRenderState sky, BlockPos pos, float partial, boolean snap) {
 		DimensionType type = level.dimensionType();
 		frame.dimensionFlags = (type.hasSkyLight() ? FrameData.DIMENSION_SKY_LIGHT : 0)
 			| (type.hasCeiling() ? FrameData.DIMENSION_CEILING : 0)

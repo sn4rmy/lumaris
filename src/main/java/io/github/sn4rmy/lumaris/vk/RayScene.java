@@ -13,7 +13,6 @@ import io.github.sn4rmy.lumaris.terrain.SectionMeshes;
 import it.unimi.dsi.fastutil.longs.Long2ReferenceOpenHashMap;
 import java.lang.ref.WeakReference;
 import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
 import java.nio.IntBuffer;
 import java.nio.LongBuffer;
 import java.util.ArrayDeque;

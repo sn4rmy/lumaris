@@ -138,8 +138,8 @@ final class GameDraw {
 	/** Compiles the program and makes the pipelines for {@code known}, for {@code renderPass}. */
 	void prepare(Pass pass, Program program, ShaderCompiler compiler, ShaderInterface shaders, long renderPass, ByteBuffer optionSpecData, int optionCount,
 		List<RenderPipeline> known, PipelineBuilds builds) throws PackError {
-		ProgramStages stages = ProgramStages.compile(this.vk, program, compiler, shaders.texture(2, 0, "the game's texture", false, false)
-			.texture(2, 1, "the lightmap", false, false).uniforms(2, 2, "the game pass uniforms", UNIFORM_SIZE).uniforms(2, 3, "the game draw uniforms", 160)
+		ProgramStages stages = ProgramStages.compile(this.vk, program, compiler, shaders.texture(2, 0, "the game's texture")
+			.texture(2, 1, "the lightmap").uniforms(2, 2, "the game pass uniforms", UNIFORM_SIZE).uniforms(2, 3, "the game draw uniforms", 160)
 			.uniforms(2, 4, "the cloud uniforms", 48).texelBuffer(2, 5, "the cloud faces", "isamplerBuffer", false).pushConstants(16)
 			.attribute(0, VK_FORMAT_R32G32B32_SFLOAT).attribute(1, VK_FORMAT_R8G8B8A8_UNORM).attribute(2, VK_FORMAT_R32G32_SFLOAT).attribute(3, VK_FORMAT_R16G16_SINT));
 		this.destroyers.add(stages::close);

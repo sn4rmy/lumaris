@@ -80,10 +80,6 @@ final class ProgramStages implements AutoCloseable {
 		}
 	}
 
-	boolean has(ShaderCompiler.Stage stage) {
-		return this.modules.stream().anyMatch(module -> module.stage == stage);
-	}
-
 	private static int bit(ShaderCompiler.Stage stage) {
 		return switch (stage) {
 			case VERTEX -> VK_SHADER_STAGE_VERTEX_BIT;

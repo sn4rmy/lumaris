@@ -110,7 +110,6 @@ final class TerrainDraw {
 	/** The pass's generated program (docs/FORMAT.md §4.15), 0 without one. */
 	private long generatedPipeline;
 	private PackDefinition.@Nullable Generated generated;
-	private final List<Runnable> destroyers;
 	/** Instance data and indirect commands built on the CPU each frame: shadow pass, and terrain pass with an external renderer. */
 	private @Nullable HostRing shadowBuffers;
 	private final @Nullable ExternalTerrain external;
@@ -149,7 +148,6 @@ final class TerrainDraw {
 		this.shadow = mode == Mode.SHADOW;
 		this.layers = mode.layers(shadowTranslucent);
 		this.pipelines = new long[this.layers.length];
-		this.destroyers = destroyers;
 		this.uniformBytes = MemoryUtil.memCalloc(UNIFORM_SIZE);
 		destroyers.add(() -> MemoryUtil.memFree(this.uniformBytes));
 		destroyers.add(() -> {
@@ -281,8 +279,8 @@ final class TerrainDraw {
 		PackDefinition.Program translucent = this.shadow && pass.shadow() != null ? pass.shadow().translucent() : null;
 		// a blending translucent layer tints without hiding what lies further from the light; its depth comes from a second draw
 		boolean tints = translucent != null && pass.colorOutputs().stream().anyMatch(out -> translucent.writes(out) && translucent.blend(out, Blend.OFF).enabled());
-		shaders.texelBuffer(2, 0, "the terrain data", "usamplerBuffer", true).texture(2, 1, "the block atlas", false, false)
-			.texture(2, 2, "the lightmap", false, false).uniforms(2, 3, "the terrain uniforms", UNIFORM_SIZE);
+		shaders.texelBuffer(2, 0, "the terrain data", "usamplerBuffer", true).texture(2, 1, "the block atlas")
+			.texture(2, 2, "the lightmap").uniforms(2, 3, "the terrain uniforms", UNIFORM_SIZE);
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			for (VkVertexInputAttributeDescription attribute : vertexInput(stack).pVertexAttributeDescriptions()) {
 				shaders.attribute(attribute.location(), attribute.format());

@@ -255,7 +255,7 @@ public final class PackParser {
 			disabled.replaceAll(pass -> pass.withoutStorage(PackDefinition.WORLD_RAYS));
 			buffers.removeIf(buffer -> buffer.name().equals(PackDefinition.WORLD_RAYS));
 		}
-		checkUpdates(passes, resources, buffers, voxels, obj);
+		checkUpdates(passes, resources, buffers, voxels);
 
 		String finalResource = null;
 		Json.Value finalValue = obj.fields().get("final");
@@ -1958,8 +1958,8 @@ public final class PackParser {
 	 * What a pass with {@code update} writes must keep its contents while the pass does not run: nothing clears it, nothing else writes it,
 	 * and it has no second image for history.
 	 */
-	private static void checkUpdates(List<Pass> passes, List<Resource> resources, List<PackDefinition.Buffer> buffers, PackDefinition.@Nullable VoxelVolume voxels,
-		Json.Obj root) throws PackError {
+	private static void checkUpdates(List<Pass> passes, List<Resource> resources, List<PackDefinition.Buffer> buffers, PackDefinition.@Nullable VoxelVolume voxels)
+		throws PackError {
 		for (Pass pass : passes) {
 			if (pass.update() == null) {
 				continue;

@@ -69,15 +69,6 @@ public final class GpuFeatures {
 			}
 			return null;
 		}
-
-		public static @Nullable Feature byCapability(int capability) {
-			for (Feature feature : values()) {
-				if (feature.capability == capability) {
-					return feature;
-				}
-			}
-			return null;
-		}
 	}
 
 	private static final Map<Feature, FeatureSet> SETS = new EnumMap<>(Feature.class);

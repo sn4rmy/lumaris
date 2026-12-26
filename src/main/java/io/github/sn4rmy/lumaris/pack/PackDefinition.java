@@ -647,9 +647,7 @@ public record PackDefinition(
 	}
 
 	/** What the shaders of a pass call its inputs, outputs and storage, in the order of those lists (docs/FORMAT.md §6). */
-	public record Names(List<String> inputs, List<String> outputs, List<String> storage) {
-		public static final Names NONE = new Names(List.of(), List.of(), List.of());
-	}
+	public record Names(List<String> inputs, List<String> outputs, List<String> storage) {}
 
 	/** A triangle list with no vertex attributes. The vertex shader fetches its data from the pass's resources. */
 	public record Draw(int vertices, int instances) {
@@ -748,10 +746,6 @@ public record PackDefinition(
 				out.add(this.generated.indirect());
 			}
 			return out;
-		}
-
-		public @Nullable String vertex() {
-			return this.program != null ? this.program.vertex() : null;
 		}
 
 		public @Nullable String fragment() {
@@ -938,15 +932,6 @@ public record PackDefinition(
 	 */
 	public boolean inWorldSlot(Pass pass) {
 		return this.worldSlot.contains(pass.name());
-	}
-
-	/** True for shadow_depth, shadow_depth_translucent and resources with {@code "size": "shadow"}. */
-	public boolean shadowSized(String name) {
-		if (name.equals(SHADOW_DEPTH) || name.equals(SHADOW_DEPTH_TRANSLUCENT)) {
-			return true;
-		}
-		Resource r = resource(name);
-		return r != null && r.shadowSize();
 	}
 
 	/** The scheduled pass of a type that occurs at most once (terrain, shadow, translucent), or null. */

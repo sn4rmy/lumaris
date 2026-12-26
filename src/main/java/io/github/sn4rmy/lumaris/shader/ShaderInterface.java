@@ -138,8 +138,9 @@ public final class ShaderInterface {
 		return this;
 	}
 
-	public ShaderInterface texture(int set, int binding, String name, boolean layered, boolean compare) {
-		return texture(set, binding, name, layered ? "2DArray" : "2D", compare, TextureFormat.Numbers.FLOAT);
+	/** One of the game's textures. */
+	public ShaderInterface texture(int set, int binding, String name) {
+		return texture(set, binding, name, "2D", false, TextureFormat.Numbers.FLOAT);
 	}
 
 	/** {@code dims}: 2D, 2DArray or 3D. */

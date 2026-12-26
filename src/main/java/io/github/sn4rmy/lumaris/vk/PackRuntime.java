@@ -119,7 +119,7 @@ public final class PackRuntime {
 		return Math.max(this.shadow != null ? this.shadowDistance + ShadowFrustum.TOWARDS_LIGHT : 0.0F, this.rays != null ? this.pack.rays().distance() : 0.0F);
 	}
 
-	/** Sections, quads and bytes of the ray tracing scene, and whether it is complete; null without one. For the overlay and tests. */
+	/** Sections, quads and bytes of the ray tracing scene, and whether it is complete; null without one. For tests. */
 	public RayScene.@Nullable Stats rayStats() {
 		return this.rays != null ? this.rays.stats() : null;
 	}
@@ -1407,7 +1407,7 @@ public final class PackRuntime {
 			.uniforms(0, 0, "the frame uniforms", this.frameBytes.capacity())
 			.outputs(pass.colorOutputs(), pass.colorOutputs().stream().map(this::numbers).toList());
 		if (this.rays != null) {
-			out.accelerationStructure(0, 1, "the scene of world_rays").texture(0, 2, "the block atlas", false, false);
+			out.accelerationStructure(0, 1, "the scene of world_rays").texture(0, 2, "the block atlas");
 			if (rayEntityDistance() > 0) {
 				out.textures(0, 3, "the textures of the models rays meet");
 			}
@@ -1685,9 +1685,9 @@ public final class PackRuntime {
 	}
 
 	/** Binds set 3 of a pass that has storage, with its pipeline layout. */
-	private void bindStorage(VkCommandBuffer cmd, MemoryStack stack, PassObjects p, Bindings bindings, int parity, int bindPoint) {
+	private void bindStorage(VkCommandBuffer cmd, MemoryStack stack, PassObjects p, Bindings bindings, int parity) {
 		if (p.storageSetLayout != 0L) {
-			vkCmdBindDescriptorSets(cmd, bindPoint, p.pipelineLayout, 3, stack.longs(bindings.storageSet[parity]), null);
+			vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p.pipelineLayout, 3, stack.longs(bindings.storageSet[parity]), null);
 		}
 	}
 
@@ -2732,7 +2732,7 @@ public final class PackRuntime {
 			}
 		} else {
 			vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p.pipeline);
-			bindStorage(cmd, stack, p, b, parity, VK_PIPELINE_BIND_POINT_GRAPHICS);
+			bindStorage(cmd, stack, p, b, parity);
 			if (p.indirectSlot >= 0) {
 				vkCmdDrawIndirect(cmd, this.indirect.buffer(), IndirectCommands.offset(p.indirectSlot), 1, IndirectCommands.STRIDE);
 			} else {

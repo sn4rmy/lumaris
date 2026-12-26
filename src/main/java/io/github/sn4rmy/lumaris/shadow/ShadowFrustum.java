@@ -81,13 +81,9 @@ public final class ShadowFrustum {
 
 	/**
 	 * Fills the shadow matrices of {@code frame}; {@code frame.shadowLightDirection}, the camera position, {@code frame.view} and
-	 * {@code frame.projection} must be set.
+	 * {@code frame.projection} must be set. {@code cascades}: which of them keep the map of an earlier frame
+	 * ({@link FrameData#shadowCascadeKept}); null when all are drawn.
 	 */
-	public static void update(FrameData frame, Layout layout) {
-		update(frame, layout, null);
-	}
-
-	/** {@code cascades}: which of them keep the map of an earlier frame ({@link FrameData#shadowCascadeKept}); null when all are drawn. */
 	public static void update(FrameData frame, Layout layout, @Nullable ShadowCascades cascades) {
 		Vector3f light = frame.shadowLightDirection;
 		// the sun and moon move in the X-Y plane, so Z is a stable "up" for the map (no rotation of the texel grid over the day)
