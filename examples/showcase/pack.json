@@ -130,8 +130,9 @@
 		"lamp_cells": { "buffer": 442368 },
 		"lamp_casters": { "buffer": 2364 },
 		"lamp_rays": { "format": "rgba8", "scale": "1 / lamp_shadow_step" },
-		"lamp_sum": { "format": "rgba16f", "scale": "1 / lamp_shadow_step" },
-		"lamp_guide": { "format": "rgba16f", "scale": "1 / lamp_shadow_step", "history": true },
+		// "lighting" reads these with imageLoad, so they shrink by themselves while their effect is off
+		"lamp_sum": { "format": "rgba16f", "scale": "local_light * lamp_shadows / lamp_shadow_step" },
+		"lamp_guide": { "format": "rgba16f", "scale": "local_light * lamp_shadows / lamp_shadow_step", "history": true },
 		"lamp_history": { "format": "rgba16f", "scale": "1 / lamp_shadow_step", "history": true },
 		// bounced light (bounce.glsl): 32 bytes for each block of the voxel volume, the mean of those in the open, and this frame's list of blocks
 		"bounce": { "buffer": "28311768 * bounced_light" },
@@ -142,11 +143,11 @@
 		"rain_ground": { "format": "rg8", "size": [1024, 1024] },
 		"rain_draw": { "buffer": 16, "clear": true },
 		"rain_list": { "buffer": 32768 },
-		"lamp_shadow": { "format": "rgba8", "scale": "1 / lamp_shadow_step" },
+		"lamp_shadow": { "format": "rgba8", "scale": "local_light * lamp_shadows / lamp_shadow_step" },
 		// shadows of the sun by rays (sun_rays.glsl)
 		"sun_rays": "r8",
 		"sun_history": { "format": "rgba16f", "history": true },
-		"sun_shadow": "r8",
+		"sun_shadow": ["r8", "shadows * ray_shadows * feature.ray_query"],
 		"mist": ["r16f", 0.5],
 		// volumetric fog (atmosphere.glsl): the grid's cells (light per density, density), averaged over frames, and the grid added up
 		// along each column (light gathered, what shows through); the ground under the voxel volume and the level mist rises from
