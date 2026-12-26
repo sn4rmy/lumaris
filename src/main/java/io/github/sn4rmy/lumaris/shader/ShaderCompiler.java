@@ -1123,7 +1123,20 @@ public final class ShaderCompiler {
 		if (BUILTIN.containsKey(path)) {
 			return BUILTIN.get(path);
 		}
-		return this.internal.containsKey(path) ? this.internal.get(path) : this.source.read(path);
+		return this.internal.containsKey(path) ? this.internal.get(path) : read(path);
+	}
+
+	/** What {@link #read} has read: many shaders include the same files. */
+	private final Map<String, String> files = new HashMap<>();
+
+	/** A text file of the pack, as it was when this load first asked for it. */
+	private String read(String path) throws PackError {
+		String text = this.files.get(path);
+		if (text == null) {
+			text = this.source.read(path);
+			this.files.put(path, text);
+		}
+		return text;
 	}
 
 	/** The text shaders are compiled from: preprocessed, declarations by name with their numbers. For {@link #declarations}. */
@@ -1273,7 +1286,7 @@ public final class ShaderCompiler {
 	private boolean unchanged(Map<String, String> includes) {
 		for (Map.Entry<String, String> include : includes.entrySet()) {
 			try {
-				if (this.source == null || !this.source.read(include.getKey()).equals(include.getValue())) {
+				if (!read(include.getKey()).equals(include.getValue())) {
 					return false;
 				}
 			} catch (PackError e) {
@@ -1432,7 +1445,7 @@ public final class ShaderCompiler {
 					}
 					try {
 						name = PackSource.normalize(requested);
-						text = ShaderCompiler.this.source.read(name);
+						text = ShaderCompiler.this.read(name);
 						this.read.put(name, text);
 					} catch (PackError e) {
 						throw new PackError(null, "cannot include '" + requested + "': " + e.detail());

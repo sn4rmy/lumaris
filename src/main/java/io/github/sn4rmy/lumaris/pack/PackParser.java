@@ -1545,7 +1545,7 @@ public final class PackParser {
 				throw err(outputsValue, "pass '" + name + "': needs at least one output" + (type == PassType.COMPUTE ? " (or 'invocations' and storage it writes)" : ""));
 			}
 			if (type == PassType.UPSCALE) {
-				checkUpscale(o, name, resources, inputs, inputShaderNames, outputs, outputMips);
+				checkUpscale(o, name, resources, inputs, inputShaderNames, outputs);
 			}
 			if (type == PassType.SHADOW && !outputs.contains(PackDefinition.SHADOW_DEPTH)) {
 				throw err(outputsValue, "pass '" + name + "': a shadow pass writes shadow_depth");
@@ -1570,11 +1570,11 @@ public final class PackParser {
 				}
 			}
 			List<String> storageShaderNames = new ArrayList<>();
-			List<PackDefinition.Storage> storage = parseStorage(o.fields().get("storage"), name, type, resources, buffers, inputs, outputs, storageShaderNames, repeat);
+			List<PackDefinition.Storage> storage = parseStorage(o.fields().get("storage"), name, resources, buffers, inputs, outputs, storageShaderNames, repeat);
 			if (outputs.isEmpty() && storage.stream().noneMatch(PackDefinition.Storage::write)) {
 				throw err(o, "pass '" + name + "': writes nothing: it has no outputs and no storage it may write");
 			}
-			PackDefinition.Update update = update(o.fields().get("update"), name, type, options);
+			PackDefinition.Update update = update(o.fields().get("update"), name, options);
 			Pass pass = new Pass(name, type, program, compute, List.copyOf(inputs), List.copyOf(outputs), storage,
 				invocations != null ? List.copyOf(invocations) : null, workgroups, shadow, entities, hand, Map.copyOf(gamePrograms),
 				new PackDefinition.Names(List.copyOf(inputShaderNames), List.copyOf(outputShaderNames), List.copyOf(storageShaderNames)), draw, repeat, Map.copyOf(outputMips), o.line(),
@@ -1622,8 +1622,8 @@ public final class PackParser {
 	 * An upscale pass turns one image of the screen's size into another; without upscaling the one stands in for the other. Puts
 	 * {@code color} first among the inputs, before the optional {@code reactive} and {@code motion}.
 	 */
-	private static void checkUpscale(Json.Obj o, String name, List<Resource> resources, List<Input> inputs, List<String> inputNames, List<String> outputs,
-		Map<String, Mip> outputMips) throws PackError {
+	private static void checkUpscale(Json.Obj o, String name, List<Resource> resources, List<Input> inputs, List<String> inputNames, List<String> outputs)
+		throws PackError {
 		Json.Value in = required(o, "inputs");
 		if (!(in instanceof Json.Obj) || !inputNames.contains("color") || !Set.of("color", "reactive", "motion").containsAll(inputNames)) {
 			throw err(in, "pass '" + name + "': an upscale pass takes the picture to enlarge as \"inputs\": { \"color\": <resource> }, and optionally a mask, "
@@ -1648,7 +1648,7 @@ public final class PackParser {
 				throw err(in, "pass '" + name + "': 'motion' must be rg16f or rgba16f: motion vectors are small numbers of either sign");
 			}
 		}
-		if (to == null || !screenImage(to) || to.history() || to.clear() != null || to.mipmaps() != Mipmaps.NONE || !outputMips.isEmpty()) {
+		if (to == null || !screenImage(to) || to.history() || to.clear() != null || to.mipmaps() != Mipmaps.NONE) {
 			throw err(out, "pass '" + name + "': the output must be an image of the pack with colours and scale 1.0, without 'history', 'clear' and 'mipmaps' "
 				+ "(with upscaling off its readers get 'color' instead)");
 		}
@@ -1690,13 +1690,10 @@ public final class PackParser {
 	 * {@code "storage"}: images and buffers bound in set 3, by name or as {@code { "resource": ..., "access": "read" | "read_write" }}.
 	 * Storage that the pass only reads makes it a reader in the graph, storage it may write a writer.
 	 */
-	private static List<PackDefinition.Storage> parseStorage(Json.@Nullable Value value, String pass, PassType type, List<Resource> resources,
+	private static List<PackDefinition.Storage> parseStorage(Json.@Nullable Value value, String pass, List<Resource> resources,
 		List<PackDefinition.Buffer> buffers, List<Input> inputs, List<String> outputs, List<String> shaderNames, @Nullable Integer repeat) throws PackError {
 		if (value == null) {
 			return List.of();
-		}
-		if (type == PassType.SKY) {
-			throw err(value, "pass '" + pass + "': sky passes cannot bind storage");
 		}
 		List<PackDefinition.Storage> out = new ArrayList<>();
 		Set<String> seen = new HashSet<>();
@@ -1923,12 +1920,9 @@ public final class PackParser {
 	}
 
 	/** {@code "update"}: {@code "once"}, or when the pass runs again. */
-	private static PackDefinition.@Nullable Update update(Json.@Nullable Value value, String pass, PassType type, List<Option> options) throws PackError {
+	private static PackDefinition.@Nullable Update update(Json.@Nullable Value value, String pass, List<Option> options) throws PackError {
 		if (value == null) {
 			return null;
-		}
-		if (type != PassType.FULLSCREEN && type != PassType.COMPUTE) {
-			throw err(value, "pass '" + pass + "': only fullscreen and compute passes can have 'update'");
 		}
 		if (!SHADER_NAME.matcher(pass).matches() || GLSL_RESERVED.contains(pass) || pass.startsWith("gl_") || reservedForLumaris(pass)) {
 			throw err(value, "pass '" + pass + "': a pass with 'update' needs a name shaders can use (letters, digits and _), its age is frame.age." + pass);
