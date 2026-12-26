@@ -69,7 +69,7 @@ void main() {
     float t = frame.time * 0.12;
     float mist = mistAt(1.1 * (here + 0.5 * way), t);
     float deep = mistAt(0.6 * (here + 1.8 * way) + 7.0, 0.7 * t);
-    vec3 colour = mix(vec3(0.002, 0.008, 0.035), vec3(0.008, 0.06, 0.22), deep * deep) + vec3(0.012, 0.13, 0.34) * pow(mist, 4.0);
+    vec3 colour = mix(vec3(0.0015, 0.004, 0.026), vec3(0.006, 0.03, 0.16), deep * deep) + vec3(0.008, 0.06, 0.26) * pow(mist, 4.0);
 
     for (int i = 0; i < LAYERS; i++) {
         float depth = 0.35 + 0.55 * float(i);
@@ -83,7 +83,7 @@ void main() {
     }
 
     float edge = toEdge(at - 0.01 * n, a, b);
-    colour += vec3(0.035, 0.33, 0.75) * (0.55 * exp(-11.0 * edge) + 0.16 * exp(-3.5 * edge)) * (0.5 + mist);
+    colour += vec3(0.025, 0.17, 0.62) * (0.55 * exp(-11.0 * edge) + 0.16 * exp(-3.5 * edge)) * (0.5 + mist);
 
     outAlbedo = vec4(linearToSrgb(min(colour, vec3(1.0))), packId(block_end_portal));
     outNormal = vec4(packNormal(n), SURFACE_TERRAIN);
