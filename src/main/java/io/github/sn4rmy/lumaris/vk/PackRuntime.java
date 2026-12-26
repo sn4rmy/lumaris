@@ -632,7 +632,9 @@ public final class PackRuntime {
 			}
 			createIndirect(device);
 			resolveCounts(new PackDefinition.Screen(sceneTarget.width, sceneTarget.height, sceneTarget.width, sceneTarget.height));
-			this.descriptorPool = createDescriptorPool(setCount, samplerCount, storageCount, bufferCount);
+			this.descriptorPool = Descriptors.pool(this.vk, this.staticDestroyers, setCount, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1,
+				VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, Math.max(1, samplerCount), VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, Math.max(1, storageCount),
+				VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, Math.max(1, bufferCount));
 			builds.finish();
 			ok = true;
 		} finally {
@@ -1219,21 +1221,9 @@ public final class PackRuntime {
 	}
 
 	private long createSetLayout(int type, int count, int stages) {
-		try (MemoryStack stack = MemoryStack.stackPush()) {
-			VkDescriptorSetLayoutBinding.Buffer bindings = VkDescriptorSetLayoutBinding.calloc(Math.max(count, 1), stack);
-			for (int i = 0; i < count; i++) {
-				bindings.get(i).binding(i).descriptorType(type).descriptorCount(1).stageFlags(stages);
-			}
-			VkDescriptorSetLayoutCreateInfo info = VkDescriptorSetLayoutCreateInfo.calloc(stack).sType$Default();
-			if (count > 0) {
-				info.pBindings(bindings);
-			}
-			LongBuffer out = stack.mallocLong(1);
-			VkBridge.check(vkCreateDescriptorSetLayout(this.vk, info, null, out), "vkCreateDescriptorSetLayout");
-			long layout = out.get(0);
-			this.staticDestroyers.add(() -> vkDestroyDescriptorSetLayout(this.vk, layout, null));
-			return layout;
-		}
+		int[] types = new int[count];
+		Arrays.fill(types, type);
+		return Descriptors.setLayout(this.vk, this.staticDestroyers, stages, types);
 	}
 
 	/** Set 0: the frame uniforms, for a pack that traces rays also the scene and the block atlas. */
@@ -1250,19 +1240,13 @@ public final class PackRuntime {
 				bindings.get(i).binding(i).descriptorType(types[i]).descriptorCount(types[i] == VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE ? RayVolume.TEXTURES : 1)
 					.stageFlags(VK_SHADER_STAGE_ALL);
 			}
-			LongBuffer out = stack.mallocLong(1);
-			VkBridge.check(vkCreateDescriptorSetLayout(this.vk, VkDescriptorSetLayoutCreateInfo.calloc(stack).sType$Default().pBindings(bindings), null, out),
-				"vkCreateDescriptorSetLayout");
-			long layout = out.get(0);
-			this.staticDestroyers.add(() -> vkDestroyDescriptorSetLayout(this.vk, layout, null));
-			return layout;
+			return Descriptors.setLayout(this.vk, this.staticDestroyers, bindings);
 		}
 	}
 
 	private void writeFrameSet(MemoryStack stack) {
-		VkDescriptorBufferInfo.Buffer bufferInfo = VkDescriptorBufferInfo.calloc(1, stack).buffer(this.uniformBuffer).offset(0).range(this.frameBytes.capacity());
 		VkWriteDescriptorSet.Buffer write = VkWriteDescriptorSet.calloc(1, stack);
-		write.get(0).sType$Default().dstSet(this.frameSet).dstBinding(0).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(1).pBufferInfo(bufferInfo);
+		Descriptors.uniforms(stack, write.get(0), this.frameSet, 0, this.uniformBuffer, 0, this.frameBytes.capacity());
 		vkUpdateDescriptorSets(this.vk, write, null);
 		if (this.rays != null) {
 			writeRays(stack);
@@ -1284,20 +1268,10 @@ public final class PackRuntime {
 		if (free != null) {
 			set = free;
 		} else {
-			VkDescriptorPoolSize.Buffer sizes = VkDescriptorPoolSize.calloc(5, stack);
-			sizes.get(0).type(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(1);
-			sizes.get(1).type(KHRAccelerationStructure.VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR).descriptorCount(1);
-			sizes.get(2).type(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(1);
-			sizes.get(3).type(VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).descriptorCount(RayVolume.TEXTURES);
-			sizes.get(4).type(VK_DESCRIPTOR_TYPE_SAMPLER).descriptorCount(1);
-			LongBuffer out = stack.mallocLong(1);
-			VkBridge.check(vkCreateDescriptorPool(this.vk, VkDescriptorPoolCreateInfo.calloc(stack).sType$Default().maxSets(1).pPoolSizes(sizes), null, out),
-				"vkCreateDescriptorPool");
-			long pool = out.get(0);
-			this.staticDestroyers.add(() -> vkDestroyDescriptorPool(this.vk, pool, null));
-			VkBridge.check(vkAllocateDescriptorSets(this.vk, VkDescriptorSetAllocateInfo.calloc(stack).sType$Default().descriptorPool(pool)
-				.pSetLayouts(stack.longs(this.frameSetLayout)), out), "vkAllocateDescriptorSets");
-			set = out.get(0);
+			long pool = Descriptors.pool(this.vk, this.staticDestroyers, 1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1,
+				KHRAccelerationStructure.VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1,
+				VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, RayVolume.TEXTURES, VK_DESCRIPTOR_TYPE_SAMPLER, 1);
+			set = Descriptors.allocate(this.vk, pool, this.frameSetLayout);
 		}
 		this.frameSet = set;
 		writeFrameSet(stack);
@@ -1311,8 +1285,7 @@ public final class PackRuntime {
 		}
 		VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(2, stack);
 		writes.get(0).sType$Default().dstSet(set).dstBinding(3).descriptorType(VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).descriptorCount(RayVolume.TEXTURES).pImageInfo(images);
-		writes.get(1).sType$Default().dstSet(set).dstBinding(4).descriptorType(VK_DESCRIPTOR_TYPE_SAMPLER).descriptorCount(1)
-			.pImageInfo(VkDescriptorImageInfo.calloc(1, stack).sampler(this.raySampler));
+		Descriptors.sampler(stack, writes.get(1), set, 4, this.raySampler);
 		vkUpdateDescriptorSets(this.vk, writes, null);
 	}
 
@@ -1321,8 +1294,7 @@ public final class PackRuntime {
 		writes.get(0).sType$Default().dstSet(this.frameSet).dstBinding(1).descriptorType(KHRAccelerationStructure.VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR)
 			.descriptorCount(1).pNext(VkWriteDescriptorSetAccelerationStructureKHR.calloc(stack).sType$Default()
 				.pAccelerationStructures(stack.longs(this.rays.handle())));
-		writes.get(1).sType$Default().dstSet(this.frameSet).dstBinding(2).descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(1)
-			.pImageInfo(VkDescriptorImageInfo.calloc(1, stack).sampler(this.raySampler).imageView(RayScene.atlasView()).imageLayout(VK_IMAGE_LAYOUT_GENERAL));
+		Descriptors.texture(stack, writes.get(1), this.frameSet, 2, RayScene.atlasView(), this.raySampler);
 		vkUpdateDescriptorSets(this.vk, writes, null);
 	}
 
@@ -1333,33 +1305,7 @@ public final class PackRuntime {
 	}
 
 	private long createPipelineLayout(Pass pass, long... setLayouts) {
-		try (MemoryStack stack = MemoryStack.stackPush()) {
-			VkPipelineLayoutCreateInfo info = VkPipelineLayoutCreateInfo.calloc(stack).sType$Default().pSetLayouts(stack.longs(setLayouts));
-			if (pass.repeat() != null) {
-				info.pPushConstantRanges(VkPushConstantRange.calloc(1, stack).stageFlags(repeatStages(pass)).size(REPEAT_BYTES));
-			}
-			LongBuffer out = stack.mallocLong(1);
-			VkBridge.check(vkCreatePipelineLayout(this.vk, info, null, out), "vkCreatePipelineLayout");
-			long layout = out.get(0);
-			this.staticDestroyers.add(() -> vkDestroyPipelineLayout(this.vk, layout, null));
-			return layout;
-		}
-	}
-
-	private long createDescriptorPool(int sets, int samplers, int storage, int buffers) {
-		try (MemoryStack stack = MemoryStack.stackPush()) {
-			VkDescriptorPoolSize.Buffer sizes = VkDescriptorPoolSize.calloc(4, stack);
-			sizes.get(0).type(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(1);
-			sizes.get(1).type(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(Math.max(1, samplers));
-			sizes.get(2).type(VK_DESCRIPTOR_TYPE_STORAGE_IMAGE).descriptorCount(Math.max(1, storage));
-			sizes.get(3).type(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).descriptorCount(Math.max(1, buffers));
-			VkDescriptorPoolCreateInfo info = VkDescriptorPoolCreateInfo.calloc(stack).sType$Default().maxSets(sets).pPoolSizes(sizes);
-			LongBuffer out = stack.mallocLong(1);
-			VkBridge.check(vkCreateDescriptorPool(this.vk, info, null, out), "vkCreateDescriptorPool");
-			long pool = out.get(0);
-			this.staticDestroyers.add(() -> vkDestroyDescriptorPool(this.vk, pool, null));
-			return pool;
-		}
+		return Descriptors.pipelineLayout(this.vk, this.staticDestroyers, repeatStages(pass), pass.repeat() != null ? REPEAT_BYTES : 0, setLayouts);
 	}
 
 	/** What the shaders of a pass can use whatever draws with them: the frame uniforms, its inputs and its colour outputs. */
@@ -1504,20 +1450,8 @@ public final class PackRuntime {
 
 	/** Set 3 of a pass: its storage, in the listed order, images and buffers, for every stage. */
 	private long createStorageSetLayout(Pass pass) {
-		try (MemoryStack stack = MemoryStack.stackPush()) {
-			VkDescriptorSetLayoutBinding.Buffer bindings = VkDescriptorSetLayoutBinding.calloc(pass.storage().size(), stack);
-			for (int i = 0; i < pass.storage().size(); i++) {
-				boolean buffer = this.buffers.containsKey(pass.storage().get(i).resource());
-				bindings.get(i).binding(i).descriptorType(buffer ? VK_DESCRIPTOR_TYPE_STORAGE_BUFFER : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE).descriptorCount(1)
-					.stageFlags(VK_SHADER_STAGE_ALL);
-			}
-			LongBuffer out = stack.mallocLong(1);
-			VkBridge.check(vkCreateDescriptorSetLayout(this.vk, VkDescriptorSetLayoutCreateInfo.calloc(stack).sType$Default().pBindings(bindings), null, out),
-				"vkCreateDescriptorSetLayout");
-			long layout = out.get(0);
-			this.staticDestroyers.add(() -> vkDestroyDescriptorSetLayout(this.vk, layout, null));
-			return layout;
-		}
+		return Descriptors.setLayout(this.vk, this.staticDestroyers, VK_SHADER_STAGE_ALL, pass.storage().stream()
+			.mapToInt(storage -> this.buffers.containsKey(storage.resource()) ? VK_DESCRIPTOR_TYPE_STORAGE_BUFFER : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE).toArray());
 	}
 
 	/** Allocates the storage buffers scheduled passes use; they are filled with zeros before the first frame. */
@@ -1824,19 +1758,16 @@ public final class PackRuntime {
 				// beginFrame makes one, with the block atlas there is now
 				this.frameSetScene = 0L;
 			} else {
-				this.frameSet = allocateSet(stack, this.frameSetLayout);
+				this.frameSet = allocateSet(this.frameSetLayout);
 				writeFrameSet(stack);
 			}
 		}
 
 		if (this.handCover != null) {
 			try (MemoryStack stack = MemoryStack.stackPush()) {
-				this.handCoverSet = allocateSet(stack, this.handCover.setLayout);
-				VkDescriptorImageInfo.Buffer image = VkDescriptorImageInfo.calloc(1, stack).sampler(this.samplerNearest).imageView(handDepthView)
-					.imageLayout(VK_IMAGE_LAYOUT_GENERAL);
+				this.handCoverSet = allocateSet(this.handCover.setLayout);
 				VkWriteDescriptorSet.Buffer write = VkWriteDescriptorSet.calloc(1, stack);
-				write.get(0).sType$Default().dstSet(this.handCoverSet).dstBinding(0).descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(1)
-					.pImageInfo(image);
+				Descriptors.texture(stack, write.get(0), this.handCoverSet, 0, handDepthView, this.samplerNearest);
 				vkUpdateDescriptorSets(this.vk, write, null);
 			}
 		}
@@ -1962,7 +1893,7 @@ public final class PackRuntime {
 		Pass pass = p.def;
 		Bindings b = p.bindings[iteration];
 		try (MemoryStack stack = MemoryStack.stackPush()) {
-			b.inputSet[parity] = allocateSet(stack, p.inputSetLayout);
+			b.inputSet[parity] = allocateSet(p.inputSetLayout);
 			int inputCount = pass.inputs().size();
 			if (inputCount > 0) {
 				VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(inputCount, stack);
@@ -1971,48 +1902,37 @@ public final class PackRuntime {
 					long view = inputView(stack, input, iteration, parity, sceneColorView, sceneDepthView);
 					long sampler = input.compare() ? this.samplerShadow
 						: this.inputSamplers.get(samplerKey(input.nearest() || this.nearestOnly.contains(input.baseName()), input.wrap()));
-					VkDescriptorImageInfo.Buffer imageInfo = VkDescriptorImageInfo.calloc(1, stack)
-						.sampler(sampler)
-						.imageView(view)
-						.imageLayout(VK_IMAGE_LAYOUT_GENERAL);
-					writes.get(i).sType$Default().dstSet(b.inputSet[parity]).dstBinding(i)
-						.descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(1).pImageInfo(imageInfo);
+					Descriptors.texture(stack, writes.get(i), b.inputSet[parity], i, view, sampler);
 				}
 				vkUpdateDescriptorSets(this.vk, writes, null);
 			}
 
 			if (p.storageSetLayout != 0L) {
-				b.storageSet[parity] = allocateSet(stack, p.storageSetLayout);
+				b.storageSet[parity] = allocateSet(p.storageSetLayout);
 				VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(pass.storage().size(), stack);
 				for (int i = 0; i < pass.storage().size(); i++) {
 					PackDefinition.Storage storage = pass.storage().get(i);
 					String name = storage.resource();
 					StorageBuffer buffer = this.buffers.get(name);
-					VkWriteDescriptorSet write = writes.get(i).sType$Default().dstSet(b.storageSet[parity]).dstBinding(i).descriptorCount(1);
 					if (buffer != null) {
-						write.descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER)
-							.pBufferInfo(VkDescriptorBufferInfo.calloc(1, stack).buffer(buffer.buffer()).offset(0).range(VK_WHOLE_SIZE));
+						Descriptors.storageBuffer(stack, writes.get(i), b.storageSet[parity], i, buffer.buffer(), 0, VK_WHOLE_SIZE);
 					} else {
-						long view = image(name, parity).view(this.device, stack, storage.mip().at(iteration));
-						write.descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_IMAGE)
-							.pImageInfo(VkDescriptorImageInfo.calloc(1, stack).imageView(view).imageLayout(VK_IMAGE_LAYOUT_GENERAL));
+						Descriptors.image(stack, writes.get(i), b.storageSet[parity], i, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+							image(name, parity).view(this.device, stack, storage.mip().at(iteration)));
 					}
 				}
 				vkUpdateDescriptorSets(this.vk, writes, null);
 			}
 
 			if (pass.type() == PassType.COMPUTE) {
-				b.outputSet[parity] = allocateSet(stack, p.outputSetLayout);
+				b.outputSet[parity] = allocateSet(p.outputSetLayout);
 				int outputCount = pass.outputs().size();
 				if (outputCount > 0) {
 					VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(outputCount, stack);
 					for (int i = 0; i < outputCount; i++) {
 						String out = pass.outputs().get(i);
-						VkDescriptorImageInfo.Buffer imageInfo = VkDescriptorImageInfo.calloc(1, stack)
-							.imageView(image(out, parity).view(this.device, stack, pass.outputMip(out).at(iteration)))
-							.imageLayout(VK_IMAGE_LAYOUT_GENERAL);
-						writes.get(i).sType$Default().dstSet(b.outputSet[parity]).dstBinding(i)
-							.descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_IMAGE).descriptorCount(1).pImageInfo(imageInfo);
+						Descriptors.image(stack, writes.get(i), b.outputSet[parity], i, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+							image(out, parity).view(this.device, stack, pass.outputMip(out).at(iteration)));
 					}
 					vkUpdateDescriptorSets(this.vk, writes, null);
 				}
@@ -2073,13 +1993,8 @@ public final class PackRuntime {
 		return framebuffer;
 	}
 
-	private long allocateSet(MemoryStack stack, long layout) {
-		VkDescriptorSetAllocateInfo info = VkDescriptorSetAllocateInfo.calloc(stack).sType$Default()
-			.descriptorPool(this.descriptorPool)
-			.pSetLayouts(stack.longs(layout));
-		LongBuffer out = stack.mallocLong(1);
-		VkBridge.check(vkAllocateDescriptorSets(this.vk, info, out), "vkAllocateDescriptorSets");
-		return out.get(0);
+	private long allocateSet(long layout) {
+		return Descriptors.allocate(this.vk, this.descriptorPool, layout);
 	}
 
 	// ---------------------------------------------------------------- per frame
@@ -2597,13 +2512,13 @@ public final class PackRuntime {
 			}
 			this.terrainDrawn = drawn;
 			if (this.entities != null) {
-				this.entities.draw(cmd, stack, this.entityDraws, this.frameSet, b.inputSet[parity], this.terrain.uniformBuffer, TerrainDraw.UNIFORM_SIZE,
+				this.entities.draw(cmd, stack, this.entityDraws, this.frameSet, b.inputSet[parity], this.terrain.uniformBuffer,
 					this.samplerLinear, this.samplerNearest);
 				this.entitiesDrawn = true;
 			}
 			drawGenerated(cmd, stack, p, this.terrain, b.inputSet[parity], 0);
 			if (this.modelDepth != null) {
-				this.modelDepth.draw(cmd, stack, this.translucentDraws, this.frameSet, b.inputSet[parity], this.terrain.uniformBuffer, TerrainDraw.UNIFORM_SIZE,
+				this.modelDepth.draw(cmd, stack, this.translucentDraws, this.frameSet, b.inputSet[parity], this.terrain.uniformBuffer,
 					this.samplerLinear, this.samplerNearest);
 			}
 		} else if (skyPass) {
@@ -2623,7 +2538,7 @@ public final class PackRuntime {
 			}
 			if (this.translucentEntities != null && this.translucentTerrain != null) {
 				this.translucentEntities.draw(cmd, stack, this.translucentDraws, this.frameSet, b.inputSet[parity], this.translucentTerrain.uniformBuffer,
-					TerrainDraw.UNIFORM_SIZE, this.samplerLinear, this.samplerNearest);
+					this.samplerLinear, this.samplerNearest);
 			}
 			if (translucentTerrain) {
 				vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p.pipelineLayout, 0, stack.longs(this.frameSet, b.inputSet[parity]), null);
@@ -2660,7 +2575,7 @@ public final class PackRuntime {
 				vkCmdDraw(cmd, p.def.draw().vertices(), p.def.draw().instances(), 0, 0);
 			}
 			if (this.motionEntities != null && p.def.name().equals(PackDefinition.MOTION_PASS) && this.entitiesDrawn) {
-				this.motionEntities.draw(cmd, stack, this.entityDraws, this.frameSet, b.inputSet[parity], this.terrain.uniformBuffer, TerrainDraw.UNIFORM_SIZE,
+				this.motionEntities.draw(cmd, stack, this.entityDraws, this.frameSet, b.inputSet[parity], this.terrain.uniformBuffer,
 					this.samplerLinear, this.samplerNearest);
 			}
 			if (this.handMotion != null && this.handDrawn && p.def.name().equals(PackDefinition.MOTION_PASS)) {
@@ -2719,7 +2634,7 @@ public final class PackRuntime {
 			drawShadowPhase(cmd, stack, p, shadow, preparedShadow[c], preparedExternal[c], c, translucent ? TerrainDraw.Phase.OPAQUE : TerrainDraw.Phase.ALL);
 			if (this.shadowEntities != null) {
 				this.shadowEntities.draw(cmd, stack, entityDraws, this.frameSet, p.bindings[0].inputSet[parity], shadow.uniformBuffer, TerrainDraw.uniformOffset(c),
-					TerrainDraw.UNIFORM_SIZE, this.samplerLinear, this.samplerNearest);
+					this.samplerLinear, this.samplerNearest);
 			}
 			drawGenerated(cmd, stack, p, shadow, p.bindings[0].inputSet[parity], c);
 			vkCmdEndRenderPass(cmd);

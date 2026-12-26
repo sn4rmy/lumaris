@@ -220,12 +220,7 @@ public final class RayScene {
 				throw new PackError("pack.json", "not enough video memory for ray tracing: turn it off in the pack's settings");
 			}
 
-			LongBuffer out = stack.mallocLong(1);
-			VkBridge.check(vkCreatePipelineLayout(this.vk, VkPipelineLayoutCreateInfo.calloc(stack).sType$Default()
-				.pPushConstantRanges(VkPushConstantRange.calloc(1, stack).stageFlags(VK_SHADER_STAGE_COMPUTE_BIT).size(RayShaders.PUSH_BYTES)), null, out),
-				"vkCreatePipelineLayout");
-			this.pipelineLayout = out.get(0);
-			destroyers.add(() -> vkDestroyPipelineLayout(this.vk, this.pipelineLayout, null));
+			this.pipelineLayout = Descriptors.pipelineLayout(this.vk, destroyers, VK_SHADER_STAGE_COMPUTE_BIT, RayShaders.PUSH_BYTES);
 			this.pipeline = Pipelines.compute(this.vk, "<lumaris:rays.comp>", RayShaders.convert(this.meshes.reader()), this.pipelineLayout);
 			destroyers.add(() -> vkDestroyPipeline(this.vk, this.pipeline, null));
 		}

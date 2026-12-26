@@ -45,20 +45,6 @@ public final class VkBridge {
 		return device.createCommandEncoder();
 	}
 
-	/**
-	 * Binds a draw's own set 2 and, if the pass has storage ({@code storageSet} not 0), the pass's set 3 after it: binding set 2 with a
-	 * pipeline layout other than the one it was last bound with disturbs every set above it.
-	 */
-	static void bindDrawSets(VkCommandBuffer cmd, MemoryStack stack, long pipelineLayout, long set, long storageSet) {
-		vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout, 2, storageSet != 0L ? stack.longs(set, storageSet) : stack.longs(set), null);
-	}
-
-	/** Set layouts of a draw's pipeline layout: frame, inputs and its own set, then the pass's storage if it has any. */
-	static java.nio.LongBuffer drawSetLayouts(MemoryStack stack, long frameSetLayout, long inputSetLayout, long ownLayout, long storageSetLayout) {
-		return storageSetLayout != 0L ? stack.longs(frameSetLayout, inputSetLayout, ownLayout, storageSetLayout)
-			: stack.longs(frameSetLayout, inputSetLayout, ownLayout);
-	}
-
 	/** vkCmdUpdateBuffer in pieces of at most 64 KiB, the most one call may write. Reads {@code data} from its position to its limit. */
 	static void updateBuffer(VkCommandBuffer cmd, long buffer, long offset, java.nio.ByteBuffer data) {
 		int start = data.position();

@@ -3,7 +3,6 @@ package io.github.sn4rmy.lumaris.vk;
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
 import io.github.sn4rmy.lumaris.pack.PackError;
 import java.nio.ByteBuffer;
-import java.nio.LongBuffer;
 import java.util.List;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.*;
@@ -62,55 +61,28 @@ final class IndirectCommands {
 		this.vk = device.vkDevice();
 		this.sets = new long[slots];
 		this.buffer = PackBuffer.gpu(device, (long) STRIDE * slots, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT).until(destroyers).handle();
-		try (MemoryStack stack = MemoryStack.stackPush()) {
-			LongBuffer out = stack.mallocLong(1);
-			VkDescriptorSetLayoutBinding.Buffer bindings = VkDescriptorSetLayoutBinding.calloc(2, stack);
-			for (int i = 0; i < 2; i++) {
-				bindings.get(i).binding(i).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).descriptorCount(1).stageFlags(VK_SHADER_STAGE_COMPUTE_BIT);
-			}
-			VkBridge.check(vkCreateDescriptorSetLayout(this.vk, VkDescriptorSetLayoutCreateInfo.calloc(stack).sType$Default().pBindings(bindings), null, out),
-				"vkCreateDescriptorSetLayout");
-			long setLayout = out.get(0);
-			destroyers.add(() -> vkDestroyDescriptorSetLayout(this.vk, setLayout, null));
-
-			VkPipelineLayoutCreateInfo layoutInfo = VkPipelineLayoutCreateInfo.calloc(stack).sType$Default().pSetLayouts(stack.longs(setLayout))
-				.pPushConstantRanges(VkPushConstantRange.calloc(1, stack).stageFlags(VK_SHADER_STAGE_COMPUTE_BIT).size(PUSH_BYTES));
-			VkBridge.check(vkCreatePipelineLayout(this.vk, layoutInfo, null, out), "vkCreatePipelineLayout");
-			long layout = out.get(0);
-			this.pipelineLayout = layout;
-			destroyers.add(() -> vkDestroyPipelineLayout(this.vk, layout, null));
-
-			long p = Pipelines.compute(this.vk, "<lumaris:indirect.comp>", SHADER, layout);
-			this.pipeline = p;
-			destroyers.add(() -> vkDestroyPipeline(this.vk, p, null));
-
-			VkDescriptorPoolSize.Buffer sizes = VkDescriptorPoolSize.calloc(1, stack);
-			sizes.get(0).type(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).descriptorCount(2 * slots);
-			VkBridge.check(vkCreateDescriptorPool(this.vk, VkDescriptorPoolCreateInfo.calloc(stack).sType$Default().maxSets(slots).pPoolSizes(sizes),
-				null, out), "vkCreateDescriptorPool");
-			long pool = out.get(0);
-			destroyers.add(() -> vkDestroyDescriptorPool(this.vk, pool, null));
-			for (int slot = 0; slot < slots; slot++) {
-				VkBridge.check(vkAllocateDescriptorSets(this.vk, VkDescriptorSetAllocateInfo.calloc(stack).sType$Default().descriptorPool(pool)
-					.pSetLayouts(stack.longs(setLayout)), out), "vkAllocateDescriptorSets");
-				this.sets[slot] = out.get(0);
-				bind(stack, slot, 1, this.buffer, offset(slot), COMMAND_BYTES);
-			}
+		long setLayout = Descriptors.setLayout(this.vk, destroyers, VK_SHADER_STAGE_COMPUTE_BIT, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER);
+		this.pipelineLayout = Descriptors.pipelineLayout(this.vk, destroyers, VK_SHADER_STAGE_COMPUTE_BIT, PUSH_BYTES, setLayout);
+		this.pipeline = Pipelines.compute(this.vk, "<lumaris:indirect.comp>", SHADER, this.pipelineLayout);
+		destroyers.add(() -> vkDestroyPipeline(this.vk, this.pipeline, null));
+		long pool = Descriptors.pool(this.vk, destroyers, slots, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2 * slots);
+		for (int slot = 0; slot < slots; slot++) {
+			this.sets[slot] = Descriptors.allocate(this.vk, pool, setLayout);
+			bind(slot, 1, this.buffer, offset(slot), COMMAND_BYTES);
 		}
 	}
 
 	/** The buffer of the pack {@code slot} reads its counts from, while the GPU does not use the slot. */
 	void source(int slot, long buffer) {
-		try (MemoryStack stack = MemoryStack.stackPush()) {
-			bind(stack, slot, 0, buffer, 0, VK_WHOLE_SIZE);
-		}
+		bind(slot, 0, buffer, 0, VK_WHOLE_SIZE);
 	}
 
-	private void bind(MemoryStack stack, int slot, int binding, long buffer, long offset, long range) {
-		VkWriteDescriptorSet.Buffer write = VkWriteDescriptorSet.calloc(1, stack);
-		write.get(0).sType$Default().dstSet(this.sets[slot]).dstBinding(binding).descriptorType(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).descriptorCount(1)
-			.pBufferInfo(VkDescriptorBufferInfo.calloc(1, stack).buffer(buffer).offset(offset).range(range));
-		vkUpdateDescriptorSets(this.vk, write, null);
+	private void bind(int slot, int binding, long buffer, long offset, long bytes) {
+		try (MemoryStack stack = MemoryStack.stackPush()) {
+			VkWriteDescriptorSet.Buffer write = VkWriteDescriptorSet.calloc(1, stack);
+			Descriptors.storageBuffer(stack, write.get(0), this.sets[slot], binding, buffer, offset, bytes);
+			vkUpdateDescriptorSets(this.vk, write, null);
+		}
 	}
 
 	long buffer() {

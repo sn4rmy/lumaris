@@ -5,7 +5,6 @@ import io.github.sn4rmy.lumaris.pack.PackError;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
-import java.nio.LongBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.EnumMap;
 import java.util.List;
@@ -187,7 +186,6 @@ public final class Fsr {
 
 	private long createLayout(Pass pass, List<Runnable> destroyers) {
 		try (MemoryStack stack = MemoryStack.stackPush()) {
-			LongBuffer out = stack.mallocLong(1);
 			int index = pass.ordinal();
 			int images = pass.sampled.size() + pass.written.size();
 			int buffers = pass.constants == Constants.NONE ? 1 : 2;
@@ -198,17 +196,9 @@ public final class Fsr {
 				bindings.get(i).binding(i < images + buffers ? i : SAMPLER_BINDING + i - images - buffers).descriptorType(type).descriptorCount(1)
 					.stageFlags(VK_SHADER_STAGE_COMPUTE_BIT);
 			}
-			VkBridge.check(vkCreateDescriptorSetLayout(this.vk, VkDescriptorSetLayoutCreateInfo.calloc(stack).sType$Default().pBindings(bindings), null, out),
-				"vkCreateDescriptorSetLayout");
-			long setLayout = out.get(0);
-			this.setLayouts[index] = setLayout;
-			destroyers.add(() -> vkDestroyDescriptorSetLayout(this.vk, setLayout, null));
-			VkBridge.check(vkCreatePipelineLayout(this.vk, VkPipelineLayoutCreateInfo.calloc(stack).sType$Default().setLayoutCount(1)
-				.pSetLayouts(stack.longs(setLayout)), null, out), "vkCreatePipelineLayout");
-			long layout = out.get(0);
-			this.pipelineLayouts[index] = layout;
-			destroyers.add(() -> vkDestroyPipelineLayout(this.vk, layout, null));
-			return layout;
+			this.setLayouts[index] = Descriptors.setLayout(this.vk, destroyers, bindings);
+			this.pipelineLayouts[index] = Descriptors.pipelineLayout(this.vk, destroyers, 0, 0, this.setLayouts[index]);
+			return this.pipelineLayouts[index];
 		}
 	}
 
@@ -295,56 +285,38 @@ public final class Fsr {
 	private void createSets(Views[] views, List<Runnable> destroyers) {
 		int passes = Pass.values().length;
 		int count = passes * 4;
-		try (MemoryStack stack = MemoryStack.stackPush()) {
-			VkDescriptorPoolSize.Buffer sizes = VkDescriptorPoolSize.calloc(4, stack);
-			sizes.get(0).type(VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE).descriptorCount(count * 9);
-			sizes.get(1).type(VK_DESCRIPTOR_TYPE_STORAGE_IMAGE).descriptorCount(count * 9);
-			sizes.get(2).type(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(count * 2);
-			sizes.get(3).type(VK_DESCRIPTOR_TYPE_SAMPLER).descriptorCount(count * 2);
-			LongBuffer out = stack.mallocLong(1);
-			VkBridge.check(vkCreateDescriptorPool(this.vk, VkDescriptorPoolCreateInfo.calloc(stack).sType$Default().maxSets(count).pPoolSizes(sizes), null, out),
-				"vkCreateDescriptorPool");
-			long pool = out.get(0);
-			destroyers.add(() -> vkDestroyDescriptorPool(this.vk, pool, null));
-			for (Pass pass : Pass.values()) {
-				for (int packParity = 0; packParity < 2; packParity++) {
-					for (int parity = 0; parity < 2; parity++) {
-						try (MemoryStack inner = stack.push()) {
-							this.sets[pass.ordinal()][packParity][parity] = createSet(inner, pool, pass, views[packParity], parity);
-						}
-					}
+		long pool = Descriptors.pool(this.vk, destroyers, count, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, count * 9, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, count * 9,
+			VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, count * 2, VK_DESCRIPTOR_TYPE_SAMPLER, count * 2);
+		for (Pass pass : Pass.values()) {
+			for (int packParity = 0; packParity < 2; packParity++) {
+				for (int parity = 0; parity < 2; parity++) {
+					this.sets[pass.ordinal()][packParity][parity] = createSet(pool, pass, views[packParity], parity);
 				}
 			}
 		}
 	}
 
-	private long createSet(MemoryStack stack, long pool, Pass pass, Views views, int parity) {
-		LongBuffer out = stack.mallocLong(1);
-		VkBridge.check(vkAllocateDescriptorSets(this.vk, VkDescriptorSetAllocateInfo.calloc(stack).sType$Default().descriptorPool(pool)
-			.pSetLayouts(stack.longs(this.setLayouts[pass.ordinal()])), out), "vkAllocateDescriptorSets");
-		long set = out.get(0);
+	private long createSet(long pool, Pass pass, Views views, int parity) {
+		long set = Descriptors.allocate(this.vk, pool, this.setLayouts[pass.ordinal()]);
 		int images = pass.sampled.size() + pass.written.size();
 		int buffers = pass.constants == Constants.NONE ? 1 : 2;
-		VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(images + buffers + 2, stack);
-		for (int i = 0; i < images; i++) {
-			boolean sampled = i < pass.sampled.size();
-			Slot slot = sampled ? pass.sampled.get(i) : pass.written.get(i - pass.sampled.size());
-			writes.get(i).sType$Default().dstSet(set).dstBinding(i).descriptorCount(1)
-				.descriptorType(sampled ? VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE)
-				.pImageInfo(VkDescriptorImageInfo.calloc(1, stack).imageView(view(stack, slot, views, parity)).imageLayout(VK_IMAGE_LAYOUT_GENERAL));
+		try (MemoryStack stack = MemoryStack.stackPush()) {
+			VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(images + buffers + 2, stack);
+			for (int i = 0; i < images; i++) {
+				boolean sampled = i < pass.sampled.size();
+				Slot slot = sampled ? pass.sampled.get(i) : pass.written.get(i - pass.sampled.size());
+				Descriptors.image(stack, writes.get(i), set, i, sampled ? VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+					view(stack, slot, views, parity));
+			}
+			for (int i = 0; i < buffers; i++) {
+				int offset = i == 0 ? CONSTANTS : pass.constants == Constants.SPD ? SPD_CONSTANTS : RCAS_CONSTANTS;
+				Descriptors.uniforms(stack, writes.get(images + i), set, images + i, this.uniformBuffer, offset, i == 0 ? CONSTANTS_SIZE : SMALL_CONSTANTS_SIZE);
+			}
+			Descriptors.sampler(stack, writes.get(images + buffers), set, SAMPLER_BINDING, this.samplerNearest);
+			Descriptors.sampler(stack, writes.get(images + buffers + 1), set, SAMPLER_BINDING + 1, this.samplerLinear);
+			vkUpdateDescriptorSets(this.vk, writes, null);
+			return set;
 		}
-		for (int i = 0; i < buffers; i++) {
-			int offset = i == 0 ? CONSTANTS : pass.constants == Constants.SPD ? SPD_CONSTANTS : RCAS_CONSTANTS;
-			writes.get(images + i).sType$Default().dstSet(set).dstBinding(images + i).descriptorCount(1).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER)
-				.pBufferInfo(VkDescriptorBufferInfo.calloc(1, stack).buffer(this.uniformBuffer).offset(offset).range(i == 0 ? CONSTANTS_SIZE : SMALL_CONSTANTS_SIZE));
-		}
-		for (int i = 0; i < 2; i++) {
-			writes.get(images + buffers + i).sType$Default().dstSet(set).dstBinding(SAMPLER_BINDING + i).descriptorCount(1)
-				.descriptorType(VK_DESCRIPTOR_TYPE_SAMPLER)
-				.pImageInfo(VkDescriptorImageInfo.calloc(1, stack).sampler(i == 0 ? this.samplerNearest : this.samplerLinear));
-		}
-		vkUpdateDescriptorSets(this.vk, writes, null);
-		return set;
 	}
 
 	private long view(MemoryStack stack, Slot slot, Views views, int parity) {

@@ -164,12 +164,7 @@ final class TerrainDraw {
 			bindings.get(1).binding(1).descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(1).stageFlags(VK_SHADER_STAGE_ALL_GRAPHICS);
 			bindings.get(2).binding(2).descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(1).stageFlags(VK_SHADER_STAGE_ALL_GRAPHICS);
 			bindings.get(3).binding(3).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(1).stageFlags(VK_SHADER_STAGE_ALL_GRAPHICS);
-			VkDescriptorSetLayoutCreateInfo info = VkDescriptorSetLayoutCreateInfo.calloc(stack).sType$Default().pBindings(bindings);
-			LongBuffer out = stack.mallocLong(1);
-			VkBridge.check(vkCreateDescriptorSetLayout(this.vk, info, null, out), "vkCreateDescriptorSetLayout");
-			long layout = out.get(0);
-			this.setLayout = layout;
-			destroyers.add(() -> vkDestroyDescriptorSetLayout(this.vk, layout, null));
+			this.setLayout = Descriptors.setLayout(this.vk, destroyers, bindings);
 		}
 		this.uniformBuffer = PackBuffer.gpu(device, this.shadow ? (long) UNIFORM_STRIDE * FrameData.MAX_CASCADES : UNIFORM_SIZE, PackBuffer.UNIFORMS)
 			.until(destroyers).handle();
@@ -370,7 +365,7 @@ final class TerrainDraw {
 	 * Returns false if there was nothing to draw from (the game did not prepare terrain this frame, or not for the multi-draw-indirect
 	 * path): the game then draws its own.
 	 */
-	boolean drawCaptured(VkCommandBuffer cmd, MemoryStack stack, long pipelineLayout, long lightmapSampler) {
+	boolean drawCaptured(VkCommandBuffer cmd, MemoryStack stack, long pipelineLayout, long linearSampler) {
 		TerrainCapture.Frame captured = TerrainCapture.thisFrame();
 		if (captured == null || !(captured.sections() instanceof ChunkSectionsToRender.DrawIndirect indirect)) {
 			if (!warnedNoCapture) {
@@ -405,10 +400,8 @@ final class TerrainDraw {
 					index != null ? group.indexType() : null, ((VulkanGpuBuffer) commands.buffer()).vkBuffer(), commands.offset(), group.drawCount()));
 			}
 		}
-		long atlasView = ((VulkanGpuTextureView) captured.atlas()).vkImageView();
-		long atlasSampler = atlasSampler(captured);
-		drawGroups(cmd, stack, pipelineLayout, atlasView, atlasSampler, lightmapSampler,
-			((VulkanGpuBuffer) sectionInfos.buffer()).vkBuffer(), sectionInfos.offset(), groups, 0, Phase.ALL);
+		drawGroups(cmd, stack, pipelineLayout, textures(linearSampler), ((VulkanGpuBuffer) sectionInfos.buffer()).vkBuffer(), sectionInfos.offset(), groups, 0,
+			Phase.ALL);
 		return true;
 	}
 
@@ -530,22 +523,7 @@ final class TerrainDraw {
 		if (prepared.groups().isEmpty()) {
 			return;
 		}
-		VulkanCommandEncoder encoder = VkBridge.encoder(this.device);
-		TerrainCapture.Frame captured = TerrainCapture.thisFrame();
-		long atlasView;
-		long atlasSampler;
-		if (captured != null) {
-			atlasView = ((VulkanGpuTextureView) captured.atlas()).vkImageView();
-			atlasSampler = atlasSampler(captured);
-		} else {
-			GpuTextureView atlas = Minecraft.getInstance().getTextureManager().getTexture(TextureAtlas.LOCATION_BLOCKS).textureView();
-			atlasView = ((VulkanGpuTextureView) atlas).vkImageView();
-			atlasSampler = linearSampler;
-		}
-		long lightmapView = ((VulkanGpuTextureView) Minecraft.getInstance().gameRenderer.lightmap()).vkImageView();
-
-		VkBridge.bindDrawSets(cmd, stack, pipelineLayout, setWithoutTerrain(stack, encoder, atlasView, atlasSampler, linearSampler, lightmapView, cascade),
-			this.storageSet);
+		Descriptors.bindDrawSets(cmd, stack, pipelineLayout, createSet(framePool(1), 0L, textures(linearSampler), cascade), this.storageSet);
 
 		RenderSystem.AutoStorageIndexBuffer quads = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
 		long boundIndex = -1L;
@@ -575,21 +553,38 @@ final class TerrainDraw {
 		}
 	}
 
-	/** Set 2 for draws that do not read the game's terrain data: binding 0 stays unwritten (the external header and generated programs). */
-	private long setWithoutTerrain(MemoryStack stack, VulkanCommandEncoder encoder, long atlasView, long atlasSampler, long linearSampler, long lightmapView,
-		int cascade) {
-		long pool = createFramePool(stack, 1);
-		encoder.queueForDestroy(() -> vkDestroyDescriptorPool(this.vk, pool, null));
-		long set = allocateSet(stack, pool);
-		VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(3, stack);
-		writes.get(0).sType$Default().dstSet(set).dstBinding(1).descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(1)
-			.pImageInfo(VkDescriptorImageInfo.calloc(1, stack).sampler(atlasSampler).imageView(atlasView).imageLayout(VK_IMAGE_LAYOUT_GENERAL));
-		writes.get(1).sType$Default().dstSet(set).dstBinding(2).descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(1)
-			.pImageInfo(VkDescriptorImageInfo.calloc(1, stack).sampler(linearSampler).imageView(lightmapView).imageLayout(VK_IMAGE_LAYOUT_GENERAL));
-		writes.get(2).sType$Default().dstSet(set).dstBinding(3).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(1)
-			.pBufferInfo(VkDescriptorBufferInfo.calloc(1, stack).buffer(this.uniformBuffer).offset(uniformOffset(cascade)).range(UNIFORM_SIZE));
-		vkUpdateDescriptorSets(this.vk, writes, null);
-		return set;
+	/** What the draws of a pass sample besides its inputs. */
+	private record Textures(long atlas, long atlasSampler, long lightmap, long lightmapSampler) {}
+
+	/** The block atlas as the game samples it for its terrain, with {@code linearSampler} in a frame without that. */
+	private Textures textures(long linearSampler) {
+		TerrainCapture.Frame captured = TerrainCapture.thisFrame();
+		GpuTextureView atlas = captured != null ? captured.atlas()
+			: Minecraft.getInstance().getTextureManager().getTexture(TextureAtlas.LOCATION_BLOCKS).textureView();
+		return new Textures(((VulkanGpuTextureView) atlas).vkImageView(), captured != null ? atlasSampler(captured) : linearSampler,
+			((VulkanGpuTextureView) Minecraft.getInstance().gameRenderer.lightmap()).vkImageView(), linearSampler);
+	}
+
+	private long framePool(int sets) {
+		return Descriptors.framePool(this.device, sets, VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER, sets, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 2 * sets,
+			VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, sets);
+	}
+
+	/** Set 2 of a draw. {@code terrainData}: a view of the game's vertices, 0 for draws that do not read them (the external header, generated programs). */
+	private long createSet(long pool, long terrainData, Textures textures, int cascade) {
+		long set = Descriptors.allocate(this.vk, pool, this.setLayout);
+		try (MemoryStack stack = MemoryStack.stackPush()) {
+			VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(terrainData != 0L ? 4 : 3, stack);
+			Descriptors.texture(stack, writes.get(0), set, 1, textures.atlas(), textures.atlasSampler());
+			Descriptors.texture(stack, writes.get(1), set, 2, textures.lightmap(), textures.lightmapSampler());
+			Descriptors.uniforms(stack, writes.get(2), set, 3, this.uniformBuffer, uniformOffset(cascade), UNIFORM_SIZE);
+			if (terrainData != 0L) {
+				writes.get(3).sType$Default().dstSet(set).dstBinding(0).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER).descriptorCount(1)
+					.pTexelBufferView(stack.longs(terrainData));
+			}
+			vkUpdateDescriptorSets(this.vk, writes, null);
+			return set;
+		}
 	}
 
 	/**
@@ -601,23 +596,9 @@ final class TerrainDraw {
 		if (this.generatedPipeline == 0L) {
 			return;
 		}
-		VulkanCommandEncoder encoder = VkBridge.encoder(this.device);
-		TerrainCapture.Frame captured = TerrainCapture.thisFrame();
-		long atlasView;
-		long atlasSampler;
-		if (captured != null) {
-			atlasView = ((VulkanGpuTextureView) captured.atlas()).vkImageView();
-			atlasSampler = atlasSampler(captured);
-		} else {
-			GpuTextureView atlas = Minecraft.getInstance().getTextureManager().getTexture(TextureAtlas.LOCATION_BLOCKS).textureView();
-			atlasView = ((VulkanGpuTextureView) atlas).vkImageView();
-			atlasSampler = linearSampler;
-		}
-		long lightmapView = ((VulkanGpuTextureView) Minecraft.getInstance().gameRenderer.lightmap()).vkImageView();
 		// entity draws before may have bound sets of another layout
 		vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout, 0, stack.longs(frameSet, inputSet), null);
-		VkBridge.bindDrawSets(cmd, stack, pipelineLayout, setWithoutTerrain(stack, encoder, atlasView, atlasSampler, linearSampler, lightmapView, cascade),
-			this.storageSet);
+		Descriptors.bindDrawSets(cmd, stack, pipelineLayout, createSet(framePool(1), 0L, textures(linearSampler), cascade), this.storageSet);
 		vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, this.generatedPipeline);
 		if (indirectBuffer != 0L) {
 			vkCmdDrawIndirect(cmd, indirectBuffer, indirectOffset, 1, IndirectCommands.STRIDE);
@@ -699,35 +680,19 @@ final class TerrainDraw {
 		if (prepared.groups().isEmpty()) {
 			return;
 		}
-		TerrainCapture.Frame captured = TerrainCapture.thisFrame();
-		long atlasView;
-		long atlasSampler;
-		if (captured != null) {
-			atlasView = ((VulkanGpuTextureView) captured.atlas()).vkImageView();
-			atlasSampler = atlasSampler(captured);
-		} else {
-			GpuTextureView atlas = Minecraft.getInstance().getTextureManager().getTexture(TextureAtlas.LOCATION_BLOCKS).textureView();
-			atlasView = ((VulkanGpuTextureView) atlas).vkImageView();
-			atlasSampler = linearSampler;
-		}
-		drawGroups(cmd, stack, pipelineLayout, atlasView, atlasSampler, linearSampler, prepared.instanceBuffer(), prepared.instanceOffset(),
-			prepared.groups(), cascade, phase);
+		drawGroups(cmd, stack, pipelineLayout, textures(linearSampler), prepared.instanceBuffer(), prepared.instanceOffset(), prepared.groups(), cascade, phase);
 	}
 
-	private void drawGroups(VkCommandBuffer cmd, MemoryStack stack, long pipelineLayout, long atlasView, long atlasSampler, long lightmapSampler,
-		long instanceBuffer, long instanceOffset, List<DrawGroup> groups, int cascade, Phase phase) {
+	private void drawGroups(VkCommandBuffer cmd, MemoryStack stack, long pipelineLayout, Textures textures, long instanceBuffer, long instanceOffset,
+		List<DrawGroup> groups, int cascade, Phase phase) {
 		if (groups.isEmpty()) {
 			return;
 		}
 		VulkanCommandEncoder encoder = VkBridge.encoder(this.device);
-		GpuTextureView lightmap = Minecraft.getInstance().gameRenderer.lightmap();
-		long lightmapView = ((VulkanGpuTextureView) lightmap).vkImageView();
 		int maxDrawCount = Math.max(1, RenderSystem.getDevice().getDeviceInfo().limits().maxDrawIndirectDrawCount());
 		RenderSystem.AutoStorageIndexBuffer quads = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS);
 
-		long pool = createFramePool(stack, groups.size());
-		encoder.queueForDestroy(() -> vkDestroyDescriptorPool(this.vk, pool, null));
-
+		long pool = framePool(groups.size());
 		vkCmdBindVertexBuffers(cmd, 0, stack.longs(instanceBuffer), stack.longs(instanceOffset));
 		long boundPipeline = 0L;
 		for (DrawGroup group : groups) {
@@ -739,11 +704,9 @@ final class TerrainDraw {
 				vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
 				boundPipeline = pipeline;
 			}
-			long set = allocateSet(stack, pool);
 			long texelView = createTexelView(stack, group.vertexBuffer());
 			encoder.queueForDestroy(() -> vkDestroyBufferView(this.vk, texelView, null));
-			writeSet(stack, set, texelView, atlasView, atlasSampler, lightmapView, lightmapSampler, uniformOffset(cascade));
-			VkBridge.bindDrawSets(cmd, stack, pipelineLayout, set, this.storageSet);
+			Descriptors.bindDrawSets(cmd, stack, pipelineLayout, createSet(pool, texelView, textures, cascade), this.storageSet);
 
 			if (group.indexBuffer() != null) {
 				vkCmdBindIndexBuffer(cmd, ((VulkanGpuBuffer) group.indexBuffer()).vkBuffer(), group.indexOffset(), indexType(group.indexType()));
@@ -777,24 +740,6 @@ final class TerrainDraw {
 		return this.copiedSampler;
 	}
 
-	private long createFramePool(MemoryStack stack, int sets) {
-		VkDescriptorPoolSize.Buffer sizes = VkDescriptorPoolSize.calloc(3, stack);
-		sizes.get(0).type(VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER).descriptorCount(sets);
-		sizes.get(1).type(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(2 * sets);
-		sizes.get(2).type(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(sets);
-		VkDescriptorPoolCreateInfo info = VkDescriptorPoolCreateInfo.calloc(stack).sType$Default().maxSets(sets).pPoolSizes(sizes);
-		LongBuffer out = stack.mallocLong(1);
-		VkBridge.check(vkCreateDescriptorPool(this.vk, info, null, out), "vkCreateDescriptorPool");
-		return out.get(0);
-	}
-
-	private long allocateSet(MemoryStack stack, long pool) {
-		VkDescriptorSetAllocateInfo info = VkDescriptorSetAllocateInfo.calloc(stack).sType$Default().descriptorPool(pool).pSetLayouts(stack.longs(this.setLayout));
-		LongBuffer out = stack.mallocLong(1);
-		VkBridge.check(vkAllocateDescriptorSets(this.vk, info, out), "vkAllocateDescriptorSets");
-		return out.get(0);
-	}
-
 	private long createTexelView(MemoryStack stack, GpuBufferSlice slice) {
 		VkBufferViewCreateInfo info = VkBufferViewCreateInfo.calloc(stack).sType$Default()
 			.buffer(((VulkanGpuBuffer) slice.buffer()).vkBuffer())
@@ -804,19 +749,5 @@ final class TerrainDraw {
 		LongBuffer out = stack.mallocLong(1);
 		VkBridge.check(vkCreateBufferView(this.vk, info, null, out), "vkCreateBufferView");
 		return out.get(0);
-	}
-
-	private void writeSet(MemoryStack stack, long set, long texelView, long atlasView, long atlasSampler, long lightmapView, long lightmapSampler,
-		long uniformOffset) {
-		VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(4, stack);
-		writes.get(0).sType$Default().dstSet(set).dstBinding(0).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER).descriptorCount(1)
-			.pTexelBufferView(stack.longs(texelView));
-		writes.get(1).sType$Default().dstSet(set).dstBinding(1).descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(1)
-			.pImageInfo(VkDescriptorImageInfo.calloc(1, stack).sampler(atlasSampler).imageView(atlasView).imageLayout(VK_IMAGE_LAYOUT_GENERAL));
-		writes.get(2).sType$Default().dstSet(set).dstBinding(2).descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(1)
-			.pImageInfo(VkDescriptorImageInfo.calloc(1, stack).sampler(lightmapSampler).imageView(lightmapView).imageLayout(VK_IMAGE_LAYOUT_GENERAL));
-		writes.get(3).sType$Default().dstSet(set).dstBinding(3).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(1)
-			.pBufferInfo(VkDescriptorBufferInfo.calloc(1, stack).buffer(this.uniformBuffer).offset(uniformOffset).range(UNIFORM_SIZE));
-		vkUpdateDescriptorSets(this.vk, writes, null);
 	}
 }

@@ -111,7 +111,7 @@ final class HandMotion {
 				return;
 			}
 		}
-		this.draw.draw(cmd, stack, current.draws, frameSet, inputSet, handUniform, 0L, TerrainDraw.UNIFORM_SIZE, linearSampler, nearestSampler,
+		this.draw.draw(cmd, stack, current.draws, frameSet, inputSet, handUniform, 0L, linearSampler, nearestSampler,
 			last.buffer, last.offsets);
 	}
 }

@@ -2,7 +2,6 @@ package io.github.sn4rmy.lumaris.vk;
 
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.VertexFormat;
-import com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder;
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
 import io.github.sn4rmy.lumaris.entity.EntityCapture;
 import io.github.sn4rmy.lumaris.entity.EntityPipelines.Kind;
@@ -13,7 +12,6 @@ import io.github.sn4rmy.lumaris.pack.PackError;
 import io.github.sn4rmy.lumaris.shader.ShaderCompiler;
 import io.github.sn4rmy.lumaris.shader.ShaderInterface;
 import java.nio.ByteBuffer;
-import java.nio.LongBuffer;
 import java.util.List;
 import java.util.function.Consumer;
 import org.lwjgl.system.MemoryStack;
@@ -100,27 +98,10 @@ final class EntityDraw {
 		this.vk = device.vkDevice();
 		this.mode = mode;
 		this.shadow = mode == Mode.SHADOW;
-		try (MemoryStack stack = MemoryStack.stackPush()) {
-			VkDescriptorSetLayoutBinding.Buffer bindings = VkDescriptorSetLayoutBinding.calloc(5, stack);
-			for (int i = 0; i < 3; i++) {
-				bindings.get(i).binding(i).descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(1).stageFlags(VK_SHADER_STAGE_ALL_GRAPHICS);
-			}
-			bindings.get(3).binding(3).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(1).stageFlags(VK_SHADER_STAGE_ALL_GRAPHICS);
-			bindings.get(4).binding(4).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(1).stageFlags(VK_SHADER_STAGE_ALL_GRAPHICS);
-			LongBuffer out = stack.mallocLong(1);
-			VkBridge.check(vkCreateDescriptorSetLayout(this.vk, VkDescriptorSetLayoutCreateInfo.calloc(stack).sType$Default().pBindings(bindings), null, out),
-				"vkCreateDescriptorSetLayout");
-			long layout = out.get(0);
-			this.setLayout = layout;
-			destroyers.add(() -> vkDestroyDescriptorSetLayout(this.vk, layout, null));
-
-			VkPipelineLayoutCreateInfo layoutInfo = VkPipelineLayoutCreateInfo.calloc(stack).sType$Default()
-				.pSetLayouts(VkBridge.drawSetLayouts(stack, frameSetLayout, inputSetLayout, layout, storageSetLayout));
-			VkBridge.check(vkCreatePipelineLayout(this.vk, layoutInfo, null, out), "vkCreatePipelineLayout");
-			long pipelineLayout = out.get(0);
-			this.pipelineLayout = pipelineLayout;
-			destroyers.add(() -> vkDestroyPipelineLayout(this.vk, pipelineLayout, null));
-		}
+		this.setLayout = Descriptors.setLayout(this.vk, destroyers, VK_SHADER_STAGE_ALL_GRAPHICS, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+			VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER);
+		this.pipelineLayout = Descriptors.pipelineLayout(this.vk, destroyers, 0, 0,
+			Descriptors.drawSetLayouts(frameSetLayout, inputSetLayout, this.setLayout, storageSetLayout));
 		PackBuffer constants = PackBuffer.host(device, 16, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT).until(destroyers);
 		ByteBuffer data = constants.data(0, 16);
 		MemoryUtil.memSet(data, 0);
@@ -243,32 +224,25 @@ final class EntityDraw {
 	 * Draws the captured models inside the pass's begun render pass. {@code passUniform} is the pass's LumarisTerrain buffer (its w
 	 * component says whether the draw's own model-view applies); samplers stand in where a draw has none of its own.
 	 */
-	void draw(VkCommandBuffer cmd, MemoryStack stack, List<EntityCapture.Draw> draws, long frameSet, long inputSet, long passUniform, int passUniformSize,
+	void draw(VkCommandBuffer cmd, MemoryStack stack, List<EntityCapture.Draw> draws, long frameSet, long inputSet, long passUniform,
 		long linearSampler, long nearestSampler) {
-		draw(cmd, stack, draws, frameSet, inputSet, passUniform, 0L, passUniformSize, linearSampler, nearestSampler);
+		draw(cmd, stack, draws, frameSet, inputSet, passUniform, 0L, linearSampler, nearestSampler);
 	}
 
 	/** {@code passUniformOffset}: where the pass's LumarisTerrain starts in {@code passUniform} (the shadow pass has one per cascade). */
 	void draw(VkCommandBuffer cmd, MemoryStack stack, List<EntityCapture.Draw> draws, long frameSet, long inputSet, long passUniform, long passUniformOffset,
-		int passUniformSize, long linearSampler, long nearestSampler) {
-		draw(cmd, stack, draws, frameSet, inputSet, passUniform, passUniformOffset, passUniformSize, linearSampler, nearestSampler, 0L, new long[0]);
+		long linearSampler, long nearestSampler) {
+		draw(cmd, stack, draws, frameSet, inputSet, passUniform, passUniformOffset, linearSampler, nearestSampler, 0L, new long[0]);
 	}
 
 	/** {@code previousVertices}: for {@link Mode#HAND_MOTION}, last frame's vertices, those of each draw from its place in {@code previousOffsets}. */
 	void draw(VkCommandBuffer cmd, MemoryStack stack, List<EntityCapture.Draw> draws, long frameSet, long inputSet, long passUniform, long passUniformOffset,
-		int passUniformSize, long linearSampler, long nearestSampler, long previousVertices, long[] previousOffsets) {
+		long linearSampler, long nearestSampler, long previousVertices, long[] previousOffsets) {
 		if (draws.isEmpty()) {
 			return;
 		}
-		VulkanCommandEncoder encoder = VkBridge.encoder(this.device);
-		VkDescriptorPoolSize.Buffer sizes = VkDescriptorPoolSize.calloc(2, stack);
-		sizes.get(0).type(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(3 * draws.size());
-		sizes.get(1).type(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(2 * draws.size());
-		LongBuffer out = stack.mallocLong(1);
-		VkBridge.check(vkCreateDescriptorPool(this.vk, VkDescriptorPoolCreateInfo.calloc(stack).sType$Default().maxSets(draws.size()).pPoolSizes(sizes),
-			null, out), "vkCreateDescriptorPool");
-		long pool = out.get(0);
-		encoder.queueForDestroy(() -> vkDestroyDescriptorPool(this.vk, pool, null));
+		long pool = Descriptors.framePool(this.device, draws.size(), VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 3 * draws.size(),
+			VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 2 * draws.size());
 
 		vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, this.pipelineLayout, 0, stack.longs(frameSet, inputSet), null);
 		int boundKind = -1;
@@ -282,21 +256,15 @@ final class EntityDraw {
 					boundKind = draw.kind().ordinal();
 					vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, this.pipelines[boundKind]);
 				}
-				VkDescriptorSetAllocateInfo allocInfo = VkDescriptorSetAllocateInfo.calloc(frame).sType$Default().descriptorPool(pool)
-					.pSetLayouts(frame.longs(this.setLayout));
-				LongBuffer setOut = frame.mallocLong(1);
-				VkBridge.check(vkAllocateDescriptorSets(this.vk, allocInfo, setOut), "vkAllocateDescriptorSets");
-				long set = setOut.get(0);
+				long set = Descriptors.allocate(this.vk, pool, this.setLayout);
 				VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(5, frame);
-				image(frame, writes.get(0), set, 0, draw.textureView(), draw.textureSampler() != 0L ? draw.textureSampler() : nearestSampler);
-				image(frame, writes.get(1), set, 1, draw.overlayView(), draw.overlaySampler() != 0L ? draw.overlaySampler() : nearestSampler);
-				image(frame, writes.get(2), set, 2, draw.lightmapView(), draw.lightmapSampler() != 0L ? draw.lightmapSampler() : linearSampler);
-				writes.get(3).sType$Default().dstSet(set).dstBinding(3).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(1)
-					.pBufferInfo(VkDescriptorBufferInfo.calloc(1, frame).buffer(passUniform).offset(passUniformOffset).range(passUniformSize));
-				writes.get(4).sType$Default().dstSet(set).dstBinding(4).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(1)
-					.pBufferInfo(VkDescriptorBufferInfo.calloc(1, frame).buffer(draw.transformsBuffer()).offset(draw.transformsOffset()).range(draw.transformsSize()));
+				Descriptors.texture(frame, writes.get(0), set, 0, draw.textureView(), draw.textureSampler() != 0L ? draw.textureSampler() : nearestSampler);
+				Descriptors.texture(frame, writes.get(1), set, 1, draw.overlayView(), draw.overlaySampler() != 0L ? draw.overlaySampler() : nearestSampler);
+				Descriptors.texture(frame, writes.get(2), set, 2, draw.lightmapView(), draw.lightmapSampler() != 0L ? draw.lightmapSampler() : linearSampler);
+				Descriptors.uniforms(frame, writes.get(3), set, 3, passUniform, passUniformOffset, TerrainDraw.UNIFORM_SIZE);
+				Descriptors.uniforms(frame, writes.get(4), set, 4, draw.transformsBuffer(), draw.transformsOffset(), draw.transformsSize());
 				vkUpdateDescriptorSets(this.vk, writes, null);
-				VkBridge.bindDrawSets(cmd, frame, this.pipelineLayout, set, this.storageSet);
+				Descriptors.bindDrawSets(cmd, frame, this.pipelineLayout, set, this.storageSet);
 				vkCmdBindIndexBuffer(cmd, draw.indexBuffer(), 0L, draw.vkIndexType());
 				if (this.mode == Mode.HAND_MOTION) {
 					vkCmdBindVertexBuffers(cmd, 0, frame.longs(draw.vertexBuffer(), this.constantBuffer, previousVertices),
@@ -308,10 +276,5 @@ final class EntityDraw {
 				}
 			}
 		}
-	}
-
-	private static void image(MemoryStack stack, VkWriteDescriptorSet write, long set, int binding, long view, long sampler) {
-		write.sType$Default().dstSet(set).dstBinding(binding).descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(1)
-			.pImageInfo(VkDescriptorImageInfo.calloc(1, stack).sampler(sampler).imageView(view).imageLayout(VK_IMAGE_LAYOUT_GENERAL));
 	}
 }

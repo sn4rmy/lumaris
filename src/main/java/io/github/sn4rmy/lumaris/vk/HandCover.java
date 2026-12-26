@@ -1,7 +1,6 @@
 package io.github.sn4rmy.lumaris.vk;
 
 import io.github.sn4rmy.lumaris.pack.PackError;
-import java.nio.LongBuffer;
 import java.util.List;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.vulkan.*;
@@ -40,21 +39,8 @@ final class HandCover {
 	/** {@code renderPass}: the translucent pass's, with {@code colorOutputs} colour attachments. */
 	HandCover(VkDevice vk, List<Runnable> destroyers, long renderPass, int colorOutputs) throws PackError {
 		this.vk = vk;
-		try (MemoryStack stack = MemoryStack.stackPush()) {
-			LongBuffer out = stack.mallocLong(1);
-			VkDescriptorSetLayoutBinding.Buffer binding = VkDescriptorSetLayoutBinding.calloc(1, stack);
-			binding.get(0).binding(0).descriptorType(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER).descriptorCount(1).stageFlags(VK_SHADER_STAGE_FRAGMENT_BIT);
-			VkBridge.check(vkCreateDescriptorSetLayout(vk, VkDescriptorSetLayoutCreateInfo.calloc(stack).sType$Default().pBindings(binding), null, out),
-				"vkCreateDescriptorSetLayout");
-			long setLayout = out.get(0);
-			this.setLayout = setLayout;
-			destroyers.add(() -> vkDestroyDescriptorSetLayout(vk, setLayout, null));
-			VkBridge.check(vkCreatePipelineLayout(vk, VkPipelineLayoutCreateInfo.calloc(stack).sType$Default().setLayoutCount(1).pSetLayouts(stack.longs(setLayout)),
-				null, out), "vkCreatePipelineLayout");
-			long layout = out.get(0);
-			this.pipelineLayout = layout;
-			destroyers.add(() -> vkDestroyPipelineLayout(vk, layout, null));
-		}
+		this.setLayout = Descriptors.setLayout(vk, destroyers, VK_SHADER_STAGE_FRAGMENT_BIT, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
+		this.pipelineLayout = Descriptors.pipelineLayout(vk, destroyers, 0, 0, this.setLayout);
 		this.cover = pipeline(destroyers, "<lumaris:hand_cover.frag>", "1.0", renderPass, colorOutputs);
 		this.restore = pipeline(destroyers, "<lumaris:hand_restore.frag>", "hand", renderPass, colorOutputs);
 	}

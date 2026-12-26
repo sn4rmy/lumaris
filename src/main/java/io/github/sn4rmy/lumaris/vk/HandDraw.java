@@ -76,13 +76,7 @@ final class HandDraw {
 
 		this.clearRenderPass = TerrainDraw.loadRenderPass(this.vk, List.of(sceneFormat), depthFormat, false,
 			rp -> destroyers.add(() -> vkDestroyRenderPass(this.vk, rp, null)));
-		try (MemoryStack stack = MemoryStack.stackPush()) {
-			LongBuffer out = stack.mallocLong(1);
-			VkBridge.check(vkCreatePipelineLayout(this.vk, VkPipelineLayoutCreateInfo.calloc(stack).sType$Default(), null, out), "vkCreatePipelineLayout");
-			long layout = out.get(0);
-			this.clearPipelineLayout = layout;
-			destroyers.add(() -> vkDestroyPipelineLayout(this.vk, layout, null));
-		}
+		this.clearPipelineLayout = Descriptors.pipelineLayout(this.vk, destroyers, 0, 0);
 		this.clearPipeline = createClearPipeline();
 		destroyers.add(() -> vkDestroyPipeline(this.vk, this.clearPipeline, null));
 	}
@@ -166,7 +160,7 @@ final class HandDraw {
 		vkCmdBeginRenderPass(cmd, begin, VK_SUBPASS_CONTENTS_INLINE);
 		vkCmdSetViewport(cmd, 0, viewport);
 		vkCmdSetScissor(cmd, 0, scissor);
-		this.entities.draw(cmd, stack, draws, frameSet, inputSet, this.uniformBuffer, TerrainDraw.UNIFORM_SIZE, linearSampler, nearestSampler);
+		this.entities.draw(cmd, stack, draws, frameSet, inputSet, this.uniformBuffer, linearSampler, nearestSampler);
 		vkCmdEndRenderPass(cmd);
 		if (this.translucent) {
 			return;
