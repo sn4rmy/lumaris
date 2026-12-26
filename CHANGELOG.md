@@ -20,6 +20,7 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - `motion_vectors` cover the first-person hand too: steps, swings, eating, lagging behind a turn. They were zero there before.
 - `world_voxels` (§3.5) notices when a chunk arrives beside one it already has: after a teleport or a portal, buried lights at chunk borders no longer stay in the light list, and colours there are of the right biome. They follow the game's setting "Biome Blend" as well.
 - F7 has room for the times of about 240 passes. From some 55 on, the times of the whole frame and the whole pack were missing.
+- `traceWorld` and `traceWorldShapes` cross sections of nothing but air in one step. Rays towards the sky, like those of reflections, are much cheaper; what they hit stays the same.
 - `world_entities` (§3.5) lists the player also while invisible, with the new flag `ENTITY_INVISIBLE`: the game still draws the torch in the hand, so it should still shine. Other invisible entities stay out.
 
 ### Amber Hour

@@ -46,16 +46,20 @@ public final class ShaderCompiler {
 		ivec3 worldVoxelSize() { return world_voxels.size.xyz; }
 		const uint VOXEL_LOADED = 1u, VOXEL_BLOCK = 2u, VOXEL_OCCLUDER = 4u, VOXEL_FLUID = 8u, VOXEL_TRANSLUCENT = 16u;
 		struct WorldVoxel { uint groupId, blockLight, skyLight, emission, flags; };
+		// a section's entry in the table: where its blocks start in data, 0 for none, and whether all of them are air
+		const uint LUMARIS_SECTION_AIR = 0x80000000u;
+		uint lumarisSectionEntry(ivec3 s) {
+		    ivec3 n = world_voxels.size.xyz >> 4;
+		    return world_voxels.data[s.x + n.x * (s.z + n.z * s.y)];
+		}
 		// where the block's section starts in data, 0 for none; index: the block's place in the section
 		uint lumarisVoxelPage(ivec3 blockPos, out uint index) {
 		    ivec3 p = blockPos - world_voxels.origin.xyz;
-		    ivec3 n = world_voxels.size.xyz;
 		    index = 0u;
-		    if (any(lessThan(p, ivec3(0))) || any(greaterThanEqual(p, n))) return 0u;
-		    ivec3 s = p >> 4;
+		    if (any(lessThan(p, ivec3(0))) || any(greaterThanEqual(p, world_voxels.size.xyz))) return 0u;
 		    ivec3 q = p & 15;
 		    index = uint(q.x + 16 * q.z + 256 * q.y);
-		    return world_voxels.data[s.x + (n.x >> 4) * (s.z + (n.z >> 4) * s.y)];
+		    return lumarisSectionEntry(p >> 4) & ~LUMARIS_SECTION_AIR;
 		}
 		WorldVoxel worldVoxel(ivec3 blockPos) {
 		    uint index;
@@ -248,6 +252,22 @@ public final class ShaderCompiler {
 		    }
 		    return t < endT;
 		}
+		// A ray in a section that has nothing to hit, only air or not loaded, goes on at once in the first cell behind it.
+		bool lumarisSkipSection(vec3 p, vec3 d, ivec3 stepDir, vec3 delta, uint mask, inout float t, inout ivec3 cell, inout vec3 normal, inout vec3 nextT) {
+		    uint section = lumarisSectionEntry(cell >> 4);
+		    if (section != 0u && ((section & LUMARIS_SECTION_AIR) == 0u || (mask & VOXEL_LOADED) != 0u)) return false;
+		    bvec3 parallel = equal(stepDir, ivec3(0));
+		    ivec3 low = cell & ~15;
+		    vec3 exitT = mix((vec3(low + 16 * max(stepDir, ivec3(0))) - p) * vec3(stepDir) * delta, vec3(1e30), parallel);
+		    t = min(exitT.x, min(exitT.y, exitT.z));
+		    bvec3 axes = equal(exitT, vec3(t));
+		    // along the other axes the ray is still in the section, whatever rounding says
+		    ivec3 inside = clamp(ivec3(floor(p + d * t)), low, low + 15);
+		    cell = mix(inside, low + mix(ivec3(-1), ivec3(16), greaterThan(stepDir, ivec3(0))), axes);
+		    normal = -vec3(stepDir) * vec3(axes);
+		    nextT = mix((vec3(cell + max(stepDir, ivec3(0))) - p) * vec3(stepDir) * delta, vec3(1e30), parallel);
+		    return true;
+		}
 		bool traceWorld(vec3 origin, vec3 direction, float reach, uint mask, out WorldHit hit) {
 		    if (!(reach > 0.0) || dot(direction, direction) == 0.0) return false;
 		    vec3 d = normalize(direction);
@@ -262,6 +282,8 @@ public final class ShaderCompiler {
 		    vec3 boundary = vec3(cell) + max(vec3(stepDir), vec3(0));
 		    vec3 nextT = mix(abs(boundary - p) * delta, vec3(1e30), equal(stepDir, ivec3(0)));
 		    for (int i = 0; i < size.x + size.y + size.z; ++i) {
+		        if (t >= endT || any(lessThan(cell, ivec3(0))) || any(greaterThanEqual(cell, size))) break;
+		        if (lumarisSkipSection(p, d, stepDir, delta, mask, t, cell, normal, nextT)) continue;
 		        ivec3 block = world_voxels.origin.xyz + cell;
 		        WorldVoxel v = worldVoxel(block);
 		        if ((v.flags & mask) != 0u) {
@@ -269,7 +291,6 @@ public final class ShaderCompiler {
 		            return true;
 		        }
 		        t = min(nextT.x, min(nextT.y, nextT.z));
-		        if (t >= endT) break;
 		        ivec3 axes = ivec3(equal(nextT, vec3(t)));
 		        cell += axes * stepDir;
 		        normal = -vec3(axes * stepDir);
@@ -328,6 +349,8 @@ public final class ShaderCompiler {
 		    vec3 boundary = vec3(cell) + max(vec3(stepDir), vec3(0));
 		    vec3 nextT = mix(abs(boundary - p) * delta, vec3(1e30), equal(stepDir, ivec3(0)));
 		    for (int i = 0; i < size.x + size.y + size.z; ++i) {
+		        if (t >= endT || any(lessThan(cell, ivec3(0))) || any(greaterThanEqual(cell, size))) break;
+		        if (lumarisSkipSection(p, d, stepDir, delta, mask, t, cell, normal, nextT)) continue;
 		        ivec3 block = world_voxels.origin.xyz + cell;
 		        WorldVoxel v = worldVoxel(block);
 		        uint found = v.flags & mask;
@@ -343,7 +366,6 @@ public final class ShaderCompiler {
 		            }
 		        }
 		        t = min(nextT.x, min(nextT.y, nextT.z));
-		        if (t >= endT) break;
 		        ivec3 axes = ivec3(equal(nextT, vec3(t)));
 		        cell += axes * stepDir;
 		        normal = -vec3(axes * stepDir);

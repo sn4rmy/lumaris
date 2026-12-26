@@ -33,6 +33,8 @@ public final class WorldVoxels {
 	private static final int PREVIOUS = 32;
 	/** A frame that met this many blocks of unknown shape leaves the other sections to the next ones. */
 	private static final int SHAPES_PER_FRAME = 12;
+	/** In a table entry: the section has only air, a ray crosses it at once (LUMARIS_SECTION_AIR in the header). */
+	private static final int AIR = 1 << 31;
 	/** No section: its y is far outside of any world. */
 	private static final long NONE = SectionPos.asLong(0, -1 << 19, 0);
 	private final long buffer;
@@ -41,6 +43,8 @@ public final class WorldVoxels {
 	private final boolean[] dirty;
 	/** The section whose blocks a slot holds ({@link SectionPos#asLong}), or {@link #NONE}. */
 	private final long[] held;
+	/** Slots whose section has only air. */
+	private final BitSet air = new BitSet();
 	private final ByteBuffer table;
 	private final @Nullable Lights lights;
 	private @Nullable WorldChanges changes;
@@ -286,7 +290,9 @@ public final class WorldVoxels {
 					LevelChunk chunk = level != null && sy >= level.getMinSectionY() && sy <= level.getMaxSectionY()
 						? level.getChunkSource().getChunk(sx, sz, ChunkStatus.FULL, false) : null;
 					if (chunk != null) {
-						int chunks = fill(level, chunk.getSection(sy - level.getMinSectionY()), sx, sy, sz) ? ALL_CHUNKS : 0;
+						LevelChunkSection blocks = chunk.getSection(sy - level.getMinSectionY());
+						int chunks = fill(level, blocks, sx, sy, sz) ? ALL_CHUNKS : 0;
+						air.set(slot, blocks.hasOnlyAir());
 						if (lights != null) {
 							Neighbours neighbours = new Neighbours(level, sx, sy, sz);
 							lights.scan(slot, page, closed, neighbours);
@@ -315,7 +321,7 @@ public final class WorldVoxels {
 				}
 			}
 			// a section that waits for its turn shows what it was before; another one's blocks in its slot never show
-			table.putInt(entry, held[slot] == section ? offset : 0);
+			table.putInt(entry, held[slot] != section ? 0 : air.get(slot) ? offset | AIR : offset);
 			if (lights != null && held[slot] == section) {
 				totalLights += lights.append(slot, sx - x, sy - y, sz - z, table);
 			}

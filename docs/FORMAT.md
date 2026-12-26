@@ -465,7 +465,8 @@ before shading pixels.
 `traceWorld(origin, direction, reach, mask, hit)` works with or without the light list. Pass a camera-relative world position,
 a direction of any nonzero length, a distance in blocks and a bit mask. Offset a surface slightly along its normal to avoid
 self-intersection. The ray visits whole cells, starting at distance zero and stopping before `reach`. It skips missing pages
-and clips to the volume. The first cell with **any** requested flag wins. Use `VOXEL_BLOCK` for all non-air blocks or
+and clips to the volume. Sections of 16 × 16 × 16 blocks with nothing but air are crossed in one step, so a long ray towards the sky
+costs little; what a ray costs is mostly the blocks it passes near the ground and in caves. The first cell with **any** requested flag wins. Use `VOXEL_BLOCK` for all non-air blocks or
 `VOXEL_OCCLUDER | VOXEL_FLUID` for occluders and fluids.
 
 On success `WorldHit` contains the absolute `ivec3 block`, its `WorldVoxel voxel`, `float distance` and a `vec3 normal`
