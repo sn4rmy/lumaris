@@ -184,13 +184,28 @@ vec4 landReflection(vec3 relative, vec3 r) {
     return vec4(0.0);
 }
 
+// The blocks a ray meets in the voxels around the camera (a cliff, a roof, the far shore just off screen) instead of the sky they hide.
+vec3 blockReflection(vec3 relative, vec3 r, float skyLight, float lift, float reach) {
+    bool blocks = water_reflections == water_reflections_world || water_reflections == water_reflections_rays;
+    WorldHit hit;
+    if (blocks && reach > 0.0 && traceWorld(relative + vec3(0.0, lift, 0.0), r, reach, VOXEL_OCCLUDER, hit)) {
+        return reflectedBlock(hit, relative + r * hit.distance);
+    }
+    // under a roof the sky is not what the water sees; the voxels tell that apart, sky light only roughly
+    vec3 sky = skyReflection(r) * (blocks ? mix(1.0, skyLight * skyLight, 0.4) : skyLight * skyLight);
+    if (reach < 48.0 && dot(relative.xz, relative.xz) < 40.0 * 40.0) {
+        vec4 land = landReflection(relative, r);
+        sky = mix(sky, land.rgb, land.a);
+    }
+    return sky;
+}
+
 // What the water reflects along r: the lit world where the screen shows it; elsewhere, with "rays", what a ray through the real geometry
-// and the models around meets, and with "world" the blocks the ray meets in the voxels around the camera (a cliff, a roof, the far shore just off screen) instead of the sky they hide.
+// and the models around meets, and with "world" the blocks in the voxels.
 // `lift`: how far above the water the voxel ray starts, to leave the block the water is in; `reach`: how far it goes (0: not at all; below 48 for
 // puddles, which ask the rain map for trees and hills then).
 vec3 waterReflection(vec3 relative, vec3 r, float skyLight, float lift, float reach) {
     vec4 found = water_reflections != water_reflections_sky ? screenReflection(relative, r, pixelNoise(), reach < 48.0 ? 13 : 22) : vec4(0.0);
-    vec3 other;
     if (found.a >= 1.0) {
         return found.rgb;
     }
@@ -198,27 +213,16 @@ vec3 waterReflection(vec3 relative, vec3 r, float skyLight, float lift, float re
     if (water_reflections == water_reflections_rays && reach > 0.0) {
         RayHit met;
         float far = rayDistance();
-        // towards the end of the scene hills fade into the sky behind them
-        other = skyReflection(r);
-        if (traceRay(relative + vec3(0.0, 0.02, 0.0), r, far, REFLECTED, met)) {
-            other = mix(reflectedHit(met), other, smoothstep(0.75 * far, 0.95 * far, length(met.position)));
-        }
+        bool meets = traceRay(relative + vec3(0.0, 0.02, 0.0), r, far, REFLECTED, met);
+        // towards the end of the scene hills fade into the sky behind them; while it is still small, just after joining a world, into
+        // what the voxels know
+        float beyond = meets ? smoothstep(0.75 * far, 0.95 * far, length(met.position)) : 1.0;
+        vec3 other = beyond == 0.0 ? vec3(0.0) : far < 48.0 ? blockReflection(relative, r, skyLight, lift, reach) : skyReflection(r);
+        if (beyond < 1.0) other = mix(reflectedHit(met), other, beyond);
         return mix(other, found.rgb, found.a);
     }
 #endif
-    bool blocks = water_reflections == water_reflections_world || water_reflections == water_reflections_rays;  // without the hardware
-    WorldHit hit;
-    if (blocks && reach > 0.0 && traceWorld(relative + vec3(0.0, lift, 0.0), r, reach, VOXEL_OCCLUDER, hit)) {
-        other = reflectedBlock(hit, relative + r * hit.distance);
-    } else {
-        // under a roof the sky is not what the water sees; the voxels tell that apart, sky light only roughly
-        other = skyReflection(r) * (blocks ? mix(1.0, skyLight * skyLight, 0.4) : skyLight * skyLight);
-        if (reach < 48.0 && dot(relative.xz, relative.xz) < 40.0 * 40.0) {
-            vec4 land = landReflection(relative, r);
-            other = mix(other, land.rgb, land.a);
-        }
-    }
-    return mix(other, found.rgb, found.a);
+    return mix(blockReflection(relative, r, skyLight, lift, reach), found.rgb, found.a);
 }
 
 // Water: what is behind it (bent by the waves, absorbed with depth), the world and the sky reflected at grazing angles, the sun's
