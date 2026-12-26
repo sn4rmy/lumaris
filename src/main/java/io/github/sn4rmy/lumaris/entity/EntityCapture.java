@@ -59,6 +59,8 @@ public final class EntityCapture {
 	private static boolean translucentPhase;
 	/** Feature frames in use whose models the pack draws (the level's, the hand's), and what it takes from them. */
 	private static final Map<FeatureRenderDispatcher.PreparedFrame, Takes> DRAWN = new IdentityHashMap<>();
+	/** What the game must leave out of the level's feature frame, whenever that comes: the pack has failed in this frame ({@link #abandon}). */
+	private static Takes abandoned = Takes.NONE;
 	private static List<Draw> draws = new ArrayList<>();
 
 	private EntityCapture() {
@@ -67,6 +69,21 @@ public final class EntityCapture {
 	/** The game's main pass will execute this prepared feature frame. */
 	public static void captureFrame(FeatureRenderDispatcher.PreparedFrame frame) {
 		featureFrame = frame;
+		if (abandoned.any()) {
+			markDrawn(frame, abandoned);
+		}
+	}
+
+	/**
+	 * The pack failed, and the level's models of this frame may already carry entity ids in their overlay coordinates, where the game's
+	 * shader would read past its texture and draw them black. So for this one frame they are not drawn at all. {@code what}: whose vertices
+	 * carry ids (EntityTags.takes).
+	 */
+	public static void abandon(Takes what) {
+		abandoned = what;
+		if (featureFrame != null) {
+			markDrawn(featureFrame, what);
+		}
 	}
 
 	/** The level's prepared feature frame of this frame, if the main pass has been set up. */
@@ -110,6 +127,9 @@ public final class EntityCapture {
 	/** The game is done with this frame. It uses the same object again for the hand and the screen effects, where the mark must not apply. */
 	public static void closeFrame(FeatureRenderDispatcher.PreparedFrame frame) {
 		DRAWN.remove(frame);
+		if (frame == featureFrame) {
+			featureFrame = null;
+		}
 	}
 
 	public static boolean recording() {
@@ -141,6 +161,7 @@ public final class EntityCapture {
 
 	public static void endFrame() {
 		featureFrame = null;
+		abandoned = Takes.NONE;
 		DRAWN.clear();
 		takes = Takes.NONE;
 		translucentPhase = false;

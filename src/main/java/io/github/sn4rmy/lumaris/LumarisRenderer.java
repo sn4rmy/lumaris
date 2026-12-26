@@ -591,6 +591,7 @@ public final class LumarisRenderer {
 	 */
 	private static void failFrame(PackRuntime failed, VulkanDevice device, RuntimeException e) {
 		runtime = null;
+		EntityCapture.abandon(EntityTags.takes());
 		VkBridge.encoder(device).queueForDestroy(failed::destroy);
 		uninstall();
 		fail(failed.pack().id(), VkBridge.packError("error while rendering", e));
@@ -743,6 +744,8 @@ public final class LumarisRenderer {
 			VkBridge.check(vkEndCommandBuffer(cmd), "vkEndCommandBuffer");
 		} catch (RuntimeException e) {
 			failFrame(active, device, e);
+			// they carry the player's entity id too, see EntityCapture.abandon
+			EntityCapture.markDrawn(features, takes);
 			return;
 		}
 		encoder.execute(cmd);
