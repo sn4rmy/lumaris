@@ -24,6 +24,7 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - `world_entities` (§3.5) lists the player also while invisible, with the new flag `ENTITY_INVISIBLE`: the game still draws the torch in the hand, so it should still shine. Other invisible entities stay out.
 
 ### Amber Hour
+- Faster, with the same picture: water seen from above, water and glass behind a wall, a day without lamps around, the Nether. With shadows turned off the shadow map is no longer drawn, which frees 192 MB of video memory in High and 768 MB in Ultra.
 - Bounced light: the light of the sky, the sun, lamps and lava bounces off the blocks around you and takes their colour. A patch of sun or a lantern lights up a room and the shadows in it, a green wall gives a green glow, the shade under autumn trees is warm. What you hold, water, glass and smoke get it too. On in High and Ultra, off in Low and Medium; the switch is on the page "Light".
 - Ray traced shadows of the sun and the moon, for graphics cards with hardware ray tracing: sharp at the foot of a wall, soft under a tree, and they glide with the sun instead of moving in steps. Off by default; the switch is on the page "Shadows".
 - Ray traced reflections in water and puddles, for the same graphics cards: what the screen does not show, like the hill beside you or the roof above, appears in the water with its textures and light, and so do mobs, chests and you yourself. They are faster than the reflections "Screen + world". Off by default: the value "Rays" of "Reflections" on the page "Water".

@@ -71,6 +71,8 @@
 		"drops": "rain splash falling_water dripping_water falling_dripstone_water dripping_dripstone_water"
 	},
 	"hide": { "entity_shadows": true, "clouds": true, "particle_crumbs": "block_chips", "particle_lava": "hot_sparks", "particle_smoke": "soft_smoke", "particle_campfire": "soft_smoke", "particle_explosion": "soft_smoke" },
+	// no sun there: the shadow map has nothing to show
+	"dimensions": { "nether": "the_nether" },
 	"resources": {
 		"gbuffer_albedo": "rgba8",
 		"gbuffer_normal": "rgba16f",
@@ -350,6 +352,7 @@
 		},
 		"shadow": {
 			"type": "shadow",
+			"enabled": "shadows && dimension != nether",
 			"entities": "shaders/shadow_entity.frag",
 			"outputs": ["shadow_depth_translucent", "shadow_depth", "shadow_color"],
 			// with shadows by rays the map is left with models, fog and what is far away: half the size does, but not below 1024
