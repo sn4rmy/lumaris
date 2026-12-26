@@ -126,6 +126,7 @@ public final class LumarisRenderer {
 	private static boolean terrainDrawn;
 	/** The translucent pass draws this frame's translucent terrain: the game skips its own. */
 	private static boolean translucentTerrainTaken;
+	private static boolean wholeFrame;
 	/** {@link #worldMode()} as it was when the game began drawing the level, or null outside of that. */
 	private static @Nullable Boolean levelWorldMode;
 	/** Set while Lumaris asks the game whether it would draw the sky, past its own world-mode answer. */
@@ -348,6 +349,16 @@ public final class LumarisRenderer {
 	/** The pack's translucent pass draws this frame's translucent terrain: the game skips its own. */
 	public static boolean packTakesTranslucentTerrain() {
 		return translucentTerrainTaken;
+	}
+
+	/** The game draws a whole frame, so {@link #renderFrame} follows the level; panorama screenshots draw only the level. */
+	public static void beginFrame() {
+		wholeFrame = true;
+	}
+
+	/** The pack draws translucent terrain after the level is done: the game's work on chunks waits for it (TerrainCapture.defer). */
+	public static boolean defersChunkWork() {
+		return translucentTerrainTaken && wholeFrame;
 	}
 
 	/** What the pack's hand programs take from the first-person hand (for entity ids while it is submitted). */
@@ -813,12 +824,13 @@ public final class LumarisRenderer {
 			overlay = false;
 			terrainDrawn = false;
 			translucentTerrainTaken = false;
+			wholeFrame = false;
 			TerrainCapture.endFrame();
 			EntityCapture.endFrame();
 			EntityMotion.endFrame();
 			ShadowEntities.endFrame();
 			GameCapture.endFrame();
-			TerrainCapture.runDeferredUpload();
+			TerrainCapture.runDeferred();
 			ShadowSections.applyChanges();
 		}
 	}

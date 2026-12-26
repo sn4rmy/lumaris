@@ -74,17 +74,29 @@ abstract class LevelRendererMixin {
 		original.call(chain, frame, display.width, display.height, targets);
 	}
 
-	/** The pack replays this frame's translucent terrain later in the frame: the game's chunk upload waits until then (see TerrainCapture). */
+	/** The pack replays this frame's translucent terrain later in the frame: the game's work on chunks waits until then (see TerrainCapture). */
+	@WrapOperation(
+		method = "render",
+		at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/LevelRenderer;compileSections(Lnet/minecraft/client/renderer/state/level/CameraRenderState;)V")
+	)
+	private void lumaris$deferSectionCompile(LevelRenderer renderer, CameraRenderState camera, Operation<Void> original) {
+		if (LumarisRenderer.defersChunkWork()) {
+			TerrainCapture.defer(() -> original.call(renderer, camera));
+		} else {
+			original.call(renderer, camera);
+		}
+	}
+
 	@WrapOperation(
 		method = "render",
 		at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/chunk/SectionRenderDispatcher;uploadTerrainBuffersToGpu()V")
 	)
 	private void lumaris$deferTerrainUpload(SectionRenderDispatcher dispatcher, Operation<Void> original) {
-		if (!LumarisRenderer.packTakesTranslucentTerrain()) {
+		if (!LumarisRenderer.defersChunkWork()) {
 			original.call(dispatcher);
 			return;
 		}
-		TerrainCapture.deferUpload(() -> {
+		TerrainCapture.defer(() -> {
 			dispatcher.lock();
 			try {
 				original.call(dispatcher);

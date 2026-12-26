@@ -83,13 +83,14 @@ abstract class GameRendererMixin {
 	@Inject(method = "render", at = @At("RETURN"))
 	private void lumaris$frameEnd(CallbackInfo ci) {
 		// normally already done right after the pack ran
-		TerrainCapture.runDeferredUpload();
+		TerrainCapture.runDeferred();
 		GpuProfiler.endFrame();
 	}
 
 	/** Only here, not in renderLevel itself: panorama screenshots call that on their own. */
 	@Inject(method = "render", at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/GameRenderer;renderLevel()V"))
-	private void lumaris$renderSmaller(CallbackInfo ci) {
+	private void lumaris$beforeLevel(CallbackInfo ci) {
+		LumarisRenderer.beginFrame();
 		RenderScale.begin((GameRenderer) (Object) this, LumarisRenderer.upscaling());
 	}
 

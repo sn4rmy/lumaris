@@ -2,6 +2,8 @@ package io.github.sn4rmy.lumaris.terrain;
 
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
+import java.util.ArrayList;
+import java.util.List;
 import net.minecraft.client.renderer.chunk.ChunkSectionsToRender;
 import org.jspecify.annotations.Nullable;
 
@@ -17,7 +19,7 @@ public final class TerrainCapture {
 	private static long sectionsIn = -1;
 	private static long capturedIn = -1;
 	private static long currentFrame;
-	private static @Nullable Runnable deferredUpload;
+	private static final List<Runnable> DEFERRED = new ArrayList<>();
 
 	private TerrainCapture() {
 	}
@@ -45,19 +47,19 @@ public final class TerrainCapture {
 	 * The game uploads new chunk meshes and re-sorted translucent indices at the end of its level render. The upload frees each section's
 	 * old space in the shared chunk buffers and writes the new data wherever the allocator puts it, so draws captured earlier in the frame
 	 * may then read another section's indices. When the pack replays captured terrain after that point (the translucent pass, in the post
-	 * slot), the upload waits until the pack's commands are recorded.
+	 * slot), the upload waits until the pack's commands are recorded, and so does the building of chunks right before it, which uploads by
+	 * itself when the game's staging buffer is full.
 	 */
-	public static void deferUpload(Runnable upload) {
-		runDeferredUpload();
-		deferredUpload = upload;
+	public static void defer(Runnable chunkWork) {
+		DEFERRED.add(chunkWork);
 	}
 
-	/** Runs the game's chunk upload if it was deferred. Call outside any render pass, after the pack's post slot. */
-	public static void runDeferredUpload() {
-		Runnable upload = deferredUpload;
-		deferredUpload = null;
-		if (upload != null) {
-			upload.run();
+	/** Runs what was deferred of the game's work on chunks. Call outside any render pass, after the pack's post slot. */
+	public static void runDeferred() {
+		if (!DEFERRED.isEmpty()) {
+			List<Runnable> work = List.copyOf(DEFERRED);
+			DEFERRED.clear();
+			work.forEach(Runnable::run);
 		}
 	}
 
