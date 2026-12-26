@@ -23,7 +23,7 @@ void main() {
     } else {
         alpha = 0.5 * (1.0 - local.x * local.x) * smoothstep(0.0, 0.2, local.y) * (1.0 - smoothstep(0.5, 1.0, local.y));
     }
-    if (alpha < 0.03) discard;
+    if (alpha < 0.03 || hidden()) discard;
     outColor = shadeTranslucent(vec3(0.72, 0.80, 0.88), alpha, -normalize(position), position, look.zw);
     outMask = vec4(0.0, alpha, 0.0, 0.0);
 }

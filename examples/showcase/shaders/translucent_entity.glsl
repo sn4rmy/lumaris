@@ -19,6 +19,9 @@ void main() {
     if (albedo.a < entityAlphaCutout) {
         discard;
     }
+#ifndef TRANSLUCENT_HAND
+    if (hidden()) discard;
+#endif
     vec4 flash = entityOverlayColor(overlay);
     albedo.rgb = mix(flash.rgb, albedo.rgb, flash.a);
     vec3 n = normal;

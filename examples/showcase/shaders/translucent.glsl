@@ -25,6 +25,12 @@ vec2 screenPoint() {
     return gl_FragCoord.xy * frame.screenSize.zw;
 }
 
+// Behind the opaque world? The GPU finds that out only after a shader that can discard, so without asking, a lake behind a wall is
+// shaded in full. Ask after the textures of the surface itself: they need the neighbouring pixels.
+bool hidden() {
+    return gl_FragCoord.z < texelFetch(sceneDepth, ivec2(gl_FragCoord.xy), 0).r;
+}
+
 vec3 clearSkyAt(ivec2 pixel) {
     return packSky(texelFetch(skyColor, pixel, 0));
 }

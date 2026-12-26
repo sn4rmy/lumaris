@@ -1137,6 +1137,16 @@ Model and hand programs use the same `<lumaris_entity.glsl>` uniforms as in §4.
 Notes:
 
 - The lit world the pass reads does not contain the translucent things drawn before the current fragment. Water that shows a refracted image of the world (alpha 1) hides glass under it. Write such water as `(color - k * lit, 1 - k)` instead, where `k` is how much of what is behind the water still shows, so the earlier layer stays visible through it.
+- A shader with `discard` runs also where the opaque world hides the surface: the GPU can only test the depth after it. For water with
+  shadows and reflections that is the whole price of a lake behind a wall. Give `scene_depth` as an input and leave before the expensive
+  part, after the surface's own textures (they need the neighbouring pixels):
+
+  ```glsl
+  if (albedo.a < terrainAlphaCutout || gl_FragCoord.z < texelFetch(sceneDepth, ivec2(gl_FragCoord.xy), 0).r) discard;
+  ```
+
+  Not in the `hand` program: the hand has a projection and a depth of its own. `layout(early_fragment_tests) in;` is no replacement, with it the holes of
+  glass write their depth too.
 - Without a translucent pass, or without the `entities` / `hand` program, the game draws those things into the overlay as before.
 - Not yet: boats do not hide the water inside them; translucent models cast no shadows. Particles, clouds and weather stay in the overlay over the water unless the pass has programs for them (§4.9).
 

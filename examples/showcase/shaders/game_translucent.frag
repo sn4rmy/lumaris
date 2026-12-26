@@ -21,7 +21,7 @@ void main() {
     if (element == GAME_WEATHER && cloud_quality != cloud_quality_off) {
         albedo.a *= 1.0-smoothstep(192.0,224.0,frame.cameraPosition.y+position.y);
     }
-    if (albedo.a < (element == GAME_WEATHER ? 0.004 : 0.1)) {
+    if (albedo.a < (element == GAME_WEATHER ? 0.004 : 0.1) || hidden()) {
         discard;
     }
     if (hot_sparks && particleId == particle_fireworks) {

@@ -13,7 +13,7 @@ flat in int blockId;
 
 void main() {
     vec4 albedo = terrainSampleAtlas(uv);
-    if (albedo.a < terrainAlphaCutout) {
+    if (albedo.a < terrainAlphaCutout || hidden()) {
         discard;
     }
     vec3 n = normalize(normal);
