@@ -101,7 +101,8 @@
 		"cloud_trace_range": { "format": "rg16f", "scale": "0.5 / cloud_cycle + 0.004" },
 		"cloud_light": { "format": "rgba16f", "scale": 0.5, "history": true },
 		"cloud_range": { "format": "rgba16f", "scale": 0.5, "history": true },
-		"cloud_tiles": { "buffer": 131076, "clear": true },
+		// 4 bytes a tile: enough for a 5K screen with cloud_cycle 1, and no GPU has to take more than 65535 workgroups
+		"cloud_tiles": { "buffer": 262144, "clear": true },
 		"reactive": "r8",
 		"motion": "rg16f",
 		"upscaled": "rgba16f",
@@ -198,7 +199,7 @@
 			},
 			"storage": [{ "resource": "cloud_tiles", "access": "read" }],
 			"outputs": ["cloud_trace", "cloud_trace_range"],
-			"workgroups": { "buffer": "cloud_tiles", "max": [32768] }
+			"workgroups": { "buffer": "cloud_tiles", "max": [65535] }
 		},
 		"clouds_resolve": {
 			"enabled": "cloud_quality != off",
