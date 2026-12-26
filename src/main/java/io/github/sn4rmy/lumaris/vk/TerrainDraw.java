@@ -529,19 +529,19 @@ final class TerrainDraw {
 
 	/**
 	 * Draws the pass's generated program, if it has one, inside the begun render pass, after the pass's other draws of the phase.
-	 * {@code indirectBuffer}: the clamped command of an indirect draw, 0 for the counts in pack.json.
+	 * {@code indirectBuffer}: the clamped commands of indirect draws, if the program takes its counts from there.
 	 */
-	void drawGenerated(VkCommandBuffer cmd, MemoryStack stack, long pipelineLayout, long frameSet, long inputSet, long linearSampler, int cascade,
-		long indirectBuffer, long indirectOffset) {
+	void drawGenerated(VkCommandBuffer cmd, MemoryStack stack, PassObjects p, long frameSet, long inputSet, long linearSampler, int cascade,
+		long indirectBuffer) {
 		if (this.generatedPipeline == 0L) {
 			return;
 		}
 		// entity draws before may have bound sets of another layout
-		vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelineLayout, 0, stack.longs(frameSet, inputSet), null);
-		Descriptors.bindDrawSets(cmd, stack, pipelineLayout, createSet(framePool(1), 0L, textures(linearSampler), cascade), this.storageSet);
+		vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p.pipelineLayout, 0, stack.longs(frameSet, inputSet), null);
+		Descriptors.bindDrawSets(cmd, stack, p.pipelineLayout, createSet(framePool(1), 0L, textures(linearSampler), cascade), this.storageSet);
 		vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, this.generatedPipeline);
-		if (indirectBuffer != 0L) {
-			vkCmdDrawIndirect(cmd, indirectBuffer, indirectOffset, 1, IndirectCommands.STRIDE);
+		if (p.generatedSlot >= 0) {
+			vkCmdDrawIndirect(cmd, indirectBuffer, IndirectCommands.offset(p.generatedSlot), 1, IndirectCommands.STRIDE);
 		} else {
 			vkCmdDraw(cmd, this.generated.draw().vertices(), this.generated.draw().instances(), 0, 0);
 		}

@@ -32,9 +32,6 @@ import io.github.sn4rmy.lumaris.shader.ShaderNames;
 import io.github.sn4rmy.lumaris.shader.SpirvInfo;
 import io.github.sn4rmy.lumaris.entity.EntityCapture;
 import io.github.sn4rmy.lumaris.entity.EntityPipelines.Takes;
-import io.github.sn4rmy.lumaris.shadow.ShadowCascades;
-import io.github.sn4rmy.lumaris.shadow.ShadowFrustum;
-import io.github.sn4rmy.lumaris.shadow.ShadowVolume;
 import java.nio.ByteBuffer;
 import java.nio.LongBuffer;
 import java.util.ArrayList;
@@ -46,7 +43,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.system.MemoryStack;
@@ -108,7 +104,7 @@ public final class PackRuntime {
 
 	/** How far from the camera chunk sections it does not see matter, in blocks: they cast shadows or are hit by rays. 0 if they don't. */
 	public float meshDistance() {
-		return Math.max(this.shadow != null ? this.shadowDistance + ShadowFrustum.TOWARDS_LIGHT : 0.0F, this.rays != null ? this.pack.rays().distance() : 0.0F);
+		return Math.max(this.shadow.reach(), this.rays != null ? this.pack.rays().distance() : 0.0F);
 	}
 
 	/** Sections, quads and bytes of the ray tracing scene, and whether it is complete; null without one. For tests. */
@@ -146,13 +142,12 @@ public final class PackRuntime {
 	/** What the upscale pass runs; null without one, and when it is a plain stretch. */
 	private @Nullable Fsr fsr;
 	private @Nullable TerrainDraw terrain;
-	private @Nullable TerrainDraw shadow;
-	/** Entity programs of the terrain and shadow passes. */
+	private final ShadowMap shadow;
+	/** Entity program of the terrain pass. */
 	private @Nullable EntityDraw entities;
 	private @Nullable EntityDraw motionEntities;
 	/** Of the hand the pack draws, if anything reads motion_vectors. */
 	private @Nullable HandMotion handMotion;
-	private @Nullable EntityDraw shadowEntities;
 	/** Hand program of the terrain pass, drawn in the hand slot. */
 	private @Nullable HandDraw hand;
 	private @Nullable PassObjects terrainObjects;
@@ -180,23 +175,7 @@ public final class PackRuntime {
 	private long handDepthView;
 	private long skyView;
 	private boolean entitiesDrawn;
-	/** Shadow map size in texels and reach in blocks, resolved from the pass and the options; 0 without a shadow pass. */
-	private int shadowResolution;
-	private float shadowDistance;
-	private float shadowEntityDistance;
-	/** Cascades as the pass and the options ask for them; null without a shadow pass. */
-	private ShadowFrustum.@Nullable Settings shadowSettings;
-	/** The same for a world that is seen {@link #shadowVisible} blocks far, see {@link #updateShadowFrustum}. */
-	private ShadowFrustum.@Nullable Layout shadowLayout;
-	private float shadowVisible;
-	/** Null when every cascade is drawn in every frame. */
-	private @Nullable ShadowCascades shadowCascades;
 	private final float sunTilt;
-	/** True if shadow_depth is a 2D array (the pass has {@code cascades}). */
-	private boolean shadowLayered;
-	/** Step of the shadow light's angle in radians, 0 for continuous. */
-	private float shadowLightStep;
-
 	private final List<Runnable> staticDestroyers = new ArrayList<>();
 	private final List<Runnable> sizedDestroyers = new ArrayList<>();
 
@@ -245,61 +224,6 @@ public final class PackRuntime {
 	private final Barriers.State handDepthSync = new Barriers.State();
 	private final Barriers.State skySync = new Barriers.State();
 	private boolean loggedSchedule;
-
-	private static final class PassObjects {
-		final Pass def;
-		long inputSetLayout;
-		long outputSetLayout;
-		long pipelineLayout;
-		long pipeline;
-		long renderPass;
-		/** Shadow pass: the same attachments loaded, for the translucent layer after shadow_depth_translucent was copied. */
-		long loadRenderPass;
-		/** Shadow pass: loads the colour targets and clears the depth, for the translucent layer's own depth map. */
-		long translucentRenderPass;
-		int[] localSize = {1, 1, 1};
-		/** What one workgroup covers of {@link #invocations} and of counts from the GPU: local_size, or 1 with {@code workgroups}. */
-		int[] perGroup = {1, 1, 1};
-		/** {@code update}; null when the pass runs every frame. */
-		PassUpdates.@Nullable Cache cache;
-		/** A compute pass's {@code invocations}, resolved; null when its dispatch covers its first output. */
-		int @Nullable [] invocations;
-		/** Slots in {@link #indirect} of the pass's own dispatch or draw and of its generated program's draw, -1 for none, and their limits. */
-		int indirectSlot = -1;
-		int generatedSlot = -1;
-		int[] indirectMax = {};
-		int[] generatedMax = {};
-		long storageSetLayout;
-		/** Shadow pass: one framebuffer per cascade (layer of shadow_depth), per parity. */
-		final long[][] layerFramebuffers = new long[2][];
-		/** The same with the translucent layer's depth map; null without one. */
-		final long[][] translucentFramebuffers = new long[2][];
-		final Bindings[] bindings;
-
-		PassObjects(Pass def) {
-			this.def = def;
-			this.bindings = new Bindings[def.varyingMips() ? def.iterations() : 1];
-			Arrays.setAll(this.bindings, i -> new Bindings());
-		}
-
-		Bindings bindings(int iteration) {
-			return this.bindings[this.bindings.length == 1 ? 0 : iteration];
-		}
-	}
-
-	/** Fixed for the window size. Repetitions share these unless a mip changes, and always share their pipeline. */
-	private static final class Bindings {
-		final long[] framebuffer = new long[2];
-		final long[] inputSet = new long[2];
-		final long[] outputSet = new long[2];
-		/** Set 3: the pass's storage images and buffers; 0 without storage. */
-		final long[] storageSet = new long[2];
-		int width;
-		int height;
-		int depth;
-		/** This repetition would write a mip level the resource does not have at this window size: it does not run. */
-		boolean skipped;
-	}
 
 	/** A storage buffer of the pack, allocated when the pack loads or, if its size follows the picture, with the images. */
 	private record StorageBuffer(long buffer, long size, boolean clear, Barriers.State sync) {}
@@ -384,14 +308,7 @@ public final class PackRuntime {
 			chooseFormats();
 			this.sunTilt = pack.sunTilt() == null ? 0.0F
 				: (float) Math.toRadians(Math.clamp(settingValue(pack.sunTilt(), optionValues), -PackParser.MAX_SUN_TILT, PackParser.MAX_SUN_TILT));
-			Pass shadowPass = pack.scheduled(PassType.SHADOW);
-			if (shadowPass != null) {
-				resolveShadowSettings(shadowPass, optionValues);
-			} else if (pack.disabledShadow() != null) {
-				// what reads the shadow map gets a texel per cascade that shadows nothing
-				resolveShadowSettings(pack.disabledShadow(), optionValues);
-				this.shadowResolution = 1;
-			}
+			this.shadow = new ShadowMap(pack, this.limits.imageSize(), optionValues, setting -> settingValue(setting, optionValues));
 
 			this.samplerLinear = freeLater(VkBridge.createSampler(this.vk, false));
 			this.samplerNearest = freeLater(VkBridge.createSampler(this.vk, true));
@@ -467,13 +384,10 @@ public final class PackRuntime {
 						this.entities = createEntities(objects, EntityDraw.Mode.GBUFFER, pass.entities(), compiler, builds);
 					}
 				} else if (pass.type() == PassType.SHADOW) {
-					this.shadow = createTerrain(objects, TerrainDraw.Mode.SHADOW, VK_FORMAT_D32_SFLOAT, compiler, builds);
-					List<Integer> formats = colorFormats(pass, sceneFormat);
-					boolean[] loaded = new boolean[formats.size()];
-					objects.loadRenderPass = RenderPasses.create(this.vk, this.staticDestroyers, formats, loaded, VK_FORMAT_D32_SFLOAT, false);
-					objects.translucentRenderPass = RenderPasses.create(this.vk, this.staticDestroyers, formats, loaded, VK_FORMAT_D32_SFLOAT, true);
+					this.shadow.terrain = createTerrain(objects, TerrainDraw.Mode.SHADOW, VK_FORMAT_D32_SFLOAT, compiler, builds);
+					this.shadow.createRenderPasses(this.vk, this.staticDestroyers, colorFormats(pass, sceneFormat));
 					if (pass.entities() != null) {
-						this.shadowEntities = createEntities(objects, EntityDraw.Mode.SHADOW, pass.entities(), compiler, builds);
+						this.shadow.entities = createEntities(objects, EntityDraw.Mode.SHADOW, pass.entities(), compiler, builds);
 					}
 				} else if (pass.type() == PassType.TRANSLUCENT) {
 					if (depthFormat != VK_FORMAT_D32_SFLOAT) {
@@ -551,7 +465,7 @@ public final class PackRuntime {
 
 	/** Angle step of the shadow light direction in radians: 0 without a shadow pass or when the pack wants it continuous. */
 	public float shadowLightStep() {
-		return this.shadowLightStep;
+		return this.shadow.lightStep;
 	}
 
 	/** World mode: the pack draws the opaque world before the game's main pass (docs/FORMAT.md §4.3). */
@@ -589,7 +503,7 @@ public final class PackRuntime {
 
 	/** What to record from the level's models: opaque ones for entity programs of the terrain or shadow pass, translucent ones for the translucent pass. */
 	public Takes worldTakes() {
-		return new Takes(this.entities != null || this.shadowEntities != null, false, this.translucentEntities != null);
+		return new Takes(this.entities != null || this.shadow.entities != null, false, this.translucentEntities != null);
 	}
 
 	/** What to record from the hand's models: the hand programs of the terrain pass (with player skins) and of the translucent pass. */
@@ -614,12 +528,12 @@ public final class PackRuntime {
 
 	/** The shadow pass has an entity program. */
 	public boolean drawsShadowEntities() {
-		return this.shadowEntities != null;
+		return this.shadow.entities != null;
 	}
 
 	/** How far from the camera entities outside its view are added to the shadow map. */
 	public float shadowEntityDistance() {
-		return this.shadowEntityDistance;
+		return this.shadow.entityDistance;
 	}
 
 	/** How far from the camera models outside its view are in the scene for rays, 0 if the scene has no models. */
@@ -689,75 +603,6 @@ public final class PackRuntime {
 		writeOptions(values);
 		this.updates.optionsChanged(setting -> settingValue(setting, values));
 		return true;
-	}
-
-	private void resolveShadowSettings(Pass pass, List<Object> optionValues) {
-		PackDefinition.ShadowSettings settings = pass.shadow();
-		double resolution = settingValue(settings.resolution(), optionValues);
-		double distance = settingValue(settings.distance(), optionValues);
-		this.shadowResolution = (int) Math.clamp(Math.round(resolution), PackParser.MIN_SHADOW_RESOLUTION, Math.min(PackParser.MAX_SHADOW_RESOLUTION, this.limits.imageSize()));
-		this.shadowDistance = (float) Math.clamp(distance, PackParser.MIN_SHADOW_DISTANCE, PackParser.MAX_SHADOW_DISTANCE);
-		this.shadowEntityDistance = settings.entityDistance() == null ? this.shadowDistance
-			: (float) Math.clamp(settingValue(settings.entityDistance(), optionValues), 0.0, this.shadowDistance);
-		double step = settingValue(settings.lightStep(), optionValues);
-		this.shadowLightStep = (float) Math.toRadians(Math.clamp(step, 0.0, PackParser.MAX_SHADOW_LIGHT_STEP));
-		this.shadowLayered = settings.layered();
-		if (settings.cascades() == null) {
-			// without cascades: one map, a square of 2 x distance around the camera
-			this.shadowSettings = new ShadowFrustum.Settings(this.shadowResolution, this.shadowDistance, false, 1, 0.0, new double[0]);
-		} else {
-			int count = (int) Math.clamp(Math.round(settingValue(settings.cascades(), optionValues)), 1, PackParser.MAX_SHADOW_CASCADES);
-			String fit = settings.cascadeFit().value();
-			if (settings.cascadeFit().option() != null) {
-				// enum options hold the index of their value
-				PackDefinition.Option option = this.pack.option(settings.cascadeFit().option());
-				fit = option.values().get(((Number) optionValues.get(this.pack.options().indexOf(option))).intValue());
-			}
-			double[] given = new double[settings.cascadeDistances().size()];
-			for (int i = 0; i < given.length; i++) {
-				given[i] = settingValue(settings.cascadeDistances().get(i), optionValues);
-			}
-			double split = Math.clamp(settingValue(settings.cascadeSplit(), optionValues), 0.0, 1.0);
-			this.shadowSettings = new ShadowFrustum.Settings(this.shadowResolution, this.shadowDistance, !fit.equals(PackDefinition.CASCADE_FIT_CAMERA),
-				count, split, given);
-			int[] intervals = new int[count];
-			Arrays.fill(intervals, 1);
-			for (int i = 0; i < Math.min(count, settings.cascadeIntervals().size()); i++) {
-				intervals[i] = (int) Math.clamp(Math.round(settingValue(settings.cascadeIntervals().get(i), optionValues)), 1, PackParser.MAX_CASCADE_INTERVAL);
-			}
-			if (Arrays.stream(intervals).anyMatch(n -> n > 1)) {
-				String reason = needsEveryCascade(pass);
-				if (reason == null) {
-					this.shadowCascades = new ShadowCascades(intervals);
-				} else {
-					LumarisClient.LOGGER.info("[Lumaris] Pack '{}': every cascade is drawn in every frame, cascade_intervals has no effect: {}", this.pack.id(), reason);
-				}
-			}
-		}
-	}
-
-	/** Why a cascade of the shadow pass cannot keep what was drawn into it in an earlier frame, or null if it can. */
-	private @Nullable String needsEveryCascade(Pass shadowPass) {
-		if (shadowPass.storage().stream().anyMatch(PackDefinition.Storage::write)) {
-			return "the shadow pass writes storage";
-		}
-		for (String out : shadowPass.outputs()) {
-			Resource r = this.pack.resource(out);
-			if (r != null && (r.history() || r.clear() != null)) {
-				return "'" + out + "' has " + (r.history() ? "history" : "a clear value");
-			}
-			for (Pass other : this.pack.schedule()) {
-				if (other != shadowPass && other.writes().contains(out)) {
-					return "pass '" + other.name() + "' writes '" + out + "' too";
-				}
-			}
-		}
-		return null;
-	}
-
-	/** Cascades of the shadow pass: 1 without cascades, 0 without a shadow pass. */
-	private int shadowCascades() {
-		return this.shadowSettings != null ? this.shadowSettings.cascades() : 0;
 	}
 
 	private double settingValue(PackDefinition.Setting setting, List<Object> optionValues) {
@@ -1085,7 +930,7 @@ public final class PackRuntime {
 	/** True if the resource is a 2D array, one layer per shadow cascade. */
 	private boolean layered(String name) {
 		Resource resource = this.pack.resource(name);
-		return this.shadowLayered && (resource != null ? resource.shadowSize()
+		return this.shadow.layered && (resource != null ? resource.shadowSize()
 			: name.equals(PackDefinition.SHADOW_DEPTH) || name.equals(PackDefinition.SHADOW_DEPTH_TRANSLUCENT));
 	}
 
@@ -1275,7 +1120,7 @@ public final class PackRuntime {
 	}
 
 	/** Binds set 3 of a pass that has storage, with its pipeline layout. */
-	private void bindStorage(VkCommandBuffer cmd, MemoryStack stack, PassObjects p, Bindings bindings, int parity) {
+	private void bindStorage(VkCommandBuffer cmd, MemoryStack stack, PassObjects p, PassObjects.Bindings bindings, int parity) {
 		if (p.storageSetLayout != 0L) {
 			vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p.pipelineLayout, 3, stack.longs(bindings.storageSet[parity]), null);
 		}
@@ -1415,7 +1260,7 @@ public final class PackRuntime {
 			GpuImage[] pair = new GpuImage[r.history() ? 2 : 1];
 			for (int i = 0; i < pair.length; i++) {
 				GpuImage image = r.shadowSize()
-					? GpuImage.create(this.device, this.shadowResolution, this.shadowResolution, vkFormat, usage, this.shadowLayered ? shadowCascades() : 0)
+					? GpuImage.create(this.device, this.shadow.resolution, this.shadow.resolution, vkFormat, usage, this.shadow.layers())
 					: GpuImage.create(this.device, size[0], size[1], depth, r.volume(), vkFormat, usage, 0, mips);
 				pair[i] = image;
 				this.sizedDestroyers.add(() -> image.destroy(this.device));
@@ -1426,19 +1271,19 @@ public final class PackRuntime {
 			this.images.put(r.name(), pair);
 			this.hasHistory |= r.history();
 		}
-		if (this.shadow != null || this.usedResources.contains(PackDefinition.SHADOW_DEPTH) || this.usedResources.contains(PackDefinition.SHADOW_DEPTH_TRANSLUCENT)) {
-			GpuImage depth = GpuImage.create(this.device, this.shadowResolution, this.shadowResolution, VK_FORMAT_D32_SFLOAT,
+		if (this.shadow.terrain != null || this.usedResources.contains(PackDefinition.SHADOW_DEPTH) || this.usedResources.contains(PackDefinition.SHADOW_DEPTH_TRANSLUCENT)) {
+			GpuImage depth = GpuImage.create(this.device, this.shadow.resolution, this.shadow.resolution, VK_FORMAT_D32_SFLOAT,
 				VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT
 					| VK_IMAGE_USAGE_TRANSFER_DST_BIT,
-				this.shadowLayered ? shadowCascades() : 0);
+				this.shadow.layers());
 			this.sizedDestroyers.add(() -> depth.destroy(this.device));
 			this.images.put(PackDefinition.SHADOW_DEPTH, new GpuImage[] {depth});
 			// a translucent layer that does not blend needs a depth map to sort itself out, whether or not the pack reads it
 			if (this.usedResources.contains(PackDefinition.SHADOW_DEPTH_TRANSLUCENT)
-				|| this.shadow != null && this.shadow.hasTranslucentLayer() && !this.shadow.translucentTints()) {
-				GpuImage translucent = GpuImage.create(this.device, this.shadowResolution, this.shadowResolution, VK_FORMAT_D32_SFLOAT,
+				|| this.shadow.terrain != null && this.shadow.terrain.hasTranslucentLayer() && !this.shadow.terrain.translucentTints()) {
+				GpuImage translucent = GpuImage.create(this.device, this.shadow.resolution, this.shadow.resolution, VK_FORMAT_D32_SFLOAT,
 					VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
-					this.shadowLayered ? shadowCascades() : 0);
+					this.shadow.layers());
 				this.sizedDestroyers.add(() -> translucent.destroy(this.device));
 				this.images.put(PackDefinition.SHADOW_DEPTH_TRANSLUCENT, new GpuImage[] {translucent});
 			}
@@ -1477,7 +1322,7 @@ public final class PackRuntime {
 				continue;
 			}
 			for (int i = 0; i < p.bindings.length; i++) {
-				Bindings b = p.bindings[i];
+				PassObjects.Bindings b = p.bindings[i];
 				b.skipped = missesLevel(p.def, i);
 				if (b.skipped) {
 					if (this.loggedLevels.add(p.def.name())) {
@@ -1587,7 +1432,7 @@ public final class PackRuntime {
 
 	private void createPassBindings(PassObjects p, int iteration, int parity, long sceneColorView, long sceneDepthView) {
 		Pass pass = p.def;
-		Bindings b = p.bindings[iteration];
+		PassObjects.Bindings b = p.bindings[iteration];
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			b.inputSet[parity] = allocateSet(p.inputSetLayout);
 			int inputCount = pass.inputs().size();
@@ -1632,51 +1477,25 @@ public final class PackRuntime {
 					}
 					vkUpdateDescriptorSets(this.vk, writes, null);
 				}
+			} else if (pass.type() == PassType.SHADOW) {
+				GpuImage[] colors = pass.colorOutputs().stream().map(out -> image(out, parity)).toArray(GpuImage[]::new);
+				this.shadow.createFramebuffers(this.vk, this.sizedDestroyers, p.renderPass, parity, colors, image(PackDefinition.SHADOW_DEPTH, parity),
+					this.images.containsKey(PackDefinition.SHADOW_DEPTH_TRANSLUCENT) ? image(PackDefinition.SHADOW_DEPTH_TRANSLUCENT, parity) : null);
 			} else {
-				boolean terrainPass = pass.type() == PassType.TERRAIN;
-				boolean translucentPass = pass.type() == PassType.TRANSLUCENT;
 				List<String> colors = pass.colorOutputs();
-				boolean shadowPass = pass.type() == PassType.SHADOW;
-				long[] attachments = new long[colors.size() + (terrainPass || translucentPass || shadowPass ? 1 : 0)];
+				boolean depth = pass.type() == PassType.TERRAIN || pass.type() == PassType.TRANSLUCENT;
+				long[] attachments = new long[depth ? colors.size() + 1 : colors.size()];
 				for (int i = 0; i < colors.size(); i++) {
 					String out = colors.get(i);
 					attachments[i] = out.equals(PackDefinition.SCENE_COLOR) ? this.displayColorView
 						: image(out, parity).view(this.device, stack, pass.outputMip(out).at(iteration));
 				}
-				if (terrainPass) {
-					attachments[colors.size()] = sceneDepthView;
-				} else if (translucentPass) {
-					attachments[colors.size()] = image(PackDefinition.TRANSLUCENT_DEPTH, parity).view;
+				if (depth) {
+					attachments[colors.size()] = pass.type() == PassType.TERRAIN ? sceneDepthView : image(PackDefinition.TRANSLUCENT_DEPTH, parity).view;
 				}
-				if (shadowPass) {
-					// one framebuffer per cascade, each on its own layer of shadow_depth and the shadow colour targets
-					GpuImage depth = image(PackDefinition.SHADOW_DEPTH, parity);
-					GpuImage translucent = this.images.containsKey(PackDefinition.SHADOW_DEPTH_TRANSLUCENT)
-						? image(PackDefinition.SHADOW_DEPTH_TRANSLUCENT, parity) : null;
-					p.layerFramebuffers[parity] = new long[shadowCascades()];
-					p.translucentFramebuffers[parity] = translucent != null ? new long[shadowCascades()] : null;
-					for (int c = 0; c < shadowCascades(); c++) {
-						for (int i = 0; i < colors.size(); i++) {
-							GpuImage color = image(colors.get(i), parity);
-							attachments[i] = color.layerViews.length > 0 ? color.layerViews[c] : color.view;
-						}
-						attachments[colors.size()] = depth.layerViews.length > 0 ? depth.layerViews[c] : depth.view;
-						p.layerFramebuffers[parity][c] = createFramebuffer(p, b, attachments);
-						if (translucent != null) {
-							attachments[colors.size()] = translucent.layerViews.length > 0 ? translucent.layerViews[c] : translucent.view;
-							p.translucentFramebuffers[parity][c] = createFramebuffer(p, b, attachments);
-						}
-					}
-					b.framebuffer[parity] = p.layerFramebuffers[parity][0];
-				} else {
-					b.framebuffer[parity] = createFramebuffer(p, b, attachments);
-				}
+				b.framebuffer[parity] = RenderPasses.framebuffer(this.vk, this.sizedDestroyers, p.renderPass, b.width, b.height, attachments);
 			}
 		}
-	}
-
-	private long createFramebuffer(PassObjects p, Bindings b, long[] attachments) {
-		return RenderPasses.framebuffer(this.vk, this.sizedDestroyers, p.renderPass, b.width, b.height, attachments);
 	}
 
 	private long allocateSet(long layout) {
@@ -1722,9 +1541,7 @@ public final class PackRuntime {
 			boolean reset = this.needsInit;
 			if (this.needsInit) {
 				initImages(cmd, stack);
-				if (this.shadowCascades != null) {
-					this.shadowCascades.invalidate();
-				}
+				this.shadow.invalidate();
 				this.needsInit = false;
 			}
 			resetSyncs();
@@ -1747,7 +1564,7 @@ public final class PackRuntime {
 			frame.height = this.screenHeight;
 			frame.displayWidth = this.displayWidth;
 			frame.displayHeight = this.displayHeight;
-			updateShadowFrustum(frame);
+			this.shadow.updateFrustum(frame);
 			this.updates.decide(frame, this.voxels != null ? this.voxels.generation() : 0, reset);
 			frame.write(this.frameBytes);
 			if (this.motionEntities != null) {
@@ -1757,11 +1574,7 @@ public final class PackRuntime {
 			if (this.terrain != null) {
 				this.terrain.updateUniforms(cmd, frame.drawProjection, frame.view, frame);
 			}
-			if (this.shadow != null) {
-				for (int c = 0; c < shadowCascades(); c++) {
-					this.shadow.updateUniforms(cmd, frame.shadowCascadeProjection[c], frame.shadowCascadeView[c], frame, c);
-				}
-			}
+			this.shadow.updateUniforms(cmd, frame);
 			if (this.hand != null) {
 				this.hand.updateUniforms(cmd, frame);
 			}
@@ -1793,18 +1606,7 @@ public final class PackRuntime {
 
 	/** Fills the shadow matrices of {@code frame} from its camera and light. */
 	public void updateShadowFrustum(FrameData frame) {
-		Minecraft mc = Minecraft.getInstance();
-		if (this.shadow == null || this.shadowSettings == null || mc.level == null) {
-			ShadowFrustum.disable(frame);
-			return;
-		}
-		float visible = ShadowFrustum.visibleDistance(mc.options.getEffectiveRenderDistance(), frame.cameraY - mc.level.getSeaLevel());
-		// in steps, and down only by more than one: another scale of the maps moves the edges of all shadows a little
-		if (this.shadowLayout == null || visible > this.shadowVisible || visible < this.shadowVisible - 32.0F) {
-			this.shadowVisible = (float) Math.ceil(visible / 16.0F) * 16.0F;
-			this.shadowLayout = this.shadowSettings.within(this.shadowVisible);
-		}
-		ShadowFrustum.update(frame, this.shadowLayout, this.shadowCascades);
+		this.shadow.updateFrustum(frame);
 	}
 
 	/** The world slot, inside the game's frame before its main pass: shadow and terrain passes. Ends with a full barrier. */
@@ -2053,7 +1855,7 @@ public final class PackRuntime {
 		if (p.def.repeat() != null) {
 			vkCmdPushConstants(cmd, p.pipelineLayout, repeatStages(p.def), 0, stack.ints(iteration, p.def.iterations()));
 		}
-		Bindings b = p.bindings(iteration);
+		PassObjects.Bindings b = p.bindings(iteration);
 		recordPass(cmd, stack, p, b, parity, frame);
 		if (translucentPass && this.translucentHand != null && !this.models.translucentHand.isEmpty()) {
 			this.barriers.read(this.handDepthSync, VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
@@ -2100,9 +1902,9 @@ public final class PackRuntime {
 				}
 			}
 			case SHADOW -> {
-				this.shadow.storageSet = set;
-				if (this.shadowEntities != null) {
-					this.shadowEntities.storageSet = set;
+				this.shadow.terrain.storageSet = set;
+				if (this.shadow.entities != null) {
+					this.shadow.entities.storageSet = set;
 				}
 			}
 			case TRANSLUCENT -> {
@@ -2122,7 +1924,7 @@ public final class PackRuntime {
 		}
 	}
 
-	private void recordPass(VkCommandBuffer cmd, MemoryStack stack, PassObjects p, Bindings b, int parity, FrameData frame) {
+	private void recordPass(VkCommandBuffer cmd, MemoryStack stack, PassObjects p, PassObjects.Bindings b, int parity, FrameData frame) {
 		useStorage(p, parity);
 		if (p.def.type() == PassType.COMPUTE) {
 			vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, p.pipeline);
@@ -2141,7 +1943,8 @@ public final class PackRuntime {
 			return;
 		}
 		if (p.def.type() == PassType.SHADOW) {
-			recordShadow(cmd, stack, p, parity, frame);
+			this.shadow.record(cmd, stack, p, parity, frame, this.models,
+				new ShadowMap.Shared(this.frameSet.handle(), this.samplerLinear, this.samplerNearest, indirectBuffer()));
 			return;
 		}
 		boolean terrainPass = p.def.type() == PassType.TERRAIN;
@@ -2185,7 +1988,7 @@ public final class PackRuntime {
 					this.samplerLinear, this.samplerNearest);
 				this.entitiesDrawn = true;
 			}
-			drawGenerated(cmd, stack, p, this.terrain, b.inputSet[parity], 0);
+			this.terrain.drawGenerated(cmd, stack, p, this.frameSet.handle(), b.inputSet[parity], this.samplerLinear, 0, indirectBuffer());
 			if (this.modelDepth != null) {
 				this.modelDepth.draw(cmd, stack, this.models.translucent, this.frameSet.handle(), b.inputSet[parity], this.terrain.uniformBuffer,
 					this.samplerLinear, this.samplerNearest);
@@ -2220,7 +2023,7 @@ public final class PackRuntime {
 				}
 			}
 			if (this.translucentTerrain != null) {
-				drawGenerated(cmd, stack, p, this.translucentTerrain, b.inputSet[parity], 0);
+				this.translucentTerrain.drawGenerated(cmd, stack, p, this.frameSet.handle(), b.inputSet[parity], this.samplerLinear, 0, indirectBuffer());
 			}
 			if (particleDraw != null) {
 				particleDraw.draw(cmd, stack, particles.stream().filter(d -> GameDraw.blended(d.pipeline())).toList(), this.frameSet.handle(), b.inputSet[parity],
@@ -2254,108 +2057,8 @@ public final class PackRuntime {
 		vkCmdEndRenderPass(cmd);
 	}
 
-	/**
-	 * The shadow pass: per cascade, the sections inside its box are collected first (outside any render pass), then each cascade is
-	 * drawn into its own layer of shadow_depth (cleared to 1) with its own matrices. Cascades that keep their map are left out.
-	 */
-	private void recordShadow(VkCommandBuffer cmd, MemoryStack stack, PassObjects p, int parity, FrameData frame) {
-		TerrainDraw shadow = this.shadow;
-		int cascades = shadowCascades();
-		if (shadow == null || cascades == 0) {
-			return;
-		}
-		TerrainDraw.PreparedShadow[] preparedShadow = new TerrainDraw.PreparedShadow[cascades];
-		TerrainDraw.PreparedExternal[] preparedExternal = new TerrainDraw.PreparedExternal[cascades];
-		shadow.beginShadowFrame();
-		for (int c = 0; c < cascades; c++) {
-			if (frame.shadowCascadeKept[c]) {
-				continue;
-			}
-			ShadowVolume volume = frame.shadowVolumes[c];
-			if (shadow.usesExternal()) {
-				preparedExternal[c] = shadow.prepareExternal(frame, volume);
-			} else {
-				preparedShadow[c] = shadow.prepareShadow(volume, frame);
-			}
-		}
-		int colorCount = p.def.colorOutputs().size();
-		// colour targets start white ("no tint"), depth at the far plane
-		VkClearValue.Buffer clear = VkClearValue.calloc(colorCount + 1, stack);
-		for (int i = 0; i < colorCount; i++) {
-			clear.get(i).color().float32(0, 1.0F).float32(1, 1.0F).float32(2, 1.0F).float32(3, 1.0F);
-		}
-		clear.get(colorCount).depthStencil().depth(1.0F);
-		boolean translucent = shadow.hasTranslucentLayer();
-		List<EntityCapture.Draw> entityDraws = this.models.casters();
-		VkClearValue.Buffer clearDepth = VkClearValue.calloc(colorCount + 1, stack);
-		clearDepth.get(colorCount).depthStencil().depth(1.0F);
-		boolean translucentDepth = this.pack.reads(PackDefinition.SHADOW_DEPTH_TRANSLUCENT);
-		for (int c = 0; c < cascades; c++) {
-			if (frame.shadowCascadeKept[c]) {
-				continue;
-			}
-			beginShadowPass(cmd, stack, p, p.renderPass, p.layerFramebuffers[parity][c], clear, parity);
-			drawShadowPhase(cmd, stack, p, shadow, preparedShadow[c], preparedExternal[c], c, translucent ? TerrainDraw.Phase.OPAQUE : TerrainDraw.Phase.ALL);
-			if (this.shadowEntities != null) {
-				this.shadowEntities.draw(cmd, stack, entityDraws, this.frameSet.handle(), p.bindings[0].inputSet[parity], shadow.uniformBuffer, TerrainDraw.uniformOffset(c),
-					this.samplerLinear, this.samplerNearest);
-			}
-			drawGenerated(cmd, stack, p, shadow, p.bindings[0].inputSet[parity], c);
-			vkCmdEndRenderPass(cmd);
-			if (!translucent) {
-				continue;
-			}
-			if (shadow.translucentTints()) {
-				// colours behind something opaque stay out: tested against shadow_depth, which is not written
-				afterShadowDraws(cmd, stack);
-				beginShadowPass(cmd, stack, p, p.loadRenderPass, p.layerFramebuffers[parity][c], null, parity);
-				drawShadowPhase(cmd, stack, p, shadow, preparedShadow[c], preparedExternal[c], c, TerrainDraw.Phase.TRANSLUCENT);
-				vkCmdEndRenderPass(cmd);
-				if (!translucentDepth) {
-					continue;
-				}
-			}
-			afterShadowDraws(cmd, stack);
-			beginShadowPass(cmd, stack, p, p.translucentRenderPass, p.translucentFramebuffers[parity][c], clearDepth, parity);
-			drawShadowPhase(cmd, stack, p, shadow, preparedShadow[c], preparedExternal[c], c,
-				shadow.translucentTints() ? TerrainDraw.Phase.TRANSLUCENT_DEPTH : TerrainDraw.Phase.TRANSLUCENT);
-			vkCmdEndRenderPass(cmd);
-		}
-		if (this.shadowCascades != null) {
-			this.shadowCascades.recorded(frame);
-		}
-	}
-
-	private void drawGenerated(VkCommandBuffer cmd, MemoryStack stack, PassObjects p, TerrainDraw draw, long inputSet, int cascade) {
-		long indirectBuffer = p.generatedSlot >= 0 ? this.indirect.buffer() : 0L;
-		draw.drawGenerated(cmd, stack, p.pipelineLayout, this.frameSet.handle(), inputSet, this.samplerLinear, cascade, indirectBuffer,
-			IndirectCommands.offset(Math.max(0, p.generatedSlot)));
-	}
-
-	/** Between two render passes of a cascade: the next one loads what the last one wrote into the same layers. */
-	private static void afterShadowDraws(VkCommandBuffer cmd, MemoryStack stack) {
-		VkMemoryBarrier.Buffer between = VkMemoryBarrier.calloc(1, stack).sType$Default()
-			.srcAccessMask(VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT)
-			.dstAccessMask(VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT
-				| VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
-		vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
-			VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
-			0, between, null, null);
-	}
-
-	private void beginShadowPass(VkCommandBuffer cmd, MemoryStack stack, PassObjects p, long renderPass, long framebuffer,
-		VkClearValue.@Nullable Buffer clear, int parity) {
-		RenderPasses.begin(cmd, renderPass, framebuffer, p.bindings[0].width, p.bindings[0].height, clear);
-		vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p.pipelineLayout, 0, stack.longs(this.frameSet.handle(), p.bindings[0].inputSet[parity]), null);
-	}
-
-	private void drawShadowPhase(VkCommandBuffer cmd, MemoryStack stack, PassObjects p, TerrainDraw shadow, TerrainDraw.@Nullable PreparedShadow prepared,
-		TerrainDraw.@Nullable PreparedExternal external, int cascade, TerrainDraw.Phase phase) {
-		if (external != null) {
-			shadow.drawExternal(cmd, stack, p.pipelineLayout, this.samplerLinear, external, cascade, phase);
-		} else if (prepared != null) {
-			shadow.drawShadow(cmd, stack, p.pipelineLayout, this.samplerLinear, prepared, cascade, phase);
-		}
+	private long indirectBuffer() {
+		return this.indirect != null ? this.indirect.buffer() : 0L;
 	}
 
 	private void initImages(VkCommandBuffer cmd, MemoryStack stack) {

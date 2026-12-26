@@ -60,10 +60,7 @@ public final class FrameModels {
 	}
 
 	public void clear() {
-		unseen(new ShadowEntities.Models(List.of(), List.of(), List.of()));
-		level(List.of());
-		skins(List.of());
-		hand(List.of());
+		this.opaque = this.translucent = this.unseen = this.skins = this.rays = this.raySelf = this.hand = this.translucentHand = List.of();
 	}
 
 	/** Everything the shadow map shows. */
