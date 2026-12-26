@@ -51,7 +51,6 @@ import java.util.Map;
 import java.util.Set;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
-import org.joml.Vector3f;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
@@ -233,14 +232,7 @@ public final class PackRuntime {
 	private final List<PassObjects> passes = new ArrayList<>();
 	private final ByteBuffer frameBytes;
 	private final int dynamicOffset;
-	/** Where {@code frame.age} starts in {@link #frameBytes}: frames since each pass with {@code update} ran (docs/FORMAT.md §4.17). */
-	private final int agesOffset;
-	/** Passes with {@code update}, in the order they run. */
-	private final List<PassObjects> cachedPasses = new ArrayList<>();
-	/** Counts frames for {@link Cache#lastRun}. */
-	private long cacheFrame;
-	private final Vector3f cacheLook = new Vector3f();
-	private int cacheWorld;
+	private final PassUpdates updates;
 
 	// size-dependent state. A resource with history has two images that swap roles every frame (ping-pong).
 	private final Map<String, GpuImage[]> images = new LinkedHashMap<>();
@@ -275,31 +267,6 @@ public final class PackRuntime {
 	private final Barriers.State skySync = new Barriers.State();
 	private boolean loggedSchedule;
 
-	/** When a pass with {@code update} runs, and what the frame looked like the last time it did. */
-	private static final class Cache {
-		final PackDefinition.Update update;
-		final int ageIndex;
-		int every;
-		double moved;
-		double turned;
-		double sun;
-		double weather;
-		/** Runs at the next chance whatever the triggers say: what it wrote is gone or out of date. */
-		boolean stale = true;
-		boolean due;
-		long lastRun = -1;
-		double x, y, z;
-		final Vector3f look = new Vector3f();
-		final Vector3f sunDirection = new Vector3f();
-		float rain, thunder;
-		int world;
-
-		Cache(PackDefinition.Update update, int ageIndex) {
-			this.update = update;
-			this.ageIndex = ageIndex;
-		}
-	}
-
 	private static final class PassObjects {
 		final Pass def;
 		long inputSetLayout;
@@ -315,7 +282,7 @@ public final class PackRuntime {
 		/** What one workgroup covers of {@link #invocations} and of counts from the GPU: local_size, or 1 with {@code workgroups}. */
 		int[] perGroup = {1, 1, 1};
 		/** {@code update}; null when the pass runs every frame. */
-		@Nullable Cache cache;
+		PassUpdates.@Nullable Cache cache;
 		/** A compute pass's {@code invocations}, resolved; null when its dispatch covers its first output. */
 		int @Nullable [] invocations;
 		/** Slots in {@link #indirect} of the pass's own dispatch or draw and of its generated program's draw, -1 for none, and their limits. */
@@ -372,13 +339,10 @@ public final class PackRuntime {
 		this.constants = new OptionConstants(MemoryUtil.memCalloc(Math.max(4, optionValues.size() * 4)), optionValues.size());
 		this.dynamicOffset = FrameData.SIZE + (pack.reads(PackDefinition.MOTION) && pack.drawsEntities() ? EntityMotion.BYTES : 0);
 		int dynamicCount = (int) pack.options().stream().filter(PackDefinition.Option::dynamic).count();
-		this.agesOffset = this.dynamicOffset + (dynamicCount + 3) / 4 * 16;
+		int agesOffset = this.dynamicOffset + (dynamicCount + 3) / 4 * 16;
 		List<String> aged = pack.agedPasses();
-		this.frameBytes = MemoryUtil.memCalloc(this.agesOffset + (aged.size() + 3) / 4 * 16);
-		for (int i = 0; i < aged.size(); i++) {
-			// passes that never run, turned off by their 'enabled' or unused
-			this.frameBytes.putInt(this.agesOffset + 4 * i, -1);
-		}
+		this.frameBytes = MemoryUtil.memCalloc(agesOffset + (aged.size() + 3) / 4 * 16);
+		this.updates = new PassUpdates(this.frameBytes, agesOffset, aged);
 		this.staticDestroyers.add(() -> {
 			MemoryUtil.memFree(this.constants.data());
 			MemoryUtil.memFree(this.frameBytes);
@@ -490,9 +454,7 @@ public final class PackRuntime {
 					continue;
 				}
 				if (pass.update() != null) {
-					objects.cache = new Cache(pass.update(), aged.indexOf(pass.name()));
-					resolveCache(objects.cache, optionValues);
-					this.cachedPasses.add(objects);
+					objects.cache = this.updates.add(pass, setting -> settingValue(setting, optionValues));
 				}
 				int copies = 2 * objects.bindings.length;
 				objects.inputSetLayout = createSetLayout(VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, pass.inputs().size(), VK_SHADER_STAGE_ALL);
@@ -792,82 +754,8 @@ public final class PackRuntime {
 			}
 		}
 		writeOptions(values);
-		for (PassObjects p : this.cachedPasses) {
-			resolveCache(p.cache, values);
-			p.cache.stale = true;
-		}
+		this.updates.optionsChanged(setting -> settingValue(setting, values));
 		return true;
-	}
-
-	private void resolveCache(Cache cache, List<Object> values) {
-		PackDefinition.Update u = cache.update;
-		cache.every = u.every() == null ? 0 : (int) Math.clamp(Math.round(settingValue(u.every(), values)), 1, PackParser.MAX_UPDATE_FRAMES);
-		cache.moved = u.moved() == null ? -1.0 : settingValue(u.moved(), values);
-		cache.turned = u.turned() == null ? -1.0 : Math.toRadians(settingValue(u.turned(), values));
-		cache.sun = u.sun() == null ? -1.0 : Math.toRadians(settingValue(u.sun(), values));
-		cache.weather = u.weather() == null ? -1.0 : settingValue(u.weather(), values);
-	}
-
-	/**
-	 * Decides which passes with {@code update} run this frame and writes their ages. {@code reset}: what earlier frames left is gone (first
-	 * frame, resize, teleport, other dimension). A pass also runs when a cached pass it reads from runs this frame.
-	 */
-	private void decideUpdates(FrameData frame, boolean reset) {
-		if (this.cachedPasses.isEmpty()) {
-			return;
-		}
-		this.cacheFrame++;
-		this.cacheLook.set(-frame.view.m02(), -frame.view.m12(), -frame.view.m22()).normalize();
-		this.cacheWorld = this.voxels != null ? this.voxels.generation() : 0;
-		Set<String> fresh = new HashSet<>();
-		for (PassObjects p : this.cachedPasses) {
-			Cache c = p.cache;
-			if (reset) {
-				c.stale = true;
-			}
-			c.due = c.stale || c.lastRun < 0 || triggered(c, frame) || p.def.reads().stream().anyMatch(input -> fresh.contains(input.resource()));
-			if (c.due) {
-				fresh.addAll(p.def.writes());
-			}
-			int age = c.due ? 0 : (int) Math.min(Integer.MAX_VALUE, this.cacheFrame - c.lastRun);
-			this.frameBytes.putInt(this.agesOffset + 4 * c.ageIndex, age);
-		}
-	}
-
-	private boolean triggered(Cache c, FrameData frame) {
-		if (c.every > 0 && this.cacheFrame - c.lastRun >= c.every) {
-			return true;
-		}
-		if (c.moved >= 0.0) {
-			double dx = frame.cameraX - c.x, dy = frame.cameraY - c.y, dz = frame.cameraZ - c.z;
-			if (dx * dx + dy * dy + dz * dz >= c.moved * c.moved && (dx != 0.0 || dy != 0.0 || dz != 0.0)) {
-				return true;
-			}
-		}
-		if (c.turned >= 0.0 && this.cacheLook.angle(c.look) >= c.turned && !this.cacheLook.equals(c.look)) {
-			return true;
-		}
-		if (c.sun >= 0.0 && frame.sunDirection.angle(c.sunDirection) >= c.sun && !frame.sunDirection.equals(c.sunDirection)) {
-			return true;
-		}
-		if (c.weather >= 0.0 && Math.max(Math.abs(frame.rain - c.rain), Math.abs(frame.thunder - c.thunder)) >= Math.max(c.weather, 1e-4)) {
-			return true;
-		}
-		return c.update.world() && c.world != this.cacheWorld;
-	}
-
-	/** After a pass with {@code update} ran: the frame it ran in is what later triggers compare with. */
-	private void ranCached(Cache c, FrameData frame) {
-		c.stale = false;
-		c.lastRun = this.cacheFrame;
-		c.x = frame.cameraX;
-		c.y = frame.cameraY;
-		c.z = frame.cameraZ;
-		c.look.set(this.cacheLook);
-		c.sunDirection.set(frame.sunDirection);
-		c.rain = frame.rain;
-		c.thunder = frame.thunder;
-		c.world = this.cacheWorld;
 	}
 
 	private void resolveShadowSettings(Pass pass, List<Object> optionValues) {
@@ -2014,7 +1902,7 @@ public final class PackRuntime {
 			frame.displayWidth = this.displayWidth;
 			frame.displayHeight = this.displayHeight;
 			updateShadowFrustum(frame);
-			decideUpdates(frame, reset);
+			this.updates.decide(frame, this.voxels != null ? this.voxels.generation() : 0, reset);
 			frame.write(this.frameBytes);
 			if (this.motionEntities != null) {
 				EntityMotion.write(this.frameBytes, FrameData.SIZE);
@@ -2242,13 +2130,12 @@ public final class PackRuntime {
 
 	private void runPass(VkCommandBuffer cmd, MemoryStack stack, PassObjects p, FrameData frame) {
 		if (p.cache != null) {
-			if (!p.cache.due) {
+			if (!p.cache.due()) {
 				// what it wrote last time stays, mipmaps included
 				GpuProfiler.mark(cmd, GpuProfiler.PASS_PREFIX + p.def.name());
 				return;
 			}
-			p.cache.due = false;
-			ranCached(p.cache, frame);
+			this.updates.ran(p.cache, frame);
 		}
 		if (p.def.type() == PassType.UPSCALE) {
 			recordUpscale(cmd, stack, p, frame);
