@@ -260,7 +260,10 @@ vec4 shadeWater(vec3 waterColor, vec3 n, vec3 relative, vec2 light, bool fromBel
     vec3 r = reflect(v, n);
     r.y = abs(r.y);  // waves can tip a grazing reflection below the surface
     float fresnel = 0.02 + 0.98 * pow(1.0 - cosine, 5.0);
-    vec3 reflection = waterReflection(relative, r, light.y, 0.12, 48.0);
+    // seen from above it gives back a few hundredths of the light: the sky will do, nobody misses the hill in it
+    float worth = smoothstep(0.028, 0.045, fresnel);
+    vec3 reflection = worth < 1.0 ? skyReflection(r) * light.y * light.y : vec3(0.0);
+    if (worth > 0.0) reflection = mix(reflection, waterReflection(relative, r, light.y, 0.12, 48.0), worth);
     vec3 glint = sunGlint(r) * visibility;
     // The water's own light (scattered inside, reflected, the glint) goes through the air in front of the surface. What is seen
     // through it is the lit world, which went through the air already. The light of that air (haze, a cloud the camera is in) reaches
