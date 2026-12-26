@@ -7,3 +7,6 @@
 # These are Windows script files and should use crlf
 *.bat           text eol=crlf
 
+
+# GLSL that goes into shaders as it is
+src/main/resources/assets/lumaris/shaders/* text eol=lf

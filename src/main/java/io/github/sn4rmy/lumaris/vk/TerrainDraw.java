@@ -16,6 +16,7 @@ import io.github.sn4rmy.lumaris.pack.PackDefinition;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.Blend;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.Pass;
 import io.github.sn4rmy.lumaris.pack.PackError;
+import io.github.sn4rmy.lumaris.shader.OwnShaders;
 import io.github.sn4rmy.lumaris.shader.ShaderCompiler;
 import io.github.sn4rmy.lumaris.shader.ShaderInterface;
 import io.github.sn4rmy.lumaris.shader.ShaderNames;
@@ -125,7 +126,7 @@ final class TerrainDraw {
 			return external.terrainHeader();
 		}
 		TerrainRenderPipelineVariant v = TerrainRenderPipelineVariant.SOLID;
-		return ShaderCompiler.terrainHeader(v.vertexFaceSize() / TEXEL_SIZE, v.vertexBakedFaceSize() / TEXEL_SIZE, v.vertexBakedFaceSize() / 4 / TEXEL_SIZE);
+		return OwnShaders.terrainHeader(v.vertexFaceSize() / TEXEL_SIZE, v.vertexBakedFaceSize() / TEXEL_SIZE, v.vertexBakedFaceSize() / 4 / TEXEL_SIZE);
 	}
 
 	/** {@code shadowTranslucent}: the shadow pass has a translucent program, so it also draws the translucent layer. */

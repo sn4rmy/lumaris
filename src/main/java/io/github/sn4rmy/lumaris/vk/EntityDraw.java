@@ -153,7 +153,7 @@ final class EntityDraw {
 		return format.getElement(name).offset();
 	}
 
-	/** The game's vertex layout of a kind of model: 0 position, 1 colour, 2 uv, 3 overlay + entity id, 4 light, 5 normal (ShaderCompiler.ENTITY_HEADER), {@code previous}: 6 last frame's position. */
+	/** The game's vertex layout of a kind of model: 0 position, 1 colour, 2 uv, 3 overlay + entity id, 4 light, 5 normal (lumaris_entity.glsl), {@code previous}: 6 last frame's position. */
 	private static VkPipelineVertexInputStateCreateInfo vertexInput(MemoryStack stack, Kind kind, boolean previous) {
 		VertexFormat format = format(kind);
 		VkVertexInputBindingDescription.Buffer bindings = VkVertexInputBindingDescription.calloc(previous ? 3 : 2, stack);

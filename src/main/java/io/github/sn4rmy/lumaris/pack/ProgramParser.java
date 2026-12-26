@@ -5,7 +5,7 @@ import io.github.sn4rmy.lumaris.pack.PackDefinition.BlendFactor;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.BlendOp;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.GameCategory;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.Program;
-import io.github.sn4rmy.lumaris.shader.ShaderCompiler;
+import io.github.sn4rmy.lumaris.shader.OwnShaders;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -100,21 +100,21 @@ final class ProgramParser {
 
 	/** {@code "entities"} or {@code "hand"}. */
 	@Nullable Program models(Json.Obj pass, String field) throws PackError {
-		return inside(pass.get(field), field, ShaderCompiler.BUILTIN_ENTITY_VERTEX, null, true);
+		return inside(pass.get(field), field, OwnShaders.ENTITY_VERTEX, null, true);
 	}
 
 	/** {@code "entities"} of a shadow pass, which can do without a fragment shader. */
 	@Nullable Program shadowEntities(Json.Obj pass) throws PackError {
-		return inside(pass.get("entities"), "shadow entities", ShaderCompiler.BUILTIN_ENTITY_VERTEX, ShaderCompiler.BUILTIN_ENTITY_SHADOW, true);
+		return inside(pass.get("entities"), "shadow entities", OwnShaders.ENTITY_VERTEX, OwnShaders.ENTITY_SHADOW, true);
 	}
 
 	/** {@code "translucent"} of a shadow pass. */
 	@Nullable Program shadowTranslucent(Json.Obj pass) throws PackError {
-		return inside(pass.get("translucent"), "translucent", ShaderCompiler.BUILTIN_TERRAIN_VERTEX, null, true);
+		return inside(pass.get("translucent"), "translucent", OwnShaders.TERRAIN_VERTEX, null, true);
 	}
 
 	@Nullable Program game(Json.Obj pass, GameCategory category) throws PackError {
-		return inside(pass.get(category.key), category.key, ShaderCompiler.BUILTIN_GAME_VERTEX, null, false);
+		return inside(pass.get(category.key), category.key, OwnShaders.GAME_VERTEX, null, false);
 	}
 
 	private String color(Json.Value at, String name, String field) throws PackError {

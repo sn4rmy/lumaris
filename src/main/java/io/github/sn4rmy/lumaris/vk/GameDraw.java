@@ -177,7 +177,7 @@ final class GameDraw {
 			throw new IllegalStateException("it draws no triangles, the geometry shader reads them");
 		}
 		try (MemoryStack stack = MemoryStack.stackPush()) {
-			// locations: 0 position, 1 colour, 2 uv, 3 light (see ShaderCompiler.GAME_HEADER); missing ones read the zero binding
+			// locations: 0 position, 1 colour, 2 uv, 3 light (see lumaris_game.glsl); missing ones read the zero binding
 			VertexFormat format = GameCapture.format(source);
 			VkVertexInputBindingDescription.Buffer bindings = VkVertexInputBindingDescription.calloc(2, stack);
 			bindings.get(0).binding(0).stride(format != null ? format.getVertexSize() : 0).inputRate(VK_VERTEX_INPUT_RATE_VERTEX);

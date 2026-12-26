@@ -2,7 +2,7 @@ package io.github.sn4rmy.lumaris.compat.sodium;
 
 import io.github.sn4rmy.lumaris.LumarisClient;
 import io.github.sn4rmy.lumaris.compat.sodium.mixin.SodiumWorldRendererAccessor;
-import io.github.sn4rmy.lumaris.shader.ShaderCompiler;
+import io.github.sn4rmy.lumaris.shader.OwnShaders;
 import io.github.sn4rmy.lumaris.shadow.ShadowVolume;
 import io.github.sn4rmy.lumaris.terrain.ExternalTerrain;
 import io.github.sn4rmy.lumaris.terrain.SectionMeshes;
@@ -297,7 +297,7 @@ public final class SodiumTerrain implements ExternalTerrain {
 
 	@Override
 	public String terrainHeader() {
-		return ShaderCompiler.terrainHeader("#define LUMARIS_SODIUM\n", """
+		return OwnShaders.terrainHeader("#define LUMARIS_SODIUM\n", """
 			layout(location = 0) in uvec2 lumaris_position;
 			layout(location = 1) in uvec2 lumaris_texCoord;
 			layout(location = 2) in uvec4 lumaris_lightAndData;

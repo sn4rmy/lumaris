@@ -16,7 +16,7 @@ import io.github.sn4rmy.lumaris.pack.PackDefinition.Setting;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.ShadowSettings;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.Storage;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.Update;
-import io.github.sn4rmy.lumaris.shader.ShaderCompiler;
+import io.github.sn4rmy.lumaris.shader.OwnShaders;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.HashMap;
@@ -117,7 +117,7 @@ final class PassParser {
 			case FULLSCREEN -> fullscreen();
 			case COMPUTE -> compute();
 			case TERRAIN, TRANSLUCENT -> world();
-			case SKY -> this.program = this.programs.read(this.pass, ShaderCompiler.BUILTIN_GAME_VERTEX, null);
+			case SKY -> this.program = this.programs.read(this.pass, OwnShaders.GAME_VERTEX, null);
 			case SHADOW -> shadow();
 			case UPSCALE -> {
 			}
@@ -192,7 +192,7 @@ final class PassParser {
 
 	/** A terrain or translucent pass. */
 	private void world() throws PackError {
-		this.program = this.programs.read(this.pass, ShaderCompiler.BUILTIN_TERRAIN_VERTEX, null);
+		this.program = this.programs.read(this.pass, OwnShaders.TERRAIN_VERTEX, null);
 		this.entities = this.programs.models(this.pass, "entities");
 		this.hand = this.programs.models(this.pass, "hand");
 		this.generated = generated(null);
@@ -205,9 +205,9 @@ final class PassParser {
 	}
 
 	private void shadow() throws PackError {
-		this.program = this.programs.read(this.pass, ShaderCompiler.BUILTIN_TERRAIN_VERTEX, ShaderCompiler.BUILTIN_TERRAIN_SHADOW);
+		this.program = this.programs.read(this.pass, OwnShaders.TERRAIN_VERTEX, OwnShaders.TERRAIN_SHADOW);
 		this.entities = this.programs.shadowEntities(this.pass);
-		this.generated = generated(ShaderCompiler.BUILTIN_GENERATED_SHADOW);
+		this.generated = generated(OwnShaders.GENERATED_SHADOW);
 		Program translucent = this.programs.shadowTranslucent(this.pass);
 		boolean entityDistance = this.pass.has("entity_distance");
 		if (entityDistance && !this.pass.has("entities")) {

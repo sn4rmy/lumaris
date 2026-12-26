@@ -2,6 +2,7 @@ package io.github.sn4rmy.lumaris.pack;
 
 import io.github.sn4rmy.lumaris.Upscaler;
 import io.github.sn4rmy.lumaris.api.LumarisMaterials.Material;
+import io.github.sn4rmy.lumaris.shader.OwnShaders;
 import io.github.sn4rmy.lumaris.shader.ShaderCompiler;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -462,7 +463,7 @@ public record PackDefinition(
 		/** The path of the program's shader for a stage, null if it has none. */
 		public @Nullable String shader(ShaderCompiler.Stage stage) {
 			return switch (stage) {
-				case VERTEX -> this.vertex != null ? this.vertex : ShaderCompiler.BUILTIN_FULLSCREEN_VERTEX;
+				case VERTEX -> this.vertex != null ? this.vertex : OwnShaders.FULLSCREEN_VERTEX;
 				case TESS_CONTROL -> this.tessControl;
 				case TESS_EVALUATION -> this.tessEvaluation;
 				case GEOMETRY -> this.geometry;
