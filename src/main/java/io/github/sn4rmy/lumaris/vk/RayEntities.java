@@ -51,7 +51,7 @@ final class RayEntities {
 	private final long pipelineLayout;
 	private final long pipeline;
 	private final Model[] models = {new Model(), new Model()};
-	private RayMemory.@Nullable Buffer source, positions, scratch;
+	private final RayMemory.Growing source, positions, scratch;
 	/** Image views of the models' textures this frame, by their number in the shaders. */
 	private final List<Long> textures = new ArrayList<>();
 
@@ -60,6 +60,9 @@ final class RayEntities {
 		this.memory = memory;
 		this.vk = vk;
 		this.pipelineLayout = pipelineLayout;
+		this.source = memory.new Growing(VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+		this.positions = memory.new Growing(VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR);
+		this.scratch = memory.new Growing(VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
 		this.pipeline = scene.createPipeline("<lumaris:ray_models.comp>", RayShaders.models());
 		destroyers.add(() -> vkDestroyPipeline(vk, this.pipeline, null));
 		destroyers.add(() -> {
@@ -68,11 +71,9 @@ final class RayEntities {
 					destroy(model.structure, model.buffer);
 				}
 			}
-			for (RayMemory.Buffer buffer : new RayMemory.Buffer[] {this.source, this.positions, this.scratch}) {
-				if (buffer != null) {
-					memory.free(buffer);
-				}
-			}
+			this.source.free();
+			this.positions.free();
+			this.scratch.free();
 		});
 	}
 
@@ -103,28 +104,26 @@ final class RayEntities {
 		return this.models[0].count() + this.models[1].count();
 	}
 
-	/** Between full barriers: {@code all} are the models of the frame, {@code self} the camera's own entity in first person. */
-	void update(VkCommandBuffer cmd, List<Draw> all, List<Draw> self) {
-		this.textures.clear();
-		for (Model model : this.models) {
-			model.solid = 0;
-			model.holes = 0;
-		}
+	/**
+	 * Between full barriers: {@code all} are the models of the frame, {@code self} the camera's own entity in first person. False if there
+	 * is no memory left for them: then the scene has none in this frame.
+	 */
+	boolean update(VkCommandBuffer cmd, List<Draw> all, List<Draw> self) {
+		clear();
 		List<Part> parts = new ArrayList<>();
 		choose(parts, 0, all);
 		choose(parts, 1, self);
 		if (parts.isEmpty()) {
-			return;
+			return true;
 		}
 		long vertices = 0L;
 		for (Part part : parts) {
 			vertices += bytes(part);
 		}
-		this.source = this.memory.grow(this.source, vertices, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT);
-		this.positions = this.memory.grow(this.positions, (long) count() * RayShaders.POSITION_BYTES,
-			VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR);
-		for (Model model : this.models) {
-			reserve(model);
+		if (!this.source.fit(vertices) || !this.positions.fit((long) count() * RayShaders.POSITION_BYTES) || !reserve(this.models[0]) || !reserve(this.models[1])
+			|| !this.scratch.fit(scratchSize(this.models[0]) + scratchSize(this.models[1]) + this.scene.scratchAlignment())) {
+			clear();
+			return false;
 		}
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			VkBufferCopy.Buffer region = VkBufferCopy.calloc(1, stack);
@@ -139,6 +138,15 @@ final class RayEntities {
 			convert(cmd, stack, parts);
 			VkBridge.fullBarrier(cmd);
 			build(cmd, stack);
+		}
+		return true;
+	}
+
+	private void clear() {
+		this.textures.clear();
+		for (Model model : this.models) {
+			model.solid = 0;
+			model.holes = 0;
 		}
 	}
 
@@ -176,35 +184,43 @@ final class RayEntities {
 		}
 	}
 
-	/** Makes room for this frame's quads. The structure is built anew each frame, in the same place as long as it fits. */
-	private void reserve(Model model) {
+	/**
+	 * Makes room for this frame's quads, false if there is no memory for that. The structure is built anew each frame, in the same place as
+	 * long as it fits.
+	 */
+	private boolean reserve(Model model) {
 		if (model.count() == 0 || model.buffer != null && model.solid <= model.solidRoom && model.holes <= model.holesRoom) {
-			return;
+			return true;
 		}
-		if (model.buffer != null) {
-			long structure = model.structure;
-			RayMemory.Buffer buffer = model.buffer;
-			this.memory.later(() -> destroy(structure, buffer));
-			model.buffer = null;
-			model.structure = 0L;
-		}
-		model.solidRoom = Math.max(model.solidRoom, room(model.solid));
-		model.holesRoom = Math.max(model.holesRoom, room(model.holes));
+		int solidRoom = Math.max(model.solidRoom, room(model.solid)), holesRoom = Math.max(model.holesRoom, room(model.holes));
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			VkAccelerationStructureBuildSizesInfoKHR sizes = VkAccelerationStructureBuildSizesInfoKHR.calloc(stack).sType$Default();
 			vkGetAccelerationStructureBuildSizesKHR(this.vk, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR,
-				info(VkAccelerationStructureBuildGeometryInfoKHR.calloc(stack), stack, model), stack.ints(2 * model.solidRoom, 2 * model.holesRoom), sizes);
+				info(VkAccelerationStructureBuildGeometryInfoKHR.calloc(stack), stack, solidRoom, holesRoom), stack.ints(2 * solidRoom, 2 * holesRoom), sizes);
 			long quadsAt = RayScene.align(sizes.accelerationStructureSize(), 256);
-			RayMemory.Buffer buffer = this.memory.create(quadsAt + (long) (model.solidRoom + model.holesRoom) * RayShaders.QUAD_BYTES, STRUCTURE);
+			RayMemory.Buffer buffer = this.memory.create(quadsAt + (long) (solidRoom + holesRoom) * RayShaders.QUAD_BYTES, STRUCTURE);
 			if (buffer == null) {
-				throw new VkBridge.MemoryException("not enough video memory for the models in the ray tracing scene: turn ray tracing off in the pack's settings");
+				return false;
 			}
+			long structure = this.scene.structure(buffer, 0L, sizes.accelerationStructureSize(), VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR);
+			if (model.buffer != null) {
+				long oldStructure = model.structure;
+				RayMemory.Buffer old = model.buffer;
+				this.memory.later(() -> destroy(oldStructure, old));
+			}
+			model.solidRoom = solidRoom;
+			model.holesRoom = holesRoom;
 			model.buffer = buffer;
 			model.quadsAt = quadsAt;
 			model.scratchSize = sizes.buildScratchSize();
-			model.structure = this.scene.structure(buffer, 0L, sizes.accelerationStructureSize(), VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR);
+			model.structure = structure;
 			model.address = this.scene.address(model.structure);
 		}
+		return true;
+	}
+
+	private long scratchSize(Model model) {
+		return RayScene.align(model.count() > 0 ? model.scratchSize : 0L, this.scene.scratchAlignment());
 	}
 
 	private static int room(int quads) {
@@ -212,13 +228,13 @@ final class RayEntities {
 	}
 
 	/** Always both geometries, so that a structure with room for more fits every frame. */
-	private static VkAccelerationStructureBuildGeometryInfoKHR info(VkAccelerationStructureBuildGeometryInfoKHR info, MemoryStack stack, Model model) {
+	private static VkAccelerationStructureBuildGeometryInfoKHR info(VkAccelerationStructureBuildGeometryInfoKHR info, MemoryStack stack, int solidRoom, int holesRoom) {
 		VkAccelerationStructureGeometryKHR.Buffer geometries = VkAccelerationStructureGeometryKHR.calloc(2, stack);
 		for (int g = 0; g < 2; g++) {
 			geometries.get(g).sType$Default().geometryType(VK_GEOMETRY_TYPE_TRIANGLES_KHR)
 				.flags(g == 0 ? VK_GEOMETRY_OPAQUE_BIT_KHR : VK_GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT_KHR);
 			geometries.get(g).geometry().triangles().sType$Default().vertexFormat(VK_FORMAT_R32G32B32_SFLOAT).vertexStride(12)
-				.maxVertex(6 * (g == 0 ? model.solidRoom : model.holesRoom) - 1).indexType(VK_INDEX_TYPE_NONE_KHR);
+				.maxVertex(6 * (g == 0 ? solidRoom : holesRoom) - 1).indexType(VK_INDEX_TYPE_NONE_KHR);
 		}
 		return info.sType$Default().type(VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR).flags(VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_BUILD_BIT_KHR)
 			.mode(VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR).geometryCount(2).pGeometries(geometries);
@@ -243,13 +259,7 @@ final class RayEntities {
 	}
 
 	private void build(VkCommandBuffer cmd, MemoryStack stack) {
-		long alignment = this.scene.scratchAlignment();
-		long scratch = 0L;
-		for (Model model : this.models) {
-			scratch += RayScene.align(model.count() > 0 ? model.scratchSize : 0L, alignment);
-		}
-		this.scratch = this.memory.grow(this.scratch, scratch + alignment, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
-		long scratchAt = RayScene.align(this.scratch.address(), alignment);
+		long scratchAt = RayScene.align(this.scratch.address(), this.scene.scratchAlignment());
 		VkAccelerationStructureBuildGeometryInfoKHR.Buffer infos = VkAccelerationStructureBuildGeometryInfoKHR.calloc(2, stack);
 		var ranges = stack.callocPointer(2);
 		long vertices = this.positions.address();
@@ -258,9 +268,9 @@ final class RayEntities {
 			if (model.count() == 0) {
 				continue;
 			}
-			VkAccelerationStructureBuildGeometryInfoKHR info = info(infos.get(built), stack, model);
+			VkAccelerationStructureBuildGeometryInfoKHR info = info(infos.get(built), stack, model.solidRoom, model.holesRoom);
 			info.dstAccelerationStructure(model.structure).scratchData().deviceAddress(scratchAt);
-			scratchAt += RayScene.align(model.scratchSize, alignment);
+			scratchAt += scratchSize(model);
 			info.pGeometries().get(0).geometry().triangles().vertexData().deviceAddress(vertices);
 			vertices += (long) model.solid * RayShaders.POSITION_BYTES;
 			info.pGeometries().get(1).geometry().triangles().vertexData().deviceAddress(vertices);

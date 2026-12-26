@@ -24,9 +24,50 @@ import static org.lwjgl.vulkan.VK12.*;
  */
 final class RayMemory {
 	/** Memory is taken in blocks of this size: the scene grows and shrinks with the player's way through the world. */
-	private static final long BLOCK = 16L << 20;
+	static final long BLOCK = 16L << 20;
 
 	record Buffer(long handle, long allocation, long address, long size) {}
+
+	/** A buffer that makes way for a larger one when it gets too small. */
+	final class Growing {
+		private final int usage;
+		private @Nullable Buffer buffer;
+
+		Growing(int usage) {
+			this.usage = usage;
+		}
+
+		/** False if there is no memory left for {@code size} bytes: then the buffer is still the one it was. */
+		boolean fit(long size) {
+			if (this.buffer != null && this.buffer.size() >= size) {
+				return true;
+			}
+			Buffer larger = create(Math.max(1L << 20, Long.highestOneBit(size - 1) << 1), this.usage);
+			if (larger == null) {
+				return false;
+			}
+			Buffer old = this.buffer;
+			this.buffer = larger;
+			if (old != null) {
+				later(() -> RayMemory.this.free(old));
+			}
+			return true;
+		}
+
+		long handle() {
+			return this.buffer.handle();
+		}
+
+		long address() {
+			return this.buffer.address();
+		}
+
+		void free() {
+			if (this.buffer != null) {
+				RayMemory.this.free(this.buffer);
+			}
+		}
+	}
 
 	private final VulkanDevice device;
 	private final VkDevice vk;
@@ -81,21 +122,6 @@ final class RayMemory {
 			long address = vkGetBufferDeviceAddress(this.vk, VkBufferDeviceAddressInfo.calloc(stack).sType$Default().buffer(buffer.get(0)));
 			return new Buffer(buffer.get(0), allocation.get(0), address, size);
 		}
-	}
-
-	/** {@code buffer}, or a larger one in its place if it has fewer than {@code size} bytes. If this throws, {@code buffer} is still the caller's. */
-	Buffer grow(@Nullable Buffer buffer, long size, int usage) {
-		if (buffer != null && buffer.size() >= size) {
-			return buffer;
-		}
-		Buffer larger = create(Math.max(1L << 20, Long.highestOneBit(size - 1) << 1), usage);
-		if (larger == null) {
-			throw new VkBridge.MemoryException("not enough video memory for the ray tracing scene: turn ray tracing off in the pack's settings");
-		}
-		if (buffer != null) {
-			later(() -> free(buffer));
-		}
-		return larger;
 	}
 
 	void free(Buffer buffer) {
