@@ -103,12 +103,22 @@ public final class BlockIds {
 		return new Rule(block, null, Map.copyOf(properties));
 	}
 
-	/** Tags have changed (joining a world, a data pack reload): the ids found so far may be wrong. */
-	public static void tagsChanged() {
+	/**
+	 * Tags have changed (joining a world, a data pack reload): the ids found so far may be wrong. Returns true if one of them is, i.e.
+	 * chunks must be rebuilt.
+	 */
+	public static boolean tagsChanged() {
 		Mapping current = mapping;
-		if (current != EMPTY) {
-			mapping = new Mapping(current.groups, new int[current.ids.length]);
+		if (current.groups.stream().noneMatch(rules -> rules.stream().anyMatch(rule -> rule.tag != null))) {
+			return false;
 		}
+		mapping = new Mapping(current.groups, new int[current.ids.length]);
+		for (int i = 0; i < current.ids.length; i++) {
+			if (current.ids[i] != 0 && current.ids[i] != find(current.groups, Block.stateById(i)) + 1) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/** 1 + the index of the first group containing the block state, 0 if none. */

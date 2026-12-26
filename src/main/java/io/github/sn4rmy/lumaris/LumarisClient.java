@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.vertex.SectionBufferBuilder;
 import io.github.sn4rmy.lumaris.compat.sodium.SodiumSupport;
 import io.github.sn4rmy.lumaris.compat.sodium.SodiumTerrain;
+import io.github.sn4rmy.lumaris.entity.EntityTags;
 import io.github.sn4rmy.lumaris.pack.PackParser;
 import io.github.sn4rmy.lumaris.perf.GpuProfiler;
 import io.github.sn4rmy.lumaris.perf.ProfilerOverlay;
@@ -18,6 +19,7 @@ import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.fabric.api.event.lifecycle.v1.CommonLifecycleEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
 import net.minecraft.resources.Identifier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -45,7 +47,10 @@ public class LumarisClient implements ClientModInitializer {
 				// the integrated server, on its own thread; the client gets the same tags right after, on the render thread
 				return;
 			}
-			BlockIds.tagsChanged();
+			EntityTags.tagsChanged();
+			if (BlockIds.tagsChanged() && Minecraft.getInstance().level != null) {
+				Minecraft.getInstance().levelExtractor.allChanged();
+			}
 			var world = LumarisRenderer.voxels();
 			if (world != null) {
 				world.invalidate();

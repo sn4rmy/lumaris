@@ -46,8 +46,7 @@ public final class EntityTags {
 		active = world.any() || hand;
 		worldTakes = world;
 		takes = world;
-		ENTITY_IDS.clear();
-		BLOCK_ENTITY_IDS.clear();
+		tagsChanged();
 		current = 0;
 		List<Group> resolved = new ArrayList<>();
 		for (EntityGroup group : definition) {
@@ -74,6 +73,12 @@ public final class EntityTags {
 			resolved.add(new Group(Set.copyOf(entities), Set.copyOf(blockEntities), List.copyOf(tags), List.copyOf(blockEntityTags)));
 		}
 		groups = List.copyOf(resolved);
+	}
+
+	/** Tags have changed: the ids found so far may be wrong. */
+	public static void tagsChanged() {
+		ENTITY_IDS.clear();
+		BLOCK_ENTITY_IDS.clear();
 	}
 
 	/** True while a pack that draws entities is loaded: the submits of the level's frame carry entity ids. */
