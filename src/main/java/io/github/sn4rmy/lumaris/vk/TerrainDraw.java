@@ -10,11 +10,8 @@ import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder;
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
-import com.mojang.renderpearl.backend.vulkan.VulkanGpuBuffer;
-import com.mojang.renderpearl.backend.vulkan.VulkanGpuTextureView;
 import io.github.sn4rmy.lumaris.LumarisClient;
 import io.github.sn4rmy.lumaris.mixin.DrawIndirectAccessor;
-import io.github.sn4rmy.lumaris.mixin.VulkanGpuSamplerAccessor;
 import io.github.sn4rmy.lumaris.pack.PackDefinition;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.Blend;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.Pass;
@@ -337,10 +334,10 @@ final class TerrainDraw {
 				GpuBufferSlice index = group.indexBuffer();
 				GpuBufferSlice commands = group.indirectCommandBuffer();
 				groups.add(new DrawGroup(l, group.vertexBuffer(), index != null ? index.buffer() : null, index != null ? index.offset() : 0L,
-					index != null ? group.indexType() : null, ((VulkanGpuBuffer) commands.buffer()).vkBuffer(), commands.offset(), group.drawCount()));
+					index != null ? group.indexType() : null, VkBridge.vkBuffer(commands.buffer()), commands.offset(), group.drawCount()));
 			}
 		}
-		drawGroups(cmd, stack, pipelineLayout, textures(linearSampler), ((VulkanGpuBuffer) sectionInfos.buffer()).vkBuffer(), sectionInfos.offset(), groups, 0,
+		drawGroups(cmd, stack, pipelineLayout, textures(linearSampler), VkBridge.vkBuffer(sectionInfos.buffer()), sectionInfos.offset(), groups, 0,
 			Phase.ALL);
 		return true;
 	}
@@ -482,7 +479,7 @@ final class TerrainDraw {
 				boundIndex = group.indexBuffer;
 				// the renderer's own index data (sorted translucent sections) is 32-bit
 				if (boundIndex == 0L) {
-					vkCmdBindIndexBuffer(cmd, ((VulkanGpuBuffer) quads.getBuffer()).vkBuffer(), 0L, indexType(quads.type()));
+					vkCmdBindIndexBuffer(cmd, VkBridge.vkBuffer(quads.getBuffer()), 0L, indexType(quads.type()));
 				} else {
 					vkCmdBindIndexBuffer(cmd, boundIndex, 0L, VK_INDEX_TYPE_UINT32);
 				}
@@ -501,8 +498,8 @@ final class TerrainDraw {
 		TerrainCapture.Frame captured = TerrainCapture.thisFrame();
 		GpuTextureView atlas = captured != null ? captured.atlas()
 			: Minecraft.getInstance().getTextureManager().getTexture(TextureAtlas.LOCATION_BLOCKS).textureView();
-		return new Textures(((VulkanGpuTextureView) atlas).vkImageView(), captured != null ? atlasSampler(captured) : linearSampler,
-			((VulkanGpuTextureView) Minecraft.getInstance().gameRenderer.lightmap()).vkImageView(), linearSampler);
+		return new Textures(VkBridge.vkView(atlas), captured != null ? atlasSampler(captured) : linearSampler,
+			VkBridge.vkView(Minecraft.getInstance().gameRenderer.lightmap()), linearSampler);
 	}
 
 	private long framePool(int sets) {
@@ -649,9 +646,9 @@ final class TerrainDraw {
 			Descriptors.bindDrawSets(cmd, stack, pipelineLayout, createSet(pool, texelView, textures, cascade), this.storageSet);
 
 			if (group.indexBuffer() != null) {
-				vkCmdBindIndexBuffer(cmd, ((VulkanGpuBuffer) group.indexBuffer()).vkBuffer(), group.indexOffset(), indexType(group.indexType()));
+				vkCmdBindIndexBuffer(cmd, VkBridge.vkBuffer(group.indexBuffer()), group.indexOffset(), indexType(group.indexType()));
 			} else {
-				vkCmdBindIndexBuffer(cmd, ((VulkanGpuBuffer) quads.getBuffer()).vkBuffer(), 0L, indexType(quads.type()));
+				vkCmdBindIndexBuffer(cmd, VkBridge.vkBuffer(quads.getBuffer()), 0L, indexType(quads.type()));
 			}
 
 			drawIndirect(cmd, group.commandBuffer(), group.commandOffset(), group.drawCount(), maxDrawCount);
@@ -666,7 +663,7 @@ final class TerrainDraw {
 	private long atlasSampler(TerrainCapture.Frame captured) {
 		GpuSampler game = captured.atlasSampler();
 		if (this.mipBias == 0.0F && game.getMagFilter() == FilterMode.LINEAR && game.getMinFilter() == FilterMode.LINEAR) {
-			return ((VulkanGpuSamplerAccessor) (Object) game).lumaris$vkSampler();
+			return VkBridge.vkSampler(game);
 		}
 		if (this.copiedFrom != game || this.copiedBias != this.mipBias) {
 			long old = this.copiedSampler;
@@ -682,7 +679,7 @@ final class TerrainDraw {
 
 	private long createTexelView(MemoryStack stack, GpuBufferSlice slice) {
 		VkBufferViewCreateInfo info = VkBufferViewCreateInfo.calloc(stack).sType$Default()
-			.buffer(((VulkanGpuBuffer) slice.buffer()).vkBuffer())
+			.buffer(VkBridge.vkBuffer(slice.buffer()))
 			.format(VK_FORMAT_R32G32B32A32_UINT)
 			.offset(slice.offset())
 			.range(slice.length());

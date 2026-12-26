@@ -4,7 +4,6 @@ import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.pipeline.TextureTarget;
 import com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder;
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
-import com.mojang.renderpearl.backend.vulkan.VulkanGpuTexture;
 import io.github.sn4rmy.lumaris.mixin.GameRendererAccessor;
 import io.github.sn4rmy.lumaris.vk.VkBridge;
 import net.minecraft.client.renderer.GameRenderer;
@@ -72,8 +71,8 @@ public final class RenderScale {
 		VkCommandBuffer cmd = encoder.allocateAndBeginTransientCommandBuffer();
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			VkBridge.fullBarrier(cmd);
-			VkBridge.blit(cmd, stack, ((VulkanGpuTexture) from.getColorTexture()).vkImage(), from.width, from.height,
-				((VulkanGpuTexture) to.getColorTexture()).vkImage(), to.width, to.height, false);
+			VkBridge.blit(cmd, stack, VkBridge.vkImage(from.getColorTexture()), from.width, from.height,
+				VkBridge.vkImage(to.getColorTexture()), to.width, to.height, false);
 			VkBridge.fullBarrier(cmd);
 		}
 		VkBridge.check(vkEndCommandBuffer(cmd), "vkEndCommandBuffer");

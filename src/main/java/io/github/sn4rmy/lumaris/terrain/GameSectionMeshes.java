@@ -2,11 +2,11 @@ package io.github.sn4rmy.lumaris.terrain;
 
 import com.mojang.blaze3d.vertex.TlsfAllocator;
 import com.mojang.blaze3d.vertex.UberGpuBuffer;
-import com.mojang.renderpearl.backend.vulkan.VulkanGpuBuffer;
 import io.github.sn4rmy.lumaris.mixin.LevelRendererAccessor;
 import io.github.sn4rmy.lumaris.mixin.SectionRenderDispatcherAccessor;
 import io.github.sn4rmy.lumaris.mixin.SectionUberBuffersAccessor;
 import io.github.sn4rmy.lumaris.shadow.ShadowSections;
+import io.github.sn4rmy.lumaris.vk.VkBridge;
 import it.unimi.dsi.fastutil.longs.Long2ReferenceOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.objects.Reference2LongOpenHashMap;
@@ -96,7 +96,7 @@ final class GameSectionMeshes implements SectionMeshes {
 			for (int l = 0; l < LAYERS; l++) {
 				if (ranges[l] != null) {
 					int count = mesh.getSectionDraw(LAYER[l]).indexCount() / 6;
-					long buffer = ((VulkanGpuBuffer) vertices(dispatcher, l).getGpuBuffer(ranges[l])).vkBuffer();
+					long buffer = VkBridge.vkBuffer(vertices(dispatcher, l).getGpuBuffer(ranges[l]));
 					sink.quads(l, buffer, ranges[l].getOffsetFromHeap(), ranges[l].getSize() & ~3L, count, (long) count * LAYER[l].vertexBufferFaceSize());
 					result = Result.FOUND;
 				}

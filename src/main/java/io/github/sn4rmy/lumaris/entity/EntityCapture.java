@@ -1,6 +1,7 @@
 package io.github.sn4rmy.lumaris.entity;
 
 import io.github.sn4rmy.lumaris.entity.EntityPipelines.Takes;
+import io.github.sn4rmy.lumaris.vk.VkBridge;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.commands.RenderPass;
@@ -8,9 +9,6 @@ import com.mojang.renderpearl.api.pipeline.IndexType;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
-import com.mojang.renderpearl.backend.vulkan.VulkanGpuBuffer;
-import com.mojang.renderpearl.backend.vulkan.VulkanGpuTextureView;
-import io.github.sn4rmy.lumaris.mixin.VulkanGpuSamplerAccessor;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -223,20 +221,13 @@ public final class EntityCapture {
 			throw new IllegalStateException("render type " + type.name() + " has no Sampler0");
 		}
 		// the game's index buffer of the draw: its own sorted one, or the shared quad indices, which the game has grown already
-		long indexBuffer = ((VulkanGpuBuffer) info.indexBuffer()).vkBuffer();
-		return new Draw(kind, ((VulkanGpuBuffer) info.vertexBuffer()).vkBuffer(), info.baseVertex(), indexBuffer,
+		long indexBuffer = VkBridge.vkBuffer(info.indexBuffer());
+		return new Draw(kind, VkBridge.vkBuffer(info.vertexBuffer()), info.baseVertex(), indexBuffer,
 			info.indexType() == IndexType.INT ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16, info.firstIndex(), info.indexCount(),
-			view(texture), sampler(textureSampler), view(overlay), sampler(overlaySampler), view(lightmap), sampler(lightmapSampler),
-			((VulkanGpuBuffer) type.dynamicTransforms().buffer()).vkBuffer(), type.dynamicTransforms().offset(), type.dynamicTransforms().length(),
+			VkBridge.vkView(texture), VkBridge.vkSampler(textureSampler), VkBridge.vkView(overlay), VkBridge.vkSampler(overlaySampler),
+			VkBridge.vkView(lightmap), VkBridge.vkSampler(lightmapSampler),
+			VkBridge.vkBuffer(type.dynamicTransforms().buffer()), type.dynamicTransforms().offset(), type.dynamicTransforms().length(),
 			(info.vertexBuffer().usage() & GpuBuffer.USAGE_COPY_SRC) != 0);
 	}
 
-	private static long view(GpuTextureView view) {
-		return ((VulkanGpuTextureView) view).vkImageView();
-	}
-
-	/** 0 when the draw has no sampler of its own for the texture: Lumaris's then. */
-	private static long sampler(@Nullable GpuSampler sampler) {
-		return sampler != null ? ((VulkanGpuSamplerAccessor) (Object) sampler).lumaris$vkSampler() : 0L;
-	}
 }

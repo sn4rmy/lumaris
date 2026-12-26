@@ -2,7 +2,6 @@ package io.github.sn4rmy.lumaris.vk;
 
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
-import com.mojang.renderpearl.backend.vulkan.VulkanGpuTextureView;
 import io.github.sn4rmy.lumaris.LumarisClient;
 import io.github.sn4rmy.lumaris.entity.EntityCapture.Draw;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.RayVolume;
@@ -300,7 +299,7 @@ public final class RayScene {
 	}
 
 	static long atlasView() {
-		return ((VulkanGpuTextureView) atlas()).vkImageView();
+		return VkBridge.vkView(atlas());
 	}
 
 	/** The game shows no world: lets go of the sections of the last one. */

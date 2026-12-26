@@ -1,13 +1,20 @@
 package io.github.sn4rmy.lumaris.vk;
 
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.device.GpuDevice;
 import com.mojang.renderpearl.api.textures.GpuSampler;
+import com.mojang.renderpearl.api.textures.GpuTexture;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder;
 import com.mojang.renderpearl.backend.vulkan.VulkanConst;
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
+import com.mojang.renderpearl.backend.vulkan.VulkanGpuBuffer;
+import com.mojang.renderpearl.backend.vulkan.VulkanGpuTexture;
+import com.mojang.renderpearl.backend.vulkan.VulkanGpuTextureView;
 import com.mojang.renderpearl.frontend.FrontendGpuDevice;
 import io.github.sn4rmy.lumaris.mixin.FrontendGpuDeviceAccessor;
+import io.github.sn4rmy.lumaris.mixin.VulkanGpuSamplerAccessor;
 import io.github.sn4rmy.lumaris.pack.PackError;
 import java.nio.LongBuffer;
 import org.jspecify.annotations.Nullable;
@@ -24,9 +31,8 @@ import org.lwjgl.vulkan.VkSamplerCreateInfo;
 import static org.lwjgl.vulkan.VK10.*;
 
 /**
- * The device, command encoder and descriptor plumbing taken from Mojang's Vulkan backend. Other classes read handles of the backend's
- * images, buffers, samplers and queries through accessor mixins, and the mixins hook fixed places of the renderer: none of this is an
- * API, so fabric.mod.json names the one game version all of it was checked against.
+ * What Lumaris takes from Mojang's Vulkan backend: the device, the command encoder and the handles of images, buffers and samplers. None of
+ * this is an API, and the mixins hook fixed places of the renderer, so fabric.mod.json names the one game version all of it was checked against.
  */
 public final class VkBridge {
 	private VkBridge() {
@@ -43,6 +49,23 @@ public final class VkBridge {
 
 	public static VulkanCommandEncoder encoder(VulkanDevice device) {
 		return device.createCommandEncoder();
+	}
+
+	public static long vkBuffer(GpuBuffer buffer) {
+		return ((VulkanGpuBuffer) buffer).vkBuffer();
+	}
+
+	public static long vkImage(GpuTexture texture) {
+		return ((VulkanGpuTexture) texture).vkImage();
+	}
+
+	public static long vkView(GpuTextureView view) {
+		return ((VulkanGpuTextureView) view).vkImageView();
+	}
+
+	/** 0 for a draw of the game that has no sampler of its own for a texture: Lumaris's then. */
+	public static long vkSampler(@Nullable GpuSampler sampler) {
+		return sampler != null ? ((VulkanGpuSamplerAccessor) (Object) sampler).lumaris$vkSampler() : 0L;
 	}
 
 	/** vkCmdUpdateBuffer in pieces of at most 64 KiB, the most one call may write. Reads {@code data} from its position to its limit. */

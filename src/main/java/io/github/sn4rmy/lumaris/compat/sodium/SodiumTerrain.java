@@ -1,12 +1,12 @@
 package io.github.sn4rmy.lumaris.compat.sodium;
 
-import com.mojang.renderpearl.backend.vulkan.VulkanGpuBuffer;
 import io.github.sn4rmy.lumaris.LumarisClient;
 import io.github.sn4rmy.lumaris.compat.sodium.mixin.SodiumWorldRendererAccessor;
 import io.github.sn4rmy.lumaris.shader.ShaderCompiler;
 import io.github.sn4rmy.lumaris.shadow.ShadowVolume;
 import io.github.sn4rmy.lumaris.terrain.ExternalTerrain;
 import io.github.sn4rmy.lumaris.terrain.SectionMeshes;
+import io.github.sn4rmy.lumaris.vk.VkBridge;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import java.util.ArrayList;
 import java.util.Iterator;
@@ -124,8 +124,8 @@ public final class SodiumTerrain implements ExternalTerrain {
 			if (storage == null || resources == null || sections == null || resources.getGeometryBuffer() == null) {
 				continue;
 			}
-			long buffer = ((VulkanGpuBuffer) resources.getGeometryBuffer()).vkBuffer();
-			long indexBuffer = resources.getIndexBuffer() != null ? ((VulkanGpuBuffer) resources.getIndexBuffer()).vkBuffer() : 0L;
+			long buffer = VkBridge.vkBuffer(resources.getGeometryBuffer());
+			long indexBuffer = resources.getIndexBuffer() != null ? VkBridge.vkBuffer(resources.getIndexBuffer()) : 0L;
 			while (sections.hasNext()) {
 				int index = sections.nextByteAsInt();
 				int facings = cull ? DefaultChunkRenderer.getVisibleFaces(cameraBlockX, cameraBlockY, cameraBlockZ,
@@ -217,9 +217,9 @@ public final class SodiumTerrain implements ExternalTerrain {
 				region = this.regions.get(current);
 				storage = region.getStorage(pass);
 				RenderRegion.DeviceResources resources = region.getResources();
-				buffer = ((VulkanGpuBuffer) resources.getGeometryBuffer()).vkBuffer();
+				buffer = VkBridge.vkBuffer(resources.getGeometryBuffer());
 				// sorted translucent sections index through the region's index buffer, in the order sorted for the camera (fine for shadows)
-				indexBuffer = resources.getIndexBuffer() != null ? ((VulkanGpuBuffer) resources.getIndexBuffer()).vkBuffer() : 0L;
+				indexBuffer = resources.getIndexBuffer() != null ? VkBridge.vkBuffer(resources.getIndexBuffer()) : 0L;
 			}
 			if (storage != null) {
 				emit(region, storage, buffer, indexBuffer, section % RenderRegion.REGION_SIZE, facings, cameraBlockX, cameraBlockY, cameraBlockZ, sink);

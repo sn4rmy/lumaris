@@ -1,7 +1,7 @@
 package io.github.sn4rmy.lumaris.compat.sodium;
 
-import com.mojang.renderpearl.backend.vulkan.VulkanGpuBuffer;
 import io.github.sn4rmy.lumaris.terrain.SectionMeshes;
+import io.github.sn4rmy.lumaris.vk.VkBridge;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import java.util.function.LongConsumer;
 import net.caffeinemc.mods.sodium.client.model.quad.properties.ModelQuadFacing;
@@ -104,7 +104,7 @@ public final class SodiumSectionMeshes implements SectionMeshes {
 			return Result.EMPTY;
 		}
 		int index = index(x, y, z);
-		long buffer = ((VulkanGpuBuffer) resources.getGeometryBuffer()).vkBuffer();
+		long buffer = VkBridge.vkBuffer(resources.getGeometryBuffer());
 		Result result = Result.EMPTY;
 		for (int l = 0; l < LAYERS; l++) {
 			SectionRenderDataStorage storage = region.getStorage(SodiumTerrain.LAYERS[l]);

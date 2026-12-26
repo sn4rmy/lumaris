@@ -13,10 +13,8 @@ import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import com.mojang.renderpearl.api.pipeline.RenderPassLayout;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
-import com.mojang.renderpearl.backend.vulkan.VulkanGpuBuffer;
-import com.mojang.renderpearl.backend.vulkan.VulkanGpuTextureView;
-import io.github.sn4rmy.lumaris.mixin.VulkanGpuSamplerAccessor;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.GameCategory;
+import io.github.sn4rmy.lumaris.vk.VkBridge;
 import java.nio.ByteBuffer;
 import java.nio.IntBuffer;
 import java.util.ArrayList;
@@ -152,18 +150,6 @@ public final class GameCapture {
 		return RenderPipelines.particle(new RenderPipelines.ParticleParameters(variant, null));
 	}
 
-	private static long buffer(GpuBuffer buffer) {
-		return ((VulkanGpuBuffer) buffer).vkBuffer();
-	}
-
-	private static long view(GpuTextureView view) {
-		return ((VulkanGpuTextureView) view).vkImageView();
-	}
-
-	private static long sampler(@Nullable GpuSampler sampler) {
-		return sampler != null ? ((VulkanGpuSamplerAccessor) (Object) sampler).lumaris$vkSampler() : 0L;
-	}
-
 	private record Texture(GpuTextureView view, @Nullable GpuSampler sampler) {}
 
 	private static final class Recorder implements RenderPass {
@@ -208,20 +194,21 @@ public final class GameCapture {
 				if (!(this.uniforms.get("CloudInfo") instanceof GpuBufferSlice info) || !(this.uniforms.get("CloudFaces") instanceof GpuBufferSlice faces)) {
 					return false;
 				}
-				infoBuffer = buffer(info.buffer());
+				infoBuffer = VkBridge.vkBuffer(info.buffer());
 				infoOffset = info.offset();
 				infoSize = info.length();
-				facesBuffer = buffer(faces.buffer());
+				facesBuffer = VkBridge.vkBuffer(faces.buffer());
 				facesOffset = faces.offset();
 				facesSize = faces.length();
 			}
-			long vertex = this.vertexBuffer != null ? buffer(this.vertexBuffer.buffer()) : 0L;
+			long vertex = this.vertexBuffer != null ? VkBridge.vkBuffer(this.vertexBuffer.buffer()) : 0L;
 			long vertexOffset = this.vertexBuffer != null ? this.vertexBuffer.offset() : 0L;
-			long index = indexed ? buffer(this.indexBuffer) : 0L;
+			long index = indexed ? VkBridge.vkBuffer(this.indexBuffer) : 0L;
 			int vkIndexType = this.indexType == IndexType.INT ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16;
 			DRAWS.computeIfAbsent(this.category, c -> new ArrayList<>()).add(new GameCapture.Draw(this.category, p, vertex, vertexOffset, index, vkIndexType, count,
-				first, baseVertex, buffer(transforms.buffer()), transforms.offset(), transforms.length(), view(texture.view()), sampler(texture.sampler()),
-				view(light.view()), sampler(light.sampler()), infoBuffer, infoOffset, infoSize, facesBuffer, facesOffset, facesSize));
+				first, baseVertex, VkBridge.vkBuffer(transforms.buffer()), transforms.offset(), transforms.length(),
+				VkBridge.vkView(texture.view()), VkBridge.vkSampler(texture.sampler()),
+				VkBridge.vkView(light.view()), VkBridge.vkSampler(light.sampler()), infoBuffer, infoOffset, infoSize, facesBuffer, facesOffset, facesSize));
 			RECORDED[this.category.ordinal()]++;
 			return true;
 		}

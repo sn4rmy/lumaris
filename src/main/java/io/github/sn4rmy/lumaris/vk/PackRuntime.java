@@ -6,8 +6,6 @@ import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.renderpearl.backend.vulkan.VulkanConst;
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
-import com.mojang.renderpearl.backend.vulkan.VulkanGpuTexture;
-import com.mojang.renderpearl.backend.vulkan.VulkanGpuTextureView;
 import io.github.sn4rmy.lumaris.LumarisClient;
 import io.github.sn4rmy.lumaris.Upscaler;
 import io.github.sn4rmy.lumaris.game.GameCapture;
@@ -956,14 +954,14 @@ public final class PackRuntime {
 			this.indirect.source(slot, this.buffers.get(this.indirectSources.get(slot)).buffer());
 		}
 		this.images.create(screen, this.shadow, this.translucentObjects != null ? this.depthFormat : VK_FORMAT_UNDEFINED, this.sizedDestroyers);
-		this.sceneDepthImage = ((VulkanGpuTexture) scene.getDepthTexture()).vkImage();
+		this.sceneDepthImage = VkBridge.vkImage(scene.getDepthTexture());
 
-		long sceneColorView = ((VulkanGpuTextureView) sceneColor).vkImageView();
-		long sceneDepthView = ((VulkanGpuTextureView) sceneDepth).vkImageView();
-		this.displayColorView = ((VulkanGpuTextureView) displayColor).vkImageView();
-		long handDepthView = ((VulkanGpuTextureView) handDepth).vkImageView();
+		long sceneColorView = VkBridge.vkView(sceneColor);
+		long sceneDepthView = VkBridge.vkView(sceneDepth);
+		this.displayColorView = VkBridge.vkView(displayColor);
+		long handDepthView = VkBridge.vkView(handDepth);
 		this.handDepthView = handDepthView;
-		this.skyView = sky != null ? ((VulkanGpuTextureView) sky).vkImageView() : 0L;
+		this.skyView = sky != null ? VkBridge.vkView(sky) : 0L;
 		VkBridge.check(vkResetDescriptorPool(this.vk, this.descriptorPool, 0), "vkResetDescriptorPool");
 		this.frameSet.recreate(this.descriptorPool);
 		if (this.handCover != null) {
@@ -1281,8 +1279,8 @@ public final class PackRuntime {
 
 	/** The post slot, after the game's world and hand: every other pass and the final copy into {@code display}. */
 	public void recordPost(VkCommandBuffer cmd, RenderTarget scene, RenderTarget display, FrameData frame) {
-		this.sceneColorImage = ((VulkanGpuTexture) scene.getColorTexture()).vkImage();
-		long displayImage = ((VulkanGpuTexture) display.getColorTexture()).vkImage();
+		this.sceneColorImage = VkBridge.vkImage(scene.getColorTexture());
+		long displayImage = VkBridge.vkImage(display.getColorTexture());
 		int parity = this.parity;
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			VkBridge.fullBarrier(cmd);
