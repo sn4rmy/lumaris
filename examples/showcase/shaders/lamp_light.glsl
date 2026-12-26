@@ -8,7 +8,8 @@ layout(std430) readonly buffer lamp_casters {
     uint lampGroups[3];
     int carriedCount;
     int casterCount;
-    int casterPad[3];
+    int idleFrames;
+    int casterPad[2];
     vec4 carriedAt[CARRIED];
     ivec4 carriedBlock[CARRIED];
     vec4 casterBox[2 * CASTERS];

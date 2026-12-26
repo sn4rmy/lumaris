@@ -4,14 +4,15 @@
 #include "shaders/lamps.glsl"
 // Every frame: the lights entities carry, as lamps, the entities that stand in lamplight, as boxes, and for each lamp which of those
 // boxes its light can meet, one bit each. One workgroup. Without a single lamp the passes after it have nothing to do: lampGroups is
-// how many workgroups they run.
+// how many workgroups they run. They stop two frames late, so that both images of lamp_history forget the old lamps.
 layout(local_size_x = 128) in;
 layout(std430) readonly buffer lamps { int lampCount; int lampPad[3]; vec4 lampAt[LAMPS]; ivec4 lampBlock[LAMPS]; uint lampSide[6 * LAMPS]; };
 layout(std430) buffer lamp_casters {
     uint lampGroups[3];
     int carriedCount;
     int casterCount;
-    int casterPad[3];
+    int idleFrames;
+    int casterPad[2];
     vec4 carriedAt[CARRIED];
     ivec4 carriedBlock[CARRIED];
     vec4 casterBox[2 * CASTERS];  // lowest corner relative to the camera and what it is (BODY_), highest corner and where it looks
@@ -90,7 +91,8 @@ void main() {
         casterCount = casterTotal;
         carriedCount = carriedTotal;
         uvec2 groups = (uvec2(frame.screenSize.xy) + uint(8 * lamp_shadow_step - 1)) / uint(8 * lamp_shadow_step);
-        lampGroups[0] = lampCount + carriedTotal > 0 ? groups.x : 0u;
+        idleFrames = lampCount + carriedTotal > 0 ? 0 : min(idleFrames + 1, 3);
+        lampGroups[0] = idleFrames < 3 ? groups.x : 0u;
         lampGroups[1] = groups.y;
         lampGroups[2] = 1u;
     }
