@@ -50,6 +50,7 @@ public class LumarisClient implements ClientModInitializer {
 			}
 		});
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
+			Notify.tick();
 			LumarisRenderer.updateDimension();
 			LumarisRenderer.updateRunningMarker();
 			while (reloadKey.consumeClick()) {

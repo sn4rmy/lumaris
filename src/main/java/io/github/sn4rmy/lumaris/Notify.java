@@ -5,10 +5,16 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.toasts.SystemToast;
 import net.minecraft.network.chat.Component;
+import org.jspecify.annotations.Nullable;
 
 /** Messages for the player: chat inside a world, a toast otherwise. Always logged too. */
 public final class Notify {
 	private static final SystemToast.SystemToastId TOAST = new SystemToast.SystemToastId(8000L);
+
+	private record Message(Component title, Component text) {}
+
+	/** Came while the game was loading, which can take longer than a toast stays and hides it. */
+	private static @Nullable Message waiting;
 
 	private Notify() {
 	}
@@ -39,8 +45,19 @@ public final class Notify {
 					.append(Component.literal("\n"))
 					.append(message.copy().withStyle(ChatFormatting.GRAY))
 			);
+		} else if (mc.gui.overlay() != null) {
+			waiting = new Message(title, message);
 		} else {
 			SystemToast.addOrUpdate(mc.gui.toastManager(), TOAST, title, message);
+		}
+	}
+
+	/** Called every tick: shows what had to wait for the loading screen to go. */
+	public static void tick() {
+		Message message = waiting;
+		if (message != null && Minecraft.getInstance().gui.overlay() == null) {
+			waiting = null;
+			SystemToast.addOrUpdate(Minecraft.getInstance().gui.toastManager(), TOAST, message.title(), message.text());
 		}
 	}
 }
