@@ -35,7 +35,7 @@ bool startSpark(WorldParticle p, uint which, uint seed, inout Hot spark) {
     }
     // sparks a trail leaves behind stand still; those stay the game's alone
     if (int(p.groupId) != particle_fireworks || which > 0u || dot(p.velocity, p.velocity) < 1e-4) return false;
-    spark.block = ivec4(block, int(packUnorm4x8(vec4(p.colour.rgb, 1.0))));
+    spark.block = ivec4(block, int(packUnorm4x8(vec4(p.color.rgb, 1.0))));
     spark.offset = vec4(offset, 0.0);
     spark.velocity = vec4(p.velocity * 20.0 * (0.5 + 0.35 * debrisRandom(state)), 1.6 + 1.6 * debrisRandom(state));
     return true;

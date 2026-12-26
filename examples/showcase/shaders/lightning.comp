@@ -1,6 +1,6 @@
 #version 460
 #include <lumaris.glsl>
-#include <lumaris_entities.glsl>
+#include <lumaris_world_entities.glsl>
 // Where lightning struck: the nearest lightning bolt among the entities around the camera (entity group `lightning`), so that while
 // the sky flashes the clouds above the strike light up from inside (shading.glsl, cloudsAt). xyz: the strike relative to the camera,
 // w: 1 when it struck, fading over half a second after the bolt is gone; the place stays where it was in the world meanwhile.

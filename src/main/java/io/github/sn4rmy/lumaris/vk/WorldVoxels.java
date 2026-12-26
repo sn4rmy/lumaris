@@ -53,7 +53,7 @@ public final class WorldVoxels {
 	private final int[] box;
 	/** The chunks each slot's upload looked into for its light list and the biomes of its colours, by {@link #chunkBit}. */
 	private final short[] asked;
-	/** Words per section: 4096 voxels, then with "colour" 4096 colours, then with "shape" 4096 shapes of 16 bits. */
+	/** Words per section: 4096 voxels, then with "color" 4096 colours, then with "shape" 4096 shapes of 16 bits. */
 	private final int pageWords;
 	private final boolean colour;
 	private int colourGeneration;

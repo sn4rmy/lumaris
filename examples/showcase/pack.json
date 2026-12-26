@@ -596,7 +596,7 @@
 		"composite": { "inputs": { "sceneColor": "upscaled", "bloomTexture": "bloom_chain[0]" }, "outputs": ["composite"] }
 	},
 	"final": "composite",
-	"world_voxels": { "radius": [48, 48, 48], "lights": 1024, "colour": "falling_leaves || bounced_light || water_reflections == world || water_reflections == rays || (local_light && glass_light != off)", "shape": "local_light || bounced_light || fog == volumetric || block_chips || hot_sparks || soft_smoke" },
+	"world_voxels": { "radius": [48, 48, 48], "lights": 1024, "color": "falling_leaves || bounced_light || water_reflections == world || water_reflections == rays || (local_light && glass_light != off)", "shape": "local_light || bounced_light || fog == volumetric || block_chips || hot_sparks || soft_smoke" },
 	"world_changes": 4096,
 	"world_particles": 1024,
 	"world_entities": 96,

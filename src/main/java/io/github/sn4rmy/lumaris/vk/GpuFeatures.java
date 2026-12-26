@@ -24,11 +24,9 @@ import org.lwjgl.vulkan.VkPhysicalDeviceRayQueryFeaturesKHR;
  * the game's optional feature sets, so the game turns on those the GPU has, and packs are told which ones they got.
  */
 public final class GpuFeatures {
-	/** Names that stand for a part of Lumaris: "fsr" is on where the upscaler can run ({@link Fsr#supported}), the others are not made yet. */
-	public static final Set<String> RESERVED = Set.of("fsr", "dlss", "bindless", "async_compute", "mesh_shaders");
-
+	/** A feature of the GPU, or "fsr", which is on where the upscaler can run ({@link Fsr#supported}). */
 	public static boolean known(String id) {
-		return Feature.byId(id) != null || RESERVED.contains(id);
+		return Feature.byId(id) != null || id.equals(Fsr.FEATURE);
 	}
 
 	public enum Feature {

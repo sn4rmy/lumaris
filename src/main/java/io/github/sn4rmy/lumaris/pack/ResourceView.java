@@ -69,7 +69,7 @@ public record ResourceView(String resource, Channel channel, float gain, int zoo
 				vec4 value = vec4(vec3(v.blockLight, v.skyLight, v.emission) / 15.0, v.flags / 31.0);
 				""";
 		} else if (resource.equals(WORLD_ENTITIES)) {
-			declaration = "#include <lumaris_entities.glsl>";
+			declaration = "#include <lumaris_world_entities.glsl>";
 			sample = """
 				int side = max(1, int(ceil(sqrt(float(worldEntityCount)))));
 				ivec2 cell = ivec2(st * float(side));

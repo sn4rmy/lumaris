@@ -29,8 +29,8 @@ const uint LANDED = 0x10000u;
 
 // the leaf block's colour from the voxels, a little lighter or darker per leaf
 uint treeColour(ivec3 block, inout uint state) {
-#ifdef LUMARIS_VOXEL_COLOUR
-    vec3 c = worldVoxelColour(block).rgb;
+#ifdef LUMARIS_VOXEL_COLOR
+    vec3 c = worldVoxelColor(block).rgb;
 #else
     vec3 c = vec3(0.0);
 #endif

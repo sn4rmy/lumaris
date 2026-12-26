@@ -51,11 +51,11 @@ void main() {
                 vec3(0.44, 0.43, 0.42) * (0.75 + 0.5 * puffRandom(state)), 0.0);
         }
     } else if (group == particle_smoke) {
-        float grey = p.colour.g;
+        float grey = p.color.g;
         if (grey < 0.4) {
             put(p, p.position, velocity, 0.0, seconds * 1.4 + 0.4, vec4(0.4 * p.size, 0.08 + 2.4 * p.size, 0.9, 1.1), vec3(0.12 + 0.4 * grey), 0.0);
         } else {
-            put(p, p.position, velocity, 0.0, seconds * 1.1, vec4(0.7 * p.size, 0.2 + 2.2 * p.size, 0.42, 0.35), 0.5 * p.colour.rgb * p.colour.rgb, 0.0);
+            put(p, p.position, velocity, 0.0, seconds * 1.1, vec4(0.7 * p.size, 0.2 + 2.2 * p.size, 0.42, 0.35), 0.5 * p.color.rgb * p.color.rgb, 0.0);
         }
     } else if (group == particle_blast) {
         // a ball of fire that turns into smoke, pushed out as far as the blocks let it

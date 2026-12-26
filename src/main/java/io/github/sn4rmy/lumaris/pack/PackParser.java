@@ -158,7 +158,7 @@ public final class PackParser {
 		List<Json.Value> lightExclude = List.of();
 		if (obj.fields().containsKey(PackDefinition.WORLD_VOXELS)) {
 			Json.Obj world = object(obj.fields().get(PackDefinition.WORLD_VOXELS), "world_voxels");
-			allowFields(world, "radius", "lights", "colour", "shape");
+			allowFields(world, "radius", "lights", "color", "shape");
 			List<Json.Value> radius = array(required(world, "radius"), "world_voxels.radius").items();
 			if (radius.size() != 3) {
 				throw err(world, "world_voxels.radius needs three half extents in blocks");
@@ -180,10 +180,10 @@ public final class PackParser {
 				}
 			}
 			int lights = limit == null ? 0 : whole(limit, "world_voxels.lights", 0, 8192, options, conditions);
-			Json.Value colour = world.fields().get("colour");
+			Json.Value colour = world.fields().get("color");
 			Json.Value shape = world.fields().get("shape");
 			voxels = new PackDefinition.VoxelVolume(radius(radius.get(0), options, conditions), radius(radius.get(1), options, conditions),
-				radius(radius.get(2), options, conditions), lights, lightMin, List.of(), colour != null && conditions.test(colour, "world_voxels.colour"),
+				radius(radius.get(2), options, conditions), lights, lightMin, List.of(), colour != null && conditions.test(colour, "world_voxels.color"),
 				shape != null ? (Boolean) conditions.test(shape, "world_voxels.shape") : null);
 			buffers.add(new PackDefinition.Buffer(PackDefinition.WORLD_VOXELS, new PackDefinition.Setting(voxels.bytes(), null), false, world.line()));
 		}
@@ -259,7 +259,7 @@ public final class PackParser {
 
 		String finalResource = null;
 		Json.Value finalValue = obj.fields().get("final");
-		if (finalValue != null && !(finalValue instanceof Json.Null)) {
+		if (finalValue != null) {
 			finalResource = string(finalValue, "final");
 			if (!resourceNames.contains(finalResource)) {
 				throw err(finalValue, "'final' must name a pack resource, '" + finalResource + "' is not one");
@@ -546,20 +546,16 @@ public final class PackParser {
 		if (value == null) {
 			return groups;
 		}
-		Set<String> names = new HashSet<>();
 		Json.Arr items = array(value, "block_groups");
 		if (items.items().size() > MAX_BLOCK_GROUPS) {
 			throw err(value, "at most " + MAX_BLOCK_GROUPS + " block groups");
 		}
 		for (Json.Value item : items.items()) {
 			Json.Obj o = object(item, "block group");
-			allowFields(o, "name", "blocks");
+			allowFields(o, "blocks");
 			Json.Value nameValue = required(o, "name");
 			String name = string(nameValue, "name");
 			checkName(nameValue, name, "block group name");
-			if (!names.add(name)) {
-				throw err(nameValue, "duplicate block group '" + name + "'");
-			}
 			declare(constants, nameValue, "block_" + name, "block group '" + name + "'");
 			List<String> blocks = new ArrayList<>();
 			for (Json.Str entry : ids(required(o, "blocks"), "blocks")) {
@@ -597,20 +593,16 @@ public final class PackParser {
 		if (value == null) {
 			return groups;
 		}
-		Set<String> names = new HashSet<>();
 		Json.Arr items = array(value, "entity_groups");
 		if (items.items().size() > MAX_ENTITY_GROUPS) {
 			throw err(value, "at most " + MAX_ENTITY_GROUPS + " entity groups");
 		}
 		for (Json.Value item : items.items()) {
 			Json.Obj o = object(item, "entity group");
-			allowFields(o, "name", "types");
+			allowFields(o, "types");
 			Json.Value nameValue = required(o, "name");
 			String name = string(nameValue, "name");
 			checkName(nameValue, name, "entity group name");
-			if (!names.add(name)) {
-				throw err(nameValue, "duplicate entity group '" + name + "'");
-			}
 			declare(constants, nameValue, "entity_" + name, "entity group '" + name + "'");
 			List<String> types = new ArrayList<>();
 			for (Json.Str entry : ids(required(o, "types"), "types")) {
@@ -634,20 +626,16 @@ public final class PackParser {
 		if (value == null) {
 			return groups;
 		}
-		Set<String> names = new HashSet<>();
 		Json.Arr items = array(value, "particle_groups");
 		if (items.items().size() > MAX_PARTICLE_GROUPS) {
 			throw err(value, "at most " + MAX_PARTICLE_GROUPS + " particle groups");
 		}
 		for (Json.Value item : items.items()) {
 			Json.Obj o = object(item, "particle group");
-			allowFields(o, "name", "particles");
+			allowFields(o, "particles");
 			Json.Value nameValue = required(o, "name");
 			String name = string(nameValue, "name");
 			checkName(nameValue, name, "particle group name");
-			if (!names.add(name)) {
-				throw err(nameValue, "duplicate particle group '" + name + "'");
-			}
 			declare(constants, nameValue, "particle_" + name, "particle group '" + name + "'");
 			List<String> particles = new ArrayList<>();
 			for (Json.Str entry : ids(required(o, "particles"), "particles")) {
@@ -666,20 +654,16 @@ public final class PackParser {
 		if (value == null) {
 			return groups;
 		}
-		Set<String> names = new HashSet<>();
 		Json.Arr items = array(value, "biome_groups");
 		if (items.items().size() > FrameData.MAX_BIOME_GROUPS) {
 			throw err(value, "at most " + FrameData.MAX_BIOME_GROUPS + " biome groups");
 		}
 		for (Json.Value item : items.items()) {
 			Json.Obj o = object(item, "biome group");
-			allowFields(o, "name", "biomes", "fade");
+			allowFields(o, "biomes", "fade");
 			Json.Value nameValue = required(o, "name");
 			String name = string(nameValue, "name");
 			checkName(nameValue, name, "biome group name");
-			if (!names.add(name)) {
-				throw err(nameValue, "duplicate biome group '" + name + "'");
-			}
 			declare(constants, nameValue, "biome_" + name, "biome group '" + name + "'");
 			List<String> biomes = new ArrayList<>();
 			for (Json.Str entry : ids(required(o, "biomes"), "biomes")) {
@@ -822,13 +806,13 @@ public final class PackParser {
 	}
 
 	private static @Nullable String parseJitter(Json.@Nullable Value value, List<Option> options) throws PackError {
-		if (value == null || value instanceof Json.Null) {
+		if (value == null) {
 			return null;
 		}
 		if (value instanceof Json.Bool b) {
 			return b.value() ? "" : null;
 		}
-		String id = string(value, "jitter");
+		String id = value instanceof Json.Str s ? s.value() : "";
 		for (Option option : options) {
 			if (option.id().equals(id)) {
 				requireStatic(option, value, "jitter");
@@ -838,7 +822,7 @@ public final class PackParser {
 				return id;
 			}
 		}
-		throw err(value, "'jitter' must be true, false or the id of a bool option; there is no option '" + id + "'");
+		throw err(value, "'jitter' must be true, false or the id of a bool option" + (id.isEmpty() ? "" : "; there is no option '" + id + "'"));
 	}
 
 	private static void requireStatic(Option option, Json.Value value, String field) throws PackError {
@@ -852,11 +836,10 @@ public final class PackParser {
 		if (value == null) {
 			return options;
 		}
-		Set<String> ids = new HashSet<>();
 		Map<String, Json.Value> needs = new HashMap<>();
 		for (Json.Value item : limitedArray(value, "options").items()) {
 			Json.Obj o = object(item, "option");
-			allowFields(o, "id", "type", "default", "min", "max", "values", "name", "description", "preprocessor", "dynamic", "needs");
+			allowFields(o, "type", "default", "min", "max", "values", "name", "description", "preprocessor", "dynamic", "needs");
 			boolean preprocessor = o.fields().containsKey("preprocessor") && bool(o.fields().get("preprocessor"), "preprocessor");
 			boolean dynamic = o.fields().containsKey("dynamic") && bool(o.fields().get("dynamic"), "dynamic");
 			if (dynamic && preprocessor) {
@@ -867,9 +850,6 @@ public final class PackParser {
 			Json.Value idValue = required(o, "id");
 			String id = string(idValue, "id");
 			checkName(idValue, id, "option id");
-			if (!ids.add(id)) {
-				throw err(idValue, "duplicate option id '" + id + "'");
-			}
 			declare(constants, idValue, id, "option '" + id + "'");
 			// without a default there is no type either, unless the pack gives one
 			Json.Value def = required(o, "default");
@@ -956,13 +936,10 @@ public final class PackParser {
 		List<Json.Obj> items = new ArrayList<>();
 		for (Json.Value item : limitedArray(value, "profiles").items()) {
 			Json.Obj o = object(item, "profile");
-			allowFields(o, "id", "name", "description", "inherits", "options");
+			allowFields(o, "name", "description", "inherits", "options");
 			Json.Value idValue = required(o, "id");
 			String id = string(idValue, "id");
 			checkName(idValue, id, "profile id");
-			if (set.containsKey(id)) {
-				throw err(idValue, "duplicate profile '" + id + "'");
-			}
 			Map<String, Object> values = new HashMap<>();
 			Json.Value inherits = o.fields().get("inherits");
 			if (inherits != null) {
@@ -1042,7 +1019,6 @@ public final class PackParser {
 		if (value == null) {
 			return resources;
 		}
-		Set<String> names = new HashSet<>();
 		for (Json.Value item : limitedArray(value, "resources").items()) {
 			Json.Obj o = object(item, "resource");
 			Json.Value nameValue = required(o, "name");
@@ -1056,17 +1032,14 @@ public final class PackParser {
 				|| name.equals(PackDefinition.TRANSLUCENT_DEPTH)) {
 				throw err(nameValue, "'" + name + "' is a built-in resource and cannot be declared");
 			}
-			if (!names.add(name)) {
-				throw err(nameValue, "duplicate resource '" + name + "'");
-			}
 			if (o.fields().containsKey("buffer")) {
-				allowFields(o, "name", "buffer", "clear");
+				allowFields(o, "buffer", "clear");
 				PackDefinition.Setting size = setting(o.fields().get("buffer"), "buffer", 0, 4, MAX_BUFFER_BYTES, true, options);
 				boolean clear = o.fields().containsKey("clear") && bool(o.fields().get("clear"), "clear");
 				buffers.add(new PackDefinition.Buffer(name, size, clear, o.line()));
 				continue;
 			}
-			allowFields(o, "name", "format", "scale", "size", "clear", "history", "mipmaps", "file", "file_layout", "atlas");
+			allowFields(o, "format", "scale", "size", "clear", "history", "mipmaps", "file", "file_layout", "atlas");
 			PackDefinition.FileTexture file = parseFile(o, name, source);
 			Json.Value formatValue = file != null && file.kind() != PackDefinition.FileKind.RAW ? o.fields().get("format") : required(o, "format");
 			TextureFormat format = TextureFormat.RGBA8;
@@ -1148,7 +1121,7 @@ public final class PackParser {
 	/** {@code "file"}: a PNG or raw texels; such a resource is read-only and has no scale, history or clear. */
 	private static PackDefinition.@Nullable FileTexture parseFile(Json.Obj o, String name, PackSource source) throws PackError {
 		if (o.fields().containsKey("atlas")) {
-			allowFields(o, "name", "atlas", "mipmaps");
+			allowFields(o, "atlas", "mipmaps");
 			Json.Value value = o.fields().get("atlas");
 			String layer = string(value, "atlas");
 			if (!layer.equals("normal") && !layer.equals("specular")) {
@@ -1241,7 +1214,6 @@ public final class PackParser {
 	private static List<Pass> parsePasses(Json.Value value, List<Resource> resources, Set<String> resourceNames, List<PackDefinition.Buffer> buffers,
 		List<Option> options, PackSource source, Conditions conditions, List<Pass> disabled, Map<String, Map<String, Json.Value>> bypasses) throws PackError {
 		List<Pass> passes = new ArrayList<>();
-		Set<String> passNames = new HashSet<>();
 		boolean terrainSeen = false;
 		boolean shadowSeen = false;
 		Json.Value translucentType = null;
@@ -1253,9 +1225,6 @@ public final class PackParser {
 			String name = string(nameValue, "name");
 			if (name.isBlank()) {
 				throw err(nameValue, "pass name is empty");
-			}
-			if (!passNames.add(name)) {
-				throw err(nameValue, "duplicate pass name '" + name + "'");
 			}
 			Json.Value typeValue = required(o, "type");
 			String typeName = string(typeValue, "type");
@@ -1287,7 +1256,7 @@ public final class PackParser {
 			PackDefinition.Generated generated = null;
 			Map<PackDefinition.GameCategory, PackDefinition.Program> gamePrograms = new EnumMap<>(PackDefinition.GameCategory.class);
 			if (type == PassType.FULLSCREEN) {
-				allowFields(o, "name", "type", "enabled", "bypass", "vertex", "fragment", "blend", "inputs", "outputs", "storage", "repeat", "draw", "update");
+				allowFields(o, "type", "enabled", "bypass", "vertex", "fragment", "blend", "inputs", "outputs", "storage", "repeat", "draw", "update");
 				program = readProgram(o, name, colors, null, null, source);
 				if (o.fields().containsKey("draw")) {
 					Json.Value at = o.fields().get("draw");
@@ -1302,7 +1271,7 @@ public final class PackParser {
 					}
 				}
 			} else if (type == PassType.TERRAIN) {
-				allowFields(o, "name", "type", "enabled", "bypass", "vertex", "tess_control", "tess_evaluation", "geometry", "fragment", "writes", "blend",
+				allowFields(o, "type", "enabled", "bypass", "vertex", "tess_control", "tess_evaluation", "geometry", "fragment", "writes", "blend",
 					"entities", "hand", "generated", "inputs", "outputs", "storage");
 				if (enabled && terrainSeen) {
 					throw err(typeValue, "pass '" + name + "': only one terrain pass is allowed");
@@ -1313,7 +1282,7 @@ public final class PackParser {
 				hand = program(o.fields().get("hand"), "hand", name, colors, source, conditions);
 				generated = generated(o.fields().get("generated"), name, null, colors, source, conditions, buffers, options);
 			} else if (type == PassType.TRANSLUCENT) {
-				allowFields(o, "name", "type", "enabled", "bypass", "vertex", "tess_control", "tess_evaluation", "geometry", "fragment", "writes", "blend",
+				allowFields(o, "type", "enabled", "bypass", "vertex", "tess_control", "tess_evaluation", "geometry", "fragment", "writes", "blend",
 					"entities", "hand", "particles", "weather", "clouds", "generated", "inputs", "outputs", "storage");
 				if (enabled) {
 					if (translucentType != null) {
@@ -1332,7 +1301,7 @@ public final class PackParser {
 					}
 				}
 			} else if (type == PassType.SKY) {
-				allowFields(o, "name", "type", "enabled", "bypass", "vertex", "geometry", "fragment", "writes", "blend", "inputs", "outputs");
+				allowFields(o, "type", "enabled", "bypass", "vertex", "geometry", "fragment", "writes", "blend", "inputs", "outputs");
 				if (enabled) {
 					if (skyType != null) {
 						throw err(typeValue, "pass '" + name + "': only one sky pass is allowed");
@@ -1341,7 +1310,7 @@ public final class PackParser {
 				}
 				program = readProgram(o, name, colors, ShaderCompiler.BUILTIN_GAME_VERTEX, null, source);
 			} else if (type == PassType.SHADOW) {
-				allowFields(o, "name", "type", "enabled", "bypass", "vertex", "tess_control", "tess_evaluation", "geometry", "fragment", "writes", "blend",
+				allowFields(o, "type", "enabled", "bypass", "vertex", "tess_control", "tess_evaluation", "geometry", "fragment", "writes", "blend",
 					"entities", "generated", "inputs", "outputs", "storage", "resolution", "distance", "light_step",
 					"cascades", "cascade_fit", "cascade_distances", "cascade_split", "cascade_intervals", "entity_distance", "translucent");
 				if (enabled && shadowSeen) {
@@ -1400,13 +1369,13 @@ public final class PackParser {
 					translucent
 				);
 			} else if (type == PassType.UPSCALE) {
-				allowFields(o, "name", "type", "enabled", "inputs", "outputs");
+				allowFields(o, "type", "enabled", "inputs", "outputs");
 				if (enabled && upscaleSeen) {
 					throw err(typeValue, "pass '" + name + "': only one upscale pass is allowed");
 				}
 				upscaleSeen |= enabled;
 			} else {
-				allowFields(o, "name", "type", "enabled", "bypass", "compute", "inputs", "outputs", "storage", "invocations", "workgroups", "repeat", "update");
+				allowFields(o, "type", "enabled", "bypass", "compute", "inputs", "outputs", "storage", "invocations", "workgroups", "repeat", "update");
 				compute = shaderPath(required(o, "compute"), source);
 				if (o.fields().containsKey("invocations") && o.fields().containsKey("workgroups")) {
 					throw err(o.fields().get("workgroups"), "pass '" + name + "': give 'invocations' or 'workgroups', not both");
@@ -1924,7 +1893,7 @@ public final class PackParser {
 	/** {@code "generated"} of a terrain, translucent or shadow pass, or null if it has none or its {@code enabled} turns it off. */
 	private static PackDefinition.@Nullable Generated generated(Json.@Nullable Value value, String pass, @Nullable String ownFragment, List<String> colors,
 		PackSource source, Conditions conditions, List<PackDefinition.Buffer> buffers, List<Option> options) throws PackError {
-		if (value == null || value instanceof Json.Null) {
+		if (value == null) {
 			return null;
 		}
 		Json.Obj o = object(value, "generated");
@@ -2128,7 +2097,7 @@ public final class PackParser {
 	/** A program for one kind of geometry, or null if the pass has none or its {@code enabled} turns it off. */
 	private static PackDefinition.@Nullable Program program(Json.@Nullable Value value, String what, String pass, List<String> colors, PackSource source,
 		Conditions conditions) throws PackError {
-		if (value == null || value instanceof Json.Null) {
+		if (value == null) {
 			return null;
 		}
 		if (value instanceof Json.Bool b && !b.value()) {

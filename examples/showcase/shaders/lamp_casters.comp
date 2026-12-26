@@ -1,6 +1,6 @@
 #version 460
 #include <lumaris.glsl>
-#include <lumaris_entities.glsl>
+#include <lumaris_world_entities.glsl>
 #include "shaders/lamps.glsl"
 // Every frame: the lights entities carry, as lamps, the entities that stand in lamplight, as boxes, and for each lamp which of those
 // boxes its light can meet, one bit each. One workgroup. Without a single lamp the passes after it have nothing to do: lampGroups is

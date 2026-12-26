@@ -123,8 +123,8 @@ vec3 reflectedBlock(WorldHit hit, vec3 point) {
     float skyLight = float(front.skyLight) / 15.0;
     float blockLight = float(front.blockLight) / 15.0;
     int group = int(hit.voxel.groupId);
-#ifdef LUMARIS_VOXEL_COLOUR
-    vec3 albedo = srgbToLinear(worldVoxelColour(hit.block).rgb);
+#ifdef LUMARIS_VOXEL_COLOR
+    vec3 albedo = srgbToLinear(worldVoxelColor(hit.block).rgb);
 #else
     vec3 albedo = group == block_foliage || group == block_leaves ? vec3(0.10, 0.20, 0.05) : vec3(0.23, 0.22, 0.17);
 #endif
@@ -173,8 +173,8 @@ vec4 landReflection(vec3 relative, vec3 r) {
         vec4 c = rainColumn(column);
         float under = c.x - float(frame.cameraBlock.y) - p.y;
         if (c.w == RAIN_UNKNOWN || under < 0.0 || (c.w == RAIN_LEAVES && under > 5.0)) continue;
-#ifdef LUMARIS_VOXEL_COLOUR
-        vec3 albedo = srgbToLinear(worldVoxelColour(ivec3(frame.cameraBlock.x + column.x, int(c.x) - 1, frame.cameraBlock.z + column.y)).rgb);
+#ifdef LUMARIS_VOXEL_COLOR
+        vec3 albedo = srgbToLinear(worldVoxelColor(ivec3(frame.cameraBlock.x + column.x, int(c.x) - 1, frame.cameraBlock.z + column.y)).rgb);
 #else
         vec3 albedo = vec3(0.10, 0.20, 0.05);
 #endif

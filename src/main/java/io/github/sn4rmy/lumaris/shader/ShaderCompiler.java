@@ -82,10 +82,10 @@ public final class ShaderCompiler {
 		    uint page = lumarisVoxelPage(blockPos, index);
 		    return lumarisUnpackVoxel(page != 0u ? world_voxels.data[page + index] : 0u);
 		}
-		#ifdef LUMARIS_VOXEL_COLOUR
+		#ifdef LUMARIS_VOXEL_COLOR
 		// The block's average colour in the atlas's encoding (a texel of the block atlas), biome tint included; a: how opaque its faces are
 		// on average (leaves about 0.7, glass low). All zero for air and outside the volume.
-		vec4 worldVoxelColour(ivec3 blockPos) {
+		vec4 worldVoxelColor(ivec3 blockPos) {
 		    uint index;
 		    uint page = lumarisVoxelPage(blockPos, index);
 		    return unpackUnorm4x8(page != 0u ? world_voxels.data[page + 4096u + index] : 0u);
@@ -216,7 +216,7 @@ public final class ShaderCompiler {
 		    float size;      // half the side of the game's quad, in blocks; 0 for a particle without a picture
 		    vec3 velocity;   // blocks per tick
 		    float lifetime;  // ticks
-		    vec4 colour;     // what the game multiplies the picture with
+		    vec4 color;      // what the game multiplies the picture with
 		    vec4 uv;         // the picture in its atlas: min in xy, max in zw
 		    uint groupId;    // particle_<name>, 0 if the kind is in no group
 		    uint blockId;    // block_<name> of the block it is a piece of, or 0
@@ -1492,7 +1492,7 @@ public final class ShaderCompiler {
 					name = "<" + requested + ">";
 					text = RayShaders.HEADER;
 				}
-				case "lumaris_entities.glsl" -> {
+				case "lumaris_world_entities.glsl" -> {
 					name = "<" + requested + ">";
 					text = WORLD_ENTITIES_HEADER;
 				}
@@ -1644,7 +1644,7 @@ public final class ShaderCompiler {
 		}
 		StringBuilder sb = new StringBuilder();
 		if (voxels.colour()) {
-			sb.append("#define LUMARIS_VOXEL_COLOUR 1\n");
+			sb.append("#define LUMARIS_VOXEL_COLOR 1\n");
 		}
 		if (voxels.shapes()) {
 			sb.append("#define LUMARIS_VOXEL_SHAPE 1\n");

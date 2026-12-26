@@ -113,7 +113,7 @@ void main() {
         if (colours.a > 0.0) {
             vec3 colour = colours.rgb / colours.a;
             if (id == block_stained_glass) {
-                vec3 glass = worldVoxelColour(block).rgb;
+                vec3 glass = worldVoxelColor(block).rgb;
                 bool fromGlass = int(worldVoxel(block + SIDE[from]).groupId) == block_stained_glass;
                 passed = throughGlass(glass, passed, fromGlass);
                 colour = throughGlass(glass, colour, fromGlass);

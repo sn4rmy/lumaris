@@ -28,7 +28,7 @@ import org.joml.Vector3fc;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The colour of a block for {@code world_voxels} with {@code "colour": true}: the textures of its model's faces averaged by area and
+ * The colour of a block for {@code world_voxels} with {@code "color": true}: the textures of its model's faces averaged by area and
  * opacity, as texels of the block atlas (sRGB values, like the pack reads them), the tinted faces times the block's tint at its place
  * (grass, leaves and water by biome). Blocks drawn without a model (water, chests) use their fluid's or particle texture. Worked out once
  * per block state and set of models, on the render thread.

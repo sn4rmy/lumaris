@@ -62,11 +62,11 @@ bool fullLamp(ivec3 block) {
 vec4 sideColour(ivec3 block, int s, vec3 own, inout bool stained) {
     ivec3 next = block + SIDE[s];
     if (sideClosed(worldVoxelShape(next), s ^ 1)) return vec4(0.0);
-#ifdef LUMARIS_VOXEL_COLOUR
+#ifdef LUMARIS_VOXEL_COLOR
     vec3 glass = vec3(0.0);
     float passes = 1.0;
     for (int i = 0; i < 8 && int(worldVoxel(next).groupId) == block_stained_glass; i++) {
-        vec3 pane = worldVoxelColour(next).rgb;
+        vec3 pane = worldVoxelColor(next).rgb;
         glass += srgbToLinear(pane);
         passes *= glassPasses(pane);
         next += SIDE[s];

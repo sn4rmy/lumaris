@@ -7,9 +7,9 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * The short forms of pack.json (docs/FORMAT.md §2.1), turned into the long ones {@link PackParser} reads: lists of named things written
- * as objects, options and resources as single values, shaders and pass types left out, sections in files of their own. Every value keeps
- * its line, so errors point at what the author wrote.
+ * The short forms of pack.json (docs/FORMAT.md §2.1), turned into the long ones {@link PackParser} reads: options and resources as single
+ * values, shaders and pass types left out, sections in files of their own. Sections of named things become lists whose entries carry their
+ * name. Every value keeps its line, so errors point at what the author wrote.
  */
 final class PackShorthand {
 	/** Sections that may be the path of a JSON file. */
@@ -49,46 +49,39 @@ final class PackShorthand {
 			}
 		}
 		this.macros = fields.get("option_macros") instanceof Json.Bool macros && macros.value();
-		expand(fields, "options", "id", this::option);
+		expand(fields, "options", "id", (name, value) -> option(name, value) instanceof Json.Obj o ? typed(o) : value);
 		expand(fields, "profiles", "id", (name, value) -> profile(value));
 		expand(fields, "resources", "name", this::resource);
 		expand(fields, "block_groups", "name", (name, value) -> group("blocks", value));
 		expand(fields, "entity_groups", "name", (name, value) -> group("types", value));
 		expand(fields, "particle_groups", "name", (name, value) -> group("particles", value));
 		expand(fields, "biome_groups", "name", (name, value) -> group("biomes", value));
-		expand(fields, "passes", "name", (name, value) -> value);
+		expand(fields, "passes", "name", (name, value) -> value instanceof Json.Obj o ? pass(name.value(), o) : value);
 		return new Json.Obj(fields, root.keyLines(), root.line());
 	}
 
-	/** Turns the section into an array of objects, each with its name in {@code key}. */
+	/** Turns the section into an array of objects, each with its name in {@code key}, which has no line of its own: the pack did not write it. */
 	private void expand(Map<String, Json.Value> fields, String section, String key, Entry entry) throws PackError {
 		Json.Value value = fields.get(section);
-		this.file = this.files.getOrDefault(section, PackParser.PACK_JSON);
-		List<Json.Value> items = new ArrayList<>();
-		if (value instanceof Json.Obj map) {
-			for (Map.Entry<String, Json.Value> field : map.fields().entrySet()) {
-				Json.Str name = new Json.Str(field.getKey(), map.keyLines().get(field.getKey()));
-				if (!(entry.expand(name, field.getValue()) instanceof Json.Obj o)) {
-					throw error(field.getValue(), "'" + name.value() + "' in '" + section + "' must be an object");
-				}
-				if (o.fields().containsKey(key)) {
-					throw error(o.fields().get(key), "leave out '" + key + "': the entry is already called '" + name.value() + "'");
-				}
-				items.add(with(o, key, name));
-			}
-		} else if (value instanceof Json.Arr list) {
-			items.addAll(list.items());
-		} else {
+		if (value == null) {
 			return;
 		}
-		for (int i = 0; i < items.size(); i++) {
-			if (items.get(i) instanceof Json.Obj o) {
-				items.set(i, switch (section) {
-					case "options" -> typed(o);
-					case "passes" -> pass(o);
-					default -> o;
-				});
+		this.file = this.files.getOrDefault(section, PackParser.PACK_JSON);
+		if (!(value instanceof Json.Obj map)) {
+			throw error(value, "'" + section + "' must be an object with the name of each entry in front of it: { \"my_name\": ... }");
+		}
+		List<Json.Value> items = new ArrayList<>();
+		for (Map.Entry<String, Json.Value> field : map.fields().entrySet()) {
+			Json.Str name = new Json.Str(field.getKey(), map.keyLines().get(field.getKey()));
+			if (!(entry.expand(name, field.getValue()) instanceof Json.Obj o)) {
+				throw error(field.getValue(), "'" + name.value() + "' in '" + section + "' must be an object");
 			}
+			if (o.fields().containsKey(key)) {
+				throw error(o.fields().get(key), "leave out '" + key + "': the entry is already called '" + name.value() + "'");
+			}
+			Map<String, Json.Value> named = new LinkedHashMap<>(o.fields());
+			named.put(key, name);
+			items.add(new Json.Obj(named, o.keyLines(), o.line()));
 		}
 		fields.put(section, new Json.Arr(items, value.line()));
 	}
@@ -178,7 +171,7 @@ final class PackShorthand {
 	}
 
 	/** A pass with its type and its shaders: without paths they are {@code shaders/<name>.frag} (with .vert, if there is one) or .comp. */
-	private Json.Obj pass(Json.Obj o) {
+	private Json.Obj pass(String name, Json.Obj o) {
 		for (String key : List.of("inputs", "outputs", "storage")) {
 			Json.Value entries = o.fields().get(key);
 			if (entries instanceof Json.Arr list) {
@@ -189,10 +182,7 @@ final class PackShorthand {
 				o = with(o, key, new Json.Obj(fields, map.keyLines(), map.line()));
 			}
 		}
-		if (!(o.fields().get("name") instanceof Json.Str name)) {
-			return o;
-		}
-		String path = "shaders/" + name.value();
+		String path = "shaders/" + name;
 		boolean shaders = o.fields().containsKey("fragment") || o.fields().containsKey("vertex") || o.fields().containsKey("compute");
 		if (!o.fields().containsKey("type")) {
 			boolean compute = o.fields().containsKey("compute") || !shaders && exists(path + ".comp");

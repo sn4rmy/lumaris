@@ -1,6 +1,6 @@
 #version 460
 #include <lumaris_trace.glsl>
-#include <lumaris_entities.glsl>
+#include <lumaris_world_entities.glsl>
 #include "shaders/sparks.glsl"
 // Embers rising from light sources (the light list of world_voxels) and from burning or glowing entities (world_entities), hidden
 // where the voxels block the view from the camera. The visible ones are packed at the front of `sparks`, and their number becomes the

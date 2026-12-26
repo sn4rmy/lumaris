@@ -114,7 +114,7 @@ Unknown fields are an error, so typos are caught.
 
 ### 2.1 Short forms
 
-Sections of named things are objects: the key is the name (or the `id` of an option or profile). Each, except `pages` and `dimensions`, also takes an array of objects that carry the name in a field, `[{ "name": "lit", "format": "rgba16f" }]`, which is how this reference shows single entries. The two mean the same, and the order of the entries counts in both.
+Sections of named things are objects: the key in front of an entry is its name, or the `id` of an option or profile. This reference often shows single entries without the section around them. The order of the entries counts: options and profiles are shown in it, groups are numbered in it.
 
 | Entry | Short | Long |
 |---|---|---|
@@ -167,19 +167,20 @@ and what this reference forbids or does not mention. A mistake that happens to w
 ## 3. Resources
 
 ```json
-{ "name": "bloom_0", "format": "rgba16f", "scale": 0.5, "clear": true, "history": false }
+"bloom_0": { "format": "rgba16f", "scale": 0.5, "clear": true, "history": false }
 ```
+
+The name matches `[a-z][a-z0-9_]*` and must not be that of a built-in resource.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| `name` | string | — | `[a-z][a-z0-9_]*`. Must not clash with built-in names. |
 | `format` | string | — | See the table below. |
 | `scale` | number or string | `1.0` | Size relative to the screen (with upscaling: to the size the world is drawn at, or to the window after the upscale pass, §4.18), `0 < scale ≤ 4`. Width and height are `max(1, floor(screen * scale))`. Resources are recreated when the window size changes. The id of an `int` or `float` option or a calculation with options (§5.4), such as `"1 / pixel_size"` or `"cloud_scale"`, works too; the value is clamped to 0.01–4. |
 | `size` | array or string | — | A size that does not follow the screen, instead of `scale`. `[width, height]`: a fixed 2D size (lookup tables, a small image for auto exposure). `[width, height, depth]`: a **3D** resource (volumes: voxels, light propagation, fog), read as `sampler3D` and written as `image3D` by compute passes only. Each entry is a number from 1 to 16384, the id of an `int` option (§5) or a calculation (§5.4). `"shadow"`: the shadow map's size (§4, `shadow`, "Shadow colour"): `resolution`², and a 2D **array** with one layer per cascade when the shadow pass has `cascades`; written only by the shadow pass, compute passes, and fullscreen passes when the shadow pass has no `cascades` (a fullscreen pass draws one layer); not with `clear`, `history` or `mipmaps`. |
 | `clear` | bool or array | `false` | Clear at the start of every frame: `true` to zero, or a value per channel, `[r, g, b, a]` (missing channels are 0, alpha 1 for float formats). Integer formats take whole numbers their channels can hold: 0 to 255 for `rgba8ui`, 0 to 4294967295 for `r32ui`, -2147483648 to 2147483647 for `r32i`; anything else is an error. |
 | `history` | bool | `false` | Keep the previous frame's contents, readable as `prev:<name>` (§3.1). |
 | `file` | string | — | Load the resource from a texture file of the pack (§3.3). Such a resource is read-only. |
-| `atlas` | string | — | Read-only block material layer, `"normal"` or `"specular"` (§3.3). Only `name` and `mipmaps` can accompany it. |
+| `atlas` | string | — | Read-only block material layer, `"normal"` or `"specular"` (§3.3). Only `mipmaps` can accompany it. |
 | `file_layout` | string | — | For a raw `file` without alpha: `rgb8`, `rgb16f` or `rgb32f` (§3.3). |
 | `buffer` | number or string | — | Makes the entry a storage buffer of this many bytes instead of an image (§3.4). |
 | `mipmaps` | bool or string | `false` | `true` allocates the full chain and generates the smaller levels by linear filtering from level 0 when needed. Automatic filtering requires a non-integer format. With `"manual"`, the pack fills the levels itself (§4.14). Both modes allow sampling the chain with `textureLod` or `texture` with derivatives. |
@@ -285,10 +286,10 @@ If a pass needs more than 16 inputs, read some of them as storage images: they c
 A resource with `file` holds the contents of a file of the pack: noise, a lookup table, a precomputed volume. Lumaris loads it once, when the pack loads; no pass writes it, and it has no `scale`, `clear` or `history`.
 
 ```json
-{ "name": "noise", "file": "textures/noise.png" },
-{ "name": "blue_noise", "file": "textures/blue.png", "format": "r8" },
-{ "name": "worley", "file": "textures/worley.dat", "format": "r8", "size": [64, 64, 64] },
-{ "name": "scattering", "file": "textures/scattering.dat", "format": "rgba16f", "file_layout": "rgb16f", "size": [32, 64, 32] }
+"noise": { "file": "textures/noise.png" },
+"blue_noise": { "file": "textures/blue.png", "format": "r8" },
+"worley": { "file": "textures/worley.dat", "format": "r8", "size": [64, 64, 64] },
+"scattering": { "file": "textures/scattering.dat", "format": "rgba16f", "file_layout": "rgb16f", "size": [32, 64, 32] }
 ```
 
 - **PNG** (`.png`): its own size; `format` is `rgba8` (default), `rg8` or `r8`, which keep the first channels. Values are loaded as stored, without sRGB decoding: a colour texture is sRGB-encoded and must be decoded in the shader.
@@ -299,10 +300,8 @@ A resource with `file` holds the contents of a file of the pack: noise, a lookup
 **Material maps from resource packs.** Use the UV coordinates of the block atlas for these read-only RGBA8 textures.
 
 ```json
-[
-  { "name": "surface_n", "atlas": "normal", "mipmaps": true },
-  { "name": "surface_s", "atlas": "specular", "mipmaps": true }
-]
+"surface_n": { "atlas": "normal", "mipmaps": true },
+"surface_s": { "atlas": "specular", "mipmaps": true }
 ```
 
 The loader looks for `textures/block/<name>_n.png` and `_s.png` in each namespace and matches the corresponding block sprite. A map must match its base sprite in pixels. A vertical strip contributes its first frame. Each file and decoded sprite sheet is limited to 16 MiB. The atlas limit is 256 MiB per layer before mip generation. Lumaris copies the channels as stored and extends edge pixels into sprite padding. The shader decodes the material convention.
@@ -314,8 +313,8 @@ Missing maps use RGBA bytes (128, 128, 255, 255) for normals and zeros for specu
 A resource with `buffer` is a block of memory that passes read and write freely through `storage` (§4): counters, lists, histograms, data a compute pass prepares for later passes.
 
 ```json
-{ "name": "histogram", "buffer": 1024, "clear": true },
-{ "name": "lights", "buffer": "LIGHT_BUFFER_BYTES" }
+"histogram": { "buffer": 1024, "clear": true },
+"lights": { "buffer": "LIGHT_BUFFER_BYTES" }
 ```
 
 | Field | Meaning |
@@ -365,13 +364,13 @@ In the first frame of a world both origins are the same.
 
 #### Block colours
 
-`"colour": true` in `world_voxels` adds a colour to every voxel, for reflections, bounced light or particles that
+`"color": true` in `world_voxels` adds a colour to every voxel, for reflections, bounced light or particles that
 should look like the block they come from. Like `enabled` (§4.11) it also takes a condition, so the colours cost nothing while the
-effects that read them are off: `"colour": "falling_leaves || reflections == world"`. Shaders then test `LUMARIS_VOXEL_COLOUR`:
+effects that read them are off: `"color": "falling_leaves || reflections == world"`. Shaders then test `LUMARIS_VOXEL_COLOR`:
 
 ```glsl
-#ifdef LUMARIS_VOXEL_COLOUR
-vec4 c = worldVoxelColour(hit.block);   // only with colours on
+#ifdef LUMARIS_VOXEL_COLOR
+vec4 c = worldVoxelColor(hit.block);    // only with colours on
 vec3 albedo = pow(c.rgb, vec3(2.2));    // decode it like a texel of the block atlas
 #else
 vec3 albedo = vec3(0.2);                // a colour of the pack's own, by group for example
@@ -391,7 +390,7 @@ sections a frame, and only while they change), so leave it off unless the pack r
 
 A voxel is a whole cell: for `traceWorld` a fence, a slab and a snow layer are full cubes. `"shape": true` in
 `world_voxels` adds the real shape of every block, 16 × 16 × 16 cells of 1/16 block, so shadows, reflections and particles can tell
-them apart. Like `"colour"` it takes a condition, for example `"shape": "lamp_shadows"`, and costs nothing while that is false.
+them apart. Like `"color"` it takes a condition, for example `"shape": "lamp_shadows"`, and costs nothing while that is false.
 `traceWorldShapes` (below) follows the shapes; to look at them directly:
 
 ```glsl
@@ -488,7 +487,7 @@ ray steps along all tied axes, with one nonzero component per crossed face. On a
 - `VOXEL_FLUID` added to either if fluids should stop the ray: they fill their whole cell. Without it a waterlogged slab is only a slab;
 - `VOXEL_TRANSLUCENT` added to find stained glass, ice and slime on the way. They fill their whole cell too, panes included.
 
-Light that takes the colour of the glass it passes, with `"colour": true` as well:
+Light that takes the colour of the glass it passes, with `"color": true` as well:
 
 ```glsl
 // how much light comes from `target` to `from` (both camera-relative), tinted by what it shines through; end just before a lamp's own block
@@ -500,7 +499,7 @@ vec3 lightThrough(vec3 from, vec3 target) {
     WorldHit hit;
     for (int i = 0; i < 4 && traceWorldShapes(from, way, left, VOXEL_BLOCK | VOXEL_TRANSLUCENT, hit); i++) {
         if ((hit.voxel.flags & VOXEL_TRANSLUCENT) == 0u) return vec3(0.0);        // something solid
-        vec4 glass = worldVoxelColour(hit.block);
+        vec4 glass = worldVoxelColor(hit.block);
         tint *= mix(vec3(1.0), pow(glass.rgb, vec3(2.2)), min(glass.a * 1.5, 1.0));
         float past = hit.distance + 0.01;                                         // go on behind this block
         vec3 inside = from + way * past + frame.cameraFract.xyz + vec3(frame.cameraBlock.xyz - hit.block);
@@ -527,7 +526,7 @@ block entities. Invisible entities are skipped too, so that no pack gives them a
 game still draws what an invisible player holds.
 
 ```glsl
-#include <lumaris_entities.glsl>
+#include <lumaris_world_entities.glsl>
 // Inside main, for example in a compute pass with one invocation per slot
 int i = int(gl_GlobalInvocationID.x);
 if (i >= worldEntityCount) return;
@@ -571,7 +570,7 @@ nothing without a scheduled reader.
 int i = int(gl_GlobalInvocationID.x);
 if (i >= worldParticleCount) return;
 WorldParticle p = worldParticles[i];
-if (p.groupId == particle_crumbs) startChip(p.position, p.velocity, p.uv, p.colour.rgb);
+if (p.groupId == particle_crumbs) startChip(p.position, p.velocity, p.uv, p.color.rgb);
 ```
 
 | Field | Meaning |
@@ -579,7 +578,7 @@ if (p.groupId == particle_crumbs) startChip(p.position, p.velocity, p.uv, p.colo
 | `vec3 position` | Relative to the camera. |
 | `vec3 velocity` | Blocks per tick (a twentieth of a second), as the game starts it. |
 | `float size`, `float lifetime` | Half the side of the game's quad in blocks (of one that grows from nothing, such as smoke, its full size), 0 for a particle without a picture, and how many ticks the game keeps it. |
-| `vec4 colour` | What the game multiplies the picture with: the dye of a firework, the biome's green of a crumb of grass. |
+| `vec4 color` | What the game multiplies the picture with: the dye of a firework, the biome's green of a crumb of grass. |
 | `vec4 uv` | The picture in its atlas, smallest corner in `xy`, largest in `zw`. With `PARTICLE_BLOCK_ATLAS` in `flags` that is the block atlas (`terrainAtlas`, §6.1), with `PARTICLE_ITEM_ATLAS` the items', otherwise the particles'. |
 | `uint groupId` | `particle_<name>` of the first group with its kind (§4.9), 0 for none. |
 | `uint blockId` | For a piece of a block (crumbs, falling dust) `block_<name>` of the block's group (§4.4), otherwise 0. |
@@ -757,11 +756,10 @@ for its texture.
 
 A pass reads its `inputs` and writes its `outputs`. The order is computed from them (§4.1), so passes may be listed in any order.
 
-Common fields:
+The name of a pass appears in error messages and in F7. Common fields:
 
 | Field | Type | Meaning |
 |---|---|---|
-| `name` | string | Unique, used in error messages. |
 | `type` | string | `"fullscreen"`, `"compute"`, `"terrain"`, `"shadow"`, `"translucent"` (§4.8), `"sky"` (§4.9) or `"upscale"` (§4.18). |
 | `repeat` | integer or option id | Run a `fullscreen` or `compute` pass this many times in a row (§4.14). |
 | `update` | string or object | A `fullscreen` or `compute` pass that runs only when needed: `"once"`, every few frames, or when the camera, sun, weather or world changes (§4.17). |
@@ -1116,8 +1114,7 @@ The hand is not drawn into the shadow map: it would shadow the world from a posi
 ### 4.8 The translucent pass
 
 ```json
-{
-  "name": "translucent",
+"translucent": {
   "type": "translucent",
   "fragment": "shaders/translucent_terrain.frag",
   "entities": "shaders/translucent_entity.frag",
@@ -1165,7 +1162,7 @@ The pack can draw these with its own shaders from the game's own geometry: what 
 **Sky pass.**
 
 ```json
-{ "name": "sky", "type": "sky", "fragment": "shaders/sky.frag", "outputs": ["sky"] }
+"sky": { "type": "sky", "fragment": "shaders/sky.frag", "outputs": ["sky"] }
 ```
 
 At most one, and it needs a terrain pass (world mode). It runs in the world slot, ordered with the shadow and terrain passes by inputs and outputs (§4.1), so the terrain pass may read it. It draws the game's sky elements in the game's order: the sky dome (`GAME_SKY_DISC`), the sunrise and sunset glow, the sun and the moon, the stars, the end sky and the flash in it. The flash comes as `GAME_CELESTIAL`, like the sun and the moon: a pack that leaves those out to draw its own should let it through while `frame.endFlash.w > 0.0`, or draw it too. Each element's colour is blended into the outputs with the game's own blending for it: the dome replaces, the glow blends by alpha, sun, moon, stars and flash add. Alpha is coverage: the dome and the glow are put over it (`a + dst * (1 - a)`), while sun, moon, stars and flash, which only add light, leave it as it is. No depth test. Outputs are pack resources (not `scene_color`), cleared to 0 every frame, so alpha stays 0 where the game draws nothing: below the horizon, where the game shows the fog colour (fill it with `frame.fogColor`), and on frames where the game draws no sky at all (under water or lava, blindness, thick fog). The pass's resources at the screen's scale work best: the sky is drawn with the world projection.
@@ -1215,8 +1212,8 @@ Not covered: particles drawn as models (item pickups, the elder guardian), block
 Two optional fields say what a program does with the pass's colour outputs. They go into a pass, for its own `vertex`/`fragment`, and into every program inside one (`entities`, `hand`, `translucent`, `particles`, `clouds`, `weather`):
 
 ```json
-{
-  "name": "translucent", "type": "translucent",
+"translucent": {
+  "type": "translucent",
   "vertex": "shaders/water.vert", "fragment": "shaders/water.frag",
   "blend": { "water_data": "off" },
   "particles": { "vertex": "shaders/game.vert", "fragment": "shaders/particles.frag", "writes": ["layer"], "blend": "add" },
@@ -1245,13 +1242,13 @@ Treating the outputs of one program differently needs the GPU feature `independe
 
 ### 4.11 Passes that depend on options and dimensions
 
-`"enabled"` on a pass, or on a program inside one (`entities`, `hand`, `particles`, `weather`, `clouds`, a shadow pass's `translucent`), says when it runs. `hide` (§2) and `colour` and `shape` of `world_voxels` (§3.5) take the same conditions, and so does `needs` of an option (§5):
+`"enabled"` on a pass, or on a program inside one (`entities`, `hand`, `particles`, `weather`, `clouds`, a shadow pass's `translucent`), says when it runs. `hide` (§2) and `color` and `shape` of `world_voxels` (§3.5) take the same conditions, and so does `needs` of an option (§5):
 
 ```json
-{ "name": "bloom_down", "type": "compute", "enabled": "bloom && bloom_strength > 0", ... },
-{ "name": "gtao",       "type": "compute", "enabled": "ao == gtao || ao == gtao_half", ... },
-{ "name": "voxelize",   "type": "compute", "enabled": "colored_light && feature.fragment_stores", ... },
-{ "name": "clouds",     "type": "fullscreen", "enabled": "dimension == default && !(clouds == off)", ... }
+"bloom_down": { "type": "compute", "enabled": "bloom && bloom_strength > 0", ... },
+"gtao":       { "type": "compute", "enabled": "ao == gtao || ao == gtao_half", ... },
+"voxelize":   { "type": "compute", "enabled": "colored_light && feature.fragment_stores", ... },
+"clouds":     { "type": "fullscreen", "enabled": "dimension == default && !(clouds == off)", ... }
 ```
 
 | In a condition | Meaning |
@@ -1272,7 +1269,7 @@ A pass that reads the output of a disabled pass still runs. If another enabled p
 - With `"bypass": { "<output>": "<input>" }` on the disabled pass, one of that pass's own inputs. This suits filters that take an image and return a changed one: with depth of field off, whoever reads `dof` reads `lit`, and nothing is copied. `final` follows it as well.
 
   ```json
-  { "name": "dof", "type": "fullscreen", "enabled": "dof", "bypass": { "dof": "lit" }, "inputs": ["lit", "scene_depth"], "outputs": ["dof"], "fragment": "dof.frag" }
+  "dof": { "type": "fullscreen", "enabled": "dof", "bypass": { "dof": "lit" }, "inputs": ["lit", "scene_depth"], "outputs": ["dof"], "fragment": "dof.frag" }
   ```
 
 - Without it, the resource's `clear` value, or zeros if it has none: no bloom is black, no ambient occlusion is `"clear": [1]`. Resources with `"size": "shadow"` are white.
@@ -1305,9 +1302,11 @@ Up to 16 groups of biome ids and tags. `biomeWeight(biome_arid)` (from `<lumaris
 Programs that draw geometry (terrain, entities, the hand, shadow programs, sky, particles, weather, clouds) may have more shaders between the vertex and the fragment shader:
 
 ```json
-{ "name": "gbuffer", "type": "terrain", "enabled": "feature.tessellation",
+"gbuffer": {
+  "type": "terrain", "enabled": "feature.tessellation",
   "vertex": "terrain.vert", "tess_control": "terrain.tesc", "tess_evaluation": "terrain.tese", "geometry": "terrain.geom", "fragment": "terrain.frag",
-  "outputs": ["albedo"] }
+  "outputs": ["albedo"]
+}
 ```
 
 - `geometry` needs the GPU feature `geometry_shaders`, `tess_control` with `tess_evaluation` (always both) the feature `tessellation` (§6.5). Where they are missing the pack is refused, so give such a pass an `enabled` condition and a simpler pass for the other GPUs, or name the feature in `requires`.
@@ -1635,7 +1634,7 @@ An option is a value, a list (§2.1) or an object with these fields:
 | `dynamic`, `preprocessor` | How shaders get the value (below). |
 
 - `default` must lie between `min` and `max`, or be one of `values`.
-- Each `id` must be unique and match `[a-z][a-z0-9_]*`. It names a GLSL constant or dynamic field. Avoid GLSL keywords, reserved words (`filter`, `sample`, `input`, `output`, `common`, `half`), names used by Lumaris (`frame`, `terrain`, `uv`, `texture`, `mix`, `min`, `max`, `clamp`, `length`, `round`, `sign`) and names that start with `gl_` or `lumaris` (§2.2). Also avoid collisions with constants for enum values (`<id>_<value>`), block groups (`block_<name>`) and entity groups (`entity_<name>`).
+- Each `id` must match `[a-z][a-z0-9_]*`. It names a GLSL constant or dynamic field. Avoid GLSL keywords, reserved words (`filter`, `sample`, `input`, `output`, `common`, `half`), names used by Lumaris (`frame`, `terrain`, `uv`, `texture`, `mix`, `min`, `max`, `clamp`, `length`, `round`, `sign`) and names that start with `gl_` or `lumaris` (§2.2). Also avoid collisions with constants for enum values (`<id>_<value>`), block groups (`block_<name>`) and entity groups (`entity_<name>`).
 - `min`/`max` are optional for `int` and `float`; values outside are clamped. With a list of numbers in `values` (instead of `min` and `max`) the option takes only those, like `#define PIXEL_SIZE 4 // [1 2 3 4 6 8]` in OptiFine: a value from the config that is not in the list moves to the closest one. The type is `int` when every number is whole.
 - `name` (optional): the label on the options screen; without it the `id` in words, "Bloom Strength" for `bloom_strength`. `description` (optional): its tooltip, which appears after a second under the mouse; one or two short sentences are enough. A language file (§5.2) can hold both.
 - Values come from `config/lumaris.json` (`options.<pack id>.<option id>`), falling back to the chosen profile and then to `default`.
@@ -1664,7 +1663,7 @@ const int tonemap_reinhard = 1;
 const int tonemap_none = 2;
 ```
 
-`constant_id` is the option's index in the `options` array. An enum is an `int` holding the index of the selected value, plus one `const int <id>_<value>` per value. Do not declare these yourself. Changing a specialization constant reloads the pack.
+`constant_id` is the option's place in `options`, counted from 0. An enum is an `int` holding the index of the selected value, plus one `const int <id>_<value>` per value. Do not declare these yourself. Changing a specialization constant reloads the pack.
 
 **Dynamic options.** Use `"dynamic": true` for values such as exposure, tint strength and vignette amount.
 
@@ -1711,7 +1710,6 @@ Option values stand next to the three fields below, or in an object `options` (n
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
-| `id` | string | yes | `[a-z][a-z0-9_]*`, unique among the profiles. |
 | `name`, `description` | string | no | Label and tooltip of the button; without `name` the `id` in words. |
 | `inherits` | string | no | The id of a profile listed earlier: start from what it sets. |
 | `options` | object | no | Option id to value: `true`/`false`, a number inside the option's range, or the name of an enum value. |
@@ -2106,17 +2104,12 @@ Some things a pack may want are optional in Vulkan. Lumaris asks the game to tur
 
 Most desktop GPUs have the first five; which of the others are there varies (Apple GPUs through MoltenVK have no geometry shaders, some GPUs have no 64-bit floats). Test the macros rather than assuming a feature.
 
-### 6.6 Reserved interfaces (v1 draft)
+### 6.6 Descriptor sets (v1 draft)
 
 Set 0 binding 0 is the frame. Set 0 bindings 1 and 2 are the scene for rays and the block atlas while rays are on (§3.9), and have no descriptor otherwise.
 Set 1 holds sampled inputs and set 2 is pass-specific. Set 3 holds storage buffers and images in the order of `storage`.
 `world_voxels`, `world_entities`, `world_particles`, `world_changes` and `world_rays` take their place in that list like any buffer, are read-only, and
 their headers find them by name.
-
-`feature.dlss`, `feature.bindless`, `feature.async_compute` and `feature.mesh_shaders`
-are reserved and currently false. Their `LUMARIS_FEATURE_*` macros are absent. A requirement fails at load.
-These flags describe usable runtime paths. Drivers exposing an extension alone cannot turn them on.
-Use an enabled fallback pass. The parser still validates disabled pass declarations.
 
 `frame.renderScale` is render extent divided by display extent in XY: (1,1) unless the pack has an upscale pass and the player
 turned upscaling on (§4.18). Motion is in normalized UV and independent of pixel scale.

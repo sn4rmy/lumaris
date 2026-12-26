@@ -1,6 +1,6 @@
 #ifndef AMBER_ENTITY_LIGHT_GLSL
 #define AMBER_ENTITY_LIGHT_GLSL
-#include <lumaris_entities.glsl>
+#include <lumaris_world_entities.glsl>
 // Light carried by entities (world_entities): a torch or lantern in someone's hand (the player's own too), a burning mob, a torch
 // dropped on the ground. Each becomes a light source in the cell of the glow volume where it is, and spreads through open blocks
 // like the light of placed torches, so it does not leak through walls.

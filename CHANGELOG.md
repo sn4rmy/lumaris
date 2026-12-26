@@ -33,6 +33,12 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - Effects that are turned off take less video memory: about 50 MB less in Amber Hour on Low at 2560×1440, 20 MB at 1280×720.
 
 ### For pack authors
+- Changed in the format, so packs for `0.1.0-alpha.1` may need an edit:
+  - One spelling, `color`: the field `color` of `world_voxels` and its shader names `worldVoxelColor()` and `LUMARIS_VOXEL_COLOR` (§3.5) were spelled `colour`.
+  - The header of `world_entities` is `<lumaris_world_entities.glsl>`, not `<lumaris_entities.glsl>`, which was too easy to mix up with `<lumaris_entity.glsl>`.
+  - Sections like `passes` and `resources` are objects only: `"passes": { "sky": { ... } }`. A list of entries with a `name` or `id` inside is an error now (§2.1).
+  - `null` for `final`, `jitter` or a program is an error: leave the field out.
+  - `feature.dlss`, `feature.bindless`, `feature.async_compute` and `feature.mesh_shaders` are gone. They were always false.
 - The `upscale` pass (`docs/FORMAT.md` §4.18) and `frame.displaySize`. Resources written after the pass have the window's size on their own. The condition `upscaling` and the macro `LUMARIS_UPSCALING` tell a pack that it is on, `temporal_upscaling` and `LUMARIS_TEMPORAL_UPSCALING` that the upscaler (FSR) averages frames in place of the pack's own anti-aliasing, and the pack can give the pass a `reactive` mask of what moves on its own and `motion` vectors of its own, for glass or leaves that sway.
 - `particle_groups` (§4.9): shaders can tell kinds of particles apart, and which block a crumb is from, and `hide` can turn off one kind.
 - `world_particles` (§3.5): a list of the particles the game has just made, for compute shaders that move and draw their own.
