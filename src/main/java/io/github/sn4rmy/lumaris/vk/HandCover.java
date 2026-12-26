@@ -1,12 +1,9 @@
 package io.github.sn4rmy.lumaris.vk;
 
 import io.github.sn4rmy.lumaris.pack.PackError;
-import io.github.sn4rmy.lumaris.shader.ShaderCompiler;
-import java.nio.ByteBuffer;
 import java.nio.LongBuffer;
 import java.util.List;
 import org.lwjgl.system.MemoryStack;
-import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.vulkan.*;
 
 import static org.lwjgl.vulkan.VK10.*;
@@ -78,52 +75,16 @@ final class HandCover {
 	}
 
 	private long pipeline(List<Runnable> destroyers, String name, String depth, long renderPass, int colorOutputs) throws PackError {
-		ByteBuffer vertexSpirv = ShaderCompiler.compileInternal("<lumaris:hand_cover.vert>", VERTEX, ShaderCompiler.Stage.VERTEX);
-		ByteBuffer fragmentSpirv = null;
-		long vertexModule = 0L;
-		long fragmentModule = 0L;
-		try (MemoryStack stack = MemoryStack.stackPush()) {
-			fragmentSpirv = ShaderCompiler.compileInternal(name, FRAGMENT.formatted(depth), ShaderCompiler.Stage.FRAGMENT);
-			vertexModule = Pipelines.module(this.vk, vertexSpirv);
-			fragmentModule = Pipelines.module(this.vk, fragmentSpirv);
-			VkPipelineShaderStageCreateInfo.Buffer stages = VkPipelineShaderStageCreateInfo.calloc(2, stack);
-			stages.get(0).sType$Default().stage(VK_SHADER_STAGE_VERTEX_BIT).module(vertexModule).pName(stack.UTF8("main"));
-			stages.get(1).sType$Default().stage(VK_SHADER_STAGE_FRAGMENT_BIT).module(fragmentModule).pName(stack.UTF8("main"));
-			VkGraphicsPipelineCreateInfo.Buffer info = VkGraphicsPipelineCreateInfo.calloc(1, stack);
-			info.get(0).sType$Default()
-				.pStages(stages)
-				.pVertexInputState(VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default())
-				.pInputAssemblyState(VkPipelineInputAssemblyStateCreateInfo.calloc(stack).sType$Default().topology(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST))
-				.pViewportState(VkPipelineViewportStateCreateInfo.calloc(stack).sType$Default().viewportCount(1).scissorCount(1))
-				.pRasterizationState(VkPipelineRasterizationStateCreateInfo.calloc(stack).sType$Default()
-					.polygonMode(VK_POLYGON_MODE_FILL).cullMode(VK_CULL_MODE_NONE).frontFace(VK_FRONT_FACE_COUNTER_CLOCKWISE).lineWidth(1.0F))
-				.pMultisampleState(VkPipelineMultisampleStateCreateInfo.calloc(stack).sType$Default().rasterizationSamples(VK_SAMPLE_COUNT_1_BIT))
-				.pDepthStencilState(VkPipelineDepthStencilStateCreateInfo.calloc(stack).sType$Default()
-					.depthTestEnable(true).depthWriteEnable(true).depthCompareOp(VK_COMPARE_OP_ALWAYS))
-				// no colour: every write mask stays 0
-				.pColorBlendState(VkPipelineColorBlendStateCreateInfo.calloc(stack).sType$Default()
-					.pAttachments(VkPipelineColorBlendAttachmentState.calloc(colorOutputs, stack)))
-				.pDynamicState(VkPipelineDynamicStateCreateInfo.calloc(stack).sType$Default()
-					.pDynamicStates(stack.ints(VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR)))
-				.layout(this.pipelineLayout)
-				.renderPass(renderPass)
-				.subpass(0);
-			LongBuffer out = stack.mallocLong(1);
-			VkBridge.check(Pipelines.graphics(this.vk, info, out), "vkCreateGraphicsPipelines");
-			long pipeline = out.get(0);
+		try (ProgramStages stages = ProgramStages.builtIn(this.vk, "<lumaris:hand_cover.vert>", VERTEX, name, FRAGMENT.formatted(depth));
+			MemoryStack stack = MemoryStack.stackPush()) {
+			// no colour: every write mask stays 0
+			var info = Pipelines.describe(stack, null, VK_CULL_MODE_NONE, VK_FRONT_FACE_COUNTER_CLOCKWISE,
+				VkPipelineColorBlendAttachmentState.calloc(colorOutputs, stack), this.pipelineLayout, renderPass);
+			info.pDepthStencilState(Pipelines.depth(stack, true, true, VK_COMPARE_OP_ALWAYS));
+			stages.apply(info.get(0), stack, null, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
+			long pipeline = Pipelines.graphics(this.vk, stack, info);
 			destroyers.add(() -> vkDestroyPipeline(this.vk, pipeline, null));
 			return pipeline;
-		} finally {
-			if (vertexModule != 0L) {
-				Pipelines.destroyModule(this.vk, vertexModule);
-			}
-			if (fragmentModule != 0L) {
-				Pipelines.destroyModule(this.vk, fragmentModule);
-			}
-			MemoryUtil.memFree(vertexSpirv);
-			if (fragmentSpirv != null) {
-				MemoryUtil.memFree(fragmentSpirv);
-			}
 		}
 	}
 }

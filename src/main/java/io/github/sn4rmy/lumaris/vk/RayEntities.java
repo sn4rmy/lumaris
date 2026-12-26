@@ -63,7 +63,7 @@ final class RayEntities {
 		this.source = memory.new Growing(VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT);
 		this.positions = memory.new Growing(VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR);
 		this.scratch = memory.new Growing(VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
-		this.pipeline = scene.createPipeline("<lumaris:ray_models.comp>", RayShaders.models());
+		this.pipeline = Pipelines.compute(vk, "<lumaris:ray_models.comp>", RayShaders.models(), pipelineLayout);
 		destroyers.add(() -> vkDestroyPipeline(vk, this.pipeline, null));
 		destroyers.add(() -> {
 			for (Model model : this.models) {

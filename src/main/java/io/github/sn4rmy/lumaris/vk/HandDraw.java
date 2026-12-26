@@ -61,7 +61,7 @@ final class HandDraw {
 	private int height;
 
 	HandDraw(VulkanDevice device, List<Runnable> destroyers, Pass pass, Program program, ShaderCompiler compiler, ShaderInterface shaders, long frameSetLayout,
-		long inputSetLayout, long storageSetLayout, List<Integer> colorFormats, int sceneFormat, int depthFormat, ByteBuffer specData, int optionCount, boolean translucent,
+		long inputSetLayout, long storageSetLayout, List<Integer> colorFormats, int sceneFormat, int depthFormat, OptionConstants options, boolean translucent,
 		PipelineBuilds builds) throws PackError {
 		this.vk = device.vkDevice();
 		this.translucent = translucent;
@@ -72,7 +72,7 @@ final class HandDraw {
 			rp -> destroyers.add(() -> vkDestroyRenderPass(this.vk, rp, null)));
 		this.entities = new EntityDraw(device, destroyers, translucent ? EntityDraw.Mode.TRANSLUCENT_HAND : EntityDraw.Mode.GBUFFER, frameSetLayout,
 			inputSetLayout, storageSetLayout);
-		this.entities.createPipelines(pass, program, compiler, shaders, this.renderPass, specData, optionCount, builds);
+		this.entities.createPipelines(pass, program, compiler, shaders, this.renderPass, options, builds);
 		if (translucent) {
 			return;
 		}
@@ -109,54 +109,16 @@ final class HandDraw {
 
 	/** A full-screen triangle at the far plane that passes the depth test only where the hand is (reverse-Z: hand depth > 0). */
 	private long createClearPipeline() throws PackError {
-		ByteBuffer vertexSpirv = ShaderCompiler.compileInternal("<lumaris:hand_clear.vert>", CLEAR_VERTEX, ShaderCompiler.Stage.VERTEX);
-		ByteBuffer fragmentSpirv = null;
-		long vertexModule = 0L;
-		long fragmentModule = 0L;
-		try (MemoryStack stack = MemoryStack.stackPush()) {
-			fragmentSpirv = ShaderCompiler.compileInternal("<lumaris:hand_clear.frag>", CLEAR_FRAGMENT, ShaderCompiler.Stage.FRAGMENT);
-			vertexModule = Pipelines.module(this.vk, vertexSpirv);
-			fragmentModule = Pipelines.module(this.vk, fragmentSpirv);
-			VkPipelineShaderStageCreateInfo.Buffer stages = VkPipelineShaderStageCreateInfo.calloc(2, stack);
-			stages.get(0).sType$Default().stage(VK_SHADER_STAGE_VERTEX_BIT).module(vertexModule).pName(stack.UTF8("main"));
-			stages.get(1).sType$Default().stage(VK_SHADER_STAGE_FRAGMENT_BIT).module(fragmentModule).pName(stack.UTF8("main"));
+		try (ProgramStages stages = ProgramStages.builtIn(this.vk, "<lumaris:hand_clear.vert>", CLEAR_VERTEX, "<lumaris:hand_clear.frag>", CLEAR_FRAGMENT);
+			MemoryStack stack = MemoryStack.stackPush()) {
 			VkPipelineColorBlendAttachmentState.Buffer attachment = VkPipelineColorBlendAttachmentState.calloc(1, stack);
-			attachment.get(0).blendEnable(false)
-				.colorWriteMask(VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT);
-			VkGraphicsPipelineCreateInfo.Buffer info = VkGraphicsPipelineCreateInfo.calloc(1, stack);
-			info.get(0).sType$Default()
-				.pStages(stages)
-				.pVertexInputState(VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default())
-				.pInputAssemblyState(VkPipelineInputAssemblyStateCreateInfo.calloc(stack).sType$Default().topology(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST))
-				.pViewportState(VkPipelineViewportStateCreateInfo.calloc(stack).sType$Default().viewportCount(1).scissorCount(1))
-				.pRasterizationState(VkPipelineRasterizationStateCreateInfo.calloc(stack).sType$Default()
-					.polygonMode(VK_POLYGON_MODE_FILL).cullMode(VK_CULL_MODE_NONE).frontFace(VK_FRONT_FACE_COUNTER_CLOCKWISE).lineWidth(1.0F))
-				.pMultisampleState(VkPipelineMultisampleStateCreateInfo.calloc(stack).sType$Default().rasterizationSamples(VK_SAMPLE_COUNT_1_BIT))
-				.pDepthStencilState(VkPipelineDepthStencilStateCreateInfo.calloc(stack).sType$Default()
-					.depthTestEnable(true).depthWriteEnable(false).depthCompareOp(VK_COMPARE_OP_LESS))
-				.pColorBlendState(VkPipelineColorBlendStateCreateInfo.calloc(stack).sType$Default().pAttachments(attachment))
-				.pDynamicState(VkPipelineDynamicStateCreateInfo.calloc(stack).sType$Default()
-					.pDynamicStates(stack.ints(VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR)))
-				.layout(this.clearPipelineLayout)
-				.renderPass(this.clearRenderPass)
-				.subpass(0);
-			LongBuffer out = stack.mallocLong(1);
-			VkBridge.check(Pipelines.graphics(this.vk, info, out), "vkCreateGraphicsPipelines");
-			return out.get(0);
-		} finally {
-			if (vertexModule != 0L) {
-				Pipelines.destroyModule(this.vk, vertexModule);
-			}
-			if (fragmentModule != 0L) {
-				Pipelines.destroyModule(this.vk, fragmentModule);
-			}
-			MemoryUtil.memFree(vertexSpirv);
-			if (fragmentSpirv != null) {
-				MemoryUtil.memFree(fragmentSpirv);
-			}
+			attachment.get(0).colorWriteMask(VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT);
+			var info = Pipelines.describe(stack, null, VK_CULL_MODE_NONE, VK_FRONT_FACE_COUNTER_CLOCKWISE, attachment, this.clearPipelineLayout, this.clearRenderPass);
+			info.pDepthStencilState(Pipelines.depth(stack, true, false, VK_COMPARE_OP_LESS));
+			stages.apply(info.get(0), stack, null, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
+			return Pipelines.graphics(this.vk, stack, info);
 		}
 	}
-
 
 	/** Screen-sized state: framebuffers over the terrain pass's outputs (per frame parity), the game's colour and the hand depth. */
 	void createFramebuffers(long[][] outputViews, long sceneColorView, long handDepthView, int width, int height, List<Runnable> sizedDestroyers) {

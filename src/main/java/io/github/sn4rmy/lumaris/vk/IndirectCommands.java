@@ -2,13 +2,11 @@ package io.github.sn4rmy.lumaris.vk;
 
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
 import io.github.sn4rmy.lumaris.pack.PackError;
-import io.github.sn4rmy.lumaris.shader.ShaderCompiler;
 import java.nio.ByteBuffer;
 import java.nio.LongBuffer;
 import java.util.List;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
-import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.util.vma.VmaAllocationCreateInfo;
 import org.lwjgl.vulkan.*;
 
@@ -94,26 +92,9 @@ final class IndirectCommands {
 			this.pipelineLayout = layout;
 			destroyers.add(() -> vkDestroyPipelineLayout(this.vk, layout, null));
 
-			ByteBuffer spirv = ShaderCompiler.compileInternal("<lumaris:indirect.comp>", SHADER, ShaderCompiler.Stage.COMPUTE);
-			long module = 0L;
-			try {
-				module = Pipelines.module(this.vk, spirv);
-				VkComputePipelineCreateInfo.Buffer pipelineInfo = VkComputePipelineCreateInfo.calloc(1, stack);
-				pipelineInfo.get(0).sType$Default().layout(layout).stage(VkPipelineShaderStageCreateInfo.calloc(stack).sType$Default()
-					.stage(VK_SHADER_STAGE_COMPUTE_BIT).module(module).pName(stack.UTF8("main")));
-				int result = Pipelines.compute(this.vk, pipelineInfo, out);
-				if (result != VK_SUCCESS) {
-					throw new PackError("pack.json", "the indirect command pipeline failed (VkResult " + result + ")");
-				}
-				long p = out.get(0);
-				this.pipeline = p;
-				destroyers.add(() -> vkDestroyPipeline(this.vk, p, null));
-			} finally {
-				if (module != 0L) {
-					Pipelines.destroyModule(this.vk, module);
-				}
-				MemoryUtil.memFree(spirv);
-			}
+			long p = Pipelines.compute(this.vk, "<lumaris:indirect.comp>", SHADER, layout);
+			this.pipeline = p;
+			destroyers.add(() -> vkDestroyPipeline(this.vk, p, null));
 
 			VkDescriptorPoolSize.Buffer sizes = VkDescriptorPoolSize.calloc(1, stack);
 			sizes.get(0).type(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER).descriptorCount(2 * slots);

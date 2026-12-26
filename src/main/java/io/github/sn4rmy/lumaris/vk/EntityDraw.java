@@ -58,7 +58,6 @@ final class EntityDraw {
 		}
 	}
 
-	private static final int SPEC_ID_CUTOUT = 1000;
 	private static final String DEPTH_VERTEX = """
 		#version 460
 		#define LUMARIS_VERTEX_SHADER 1
@@ -145,7 +144,7 @@ final class EntityDraw {
 		}
 	}
 
-	void createPipelines(Pass pass, Program program, ShaderCompiler compiler, ShaderInterface shaders, long renderPass, ByteBuffer optionSpecData, int optionCount,
+	void createPipelines(Pass pass, Program program, ShaderCompiler compiler, ShaderInterface shaders, long renderPass, OptionConstants options,
 		PipelineBuilds builds) throws PackError {
 		shaders.texture(2, 0, "the entity texture").texture(2, 1, "the overlay texture").texture(2, 2, "the lightmap")
 			.uniforms(2, 3, "the entity pass uniforms", TerrainDraw.UNIFORM_SIZE).uniforms(2, 4, "the entity draw uniforms", 64);
@@ -154,7 +153,7 @@ final class EntityDraw {
 			if (kind.onlyForRays()) {
 				continue;
 			}
-			builds.add(() -> createPipeline(pass, program, kind, stages, renderPass, optionSpecData, optionCount),
+			builds.add(() -> createPipeline(pass, program, kind, stages, renderPass, options),
 				pipeline -> this.pipelines[kind.ordinal()] = pipeline);
 		}
 	}
@@ -222,120 +221,36 @@ final class EntityDraw {
 	 * camera, so the translucent pass's own draws of these models still pass the depth test.
 	 */
 	void createDepthPipelines(long renderPass, int colorCount, Consumer<Long> register) throws PackError {
-		ByteBuffer vertexSpirv = ShaderCompiler.compileInternal("<lumaris:model_depth.vert>", DEPTH_VERTEX, ShaderCompiler.Stage.VERTEX);
-		ByteBuffer fragmentSpirv = null;
-		long vertexModule = 0L;
-		long fragmentModule = 0L;
-		try (MemoryStack stack = MemoryStack.stackPush()) {
-			fragmentSpirv = ShaderCompiler.compileInternal("<lumaris:model_depth.frag>", DEPTH_FRAGMENT, ShaderCompiler.Stage.FRAGMENT);
-			vertexModule = Pipelines.module(this.vk, vertexSpirv);
-			fragmentModule = Pipelines.module(this.vk, fragmentSpirv);
-			VkPipelineShaderStageCreateInfo.Buffer stages = VkPipelineShaderStageCreateInfo.calloc(2, stack);
-			stages.get(0).sType$Default().stage(VK_SHADER_STAGE_VERTEX_BIT).module(vertexModule).pName(stack.UTF8("main"));
-			stages.get(1).sType$Default().stage(VK_SHADER_STAGE_FRAGMENT_BIT).module(fragmentModule).pName(stack.UTF8("main"));
-			VkPipelineColorBlendStateCreateInfo blend = VkPipelineColorBlendStateCreateInfo.calloc(stack).sType$Default();
-			if (colorCount > 0) {
-				// calloc: blending off, nothing written
-				blend.pAttachments(VkPipelineColorBlendAttachmentState.calloc(colorCount, stack));
-			}
+		try (ProgramStages stages = ProgramStages.builtIn(this.vk, "<lumaris:model_depth.vert>", DEPTH_VERTEX, "<lumaris:model_depth.frag>", DEPTH_FRAGMENT)) {
 			for (Kind kind : Kind.values()) {
 				if (!kind.translucent || kind.onlyForRays()) {
 					continue;
 				}
-				VkGraphicsPipelineCreateInfo.Buffer info = VkGraphicsPipelineCreateInfo.calloc(1, stack);
-				info.get(0).sType$Default()
-					.pStages(stages)
-					.pVertexInputState(vertexInput(stack, kind, false))
-					.pInputAssemblyState(VkPipelineInputAssemblyStateCreateInfo.calloc(stack).sType$Default().topology(VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST))
-					.pViewportState(VkPipelineViewportStateCreateInfo.calloc(stack).sType$Default().viewportCount(1).scissorCount(1))
-					.pRasterizationState(VkPipelineRasterizationStateCreateInfo.calloc(stack).sType$Default()
-						.polygonMode(VK_POLYGON_MODE_FILL)
-						.lineWidth(1.0F)
-						.frontFace(VK_FRONT_FACE_CLOCKWISE)
-						.cullMode(kind.cull ? VK_CULL_MODE_BACK_BIT : VK_CULL_MODE_NONE)
-						// reverse-Z: negative is away from the camera
-						.depthBiasEnable(true)
-						.depthBiasConstantFactor(-2.0F)
-						.depthBiasSlopeFactor(-1.0F))
-					.pMultisampleState(VkPipelineMultisampleStateCreateInfo.calloc(stack).sType$Default().rasterizationSamples(VK_SAMPLE_COUNT_1_BIT))
-					.pDepthStencilState(VkPipelineDepthStencilStateCreateInfo.calloc(stack).sType$Default()
-						.depthTestEnable(true).depthWriteEnable(true).depthCompareOp(VK_COMPARE_OP_GREATER_OR_EQUAL))
-					.pColorBlendState(blend)
-					.pDynamicState(VkPipelineDynamicStateCreateInfo.calloc(stack).sType$Default()
-						.pDynamicStates(stack.ints(VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR)))
-					.layout(this.pipelineLayout)
-					.renderPass(renderPass)
-					.subpass(0);
-				LongBuffer out = stack.mallocLong(1);
-				VkBridge.check(Pipelines.graphics(this.vk, info, out), "vkCreateGraphicsPipelines");
-				this.pipelines[kind.ordinal()] = out.get(0);
-				register.accept(out.get(0));
-			}
-		} finally {
-			if (vertexModule != 0L) {
-				Pipelines.destroyModule(this.vk, vertexModule);
-			}
-			if (fragmentModule != 0L) {
-				Pipelines.destroyModule(this.vk, fragmentModule);
-			}
-			MemoryUtil.memFree(vertexSpirv);
-			if (fragmentSpirv != null) {
-				MemoryUtil.memFree(fragmentSpirv);
+				try (MemoryStack stack = MemoryStack.stackPush()) {
+					// calloc: blending off, nothing written
+					var info = Pipelines.describe(stack, vertexInput(stack, kind, false), kind.cull ? VK_CULL_MODE_BACK_BIT : VK_CULL_MODE_NONE, VK_FRONT_FACE_CLOCKWISE,
+						colorCount > 0 ? VkPipelineColorBlendAttachmentState.calloc(colorCount, stack) : null, this.pipelineLayout, renderPass);
+					// reverse-Z: negative is away from the camera
+					info.pRasterizationState().depthBiasEnable(true).depthBiasConstantFactor(-2.0F).depthBiasSlopeFactor(-1.0F);
+					info.pDepthStencilState(Pipelines.depth(stack, true, true, VK_COMPARE_OP_GREATER_OR_EQUAL));
+					stages.apply(info.get(0), stack, null, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
+					long pipeline = Pipelines.graphics(this.vk, stack, info);
+					this.pipelines[kind.ordinal()] = pipeline;
+					register.accept(pipeline);
+				}
 			}
 		}
 	}
 
-	private long createPipeline(Pass pass, Program program, Kind kind, ProgramStages stages, long renderPass, ByteBuffer optionSpecData,
-		int optionCount) throws PackError {
+	private long createPipeline(Pass pass, Program program, Kind kind, ProgramStages stages, long renderPass, OptionConstants options) throws PackError {
 		try (MemoryStack stack = MemoryStack.stackPush()) {
-			ByteBuffer specData = stack.calloc(4, optionCount * 4 + 4);
-			MemoryUtil.memCopy(MemoryUtil.memAddress(optionSpecData), MemoryUtil.memAddress(specData), optionCount * 4L);
-			specData.putFloat(optionCount * 4, kind.alphaCutout);
-			VkSpecializationMapEntry.Buffer entries = VkSpecializationMapEntry.calloc(optionCount + 1, stack);
-			for (int i = 0; i < optionCount; i++) {
-				entries.get(i).constantID(i).offset(i * 4).size(4);
-			}
-			entries.get(optionCount).constantID(SPEC_ID_CUTOUT).offset(optionCount * 4).size(4);
-			VkSpecializationInfo spec = VkSpecializationInfo.calloc(stack).pMapEntries(entries).pData(specData);
-
-			VkPipelineVertexInputStateCreateInfo vertexInput = vertexInput(stack, kind, this.mode == Mode.HAND_MOTION);
-			VkPipelineViewportStateCreateInfo viewport = VkPipelineViewportStateCreateInfo.calloc(stack).sType$Default().viewportCount(1).scissorCount(1);
-			VkPipelineRasterizationStateCreateInfo raster = VkPipelineRasterizationStateCreateInfo.calloc(stack).sType$Default()
-				.polygonMode(VK_POLYGON_MODE_FILL)
-				.lineWidth(1.0F)
-				.frontFace(VK_FRONT_FACE_CLOCKWISE)
-				.cullMode(this.shadow || !kind.cull ? VK_CULL_MODE_NONE : VK_CULL_MODE_BACK_BIT);
-			VkPipelineDepthStencilStateCreateInfo depth = VkPipelineDepthStencilStateCreateInfo.calloc(stack).sType$Default()
-				.depthTestEnable(!this.mode.motion())
-				.depthWriteEnable(this.mode != Mode.TRANSLUCENT_HAND && !this.mode.motion())
-				.depthCompareOp(this.shadow ? VK_COMPARE_OP_LESS_OR_EQUAL : VK_COMPARE_OP_GREATER_OR_EQUAL);
-			VkPipelineMultisampleStateCreateInfo multisample = VkPipelineMultisampleStateCreateInfo.calloc(stack).sType$Default()
-				.rasterizationSamples(VK_SAMPLE_COUNT_1_BIT);
-			VkPipelineColorBlendStateCreateInfo blend = VkPipelineColorBlendStateCreateInfo.calloc(stack).sType$Default();
-			if (!pass.colorOutputs().isEmpty()) {
-				blend.pAttachments(Blending.states(stack, pass, program, this.mode.blended() ? Blend.OVER : Blend.OFF));
-			}
-			VkPipelineDynamicStateCreateInfo dynamic = VkPipelineDynamicStateCreateInfo.calloc(stack).sType$Default()
-				.pDynamicStates(stack.ints(VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR));
-			VkGraphicsPipelineCreateInfo.Buffer info = VkGraphicsPipelineCreateInfo.calloc(1, stack);
-			info.get(0).sType$Default()
-				.pVertexInputState(vertexInput)
-				.pViewportState(viewport)
-				.pRasterizationState(raster)
-				.pMultisampleState(multisample)
-				.pDepthStencilState(depth)
-				.pColorBlendState(blend)
-				.pDynamicState(dynamic)
-				.layout(this.pipelineLayout)
-				.renderPass(renderPass)
-				.subpass(0);
-			stages.apply(info.get(0), stack, spec, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
-			LongBuffer out = stack.mallocLong(1);
-			int result = Pipelines.graphics(this.vk, info, out);
-			if (result != VK_SUCCESS) {
-				throw new PackError(program.fragment(), "pass '" + pass.name() + "', entities: vkCreateGraphicsPipelines failed (VkResult " + result + ")");
-			}
-			return out.get(0);
+			var info = Pipelines.describe(stack, vertexInput(stack, kind, this.mode == Mode.HAND_MOTION),
+				this.shadow || !kind.cull ? VK_CULL_MODE_NONE : VK_CULL_MODE_BACK_BIT, VK_FRONT_FACE_CLOCKWISE,
+				pass.colorOutputs().isEmpty() ? null : Blending.states(stack, pass, program, this.mode.blended() ? Blend.OVER : Blend.OFF), this.pipelineLayout, renderPass);
+			info.pDepthStencilState(Pipelines.depth(stack, !this.mode.motion(), this.mode != Mode.TRANSLUCENT_HAND && !this.mode.motion(),
+				this.shadow ? VK_COMPARE_OP_LESS_OR_EQUAL : VK_COMPARE_OP_GREATER_OR_EQUAL));
+			stages.apply(info.get(0), stack, options.info(stack, kind.alphaCutout), VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
+			return Pipelines.graphics(this.vk, stack, info, program.fragment(), "pass '" + pass.name() + "', entities");
 		}
 	}
 

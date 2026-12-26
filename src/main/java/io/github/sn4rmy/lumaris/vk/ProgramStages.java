@@ -63,6 +63,28 @@ final class ProgramStages implements AutoCloseable {
 		}
 	}
 
+	/** Shaders of Lumaris's own. */
+	static ProgramStages builtIn(VkDevice vk, String vertexName, String vertex, String fragmentName, String fragment) throws PackError {
+		ProgramStages out = new ProgramStages(vk, false);
+		try {
+			out.addBuiltIn(ShaderCompiler.Stage.VERTEX, vertexName, vertex);
+			out.addBuiltIn(ShaderCompiler.Stage.FRAGMENT, fragmentName, fragment);
+			return out;
+		} catch (PackError | RuntimeException e) {
+			out.close();
+			throw e;
+		}
+	}
+
+	private void addBuiltIn(ShaderCompiler.Stage stage, String name, String source) throws PackError {
+		ByteBuffer spirv = ShaderCompiler.compileInternal(name, source, stage);
+		try {
+			this.modules.add(new Module(stage, Pipelines.module(this.vk, spirv)));
+		} finally {
+			MemoryUtil.memFree(spirv);
+		}
+	}
+
 	/** Sets the pipeline's stages, input assembly and tessellation. {@code topology}: how the vertices make triangles. */
 	void apply(VkGraphicsPipelineCreateInfo info, MemoryStack stack, @Nullable VkSpecializationInfo spec, int topology) {
 		VkPipelineShaderStageCreateInfo.Buffer stages = VkPipelineShaderStageCreateInfo.calloc(this.modules.size(), stack);

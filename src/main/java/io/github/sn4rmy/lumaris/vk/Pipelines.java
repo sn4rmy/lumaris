@@ -1,5 +1,7 @@
 package io.github.sn4rmy.lumaris.vk;
 
+import io.github.sn4rmy.lumaris.pack.PackError;
+import io.github.sn4rmy.lumaris.shader.ShaderCompiler;
 import io.github.sn4rmy.lumaris.shader.SpirvInfo;
 import java.nio.ByteBuffer;
 import java.nio.LongBuffer;
@@ -12,7 +14,15 @@ import org.lwjgl.vulkan.VkComputePipelineCreateInfo;
 import org.lwjgl.vulkan.VkDevice;
 import org.lwjgl.vulkan.VkGraphicsPipelineCreateInfo;
 import org.lwjgl.vulkan.VkPipelineCacheCreateInfo;
+import org.lwjgl.vulkan.VkPipelineColorBlendAttachmentState;
+import org.lwjgl.vulkan.VkPipelineColorBlendStateCreateInfo;
+import org.lwjgl.vulkan.VkPipelineDepthStencilStateCreateInfo;
+import org.lwjgl.vulkan.VkPipelineDynamicStateCreateInfo;
+import org.lwjgl.vulkan.VkPipelineMultisampleStateCreateInfo;
+import org.lwjgl.vulkan.VkPipelineRasterizationStateCreateInfo;
 import org.lwjgl.vulkan.VkPipelineShaderStageCreateInfo;
+import org.lwjgl.vulkan.VkPipelineVertexInputStateCreateInfo;
+import org.lwjgl.vulkan.VkPipelineViewportStateCreateInfo;
 import org.lwjgl.vulkan.VkShaderModuleCreateInfo;
 import org.lwjgl.vulkan.VkSpecializationInfo;
 import org.lwjgl.vulkan.VkSpecializationMapEntry;
@@ -48,8 +58,53 @@ public final class Pipelines {
 		vkDestroyShaderModule(vk, module, null);
 	}
 
-	/** vkCreateGraphicsPipelines through the cache; returns the VkResult. */
-	public static int graphics(VkDevice vk, VkGraphicsPipelineCreateInfo.Buffer info, LongBuffer out) {
+	/**
+	 * What all graphics pipelines have in common: filled triangles, one sample, viewport and scissor set while recording. Missing are the
+	 * shaders ({@link ProgramStages#apply}) and, in a pass with a depth buffer, the {@link #depth} test. {@code vertexInput}: null if the
+	 * shaders make the vertices; {@code attachments}: one per colour output, null without any.
+	 */
+	static VkGraphicsPipelineCreateInfo.Buffer describe(MemoryStack stack, @Nullable VkPipelineVertexInputStateCreateInfo vertexInput, int cullMode, int frontFace,
+		VkPipelineColorBlendAttachmentState.@Nullable Buffer attachments, long layout, long renderPass) {
+		VkPipelineColorBlendStateCreateInfo blend = VkPipelineColorBlendStateCreateInfo.calloc(stack).sType$Default();
+		if (attachments != null) {
+			blend.pAttachments(attachments);
+		}
+		VkGraphicsPipelineCreateInfo.Buffer info = VkGraphicsPipelineCreateInfo.calloc(1, stack);
+		info.get(0).sType$Default()
+			.pVertexInputState(vertexInput != null ? vertexInput : VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default())
+			.pViewportState(VkPipelineViewportStateCreateInfo.calloc(stack).sType$Default().viewportCount(1).scissorCount(1))
+			.pRasterizationState(VkPipelineRasterizationStateCreateInfo.calloc(stack).sType$Default()
+				.polygonMode(VK_POLYGON_MODE_FILL).cullMode(cullMode).frontFace(frontFace).lineWidth(1.0F))
+			.pMultisampleState(VkPipelineMultisampleStateCreateInfo.calloc(stack).sType$Default().rasterizationSamples(VK_SAMPLE_COUNT_1_BIT))
+			.pColorBlendState(blend)
+			.pDynamicState(VkPipelineDynamicStateCreateInfo.calloc(stack).sType$Default()
+				.pDynamicStates(stack.ints(VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR)))
+			.layout(layout)
+			.renderPass(renderPass);
+		return info;
+	}
+
+	static VkPipelineDepthStencilStateCreateInfo depth(MemoryStack stack, boolean test, boolean write, int compare) {
+		return VkPipelineDepthStencilStateCreateInfo.calloc(stack).sType$Default().depthTestEnable(test).depthWriteEnable(write).depthCompareOp(compare);
+	}
+
+	static long graphics(VkDevice vk, MemoryStack stack, VkGraphicsPipelineCreateInfo.Buffer info) {
+		LongBuffer out = stack.mallocLong(1);
+		VkBridge.check(createGraphics(vk, info, out), "vkCreateGraphicsPipelines");
+		return out.get(0);
+	}
+
+	/** The same for a program of the pack: an error names its {@code file} and {@code what} it is. */
+	static long graphics(VkDevice vk, MemoryStack stack, VkGraphicsPipelineCreateInfo.Buffer info, String file, String what) throws PackError {
+		LongBuffer out = stack.mallocLong(1);
+		int result = createGraphics(vk, info, out);
+		if (result != VK_SUCCESS) {
+			throw new PackError(file, what + ": vkCreateGraphicsPipelines failed (VkResult " + result + ")");
+		}
+		return out.get(0);
+	}
+
+	private static int createGraphics(VkDevice vk, VkGraphicsPipelineCreateInfo.Buffer info, LongBuffer out) {
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			for (VkGraphicsPipelineCreateInfo pipeline : info) {
 				for (int i = 0; i < pipeline.stageCount(); i++) {
@@ -60,12 +115,30 @@ public final class Pipelines {
 		}
 	}
 
-	/** vkCreateComputePipelines through the cache; returns the VkResult. */
-	public static int compute(VkDevice vk, VkComputePipelineCreateInfo.Buffer info, LongBuffer out) {
+	/** One with a shader of Lumaris's own. */
+	static long compute(VkDevice vk, String name, String source, long layout) throws PackError {
+		ByteBuffer spirv = ShaderCompiler.compileInternal(name, source, ShaderCompiler.Stage.COMPUTE);
+		long module = 0L;
 		try (MemoryStack stack = MemoryStack.stackPush()) {
-			for (VkComputePipelineCreateInfo pipeline : info) {
-				usedConstants(pipeline.stage(), stack);
+			LongBuffer out = stack.mallocLong(1);
+			module = module(vk, spirv);
+			VkBridge.check(compute(vk, module, null, layout, out), "vkCreateComputePipelines for " + name);
+			return out.get(0);
+		} finally {
+			if (module != 0L) {
+				destroyModule(vk, module);
 			}
+			MemoryUtil.memFree(spirv);
+		}
+	}
+
+	/** vkCreateComputePipelines through the cache; returns the VkResult. */
+	static int compute(VkDevice vk, long module, @Nullable VkSpecializationInfo constants, long layout, LongBuffer out) {
+		try (MemoryStack stack = MemoryStack.stackPush()) {
+			VkComputePipelineCreateInfo.Buffer info = VkComputePipelineCreateInfo.calloc(1, stack);
+			info.get(0).sType$Default().layout(layout).stage(VkPipelineShaderStageCreateInfo.calloc(stack).sType$Default()
+				.stage(VK_SHADER_STAGE_COMPUTE_BIT).module(module).pName(stack.UTF8("main")).pSpecializationInfo(constants));
+			usedConstants(info.get(0).stage(), stack);
 			return vkCreateComputePipelines(vk, cache(vk), info, null, out);
 		}
 	}

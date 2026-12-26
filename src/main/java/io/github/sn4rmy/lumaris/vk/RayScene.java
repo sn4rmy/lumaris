@@ -8,7 +8,6 @@ import io.github.sn4rmy.lumaris.entity.EntityCapture.Draw;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.RayVolume;
 import io.github.sn4rmy.lumaris.pack.PackError;
 import io.github.sn4rmy.lumaris.shader.RayShaders;
-import io.github.sn4rmy.lumaris.shader.ShaderCompiler;
 import io.github.sn4rmy.lumaris.terrain.SectionMeshes;
 import it.unimi.dsi.fastutil.longs.Long2ReferenceOpenHashMap;
 import java.lang.ref.WeakReference;
@@ -227,7 +226,7 @@ public final class RayScene {
 				"vkCreatePipelineLayout");
 			this.pipelineLayout = out.get(0);
 			destroyers.add(() -> vkDestroyPipelineLayout(this.vk, this.pipelineLayout, null));
-			this.pipeline = createPipeline("<lumaris:rays.comp>", RayShaders.convert(this.meshes.reader()));
+			this.pipeline = Pipelines.compute(this.vk, "<lumaris:rays.comp>", RayShaders.convert(this.meshes.reader()), this.pipelineLayout);
 			destroyers.add(() -> vkDestroyPipeline(this.vk, this.pipeline, null));
 		}
 		this.models = volume.entities() > 0 ? new RayEntities(this, this.memory, this.vk, this.pipelineLayout, destroyers) : null;
@@ -273,28 +272,6 @@ public final class RayScene {
 		vkDestroyAccelerationStructureKHR(this.vk, top.structure(), null);
 		this.memory.free(top.buffer());
 		this.memory.free(top.instances());
-	}
-
-	long createPipeline(String name, String shader) throws PackError {
-		ByteBuffer spirv = ShaderCompiler.compileInternal(name, shader, ShaderCompiler.Stage.COMPUTE);
-		long module = 0L;
-		try (MemoryStack stack = MemoryStack.stackPush()) {
-			LongBuffer out = stack.mallocLong(1);
-			module = Pipelines.module(this.vk, spirv);
-			VkComputePipelineCreateInfo.Buffer info = VkComputePipelineCreateInfo.calloc(1, stack);
-			info.get(0).sType$Default().layout(this.pipelineLayout).stage(VkPipelineShaderStageCreateInfo.calloc(stack).sType$Default()
-				.stage(VK_SHADER_STAGE_COMPUTE_BIT).module(module).pName(stack.UTF8("main")));
-			int result = Pipelines.compute(this.vk, info, out);
-			if (result != VK_SUCCESS) {
-				throw new PackError("pack.json", "the pipeline for the scene of world_rays failed (VkResult " + result + ")");
-			}
-			return out.get(0);
-		} finally {
-			if (module != 0L) {
-				Pipelines.destroyModule(this.vk, module);
-			}
-			MemoryUtil.memFree(spirv);
-		}
 	}
 
 	/** The top level structure: another one after an update in which the scene has outgrown it. */

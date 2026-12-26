@@ -72,7 +72,6 @@ final class TerrainDraw {
 	private static final int SECTION_INFO_STRIDE = TerrainSupport.SECTION_INFO_STRIDE;
 	private static final int DRAW_COMMAND_STRIDE = 20;
 	private static final int TEXEL_SIZE = 16;
-	private static final int SPEC_ID_CUTOUT = 1000;
 
 	enum Mode {
 		TERRAIN, SHADOW, TRANSLUCENT;
@@ -273,7 +272,7 @@ final class TerrainDraw {
 	 * One pipeline per layer, with the layer's alpha threshold (0 for solid) as specialization constant 1000. The shadow pass draws its
 	 * translucent layer with the pass's translucent program.
 	 */
-	void createPipelines(Pass pass, ShaderCompiler compiler, ShaderInterface shaders, long pipelineLayout, long renderPass, ByteBuffer optionSpecData, int optionCount,
+	void createPipelines(Pass pass, ShaderCompiler compiler, ShaderInterface shaders, long pipelineLayout, long renderPass, OptionConstants options,
 		PipelineBuilds builds) throws PackError {
 		PackDefinition.Program main = pass.program();
 		PackDefinition.Program translucent = this.shadow && pass.shadow() != null ? pass.shadow().translucent() : null;
@@ -299,12 +298,12 @@ final class TerrainDraw {
 			boolean shadowTranslucent = this.shadow && this.layers[i] == ChunkSectionLayer.TRANSLUCENT;
 			ProgramStages stages = shadowTranslucent && translucentStages != null ? translucentStages : mainStages;
 			PackDefinition.Program program = shadowTranslucent ? translucent : main;
-			builds.add(() -> createPipeline(pass, program, stages, pipelineLayout, renderPass, optionSpecData, optionCount, cutout, !(shadowTranslucent && tints)),
+			builds.add(() -> createPipeline(pass, program, stages, pipelineLayout, renderPass, options, cutout, !(shadowTranslucent && tints), false),
 				pipeline -> this.pipelines[layer] = pipeline);
 			if (shadowTranslucent && tints) {
 				PackDefinition.Program depthOnly = new PackDefinition.Program(program.vertex(), program.tessControl(), program.tessEvaluation(), program.geometry(),
 					program.fragment(), List.of(), Map.of());
-				builds.add(() -> createPipeline(pass, depthOnly, stages, pipelineLayout, renderPass, optionSpecData, optionCount, cutout, true),
+				builds.add(() -> createPipeline(pass, depthOnly, stages, pipelineLayout, renderPass, options, cutout, true, false),
 					pipeline -> this.translucentDepthPipeline = pipeline);
 			}
 		}
@@ -316,7 +315,7 @@ final class TerrainDraw {
 			names.generated(true);
 			try {
 				ProgramStages stages = builds.stages(program, compiler, shaders);
-				builds.add(() -> createPipeline(pass, program, stages, pipelineLayout, renderPass, optionSpecData, optionCount, 0.0F, true, true),
+				builds.add(() -> createPipeline(pass, program, stages, pipelineLayout, renderPass, options, 0.0F, true, true),
 					pipeline -> this.generatedPipeline = pipeline);
 			} finally {
 				names.generated(false);
@@ -339,68 +338,19 @@ final class TerrainDraw {
 			.pVertexAttributeDescriptions(attributes);
 	}
 
-
-	private long createPipeline(Pass pass, PackDefinition.Program program, ProgramStages stages, long pipelineLayout, long renderPass,
-		ByteBuffer optionSpecData, int optionCount, float cutout, boolean depthWrite) throws PackError {
-		return createPipeline(pass, program, stages, pipelineLayout, renderPass, optionSpecData, optionCount, cutout, depthWrite, false);
-	}
-
 	/** {@code generated}: no vertex data and no culling, the vertex shader makes triangles of either winding. */
 	private long createPipeline(Pass pass, PackDefinition.Program program, ProgramStages stages, long pipelineLayout, long renderPass,
-		ByteBuffer optionSpecData, int optionCount, float cutout, boolean depthWrite, boolean generated) throws PackError {
+		OptionConstants options, float cutout, boolean depthWrite, boolean generated) throws PackError {
 		try (MemoryStack stack = MemoryStack.stackPush()) {
-			ByteBuffer specData = stack.calloc(4, optionCount * 4 + 4);
-			MemoryUtil.memCopy(MemoryUtil.memAddress(optionSpecData), MemoryUtil.memAddress(specData), optionCount * 4L);
-			specData.putFloat(optionCount * 4, cutout);
-			VkSpecializationMapEntry.Buffer entries = VkSpecializationMapEntry.calloc(optionCount + 1, stack);
-			for (int i = 0; i < optionCount; i++) {
-				entries.get(i).constantID(i).offset(i * 4).size(4);
-			}
-			entries.get(optionCount).constantID(SPEC_ID_CUTOUT).offset(optionCount * 4).size(4);
-			VkSpecializationInfo spec = VkSpecializationInfo.calloc(stack).pMapEntries(entries).pData(specData);
-
-			VkPipelineViewportStateCreateInfo viewport = VkPipelineViewportStateCreateInfo.calloc(stack).sType$Default().viewportCount(1).scissorCount(1);
-			VkPipelineRasterizationStateCreateInfo raster = VkPipelineRasterizationStateCreateInfo.calloc(stack).sType$Default()
-				.polygonMode(VK_POLYGON_MODE_FILL)
-				.lineWidth(1.0F);
-			VkPipelineDepthStencilStateCreateInfo depth = VkPipelineDepthStencilStateCreateInfo.calloc(stack).sType$Default().depthTestEnable(true);
-			if (this.shadow) {
-				// both sides: thin geometry (leaves, plants, panes) must cast shadows whichever side faces the light
-				raster.cullMode(VK_CULL_MODE_NONE).frontFace(VK_FRONT_FACE_CLOCKWISE);
-				depth.depthWriteEnable(depthWrite).depthCompareOp(VK_COMPARE_OP_LESS_OR_EQUAL);
-			} else {
-				// same culling and depth test as the game's terrain (reverse-Z); this depth is what the game draws everything else against
-				raster.cullMode(generated ? VK_CULL_MODE_NONE : VK_CULL_MODE_BACK_BIT).frontFace(VK_FRONT_FACE_CLOCKWISE);
-				depth.depthWriteEnable(true).depthCompareOp(VK_COMPARE_OP_GREATER_OR_EQUAL);
-			}
-			VkPipelineMultisampleStateCreateInfo multisample = VkPipelineMultisampleStateCreateInfo.calloc(stack).sType$Default()
-				.rasterizationSamples(VK_SAMPLE_COUNT_1_BIT);
-			VkPipelineColorBlendStateCreateInfo blend = VkPipelineColorBlendStateCreateInfo.calloc(stack).sType$Default();
-			if (!pass.colorOutputs().isEmpty()) {
-				blend.pAttachments(Blending.states(stack, pass, program, this.mode == Mode.TRANSLUCENT ? Blend.OVER : Blend.OFF));
-			}
-			VkPipelineDynamicStateCreateInfo dynamic = VkPipelineDynamicStateCreateInfo.calloc(stack).sType$Default()
-				.pDynamicStates(stack.ints(VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR));
-
-			VkGraphicsPipelineCreateInfo.Buffer info = VkGraphicsPipelineCreateInfo.calloc(1, stack);
-			info.get(0).sType$Default()
-				.pVertexInputState(generated ? VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default() : vertexInput(stack))
-				.pViewportState(viewport)
-				.pRasterizationState(raster)
-				.pMultisampleState(multisample)
-				.pDepthStencilState(depth)
-				.pColorBlendState(blend)
-				.pDynamicState(dynamic)
-				.layout(pipelineLayout)
-				.renderPass(renderPass)
-				.subpass(0);
-			stages.apply(info.get(0), stack, spec, VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
-			LongBuffer out = stack.mallocLong(1);
-			int result = Pipelines.graphics(this.vk, info, out);
-			if (result != VK_SUCCESS) {
-				throw new PackError(program.fragment(), "pass '" + pass.name() + "': vkCreateGraphicsPipelines failed (VkResult " + result + ")");
-			}
-			return out.get(0);
+			// same culling and depth test as the game's terrain (reverse-Z): this depth is what the game draws everything else against; but shadows
+			// are cast by both sides, whichever of thin geometry (leaves, plants, panes) faces the light
+			var info = Pipelines.describe(stack, generated ? null : vertexInput(stack), this.shadow || generated ? VK_CULL_MODE_NONE : VK_CULL_MODE_BACK_BIT,
+				VK_FRONT_FACE_CLOCKWISE,
+				pass.colorOutputs().isEmpty() ? null : Blending.states(stack, pass, program, this.mode == Mode.TRANSLUCENT ? Blend.OVER : Blend.OFF),
+				pipelineLayout, renderPass);
+			info.pDepthStencilState(Pipelines.depth(stack, true, depthWrite, this.shadow ? VK_COMPARE_OP_LESS_OR_EQUAL : VK_COMPARE_OP_GREATER_OR_EQUAL));
+			stages.apply(info.get(0), stack, options.info(stack, cutout), VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
+			return Pipelines.graphics(this.vk, stack, info, program.fragment(), "pass '" + pass.name() + "'");
 		}
 	}
 

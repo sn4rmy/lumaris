@@ -2,7 +2,6 @@ package io.github.sn4rmy.lumaris.vk;
 
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
 import io.github.sn4rmy.lumaris.pack.PackError;
-import io.github.sn4rmy.lumaris.shader.ShaderCompiler;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
@@ -177,7 +176,8 @@ public final class Fsr {
 		this.uniformBuffer = createUniformBuffer(destroyers);
 		for (Pass pass : Pass.values()) {
 			long layout = createLayout(pass, destroyers);
-			builds.add(() -> createPipeline(pass, layout, outputFormat), pipeline -> this.pipelines[pass.ordinal()] = pipeline);
+			builds.add(() -> Pipelines.compute(this.vk, "<fsr:" + pass.name().toLowerCase(Locale.ROOT) + ">", text(pass, outputFormat), layout),
+				pipeline -> this.pipelines[pass.ordinal()] = pipeline);
 		}
 	}
 
@@ -198,11 +198,11 @@ public final class Fsr {
 		}
 	}
 
-	private static ByteBuffer compile(Pass pass, String outputFormat) throws PackError {
+	/** The shader of a pass. */
+	private static String text(Pass pass, String outputFormat) throws PackError {
 		String text = source(pass.path(), "");
 		int body = text.indexOf('\n', text.indexOf("#version")) + 1;
-		text = text.substring(0, body) + DEFINES + "#define LUMARIS_OUTPUT_FORMAT " + outputFormat + "\n" + text.substring(body);
-		return ShaderCompiler.compileInternal("<fsr:" + pass.name().toLowerCase(Locale.ROOT) + ">", text, ShaderCompiler.Stage.COMPUTE);
+		return text.substring(0, body) + DEFINES + "#define LUMARIS_OUTPUT_FORMAT " + outputFormat + "\n" + text.substring(body);
 	}
 
 	private long createLayout(Pass pass, List<Runnable> destroyers) {
@@ -229,25 +229,6 @@ public final class Fsr {
 			this.pipelineLayouts[index] = layout;
 			destroyers.add(() -> vkDestroyPipelineLayout(this.vk, layout, null));
 			return layout;
-		}
-	}
-
-	private long createPipeline(Pass pass, long layout, String outputFormat) throws PackError {
-		ByteBuffer spirv = compile(pass, outputFormat);
-		long module = 0L;
-		try (MemoryStack stack = MemoryStack.stackPush()) {
-			LongBuffer out = stack.mallocLong(1);
-			module = Pipelines.module(this.vk, spirv);
-			VkComputePipelineCreateInfo.Buffer info = VkComputePipelineCreateInfo.calloc(1, stack);
-			info.get(0).sType$Default().layout(layout).stage(VkPipelineShaderStageCreateInfo.calloc(stack).sType$Default()
-				.stage(VK_SHADER_STAGE_COMPUTE_BIT).module(module).pName(stack.UTF8("main")));
-			VkBridge.check(Pipelines.compute(this.vk, info, out), "vkCreateComputePipelines");
-			return out.get(0);
-		} finally {
-			if (module != 0L) {
-				Pipelines.destroyModule(this.vk, module);
-			}
-			MemoryUtil.memFree(spirv);
 		}
 	}
 

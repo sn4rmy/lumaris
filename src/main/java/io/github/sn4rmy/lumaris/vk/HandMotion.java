@@ -9,7 +9,6 @@ import io.github.sn4rmy.lumaris.pack.PackError;
 import io.github.sn4rmy.lumaris.shader.MotionShaders;
 import io.github.sn4rmy.lumaris.shader.ShaderCompiler;
 import io.github.sn4rmy.lumaris.shader.ShaderInterface;
-import java.nio.ByteBuffer;
 import java.nio.LongBuffer;
 import java.util.List;
 import java.util.Map;
@@ -43,11 +42,11 @@ final class HandMotion {
 	private @Nullable Copy current;
 
 	HandMotion(VulkanDevice device, List<Runnable> destroyers, Pass pass, ShaderCompiler compiler, ShaderInterface shaders, long renderPass, long frameSetLayout,
-		long inputSetLayout, ByteBuffer specData, int optionCount, PipelineBuilds builds) throws PackError {
+		long inputSetLayout, OptionConstants options, PipelineBuilds builds) throws PackError {
 		this.device = device;
 		this.draw = new EntityDraw(device, destroyers, EntityDraw.Mode.HAND_MOTION, frameSetLayout, inputSetLayout, 0L);
 		this.draw.createPipelines(pass, new PackDefinition.Program(MotionShaders.HAND_VERTEX, null, null, null, MotionShaders.HAND_FRAGMENT, null, Map.of()),
-			compiler, shaders, renderPass, specData, optionCount, builds);
+			compiler, shaders, renderPass, options, builds);
 		destroyers.add(() -> {
 			for (int i = 0; i < 2; i++) {
 				if (this.buffers[i] != 0L) {

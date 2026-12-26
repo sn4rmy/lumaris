@@ -69,9 +69,7 @@ final class GameDraw {
 	private long renderPass;
 	private Pass pass;
 	private Program program;
-	private ByteBuffer specData;
-	private int optionCount;
-	private VkSpecializationMapEntry.Buffer specEntries;
+	private OptionConstants options;
 
 	/** Set 3 of the pass in this frame, its storage; 0 without storage. */
 	long storageSet;
@@ -136,7 +134,7 @@ final class GameDraw {
 	}
 
 	/** Compiles the program and makes the pipelines for {@code known}, for {@code renderPass}. */
-	void prepare(Pass pass, Program program, ShaderCompiler compiler, ShaderInterface shaders, long renderPass, ByteBuffer optionSpecData, int optionCount,
+	void prepare(Pass pass, Program program, ShaderCompiler compiler, ShaderInterface shaders, long renderPass, OptionConstants options,
 		List<RenderPipeline> known, PipelineBuilds builds) throws PackError {
 		ProgramStages stages = ProgramStages.compile(this.vk, program, compiler, shaders.texture(2, 0, "the game's texture")
 			.texture(2, 1, "the lightmap").uniforms(2, 2, "the game pass uniforms", UNIFORM_SIZE).uniforms(2, 3, "the game draw uniforms", 160)
@@ -147,19 +145,7 @@ final class GameDraw {
 		this.renderPass = renderPass;
 		this.pass = pass;
 		this.program = program;
-		this.optionCount = optionCount;
-		ByteBuffer spec = MemoryUtil.memAlloc(Math.max(4, optionCount * 4));
-		MemoryUtil.memCopy(MemoryUtil.memAddress(optionSpecData), MemoryUtil.memAddress(spec), optionCount * 4L);
-		this.specData = spec;
-		VkSpecializationMapEntry.Buffer entries = VkSpecializationMapEntry.calloc(Math.max(1, optionCount));
-		for (int i = 0; i < optionCount; i++) {
-			entries.get(i).constantID(i).offset(i * 4).size(4);
-		}
-		this.specEntries = entries;
-		this.destroyers.add(() -> {
-			MemoryUtil.memFree(spec);
-			entries.free();
-		});
+		this.options = options;
 		for (RenderPipeline source : known) {
 			builds.add(() -> newPipeline(source), pipeline -> this.pipelines.put(source, pipeline));
 		}
@@ -231,11 +217,6 @@ final class GameDraw {
 			throw new IllegalStateException("it draws no triangles, the geometry shader reads them");
 		}
 		try (MemoryStack stack = MemoryStack.stackPush()) {
-			VkSpecializationInfo spec = VkSpecializationInfo.calloc(stack).pMapEntries(this.specEntries).pData(this.specData);
-			if (this.optionCount == 0) {
-				spec = null;
-			}
-
 			// locations: 0 position, 1 colour, 2 uv, 3 light (see ShaderCompiler.GAME_HEADER); missing ones read the zero binding
 			VertexFormat format = GameCapture.format(source);
 			VkVertexInputBindingDescription.Buffer bindings = VkVertexInputBindingDescription.calloc(2, stack);
@@ -249,21 +230,6 @@ final class GameDraw {
 			VkPipelineVertexInputStateCreateInfo vertexInput = VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default()
 				.pVertexBindingDescriptions(bindings)
 				.pVertexAttributeDescriptions(attributes);
-			VkPipelineViewportStateCreateInfo viewport = VkPipelineViewportStateCreateInfo.calloc(stack).sType$Default().viewportCount(1).scissorCount(1);
-			VkPipelineRasterizationStateCreateInfo raster = VkPipelineRasterizationStateCreateInfo.calloc(stack).sType$Default()
-				.polygonMode(VK_POLYGON_MODE_FILL)
-				.lineWidth(1.0F)
-				.frontFace(VK_FRONT_FACE_CLOCKWISE)
-				.cullMode(source.isCull() ? VK_CULL_MODE_BACK_BIT : VK_CULL_MODE_NONE);
-			DepthStencilState depthState = source.getDepthStencilState();
-			VkPipelineDepthStencilStateCreateInfo depth = VkPipelineDepthStencilStateCreateInfo.calloc(stack).sType$Default();
-			if (this.mode == Mode.TRANSLUCENT) {
-				depth.depthTestEnable(depthState != null)
-					.depthWriteEnable(depthState != null && depthState.writeDepth())
-					.depthCompareOp(VK_COMPARE_OP_GREATER_OR_EQUAL);
-			}
-			VkPipelineMultisampleStateCreateInfo multisample = VkPipelineMultisampleStateCreateInfo.calloc(stack).sType$Default()
-				.rasterizationSamples(VK_SAMPLE_COUNT_1_BIT);
 			VkPipelineColorBlendAttachmentState.Buffer blendAttachments = Blending.states(stack, this.pass, this.program, Blend.OVER);
 			if (this.mode == Mode.SKY) {
 				// the game's own blending, where the pack does not say otherwise
@@ -275,25 +241,14 @@ final class GameDraw {
 					}
 				}
 			}
-			VkPipelineColorBlendStateCreateInfo blend = VkPipelineColorBlendStateCreateInfo.calloc(stack).sType$Default().pAttachments(blendAttachments);
-			VkPipelineDynamicStateCreateInfo dynamic = VkPipelineDynamicStateCreateInfo.calloc(stack).sType$Default()
-				.pDynamicStates(stack.ints(VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR));
-			VkGraphicsPipelineCreateInfo.Buffer info = VkGraphicsPipelineCreateInfo.calloc(1, stack);
-			info.get(0).sType$Default()
-				.pVertexInputState(vertexInput)
-				.pViewportState(viewport)
-				.pRasterizationState(raster)
-				.pMultisampleState(multisample)
-				.pDepthStencilState(depth)
-				.pColorBlendState(blend)
-				.pDynamicState(dynamic)
-				.layout(this.pipelineLayout)
-				.renderPass(this.renderPass)
-				.subpass(0);
-			this.stages.apply(info.get(0), stack, spec, topology);
-			LongBuffer out = stack.mallocLong(1);
-			VkBridge.check(Pipelines.graphics(this.vk, info, out), "vkCreateGraphicsPipelines");
-			return out.get(0);
+			var info = Pipelines.describe(stack, vertexInput, source.isCull() ? VK_CULL_MODE_BACK_BIT : VK_CULL_MODE_NONE, VK_FRONT_FACE_CLOCKWISE, blendAttachments,
+				this.pipelineLayout, this.renderPass);
+			if (this.mode == Mode.TRANSLUCENT) {
+				DepthStencilState depth = source.getDepthStencilState();
+				info.pDepthStencilState(Pipelines.depth(stack, depth != null, depth != null && depth.writeDepth(), VK_COMPARE_OP_GREATER_OR_EQUAL));
+			}
+			this.stages.apply(info.get(0), stack, this.options.info(stack), topology);
+			return Pipelines.graphics(this.vk, stack, info);
 		}
 	}
 
