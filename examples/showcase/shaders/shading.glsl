@@ -186,6 +186,7 @@ vec4 shadowVisibility(vec3 relative, vec3 n, float ndl, float traced) {
 
 // How much of the sun reaches a point: the shadow map where it reaches, sky light outside it. `traced`: see shadowTap.
 vec3 sunVisibility(vec3 relative, vec3 n, float skyLight, float traced) {
+    if (skyLight <= 0.0) return vec3(0.0);  // in a cave the answer below is 0 as well
     // outside the shadow map, sky light stands in for "is the sun visible from here"
     float skyVisibility = skyLight * skyLight * skyLight * skyLight;
     if (!shadows) {

@@ -16,6 +16,11 @@ out float radiance;
 void main() {
     radiance = 0.0;
     if (frame.dayFactor < 0.01 || frame.rain > 0.99) return;
+    // The lighting pass adds the shafts to surfaces only. All 4x4 pixels that take something from this one are sky: nobody would see it.
+    vec2 px = frame.screenSize.zw;
+    vec4 near = max(max(textureGather(depth, uv + px * vec2(-1.0, -1.0)), textureGather(depth, uv + px * vec2(1.0, -1.0))),
+                    max(textureGather(depth, uv + px * vec2(-1.0, 1.0)), textureGather(depth, uv + px * vec2(1.0, 1.0))));
+    if (all(equal(near, vec4(0.0)))) return;
     vec2 ndc = (uv - frame.jitter.xy * frame.screenSize.zw) * 2.0 - 1.0;
     vec4 view = frame.projectionMatrixInverse * vec4(ndc, texture(depth, uv).r, 1.0);
     vec3 dir = mat3(frame.viewMatrixInverse) * normalize(view.xyz);
