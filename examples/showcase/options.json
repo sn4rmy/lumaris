@@ -1,9 +1,9 @@
 {
 	"palette": { "values": ["amber", "coast", "natural"], "dynamic": true },
-	"fog": ["off", "simple", "volumetric"],
+	"fog": { "values": ["off", "dawn", "simple", "volumetric"], "default": "dawn" },
 	"mist_strength": { "min": 0.0, "max": 2.0, "default": 0.82, "dynamic": true, "needs": "fog != off || (shafts && shadows)" },
-	"ground_fog": { "min": 0.0, "max": 2.0, "default": 1.0, "dynamic": true, "needs": "fog == volumetric" },
-	"fog_glow": { "min": 0.0, "max": 3.0, "default": 1.0, "dynamic": true, "needs": "fog == volumetric && local_light" },
+	"ground_fog": { "min": 0.0, "max": 2.0, "default": 1.0, "dynamic": true, "needs": "fog == volumetric || fog == dawn" },
+	"fog_glow": { "min": 0.0, "max": 3.0, "default": 1.0, "dynamic": true, "needs": "local_light" },
 	"lantern_glow": { "min": 0.0, "max": 3.0, "default": 1.35, "dynamic": true, "needs": "local_light" },
 	"shafts": { "default": true, "needs": "shadows && fog != volumetric" },
 	"bounced_light": true,

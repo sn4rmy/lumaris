@@ -25,6 +25,15 @@ float luminance(vec3 c) {
     return dot(c, vec3(0.2126, 0.7152, 0.0722));
 }
 
+// The part of a colour that is brighter than bloom_threshold, with a soft knee around it: what the glow around bright things is made of.
+vec3 brightPart(vec3 c) {
+    float brightness = max(c.r, max(c.g, c.b));
+    float knee = bloom_threshold * 0.5;
+    float soft = clamp(brightness - bloom_threshold + knee, 0.0, 2.0 * knee);
+    soft = soft * soft / (4.0 * knee + 1e-4);
+    return c * (max(soft, brightness - bloom_threshold) / max(brightness, 1e-4));
+}
+
 // The game darkens faces by direction (up 1.0, down 0.5, north/south 0.8, east/west 0.6) and multiplies ambient occlusion in.
 // Lighting is done by this pack, so divide the directional part back out and keep only the occlusion.
 float gameFaceShade(vec3 n) {

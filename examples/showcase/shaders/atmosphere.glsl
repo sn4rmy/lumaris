@@ -105,6 +105,10 @@ float morningMist() {
 vec2 hazeMedium() {
     float mist = morningMist();
     float wet = max(frame.rain, 0.5 * frame.wetness);
+    if (fog == fog_dawn) {
+        // only around sunrise, and lying low
+        return vec2(0.0024 * frame.options.mist_strength * mist * (1.3 + wet) * (0.85 + 0.3 * frame.climate.y), 1.0 / 36.0);
+    }
     // with the volumetric fog the mist is a layer of its own (fogSea), so the air above it stays clear and far mountains keep their
     // colours; rain makes it as thick as ever
     bool layered = fog == fog_volumetric;
@@ -116,6 +120,7 @@ vec2 hazeMedium() {
 // How much ground mist there is, 0..about 1 at the default strength: it gathers in the evening and through the night, is thickest
 // around sunrise and lifts by mid-morning; rain and swampy biomes bring it at any hour, dry biomes keep it away.
 float mistAmount() {
+    if (fog == fog_dawn) return 0.4 * morningMist() * (1.0 - 0.85 * biomeWeight(biome_arid)) * frame.options.ground_fog;
     float hour = mod(frame.worldTime / 1000.0 + 6.0, 24.0);  // 0 at midnight
     float u = mod(hour - 20.0, 24.0);                        // hours since 8 pm
     float cycle = (0.75 * smoothstep(0.0, 8.0, u) + 0.25 * smoothstep(8.0, 9.5, u)) * (1.0 - smoothstep(11.0, 13.5, u));
@@ -165,11 +170,11 @@ float hazeDepthBetween(vec3 dir, float a, float b) {
     float y1 = max(frame.cameraPosition.y + dir.y * b, sea - 24.0);
     float k = medium.y * (y1 - y0);
     float shape = abs(k) < 1e-3 ? 1.0 - 0.5 * k : (1.0 - exp(-k)) / k;
-    return medium.x * (b - a) * exp(-medium.y * (y0 - sea)) * shape + (fog == fog_volumetric ? fogSeaBetween(dir, a, b) : 0.0);
+    return medium.x * (b - a) * exp(-medium.y * (y0 - sea)) * shape + (fog == fog_volumetric || fog == fog_dawn ? fogSeaBetween(dir, a, b) : 0.0);
 }
 
 bool hazeActive() {
-    return fog != fog_off && (frame.dimensionFlags & DIMENSION_SUN) != 0 && frame.cameraFluid == FLUID_NONE && frame.options.mist_strength > 0.0;
+    return fog != fog_off && (fog != fog_dawn || morningMist() > 0.0) && (frame.dimensionFlags & DIMENSION_SUN) != 0 && frame.cameraFluid == FLUID_NONE && frame.options.mist_strength > 0.0;
 }
 
 // ---- Volumetric fog ----

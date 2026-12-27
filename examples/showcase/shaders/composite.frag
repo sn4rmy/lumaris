@@ -9,6 +9,7 @@ uniform sampler2D bloomTexture;
 in vec2 uv;
 out vec4 outColor;
 
+const int BLOOM_LEVELS = 6;  // bloom_down and bloom_up repeat one time less
 const vec4 NIGHT_EYE = vec4(0.50, 1.25, 3.30, 0.72);
 
 // By night the eye sees with its rods: hardly any colour, reds go dark first, and all of it looks blue (the Purkinje shift; after Patry,
@@ -27,8 +28,10 @@ void main() {
     vec3 color = texture(sceneColor, uv).rgb;
 
     if (bloom) {
-        // the bloom chain adds 4 levels on top of each other; normalise
-        color += texture(bloomTexture, uv).rgb * (frame.options.bloom_strength / 4.0);
+        // some of the light of bright places lands around them, as in an eye or a lens: they lose what their surroundings get. The
+        // levels of the chain are added up, each twice as wide as the one before.
+        vec3 around = texture(bloomTexture, uv).rgb / float(BLOOM_LEVELS);
+        color += (around - brightPart(color)) * min(0.6 * frame.options.bloom_strength, 1.0);
     }
 
     color = applyTonemap(nightSight(color * frame.options.exposure));

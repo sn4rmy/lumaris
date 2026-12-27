@@ -1,7 +1,7 @@
 {
 	"format_version": 0,
 	"name": "Amber Hour",
-	"description": "Warm sun shafts, volumetric clouds, lantern light spreading through the blocks, water that reflects the world and, if you turn it on, fog that gathers in the valleys at dawn. A tour of what a Vulkan-native pack can do.",
+	"description": "Warm sun shafts, volumetric clouds, lantern light spreading through the blocks, water that reflects the world and mist in the valleys at dawn. A tour of what a Vulkan-native pack can do.",
 	"jitter": "taa",
 	// puddles take a minute or two to fill, and longer to dry up in the sun after the rain
 	"wetness_time": [40, 120],
@@ -157,6 +157,7 @@
 		"sun_history": { "format": "rgba16f", "history": true },
 		"sun_shadow": ["r8", "shadows * ray_shadows * feature.ray_query"],
 		"mist": ["r16f", 0.5],
+		"lamp_halos": ["r11g11b10f", 0.5],
 		// volumetric fog (atmosphere.glsl): the grid's cells (light per density, density), averaged over frames, and the grid added up
 		// along each column (light gathered, what shows through); the ground under the voxel volume and the level mist rises from
 		"fog_scatter": { "format": "rgba16f", "size": [160, 90, 64], "history": true },
@@ -358,6 +359,11 @@
 			"enabled": "shadows && shafts && fog != volumetric",
 			"inputs": { "depth": "scene_depth", "shadowMap": { "resource": "shadow_depth", "compare": true }, "cloudShadow": "cloud_shadow" },
 			"outputs": ["mist"]
+		},
+		"lamp_halos": {
+			"enabled": "local_light",
+			"inputs": { "depth": "scene_depth", "handDepth": "hand_depth", "glow": "glow" },
+			"outputs": { "halo": "lamp_halos" }
 		},
 		"shadow": {
 			"type": "shadow",
@@ -581,6 +587,7 @@
 				"litColor": "lit",
 				"translucentLayer": "translucent",
 				"sceneColor": "scene_color",
+				"halos": "lamp_halos",
 				"sceneDepth": "translucent_depth",
 				"history": "prev:taa",
 				"handDepth": "hand_depth",
@@ -595,7 +602,7 @@
 		"upscale_input": {
 			"enabled": "temporal_upscaling",
 			"inputs": {
-				"litColor": "lit", "translucentLayer": "translucent", "translucentMask": "translucent_mask", "sceneColor": "scene_color",
+				"litColor": "lit", "translucentLayer": "translucent", "translucentMask": "translucent_mask", "sceneColor": "scene_color", "halos": "lamp_halos",
 				"velocity": "motion_vectors", "sceneDepth": "scene_depth", "translucentDepth": "translucent_depth", "handDepth": "hand_depth",
 				"gbufferNormal": { "resource": "gbuffer_normal", "filter": "nearest" }
 			},
@@ -603,8 +610,8 @@
 		},
 		"upscale": { "type": "upscale", "inputs": { "color": "taa", "reactive": "reactive", "motion": "motion" }, "outputs": ["upscaled"] },
 		"bloom_prefilter": { "inputs": { "sceneColor": "upscaled" }, "outputs": ["bloom_chain"], "enabled": "bloom" },
-		"bloom_down": { "repeat": 3, "inputs": { "src": "bloom_chain[i]" }, "outputs": { "dst": "bloom_chain[i+1]" }, "enabled": "bloom" },
-		"bloom_up": { "repeat": 3, "inputs": { "lower": "bloom_chain[r+1]" }, "outputs": ["bloom_chain[r]"], "blend": "add", "enabled": "bloom" },
+		"bloom_down": { "repeat": 5, "inputs": { "src": "bloom_chain[i]" }, "outputs": { "dst": "bloom_chain[i+1]" }, "enabled": "bloom" },
+		"bloom_up": { "repeat": 5, "inputs": { "lower": "bloom_chain[r+1]" }, "outputs": ["bloom_chain[r]"], "blend": "add", "enabled": "bloom" },
 		"composite": { "inputs": { "sceneColor": "upscaled", "bloomTexture": "bloom_chain[0]" }, "outputs": ["composite"] }
 	},
 	"final": "composite",

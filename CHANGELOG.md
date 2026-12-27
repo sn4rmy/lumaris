@@ -83,6 +83,9 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - In rain the horizon is as grey as the clouds, no longer lilac.
 - The Nether is no longer half black: the air glows in the colour of each biome, with dark shapes in front of it, and lava shows from farther away. Night vision no longer turns it bright pink.
 - The End has a sky of its own, deep blue with stars and slow turquoise veils, and its light is blue too. The flashes in its sky light up the land.
+- A light mist lies in the valleys and over water at dawn and lifts during the morning. It is the new value "At dawn only" of "Fog", and the default; "Off" brings the clear mornings back.
+- Torches, lanterns and lights in hands have a soft halo without the volumetric fog too, on every profile but Low. "Lamp halos" sets how strong it is.
+- Bloom is wider and softer. It spreads the light of bright places instead of adding to it, so the picture gets softer but not paler.
 - Clouds no longer stay white in a black sky when you are blinded.
 - Every setting explains itself in one or two short sentences. The two settings of shadow cascades moved to the page "Advanced".
 - Faster, with the same picture: water seen from above, water and glass behind a wall, a day without lamps around, the Nether. With shadows turned off the shadow map is no longer drawn, which frees 192 MB of video memory in High and 432 MB in Ultra.
