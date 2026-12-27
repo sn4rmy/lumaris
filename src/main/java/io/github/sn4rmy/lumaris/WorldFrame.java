@@ -25,6 +25,7 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.tags.TagKey;
 import net.minecraft.util.Mth;
+import net.minecraft.world.attribute.EnvironmentAttributes;
 import net.minecraft.world.clock.WorldClock;
 import net.minecraft.world.clock.WorldClocks;
 import net.minecraft.world.effect.MobEffects;
@@ -122,6 +123,8 @@ final class WorldFrame {
 			| (sky.skybox == DimensionType.Skybox.END ? FrameData.DIMENSION_END_SKY : 0)
 			| (type.hasFixedTime() ? FrameData.DIMENSION_FIXED_TIME : 0);
 		frame.worldBounds.set(level.getMinY(), level.getHeight(), level.getSeaLevel(), 0);
+		// as the game's lightmap has it (LightmapRenderStateExtractor)
+		frame.ambientLight.set(mc.gameRenderer.mainCamera().attributeProbe().getValue(EnvironmentAttributes.AMBIENT_LIGHT_COLOR, partial), 1.0F);
 
 		// a dimension without a clock of its own shows the Overworld's time
 		Optional<? extends Holder<WorldClock>> holder = type.defaultClock();

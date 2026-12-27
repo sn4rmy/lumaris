@@ -65,6 +65,7 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - `needs` of an option (§5): a condition like `"needs": "bloom"`. While it is false, the options screen greys the option out and tells the player what is missing.
 - `pack.name` and `pack.description` in the language files (§5.2) translate the name and the description in the list of packs.
 - `end_portals` in the terrain pass (§4.5): a program of the pack's own for the starry surfaces of End portals and gateways, which only the game could draw before.
+- `frame.ambientLight` (§7): the light the game gives every place in a dimension or biome, with no sky and no lamp near. With it a pack can light the Nether, the End and dimensions of mods without knowing their names.
 - For mods: `LumarisApi.packActive()` tells whether a shader pack is on (`docs/MOD_API.md`).
 - `terrainAtlas` (§6.1) has linear filtering with Sodium too, and `blockId` and the normals of slanted faces (§6.2) are the same with and without it.
 - Groups that name tags (§4.4, §4.6) follow a data pack that changes those tags, for entities as well as for blocks. Chunks are rebuilt only when a block really is in another group now.

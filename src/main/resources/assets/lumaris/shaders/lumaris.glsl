@@ -62,6 +62,7 @@ layout(set = 0, binding = 0, std140) uniform LumarisFrame {
     int   cameraView;
     vec2  renderScale;
     vec4  displaySize;
+    vec4  ambientLight;
 #ifdef LUMARIS_ENTITY_MOTION
     vec4  entityMotion[512];
 #endif

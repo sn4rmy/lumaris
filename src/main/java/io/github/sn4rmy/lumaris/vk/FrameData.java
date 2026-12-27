@@ -17,7 +17,7 @@ public final class FrameData {
 	public static final int DIMENSION_SUN = 4;
 	public static final int DIMENSION_END_SKY = 8;
 	public static final int DIMENSION_FIXED_TIME = 16;
-	public static final int SIZE = 10 * 64 + 14 * 16 + 8 * 4 + 16 + MAX_CASCADES * 64 + 3 * 16 + 16 * 16;
+	public static final int SIZE = 10 * 64 + 14 * 16 + 8 * 4 + 16 + MAX_CASCADES * 64 + 3 * 16 + 17 * 16;
 
 	public final Matrix4f view = new Matrix4f();
 	public final Matrix4f projection = new Matrix4f();
@@ -107,6 +107,8 @@ public final class FrameData {
 	public int cameraView;
 	/** xyz: towards the End's flash, w: its strength. */
 	public final Vector4f endFlash = new Vector4f(0.0F, 1.0F, 0.0F, 0.0F);
+	/** rgb: the light the game gives every place here, with no sky and no lamp near (sRGB-encoded), a = 1. */
+	public final Vector4f ambientLight = new Vector4f(0.0F, 0.0F, 0.0F, 1.0F);
 	/** How much of each of the pack's biome groups the camera is in, faded over time. */
 	public final float[] biomeWeights = new float[MAX_BIOME_GROUPS];
 
@@ -233,5 +235,7 @@ public final class FrameData {
 		buffer.putFloat(o + 8, (float) this.width / displayWidth).putFloat(o + 12, (float) this.height / displayHeight);
 		o += 16;
 		new Vector4f(displayWidth, displayHeight, 1.0F / displayWidth, 1.0F / displayHeight).get(o, buffer);
+		o += 16;
+		this.ambientLight.get(o, buffer);
 	}
 }

@@ -981,7 +981,7 @@ finish (fullscreen)             exposure, tone curve, linearToSrgb: "final"
 - **The overlay trembles** when it is put over the picture after temporal anti-aliasing (§4.3).
 - **Shadows under glass.** Plain glass and panes are in the translucent layer like stained glass: without a `translucent` program they cast no shadow, and with one the pack decides what each block does to the light (§4.8).
 - **Volumes that follow the camera** move in steps: read last frame's texture moved by `worldVoxelOriginPrevious()` (§3.5).
-- **The Nether and the End have no sun**, and the Nether no light of the sky either: check `frame.dimensionFlags` (§7) and give them light of their own.
+- **The Nether and the End have no sun**, and the Nether no light of the sky either: check `frame.dimensionFlags` (§7) and give them light of their own. `frame.ambientLight` tells how much the game gives a place without any light, in dimensions of mods too, and `frame.fogColor` has the colour of each Nether biome.
 
 ### 4.1 Execution order
 
@@ -2234,6 +2234,8 @@ layout(set = 0, binding = 0, std140) uniform LumarisFrame {
     int   cameraView;              // 0 = first person, 1 = third person
     vec2  renderScale;             // screenSize.xy / displaySize.xy, 1 without upscaling (§4.18)
     vec4  displaySize;             // the window: width, height, 1/width, 1/height; the same as screenSize without upscaling
+    vec4  ambientLight;            // rgb: the light the game gives every place in this dimension and biome, with no sky and no lamp near:
+                                   // next to nothing in the Overworld, more in the Nether and the End (sRGB-encoded), a = 1
     // Optional fields supplied by the built-in header.
     // vec4 entityMotion[512] when entity motion is enabled (reserved for the runtime)
     // LumarisOptions options when dynamic settings are present (§5)
