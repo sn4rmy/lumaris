@@ -14,6 +14,7 @@ shared int carriedEntity[CARRIED];
 shared vec4 carriedLight[CARRIED];  // where, level
 shared int casterTotal;
 shared int carriedTotal;
+shared uint carriedMoved;
 
 // Mobs, players, boats, falling blocks; not items, arrows or sparks, nor the player while invisible.
 bool castsShadow(WorldEntity e) {
@@ -43,6 +44,7 @@ void main() {
     if (id == 0) {
         casterTotal = 0;
         carriedTotal = 0;
+        carriedMoved = 0u;
     }
     barrier();
     if (id < entities) {
@@ -58,7 +60,11 @@ void main() {
             vec3 size = e.boundsMax - e.boundsMin;
             float body = (e.flags & ENTITY_LIVING) == 0u ? BODY_BOX : size.y > 2.9 * size.x ? BODY_PERSON : BODY_ROUND;
             casterBox[2 * caster] = vec4(e.boundsMin, body);
-            casterBox[2 * caster + 1] = vec4(e.boundsMax, atan(e.look.z, e.look.x));
+            float look = atan(e.look.z, e.look.x);
+            // the buffer still has the last frame; another entity in this place counts as moving once, which does no harm
+            bool moves = dot(e.velocity, e.velocity) > 1e-6 || abs(look - casterBox[2 * caster + 1].w) > 0.005;
+            casterWay[caster] = vec4(e.velocity * 10.0, moves);
+            casterBox[2 * caster + 1] = vec4(e.boundsMax, look);
             atomicAdd(casterTotal, 1);
         }
         if (shines[id] && lamp < CARRIED) {
@@ -69,6 +75,7 @@ void main() {
             vec3 at = lightOf(e) + cameraInVolume();
             float level = float(entityLight(e));
             carriedLight[lamp] = vec4(at, level + float(16 * (cool ? LIGHT_COOL : LIGHT_WARM)));
+            if (distance(carriedAt[lamp].xyz, at) > 0.002) atomicOr(carriedMoved, 1u << lamp);
             carriedAt[lamp] = carriedLight[lamp];
             carriedBlock[lamp] = ivec4(floor(at), burning ? 77 : 26);
             atomicAdd(carriedTotal, 1);
@@ -78,6 +85,7 @@ void main() {
     if (id == 0) {
         casterCount = casterTotal;
         carriedCount = carriedTotal;
+        carriedMoves = carriedMoved;
         uvec2 groups = (uvec2(frame.screenSize.xy) + uint(8 * lamp_shadow_step - 1)) / uint(8 * lamp_shadow_step);
         idleFrames = lampCount + carriedTotal > 0 ? 0 : min(idleFrames + 1, 3);
         lampGroups[0] = idleFrames < 3 ? groups.x : 0u;

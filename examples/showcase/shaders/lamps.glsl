@@ -5,8 +5,9 @@
 // Lamps that cast shadows. `lamps` picks the lamps out of the light list of world_voxels and finds where in its block each one shines
 // from, `lamp_cells` notes for every 4-block cell of the volume which lamps reach it (both only when the world changes),
 // `lamp_casters` adds the lights entities carry and the bodies that stand in the light (every frame). `lamp_rays` then sends one ray
-// per pixel to a lamp picked by how much it gives there, lamp_resolve and lamp_filter average the answers, and the lighting pass
-// multiplies the light the lamps would give without shadows (lamp_light.glsl) by the part that arrives.
+// per pixel to a lamp picked by how much it gives there and notes in `lamp_memory` which lamps are seen from where, lamp_resolve and
+// lamp_filter average the answers, and the lighting pass multiplies the light the lamps would give without shadows (lamp_light.glsl) by
+// the part that arrives.
 //
 // All of that has three channels. With glass_light they are the red, green and blue of the light, so between a lamp behind red glass and
 // one behind blue a post has a blue and a red shadow. With it off they are the warm lamps, the cool ones and the violet portals.
@@ -39,10 +40,12 @@ layout(std430) buffer lamp_casters {
     int carriedCount;
     int casterCount;
     int idleFrames;
-    int casterPad[2];
+    uint carriedMoves;            // a bit for each carried lamp that is not where it was in the last frame
+    int casterPad;
     vec4 carriedAt[CARRIED];
     ivec4 carriedBlock[CARRIED];
     vec4 casterBox[2 * CASTERS];  // lowest corner relative to the camera and what it is (BODY_), highest corner and where it looks
+    vec4 casterWay[CASTERS];      // xyz: how far it came in the last half second, w: 1 when it moves or turns
     uint casterMask[];
 };
 

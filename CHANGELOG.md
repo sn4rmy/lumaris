@@ -115,6 +115,7 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - Portals glow. A portal to the End and the gateways there are a window onto deep blue space with stars at different depths, and light up the room in blue. A portal to the Nether shines violet, itself and on everything around it, with shadows. Before, both gave the orange light of a torch.
 - The faint light in the shadows around soul torches and soul lanterns is blue too, no longer orange.
 - Sun, shade and lamps light banners like everything around them, and water, glass and fog in front of a banner cover it.
+- Walls in houses with many lamps are no longer grainy, neither while you stand still nor while you walk or look around. The grain came from the shadows of lamps in other rooms.
 
 ## [0.1.0-alpha.1] - unreleased
 
