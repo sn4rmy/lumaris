@@ -30,6 +30,9 @@ struct SkyNow {
     vec4 biome;    // rgb: colour of the biome's own sky, a: how much it counts
     vec4 game;     // rgb: the game's fog colour, a: how much the game's sky counts instead of the pack's
     vec4 gameTop;  // rgb: the game's sky colour, a: at which height of the sky it gives way to the fog colour
+    vec4 gameLow;  // rgb: what glows below where there is no sun, a: how far down that is, 0 without it
+    vec4 place;    // rgb: the light every surface gets without the sky and without lamps (placeLights)
+    vec4 lava;     // rgb: what the lava below adds on those that face down
 };
 
 // How much light the air at height y of the sky scatters, once and more often (SkyNow.cold.a, warm.a and often.rgb); a: how much dust
@@ -40,6 +43,27 @@ void skyAir(float y, float strength, float sunAir, vec3 more, out vec4 once, out
     vec3 tint = mix(SKY_HORIZON, SKY_ZENITH, smoothstep(0.0, 0.6, y));
     once = vec4(tint * (strength * air) * AIR_DEPTH * exp(-AIR_DEPTH * min(air, sunAir)) * (1.0 - exp(-x)) / x, 0.0);
     often = vec4(tint * more * (1.0 - exp(-1.6 * air * AIR_DEPTH)), 1.0 - exp(-0.05 * air));
+}
+
+// The air where there is no sun, with `far` the game's fog colour: lighter than the game's, so that things stand out dark against it.
+void otherAir(inout SkyNow s, vec3 far) {
+    float seen = 1.0 - max(frame.effects.y, frame.effects.z);
+    if (inTheEnd()) {
+        s.game.rgb = END_HORIZON * seen;
+        s.gameTop = vec4(END_ZENITH * seen, 0.12);
+        s.gameLow = vec4(END_VOID * seen, 0.25);
+        return;
+    }
+    // with night vision the game makes its fog as bright as it gets
+    float strong = max(far.r, max(far.g, far.b)) * (1.0 - 0.85 * frame.effects.x);
+    // biomes with a bright fog get less of a lift
+    vec3 hue = biomeHue();
+    vec3 air = max(mix(vec3(luminance(hue)), hue, AIR_HUE), vec3(0.02)) * (AIR_LIGHT * sqrt(strong) * seen);
+    float height = max(frame.cameraPosition.y - float(frame.worldBounds.z), 3.0);
+    vec3 lava = LAVA_LIGHT * (0.32 * LAVA_AIR * seen);
+    s.game.rgb = mix(air, lava, 0.4 * overLava() * exp(-height / 20.0));
+    s.gameTop = vec4(0.45 * air, 0.30);
+    s.gameLow = vec4(mix(air, lava, 0.8 * overLava()), height / 60.0);
 }
 
 SkyNow skyNow() {
@@ -76,6 +100,12 @@ SkyNow skyNow() {
     vec3 far = displayToScene(frame.fogColor.rgb);
     s.game = vec4(mix(far, luminance(far) * RAIN_GREY, own), share);
     s.gameTop = vec4(mix(top, light * RAIN_GREY, own), sun ? 16.0 / max(frame.fogRange.y, 1.0) : 1e6);
+    s.gameLow = vec4(0.0);
+    vec3 place, lava;
+    placeLights(place, lava);
+    s.place = vec4(place, 0.0);
+    s.lava = vec4(lava, 0.0);
+    if (!sun && frame.cameraFluid == FLUID_NONE) otherAir(s, far);
     return s;
 }
 #endif

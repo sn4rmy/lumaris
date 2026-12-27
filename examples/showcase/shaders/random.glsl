@@ -42,4 +42,18 @@ float softNoise(vec3 p) {
     }
     return sum;
 }
+
+// Five layers of it, each turned against the last and all of them bent, or the cells of the noise show as straight edges.
+float cloudyNoise(vec3 p) {
+    const mat3 turn = mat3(0.36, 0.48, -0.80, -0.80, 0.60, 0.00, 0.48, 0.64, 0.60);
+    p = turn * p;
+    p += 1.1 * vec3(softNoise(1.3 * p + 11.0), softNoise(1.3 * p + 29.0), softNoise(1.3 * p + 47.0));
+    float sum = 0.0, weight = 0.42;
+    for (int i = 0; i < 5; i++) {
+        sum += weight * softNoise(p);
+        p = turn * p * 2.15 + 5.0;
+        weight *= 0.62;
+    }
+    return sum / 1.0040;
+}
 #endif

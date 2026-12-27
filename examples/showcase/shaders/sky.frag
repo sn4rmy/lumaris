@@ -3,13 +3,15 @@
 #include <lumaris_game.glsl>
 #include "shaders/random.glsl"
 #include "shaders/milky_way.glsl"
+#include "shaders/end_veils.glsl"
 #define SKY_PASS
 #include "shaders/sky_light.glsl"
 
-// The pack's sky (linear colour) in place of the game's dome, its sun, moon and stars; the End's sky is the game's.
+// The pack's sky (linear colour) in place of the game's dome, its sun, moon and stars, and of the End's sky.
 // Alpha stays 0 where the game draws no sky.
 
 uniform sampler2D milkyWay;
+uniform sampler2D endVeils;
 
 in vec4 color;
 in vec2 uv;
@@ -101,6 +103,29 @@ vec3 starrySky(vec3 dir) {
     return mix(vec3(0.018, 0.030, 0.066), vec3(0.050, 0.060, 0.090), band * band) * band + starsAt(dir, 0.6 + 0.4 * band);
 }
 
+vec3 turned(vec3 dir, float angle) {
+    float c = cos(angle), s = sin(angle);
+    return vec3(c * dir.x - s * dir.z, dir.y, s * dir.x + c * dir.z);
+}
+
+// The sky of the End: veils of blue and turquoise light with stars behind them, brightest on one side. They turn once in an hour, the
+// wisps in them the other way, so the veils change all the time, but slowly.
+vec3 endSky(vec3 dir) {
+    float turn = 6.2831853 / 3600.0 * frame.time;
+    float veil = textureLod(endVeils, endVeilsPoint(turned(dir, turn)), 0.0).r;
+    float wisps = textureLod(endVeils, endVeilsPoint(turned(dir, 1.0 - turn)), 0.0).g;
+    float light = veil * (0.35 + 0.95 * wisps);
+    float heart = 0.5 + 0.5 * dot(dir, END_HEART);
+    heart *= heart * heart;
+    float flash = frame.endFlash.w * exp(-2.2 * distance(dir, frame.endFlash.xyz));
+    vec3 colour = mix(vec3(0.020, 0.050, 0.200), vec3(0.045, 0.330, 0.360), smoothstep(0.10, 0.65, light));
+    colour += vec3(0.05, 0.30, 0.30) * smoothstep(0.45, 1.0, light);
+    vec3 c = skyLightAt(dir, dir.y, 1.0) * (1.0 + 0.9 * heart);
+    c += colour * (END_VEILS * light * (0.30 + 1.1 * heart + 2.0 * flash) * smoothstep(-0.75, 0.10, dir.y));
+    c += vec3(0.05, 0.16, 0.19) * flash;
+    return c + starsAt(dir, 0.8) * (0.9 - 0.6 * smoothstep(0.2, 0.9, light));
+}
+
 void main() {
     vec3 dir = normalize(way);
     int element = gameElement();
@@ -109,6 +134,10 @@ void main() {
         vec3 sun = sunDisc(dir);
         outSky = vec4(skyLightAt(dir, dir.y, 1.0) + sun, 1.0);
         outSun = vec4(sun, 1.0);
+        return;
+    }
+    if (element == GAME_END_SKY) {
+        outSky = vec4(endSky(dir) * (1.0 - max(frame.effects.y, frame.effects.z)), 1.0);
         return;
     }
     if (element == GAME_STARS) {
@@ -135,5 +164,7 @@ void main() {
         }
         c *= t;
     }
-    outSky = vec4(srgbToLinear(c.rgb) * (element == GAME_CELESTIAL ? 1.5 : 1.0), c.a);  // the flash in the End a little brighter
+    vec3 light = srgbToLinear(c.rgb);
+    if (element == GAME_CELESTIAL) light = 1.5 * mix(light, luminance(light) * vec3(0.55, 1.15, 1.20), 0.8);  // the flash in the End: a little brighter, in the colours of its sky
+    outSky = vec4(light, c.a);
 }

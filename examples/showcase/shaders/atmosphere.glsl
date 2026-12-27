@@ -8,6 +8,7 @@
 // sky behind it.
 
 #include "shaders/common.glsl"
+#include "shaders/other_worlds.glsl"
 
 // The light of the sky on open ground: by day, with a low sun, at dusk and at night.
 const vec3 SKY_NOON = vec3(0.28, 0.41, 0.56);
@@ -34,8 +35,9 @@ vec3 sunThroughAir(float e, float honey) {
 }
 
 // The light that casts the shadows: the sun, or the moon while the sun is below the horizon. Both are gone when one takes over from
-// the other, so shadows do not jump to the other side.
+// the other, so shadows do not jump to the other side. In the End the glow of the sky straight above.
 vec3 sunColor() {
+    if (inTheEnd()) return END_LIGHT * frame.options.sun_strength;
     float e = frame.sunDirection.y;
     vec3 light = e > 0.0 ? 0.89 * sunThroughAir(e, 1.0) * smoothstep(0.0, 0.07, e) : vec3(0.10, 0.12, 0.20) * smoothstep(0.0, 0.14, -e);
     return light * frame.options.sun_strength * (1.0 - 0.75 * frame.rain);
@@ -44,14 +46,16 @@ vec3 sunColor() {
 // The light of the whole sky on open, level ground: blue at noon, violet while the sun is low and lights the air from the side, then
 // dusk and night.
 vec3 skyAmbient() {
+    if (inTheEnd()) return END_SKY * frame.options.ambient_strength;
     float e = frame.sunDirection.y;
     vec3 day = mix(SKY_LOW, SKY_NOON, smoothstep(0.10, 0.50, e)) * (1.0 - 0.2 * frame.rain);
     vec3 dark = mix(SKY_NIGHT, SKY_DUSK, smoothstep(-0.24, -0.07, e));
     return mix(dark, day, smoothstep(-0.09, 0.10, e)) * frame.options.ambient_strength;
 }
 
-// The glow of the sky around a low sun, brightest along the horizon on its side.
+// The glow of the sky around a low sun, brightest along the horizon on its side; in the End that of the bright side of the sky.
 vec3 skyGlow() {
+    if (inTheEnd()) return END_GLOW * frame.options.ambient_strength;
     float e = frame.sunDirection.y;
     float low = smoothstep(-0.14, 0.02, e) * (1.0 - smoothstep(0.12, 0.50, e));
     return sunThroughAir(max(e, 0.06), 1.0) * (0.55 * low * (1.0 - 0.8 * frame.rain) * frame.options.ambient_strength);
@@ -59,7 +63,8 @@ vec3 skyGlow() {
 
 // How much of that glow a surface with normal n sees: shade that faces the low sun is warm, the other side stays blue.
 float skyGlowOn(vec3 n) {
-    vec2 sun = frame.sunDirection.xz * inversesqrt(max(dot(frame.sunDirection.xz, frame.sunDirection.xz), 1e-6));
+    vec2 sun = inTheEnd() ? END_HEART.xz : frame.sunDirection.xz;
+    sun *= inversesqrt(max(dot(sun, sun), 1e-6));
     float facing = 0.5 + 0.5 * dot(n.xz, sun);
     return facing * facing * (n.y < -0.5 ? 0.5 : 1.0);
 }

@@ -159,8 +159,9 @@ vec3 lightFrom(vec3 origin, vec3 way, float skyHere, bool inWater, bool gone, ve
         float end = min(REACH, min(leave.x, min(leave.y, leave.z))) - 0.05;
         WorldVoxel v = worldVoxel(worldVoxelOrigin() + ivec3(floor(p + way * end)));
         float sky = (v.flags & VOXEL_LOADED) != 0u ? float(v.skyLight) / 15.0 : skyHere;
+        // the islands of the End have the sky below them too
         vec3 land = LAND * (skyAmbient() + sunColor() * max(frame.shadowLightDirection.y, 0.0));
-        return mix(land, skyAmbient() + 1.6 * skyGlow() * skyGlowOn(way) * (1.0 - max(way.y, 0.0)), smoothstep(-0.12, 0.02, way.y)) * sky * sky;
+        return mix(land, skyAmbient() + 1.6 * skyGlow() * skyGlowOn(way) * (1.0 - max(way.y, 0.0)), inTheEnd() ? 1.0 : smoothstep(-0.12, 0.02, way.y)) * sky * sky;
     }
     vec3 n = hit.normal;
     if (dot(n, n) == 0.0) {

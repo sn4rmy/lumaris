@@ -154,7 +154,7 @@ out vec4 outColor;  // rgb: linear colour, a: how much water stands on the groun
 
 void main() {
     ivec2 pixel = ivec2(gl_FragCoord.xy);
-    vec3 clearSky = packSky(imageLoad(skyImage, pixel));
+    vec3 clearSky = packSky(imageLoad(skyImage, pixel), viewRay(uv));
     vec4 clouds = cloudsAt(uv);
     vec4 albedo = texelFetch(gbufferAlbedo, pixel, 0);
     int blockId = surfaceId(albedo.a);
@@ -255,8 +255,8 @@ void main() {
         cells = bounced.a;
         if (debug_view == debug_view_bounced) { outColor = vec4(soft, 1.0); return; }
     }
-    soft *= noonFill(n, skyLight);
-    vec3 lit = base * incomingLight(ndl, visibility, soft, blockLight, ao);
+    soft = soft * noonFill(n, skyLight) + endFlashOn(n, skyLight) * ao;
+    vec3 lit = base * incomingLight(n, ndl, visibility, soft, blockLight, ao);
     vec3 torch = torchLight(blockLight);  // is in there already
     vec3 torchHere = glass_light == glass_light_off ? colouredTorchLight(blockLight, near, nearFade) : glassTorchLight(blockLight, nearGlass, nearFade);
     float spread = 1.0;  // how much of the shadowless lamplight stays
@@ -296,12 +296,12 @@ void main() {
         if (shafts && shadows && fog != fog_volumetric) {
             surfaceColor += sunThroughAir(max(frame.sunDirection.y, 0.0), 0.85) * textureLod(mist, uv, 0.0).r * frame.options.mist_strength;
         }
-        surfaceColor = applyFog(surfaceColor, relative, air, clearSky);
+        surfaceColor = applyFog(surfaceColor, relative, air, clearSky, blockId == block_emissive || blockId == block_azure ? 1.0 : 0.0);
         surfaceColor = mix(surfaceColor, behindClouds(surfaceColor, clouds), cloudCover(relative, uv));
         vec4 fogNear = fogInFront(relative, uv, false);
         surfaceColor = surfaceColor * fogNear.a + fogNear.rgb;
     } else {
-        surfaceColor = applyFog(lit, relative, air, clearSky);
+        surfaceColor = applyFog(lit, relative, air, clearSky, 0.0);
     }
     outColor = vec4(surfaceColor, puddle);
 }

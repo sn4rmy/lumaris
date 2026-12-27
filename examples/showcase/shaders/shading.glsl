@@ -84,9 +84,10 @@ float cloudCover(vec3 relative, vec2 st) {
     return max(cover, farFog);
 }
 
-// The sky pass's output over the fog colour, for what the game leaves empty: where it draws no sky, as in blindness, and in the End.
-vec3 packSky(vec4 sky) {
-    return sky.rgb + displayToScene(frame.fogColor.rgb) * (1.0 - sky.a);
+// The sky pass's output over the air, for what the game leaves empty: where it draws no sky, as in blindness and in the Nether.
+vec3 packSky(vec4 sky, vec3 dir) {
+    if (sky.a >= 1.0) return sky.rgb;
+    return sky.rgb + (withoutSun() ? skyLightAt(dir, max(dir.y, 0.0), 1.0) : displayToScene(frame.fogColor.rgb)) * (1.0 - sky.a);
 }
 
 // pointAt() for a point of the screen as it was drawn, with the jitter.
@@ -198,8 +199,8 @@ vec3 sunVisibility(vec3 relative, vec3 n, float skyLight) {
 
 // Light arriving at a surface: the sun, the soft light (skyOn, or what bounce_read.glsl makes of it) and block light. `ndl` is the sun
 // term (callers may soften it).
-vec3 incomingLight(float ndl, vec3 visibility, vec3 soft, float blockLight, float ao) {
-    return sunColor() * ndl * visibility + soft + torchLight(blockLight) * ao + 0.004;
+vec3 incomingLight(vec3 n, float ndl, vec3 visibility, vec3 soft, float blockLight, float ao) {
+    return sunColor() * ndl * visibility + soft + torchLight(blockLight) * ao + placeLight(n) * (withoutSun() ? ao : 1.0);
 }
 
 // How much of the game's fog applies at `relative`: x environmental fog (water, lava, blindness) towards the fog colour, y the
@@ -209,13 +210,16 @@ vec2 fogAmounts(vec3 relative) {
     float cylindrical = max(length(relative.xz), abs(relative.y));
     float environmental = clamp((spherical - frame.fogRange.z) / max(frame.fogRange.w - frame.fogRange.z, 1e-3), 0.0, 1.0);
     float distance = clamp((cylindrical - frame.fogRange.x) / max(frame.fogRange.y - frame.fogRange.x, 1e-3), 0.0, 1.0);
-    return vec2(environmental * frame.fogColor.a, distance);
+    environmental *= frame.fogColor.a;
+    if (inTheEnd()) environmental = max(environmental, 1.0 - exp(-spherical / END_HAZE));
+    return vec2(environmental, distance);
 }
 
 // The game's fog: what the camera is in (water, lava, powder snow, blindness...) has the light `air` (hazeLight), render-distance fog
-// fades into the sky behind.
-vec3 applyFog(vec3 color, vec3 relative, vec3 air, vec3 sky) {
+// fades into the sky behind. `glows` (0..1): what gives light itself shines through the air of places without a sun.
+vec3 applyFog(vec3 color, vec3 relative, vec3 air, vec3 sky, float glows) {
     vec2 fog = fogAmounts(relative);
+    if (withoutSun() && frame.cameraFluid == FLUID_NONE) fog.x *= 1.0 - 0.5 * glows;
     return mix(mix(color, air, fog.x), sky, fog.y);
 }
 

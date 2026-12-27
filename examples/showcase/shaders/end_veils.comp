@@ -1,0 +1,19 @@
+#version 460
+#include <lumaris.glsl>
+#include "shaders/random.glsl"
+#include "shaders/end_veils.glsl"
+// Paints the veils of the End's sky, once. r: broad veils with bright threads in them, g: fine wisps, which drift over them (sky.frag).
+layout(local_size_x = 8, local_size_y = 8) in;
+uniform writeonly image2D end_veils;
+
+void main() {
+    vec3 dir = endVeilsDirection((vec2(gl_GlobalInvocationID.xy) + 0.5) / vec2(imageSize(end_veils)));
+    // pulled out sideways
+    vec3 p = dir * vec3(1.7, 3.6, 1.7);
+    p += 2.0 * (vec3(cloudyNoise(p + 3.0), cloudyNoise(p + 17.0), cloudyNoise(p + 31.0)) - 0.5);
+    float veil = smoothstep(0.34, 0.92, cloudyNoise(p));
+    float thread = 1.0 - abs(2.0 * cloudyNoise(1.8 * p + 9.0) - 1.0);
+    thread = smoothstep(0.55, 1.0, thread);
+    float wisps = smoothstep(0.25, 0.80, cloudyNoise(2.6 * dir + 0.8 * p + 23.0));
+    imageStore(end_veils, ivec2(gl_GlobalInvocationID.xy), vec4(veil * (0.55 + 0.45 * thread), wisps, 0.0, 0.0));
+}

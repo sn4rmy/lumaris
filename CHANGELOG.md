@@ -81,6 +81,8 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - Bright places keep their detail: snow in the sun is no longer a plain white patch, and at dawn it shows peach light and violet shade.
 - Under the moon the land turns blue and loses some of its colour, the way the eye sees at night. Lamplight stays warm.
 - In rain the horizon is as grey as the clouds, no longer lilac.
+- The Nether is no longer half black: the air glows in the colour of each biome, with dark shapes in front of it, and lava shows from farther away. Night vision no longer turns it bright pink.
+- The End has a sky of its own, deep blue with stars and slow turquoise veils, and its light is blue too. The flashes in its sky light up the land.
 - Clouds no longer stay white in a black sky when you are blinded.
 - Every setting explains itself in one or two short sentences. The two settings of shadow cascades moved to the page "Advanced".
 - Faster, with the same picture: water seen from above, water and glass behind a wall, a day without lamps around, the Nether. With shadows turned off the shadow map is no longer drawn, which frees 192 MB of video memory in High and 432 MB in Ultra.

@@ -17,6 +17,7 @@ layout(std430) readonly buffer sky_now { SkyNow now; };
 // glow around the sun and the moon.
 vec3 skyLightAt(vec3 dir, float y, float dust) {
     vec3 game = mix(now.gameTop.rgb, now.game.rgb, clamp(now.gameTop.a / max(y, 1e-4), 0.0, 1.0));
+    if (now.gameLow.a > 0.0 && dir.y < 0.0) game = mix(game, now.gameLow.rgb, exp(now.gameLow.a / min(dir.y, -1e-3)));
     if (now.game.a >= 1.0) return game;
 
     float mu = dot(dir, frame.sunDirection.xyz);
@@ -37,6 +38,12 @@ vec3 skyLightAt(vec3 dir, float y, float dust) {
     c += now.night.rgb * (1.0 + 1.2 * thick * thick * thick);
     if (dust * now.night.a > 0.0) c += vec3(0.10, 0.13, 0.22) * (dust * now.night.a * hgPhase(dot(dir, frame.moonDirection.xyz), 0.80));
     return mix(c, game, now.game.a);
+}
+
+// The light a surface with normal n gets without the sky and without lamps.
+vec3 placeLight(vec3 n) {
+    float below = 0.5 - 0.5 * n.y;
+    return 0.004 + now.place.rgb * (0.85 + 0.15 * n.y) + now.lava.rgb * (below * below);
 }
 
 // Light that the air scatters towards the camera along `dir`, per unit of density: the sun or moon (times `sun`, how much of it
