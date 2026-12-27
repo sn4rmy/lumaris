@@ -162,7 +162,8 @@ final class RayEntities {
 				Kind kind = draw.kind();
 				// all captured draws are quads: four vertices for six indices
 				int quads = draw.indexCount() / 6;
-				if ((kind.alphaCutout == 0.0F) != solid || quads == 0 || !draw.copyable() || count() + quads > MAX_QUADS) {
+				// patterns lie in the plane of their cloth, and a ray would meet one or the other at random
+				if (kind == Kind.PATTERN || (kind.alphaCutout == 0.0F) != solid || quads == 0 || !draw.copyable() || count() + quads > MAX_QUADS) {
 					continue;
 				}
 				int texture = this.textures.indexOf(draw.textureView());

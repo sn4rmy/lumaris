@@ -124,7 +124,7 @@ final class EntityDraw {
 			.uniforms(2, 3, "the entity pass uniforms", TerrainDraw.UNIFORM_SIZE).uniforms(2, 4, "the entity draw uniforms", 64);
 		ProgramStages stages = builds.stages(program, compiler, attributes(shaders));
 		for (Kind kind : Kind.values()) {
-			if (kind.onlyForRays() || kind.endPortal() != (this.mode == Mode.END_PORTALS)) {
+			if (kind.onlyForRays() || kind.endPortal() != (this.mode == Mode.END_PORTALS) || kind == Kind.PATTERN && !this.mode.blended()) {
 				continue;
 			}
 			builds.add(() -> createPipeline(pass, program, kind, stages, renderPass, options),
@@ -199,7 +199,7 @@ final class EntityDraw {
 	void createDepthPipelines(long renderPass, int colorCount, List<Runnable> destroyers) throws PackError {
 		try (ProgramStages stages = ProgramStages.builtIn(this.vk, "<lumaris:model_depth.vert>", DEPTH_VERTEX, "<lumaris:model_depth.frag>", DEPTH_FRAGMENT)) {
 			for (Kind kind : Kind.values()) {
-				if (!kind.translucent || kind.onlyForRays()) {
+				if (!kind.translucent || kind.onlyForRays() || kind == Kind.PATTERN) {
 					continue;
 				}
 				try (MemoryStack stack = MemoryStack.stackPush()) {
@@ -223,7 +223,7 @@ final class EntityDraw {
 			var info = Pipelines.describe(stack, vertexInput(stack, kind, this.mode == Mode.HAND_MOTION),
 				this.shadow || !kind.cull ? VK_CULL_MODE_NONE : VK_CULL_MODE_BACK_BIT, VK_FRONT_FACE_CLOCKWISE,
 				pass.colorOutputs().isEmpty() ? null : Blending.states(stack, pass, program, this.mode.blended() ? Blend.OVER : Blend.OFF), this.pipelineLayout, renderPass);
-			info.pDepthStencilState(Pipelines.depth(stack, !this.mode.motion(), this.mode != Mode.TRANSLUCENT_HAND && !this.mode.motion(),
+			info.pDepthStencilState(Pipelines.depth(stack, !this.mode.motion(), this.mode != Mode.TRANSLUCENT_HAND && !this.mode.motion() && kind != Kind.PATTERN,
 				this.shadow ? VK_COMPARE_OP_LESS_OR_EQUAL : VK_COMPARE_OP_GREATER_OR_EQUAL));
 			stages.apply(info.get(0), stack, options.info(stack, kind.alphaCutout), VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
 			return Pipelines.graphics(this.vk, stack, info, program.fragment(), "pass '" + pass.name() + "', entities");

@@ -31,6 +31,7 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - Ray tracing with little video memory: when the memory is full, what is near stays and what is far away is left out. Before, a wall you had just built could be missing in reflections. A pack is no longer turned off when the memory runs out for a moment.
 - Ray tracing gives its video memory back when you leave a world, and takes less of it with a long ray distance.
 - Effects that are turned off take less video memory: about 50 MB less in Amber Hour on Low at 2560×1440, 20 MB at 1280×720.
+- Banners seen at an angle are no longer covered in stripes and dots, and neither are the eyes of endermen and spiders.
 
 ### For pack authors
 - Changed in the format, so packs for `0.1.0-alpha.1` may need an edit:
@@ -73,6 +74,7 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - What only passes write that are not enabled (§4.11) takes one pixel in video memory. Shaders read the same value from it. With `texelFetch`, `textureSize` or as a storage image it keeps its size.
 - `ray_query` (§6.5) is there only if the GPU has room for the textures of the ray tracing scene next to 16 inputs. Otherwise the pack takes its path without rays, where it was turned off with a strange message before.
 - The flash in the End's sky is documented: the sky pass gets it as `GAME_CELESTIAL` (§4.9).
+- The dye and the patterns of banners and shields go to the `entities` and `hand` programs of the translucent pass (§4.8), if the pack draws their cloth. Until now the game lit them, over everything the pack had drawn.
 
 ### Amber Hour
 - The light on the land follows the sun: orange with violet shade in the morning and the evening, white at noon, and slopes that face a low sun are warm even in the shade. Snow is no longer yellow at noon. At sunset the light fades out before the moon takes over.
@@ -112,6 +114,7 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - The torch in your hand keeps shining after a potion of invisibility.
 - Portals glow. A portal to the End and the gateways there are a window onto deep blue space with stars at different depths, and light up the room in blue. A portal to the Nether shines violet, itself and on everything around it, with shadows. Before, both gave the orange light of a torch.
 - The faint light in the shadows around soul torches and soul lanterns is blue too, no longer orange.
+- Sun, shade and lamps light banners like everything around them, and water, glass and fog in front of a banner cover it.
 
 ## [0.1.0-alpha.1] - unreleased
 

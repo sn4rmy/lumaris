@@ -30,6 +30,8 @@ public final class EntityPipelines {
 		TRANSLUCENT(false, 0.1F, false, true),
 		TRANSLUCENT_CULL(false, 0.1F, true, true),
 		BLOCK_TRANSLUCENT(true, 0.1F, true, true),
+		/** The dye and patterns of banners and shields, right on the cloth: blended, but drawn by the game among the opaque models. */
+		PATTERN(false, 0.004F, true, true),
 		/** Enchanted compasses and clocks: only rays see them. */
 		GLINT_SPECIAL(false, 0.1F, true, false),
 		GLINT_SPECIAL_TRANSLUCENT(false, 0.1F, true, true),
@@ -108,6 +110,7 @@ public final class EntityPipelines {
 	/**
 	 * How the pack draws {@code pipeline} when the game uses it in its solid ({@code translucentPhase} false) or translucent phase, or
 	 * null if the game keeps it. Opaque kinds come only from the solid phase, translucent kinds and skins only from the translucent one.
+	 * Patterns come from the solid one, and only together with the cloth under them.
 	 */
 	public static @Nullable Kind kindOf(RenderPipeline pipeline, Takes takes, boolean translucentPhase) {
 		if (!translucentPhase) {
@@ -116,7 +119,7 @@ public final class EntityPipelines {
 				return portal;
 			}
 			Kind kind = takes.opaque ? kindOf(pipeline, takes) : null;
-			return kind != null && !kind.translucent ? kind : null;
+			return kind != null && (!kind.translucent || kind == Kind.PATTERN && takes.translucent) ? kind : null;
 		}
 		if (takes.skins && pipeline == skin()) {
 			return Kind.CUTOUT;
@@ -192,6 +195,7 @@ public final class EntityPipelines {
 				}
 			}
 		}
+		map.put(RenderPipelines.entity(new RenderPipelines.EntityParameters(EntityRenderPipelineVariant.BANNER_PATTERN, null)), Kind.PATTERN);
 		map.put(RenderPipelines.item(new RenderPipelines.ItemParameters(ItemRenderPipelineVariant.CUTOUT, null)), Kind.CUTOUT_CULL);
 		map.put(RenderPipelines.item(new RenderPipelines.ItemParameters(ItemRenderPipelineVariant.TRANSLUCENT, null)), Kind.TRANSLUCENT_CULL);
 		ENCHANTED.put(RenderPipelines.item(new RenderPipelines.ItemParameters(ItemRenderPipelineVariant.CUTOUT_GLINT, null)), Kind.CUTOUT_CULL);

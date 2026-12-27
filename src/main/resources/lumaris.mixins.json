@@ -15,6 +15,7 @@
 		"FrontendGpuDeviceAccessor",
 		"GameRendererAccessor",
 		"GameRendererMixin",
+		"GlslCompilerMixin",
 		"HudMixin",
 		"IndigoSectionBufferBuilderMixin",
 		"LevelExtractorMixin",

@@ -711,6 +711,8 @@ public final class LumarisRenderer {
 		boolean translucent = overlay && active.worldTakes().translucent();
 		if (!translucent) {
 			active.models().dropTranslucent();
+		} else if (!active.entitiesDrawn()) {
+			active.models().dropPatterns();
 		}
 		Takes drawn = new Takes(active.entitiesDrawn(), false, translucent, false, active.endPortalsDrawn());
 		if (features != null && drawn.any()) {

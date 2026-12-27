@@ -1065,7 +1065,9 @@ The ids are written into the chunk meshes when they are built. Loading a pack wi
 
 With an `entities` program in the terrain pass, the pack also draws the opaque models of the frame: mobs, players, armour, armour stands, minecarts, block entities (chests, signs, beds, banners, heads...), items in item frames and on the ground, held items of mobs, blocks carried by entities. The game then skips them; they write the gbuffer and the game's depth like the terrain, so everything the game still draws is occluded by them.
 
-What stays with the game (drawn into the overlay, lit by the game): anything with blending (translucent parts, slime outer layer (in the shadow pass it casts a solid shadow, like the inner body), armour trims and decals; with an `entities` program in the translucent pass (§4.8) the translucent parts and the slime's outer layer move there), enchantment glint, glowing parts (spider and enderman eyes), animated textures (charged creeper, wither armour), dissolving models, particles, text, name tags, leashes, the block outline, items with glint, and the surfaces of End portals and gateways (unless the pack has a program for them, see below). A pack can recognise game-drawn things in the overlay only by colour, so keep this list in mind.
+What stays with the game (drawn into the overlay, lit by the game): anything with blending (translucent parts, slime outer layer (in the shadow pass it casts a solid shadow, like the inner body), armour trims and decals; with an `entities` program in the translucent pass (§4.8) the translucent parts, the slime's outer layer and the dye and patterns of banners and shields move there), enchantment glint, glowing parts (spider and enderman eyes), animated textures (charged creeper, wither armour), dissolving models, particles, text, name tags, leashes, the block outline, items with glint, and the surfaces of End portals and gateways (unless the pack has a program for them, see below). A pack can recognise game-drawn things in the overlay only by colour, so keep this list in mind.
+
+The cloth of a banner is white in the gbuffer, whatever its colour: the dye is the first of its patterns, and like the others it is blended over the cloth. A shield with a pattern is the same.
 
 The entity program runs inside the terrain pass's render pass, with the same outputs, inputs (set 1) and depth. Its shaders use `<lumaris_entity.glsl>` (§6.3). Models carry the id of their entity or block entity type (§4.6); held and worn items get the id of the mob that holds them. Blocks that the game draws as block models get id 0 and a zero normal (§6.3), whoever carries them: falling blocks, blocks moved by pistons, the contents of minecarts, primed TNT, the block an enderman holds, a snow golem's pumpkin, item frames, `block_display` entities. Tell them apart by the texture or by the zero normal.
 
@@ -1170,9 +1172,9 @@ Outputs:
 
 What is drawn, in the game's order:
 
-1. translucent models (`entities` program, `<lumaris_entity.glsl>`): translucent entity parts, the slime's and players' outer layers, translucent items (stained glass and ice as items, in item frames or on the ground), translucent blocks carried by entities. `entityAlphaCutout` is 0.1;
+1. translucent models (`entities` program, `<lumaris_entity.glsl>`): translucent entity parts, the slime's and players' outer layers, translucent items (stained glass and ice as items, in item frames or on the ground), translucent blocks carried by entities. `entityAlphaCutout` is 0.1. Before all of them come the dye and the patterns of banners and shields (0.004, no depth written), if the terrain pass has an `entities` program, which draws their cloth. They lie exactly on it, so they show only where both vertex shaders use `entityClipPosition` unchanged;
 2. the translucent terrain layer (vertex and fragment shaders, `<lumaris_terrain.glsl>`), sorted back to front per section as the game sorts it (with Sodium too). `terrainAlphaCutout` is 0.1. Back faces are culled as in the game; the game draws the top of water twice, facing up and facing down, so a water face facing down is seen from under water. The pass draws terrain only on frames where the terrain pass drew the opaque terrain;
-3. translucent parts of the first-person hand (`hand` program): held stained glass, translucent skin pixels... With the hand's projection, as in §4.7, depth-tested against `hand_depth` without writing it, into the same outputs (not `translucent_depth`). Mark them in an output of their own if a temporal pass should leave them alone.
+3. translucent parts of the first-person hand (`hand` program): held stained glass, the patterns of a shield, translucent skin pixels... With the hand's projection, as in §4.7, depth-tested against `hand_depth` without writing it, into the same outputs (not `translucent_depth`). Mark them in an output of their own if a temporal pass should leave them alone.
 
 Model and hand programs use the same `<lumaris_entity.glsl>` uniforms as in §4.5 and §4.7, so the gbuffer vertex shader can be reused.
 
@@ -2058,7 +2060,7 @@ and in both stages:
 | `entityTexture` | `sampler2D`, the texture of the current draw (a mob skin, the item or block atlas...) with the game's sampler. |
 | `entityOverlayTexture`, `entityOverlayColor(ivec2)` | The game's overlay: red while a mob is hurt, white while a creeper is about to explode. Apply it like the game: `albedo.rgb = mix(o.rgb, albedo.rgb, o.a)`. |
 | `entityLightmap`, `entityLightmapColor(vec2 light)` | The game's lightmap, as for terrain. |
-| `entityAlphaCutout` | `float` specialization constant: 0 for solid models, the game's threshold (0.1, 0.5 for carried blocks) otherwise. Discard below it. |
+| `entityAlphaCutout` | `float` specialization constant: 0 for solid models, the game's threshold (0.1, 0.5 for carried blocks, 0.004 for the patterns of banners) otherwise. Discard below it. |
 | `entityPass.projection`, `entityPass.modelView` | The pass's matrices, as `terrain.*` in §6.1 (shadow matrices in a shadow pass, the hand's projection in a hand program). |
 | `entityPass.shadowCascade.x` | In a shadow pass: the cascade being drawn, as `terrain.shadowCascade` in §6.1. |
 
