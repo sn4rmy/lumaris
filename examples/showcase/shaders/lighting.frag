@@ -277,6 +277,7 @@ void main() {
         near = vec3(0.0);
     }
     vec3 surfaceColor;
+    vec3 air = hazeLight(normalize(relative));
     if (hand == 0.0) {
         float dist = length(relative);
         vec3 dir = relative / max(dist, 0.001);
@@ -290,16 +291,16 @@ void main() {
             grazing *= grazing;
             lit += film * skyLight * skyLight * (0.03 + 0.36 * grazing * grazing) * clearSky;
         }
-        surfaceColor = applyHaze(lit, relative, smoothstep(0.0, 0.6, skyLight));
+        surfaceColor = applyHaze(lit, relative, smoothstep(0.0, 0.6, skyLight), air);
         if (shafts && shadows && fog != fog_volumetric) {
             surfaceColor += sunThroughAir(max(frame.sunDirection.y, 0.0), 0.85) * textureLod(mist, uv, 0.0).r * frame.options.mist_strength;
         }
-        surfaceColor = applyFog(surfaceColor, relative, clearSky);
+        surfaceColor = applyFog(surfaceColor, relative, air, clearSky);
         surfaceColor = mix(surfaceColor, behindClouds(surfaceColor, clouds), cloudCover(relative, uv));
         vec4 fogNear = fogInFront(relative, uv, false);
         surfaceColor = surfaceColor * fogNear.a + fogNear.rgb;
     } else {
-        surfaceColor = applyFog(lit, relative, clearSky);
+        surfaceColor = applyFog(lit, relative, air, clearSky);
     }
     outColor = vec4(surfaceColor, puddle);
 }

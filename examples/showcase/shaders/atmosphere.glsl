@@ -4,8 +4,8 @@
 // Aerial haze, one model for everything at a distance: lit terrain (lighting pass), water and glass (translucent pass) and the
 // clouds. The air is densest at sea level and thins out exponentially above it, so valleys and lowlands far away haze over while
 // the view from a mountain or from the air keeps its contrast. Along a straight ray the optical depth of such air has a closed form,
-// so it costs a few instructions per pixel. The light the haze adds is the game's horizon colour (what the sky shows there, so far
-// terrain melts into the sky behind it) plus a warm lobe around the sun or the moon.
+// so it costs a few instructions per pixel. The light the haze adds is the pack's sky in that direction, so far terrain melts into the
+// sky behind it.
 
 #include "shaders/common.glsl"
 
@@ -15,14 +15,18 @@ const vec3 SKY_LOW = vec3(0.27, 0.23, 0.54);
 const vec3 SKY_DUSK = vec3(0.10, 0.08, 0.22);
 const vec3 SKY_NIGHT = vec3(0.03, 0.035, 0.05);
 
+// How much air lies along a way with this sine of the elevation (0..1), 1 straight up and 38 along the horizon (Young 1994).
+float airMass(float s) {
+    return ((1.002432 * s + 0.148386) * s + 0.0096467) / (((s + 0.149864) * s + 0.0102963) * s + 0.000303978);
+}
+
 // Sunlight after its way through the air, with e the sine of the sun's elevation: white high up, golden low, red at the horizon (the
-// blue is scattered out along the longer path; air mass after Young 1994), kept bright as it reddens so that sunset
+// blue is scattered out along the longer path), kept bright as it reddens so that sunset
 // clouds glow. `honey` (0..1): how much sooner than in thin air alone it turns amber, below about 30 degrees: the pack's golden hour.
 // Below the horizon the Earth's shadow.
 vec3 sunThroughAir(float e, float honey) {
     float s = clamp(e, 0.0, 1.0);
-    float airmass = ((1.002432 * s + 0.148386) * s + 0.0096467) / (((s + 0.149864) * s + 0.0102963) * s + 0.000303978);
-    vec3 t = exp(-airmass * vec3(0.020, 0.058, 0.150));
+    vec3 t = exp(-airMass(s) * vec3(0.020, 0.058, 0.150));
     vec3 air = t / mix(1.0, max(t.r, 1e-3), 0.55);
     vec3 amber = mix(vec3(1.05, 0.30, 0.12), vec3(1.15, 0.50, 0.18), smoothstep(0.0, 0.08, s));
     float golden = honey * (1.0 - smoothstep(0.08, 0.50, s));
@@ -203,24 +207,6 @@ float fogPhase(float cosine) {
     return 0.35 * hgPhase(cosine, 0.7) + 0.45 * hgPhase(cosine, 0.3) + 0.2 * hgPhase(cosine, -0.25);
 }
 
-// Light that the air scatters towards the camera along `dir`, per unit of density: the sun or moon (times `sun`, how much of it
-// reaches the point) and the sky (times `sky`, how much of it the point sees).
-vec3 fogLight(vec3 dir, vec3 sun, float sky) {
-    float phase = fogPhase(dot(dir, frame.shadowLightDirection.xyz)) * mix(0.5, 1.0, frame.dayFactor);
-    return sunColor() * sun * (0.09 * phase) + 0.75 * displayToScene(frame.fogColor.rgb) * sky;
-}
-
-
-// The light the haze scatters towards the camera along direction `dir`. With the fog grid the same light as in the grid, with the
-// sun unshadowed (far away the shadow map does not reach), so the haze beyond the grid continues the fog's colour.
-vec3 hazeLight(vec3 dir) {
-    if (fogActive()) return fogLight(dir, vec3(1.0), 1.0);
-    vec3 horizon = displayToScene(frame.fogColor.rgb);
-    // the moon's halo is much fainter than the sun's
-    float glow = 0.045 * hgPhase(dot(dir, frame.shadowLightDirection.xyz), 0.62) * mix(0.3, 1.0, frame.dayFactor);
-    return horizon + sunColor() * glow * (1.0 + morningMist());
-}
-
 // How much of a point's own colour reaches the camera through the haze. `open` (0..1) thins it where the sky is hidden: caves and
 // rooms (pass the sky light) have no haze. With the fog grid only the part of the way beyond the grid counts here.
 float hazeTransmittance(vec3 relative, float open) {
@@ -228,12 +214,6 @@ float hazeTransmittance(vec3 relative, float open) {
     float dist = length(relative);
     vec3 dir = relative / max(dist, 1e-4);
     return exp(-hazeDepthBetween(dir, hazeStart(dir), dist) * open);
-}
-
-// A colour seen at `relative`, through the haze. For premultiplied colour use hazeTransmittance and add hazeLight * (1 - t) * alpha.
-vec3 applyHaze(vec3 color, vec3 relative, float open) {
-    float t = hazeTransmittance(relative, open);
-    return t < 1.0 ? color * t + hazeLight(normalize(relative)) * (1.0 - t) : color;
 }
 
 #endif

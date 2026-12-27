@@ -1,0 +1,60 @@
+#ifndef AMBER_SKY_LIGHT_GLSL
+#define AMBER_SKY_LIGHT_GLSL
+
+// The light of the sky, one function for the sky itself (sky.frag), the haze, the fog and what water mirrors, so that they all meet
+// without a seam. Air scatters blue light most, and in a thin flat layer of it, lit by the sun, the light scattered once has a closed
+// form; what is scattered more often is a second, simpler term.
+
+#include "shaders/sky_now.glsl"
+
+#ifdef SKY_PASS
+flat in SkyNow now;  // sky passes have no storage: from sky.vert
+#else
+layout(std430) readonly buffer sky_now { SkyNow now; };
+#endif
+
+// Along direction `dir` (unit), at height y of the sky (the sine of the elevation, below 0 as at the horizon); `dust` 0 leaves out the
+// glow around the sun and the moon.
+vec3 skyLightAt(vec3 dir, float y, float dust) {
+    vec3 game = mix(now.gameTop.rgb, now.game.rgb, clamp(now.gameTop.a / max(y, 1e-4), 0.0, 1.0));
+    if (now.game.a >= 1.0) return game;
+
+    float mu = dot(dir, frame.sunDirection.xyz);
+    vec4 once, often;
+    if (y > 0.0) {
+        skyAir(y, now.cold.a, now.warm.a, now.often.rgb, once, often);
+    } else {
+        once = now.onceLow;
+        often = now.oftenLow;
+    }
+    vec3 c = (once.rgb * (1.0 + mu * mu) + often.rgb) * mix(now.cold.rgb, now.warm.rgb, (0.5 + 0.5 * mu) * (1.0 - 0.7 * smoothstep(0.0, 0.6, y)));
+    if (dust > 0.0) c += now.dust.rgb * (dust * often.a * (0.040 * hgPhase(mu, 0.80) + 0.060 * hgPhase(mu, 0.45)));
+    c /= 1.0 + 0.45 * luminance(c);
+    c = mix(c, luminance(c) * now.biome.rgb, now.biome.a);
+
+    // the night is lighter along the horizon and around the moon
+    float thick = 1.0 - max(y, 0.0);
+    c += now.night.rgb * (1.0 + 1.2 * thick * thick * thick);
+    if (dust * now.night.a > 0.0) c += vec3(0.10, 0.13, 0.22) * (dust * now.night.a * hgPhase(dot(dir, frame.moonDirection.xyz), 0.80));
+    return mix(c, game, now.game.a);
+}
+
+// Light that the air scatters towards the camera along `dir`, per unit of density: the sun or moon (times `sun`, how much of it
+// reaches the point) and the sky (times `sky`, how much of it the point sees).
+vec3 fogLight(vec3 dir, vec3 sun, float sky) {
+    float phase = fogPhase(dot(dir, frame.shadowLightDirection.xyz)) * mix(0.5, 1.0, frame.dayFactor);
+    return sunColor() * sun * (0.09 * phase) + 0.75 * skyLightAt(dir, 0.0, 0.0) * sky;
+}
+
+// The light the air scatters towards the camera along direction `dir`: that of the sky behind it. With the fog grid the same light as in
+// the grid, with the sun unshadowed (far away the shadow map does not reach), so the haze beyond the grid continues the fog's colour.
+vec3 hazeLight(vec3 dir) {
+    return fogActive() ? fogLight(dir, vec3(1.0), 1.0) : skyLightAt(dir, max(dir.y, 0.0), 1.0);
+}
+
+// A colour seen at `relative`, through the haze, with `air` the hazeLight() there. For premultiplied colour use hazeTransmittance and
+// add air * (1 - t) * alpha.
+vec3 applyHaze(vec3 color, vec3 relative, float open, vec3 air) {
+    return mix(air, color, hazeTransmittance(relative, open));
+}
+#endif

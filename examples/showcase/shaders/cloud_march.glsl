@@ -12,7 +12,7 @@
 // point takes away, so the bases are darker than the tops. The sun's colour depends on how much air its light went through, and the
 // high clouds keep it a while after the sun has set for the ground. The air in front is the shared haze.
 
-#include "shaders/atmosphere.glsl"
+#include "shaders/sky_light.glsl"
 #include "shaders/cloud_field.glsl"
 #include "shaders/random.glsl"
 
@@ -90,7 +90,7 @@ vec4 cirrusAlong(vec3 ray, vec3 eye, vec3 ambient, out float t) {
 void marchClouds(vec3 ray, float jitter, out vec4 cloud_light, out vec2 cloud_range) {
     cloud_light = vec4(0.0);
     cloud_range = vec2(0.0);
-    if ((frame.dimensionFlags & DIMENSION_SUN) == 0 || frame.cameraFluid != FLUID_NONE) return;
+    if ((frame.dimensionFlags & DIMENSION_SUN) == 0 || frame.cameraFluid != FLUID_NONE || max(frame.effects.y, frame.effects.z) >= 1.0) return;
     vec3 eye = cloudCamera();
     vec3 ambient = cloudAmbient();
     vec4 layer = vec4(0.0);
@@ -191,6 +191,7 @@ void marchClouds(vec3 ray, float jitter, out vec4 cloud_light, out vec2 cloud_ra
     float cirrusT = 0.0;
     vec4 cirrus = layer.a < 0.98 ? cirrusAlong(ray, eye, ambient, cirrusT) : vec4(0.0);
     vec4 total = layer + (1.0 - layer.a) * cirrus;
+    total *= 1.0 - max(frame.effects.y, frame.effects.z);  // nobody sees them through blindness and darkness
     if (total.a < 0.002) return;
     float behind = (1.0 - layer.a) * cirrus.a;
     cloud_light = total;

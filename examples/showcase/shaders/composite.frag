@@ -1,6 +1,7 @@
 #version 460
 #include <lumaris.glsl>
 #include "shaders/common.glsl"
+#include "shaders/random.glsl"
 
 uniform sampler2D sceneColor; // linear colour from the taa pass
 uniform sampler2D bloomTexture;
@@ -31,5 +32,6 @@ void main() {
     } else if (frame.options.palette == palette_coast) {
         color = mix(vec3(luma),color * vec3(0.92,1.04,1.10),0.89);
     }
-    outColor = vec4(linearToSrgb(clamp(color, 0.0, 1.0)), 1.0);
+    // the screen has 256 steps of each colour: half a step of noise, and a smooth sky shows no rings
+    outColor = vec4(linearToSrgb(clamp(color, 0.0, 1.0)) + (gradientNoise(gl_FragCoord.xy) - 0.5) / 255.0, 1.0);
 }

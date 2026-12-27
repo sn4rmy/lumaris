@@ -1,0 +1,10 @@
+#version 460
+#include <lumaris.glsl>
+#include "shaders/sky_now.glsl"
+// The part of the sky's light that is the same in every direction, once a frame.
+layout(local_size_x = 1) in;
+layout(std430) writeonly buffer sky_now { SkyNow now; };
+
+void main() {
+    now = skyNow();
+}

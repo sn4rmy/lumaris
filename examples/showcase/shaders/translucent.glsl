@@ -8,7 +8,7 @@
 uniform sampler2D litColor;    // the lit opaque world
 uniform sampler2D sceneDepth;  // depth of the opaque world
 uniform sampler2D skyColor;  // the sky pass's output
-uniform sampler2D sunDisc;   // the sun alone
+uniform sampler2D sunDisc;   // the sun, the moon and the stars alone
 
 #include "shaders/common.glsl"
 #include "shaders/shading.glsl"
@@ -56,18 +56,18 @@ uniform readonly image2D rainGround;  // rain_ground
 #include "shaders/sun_rays.glsl"
 #endif
 
-// The sky seen along direction r: the sky pass's image with its clouds where r points into the screen, the game's sky and fog colours
-// elsewhere.
+// The sky seen along direction r: the sky pass's image with its clouds where r points into the screen, the sky alone elsewhere.
 vec3 skyReflection(vec3 r) {
-    vec3 fallback = mix(displayToScene(frame.fogColor.rgb), displayToScene(frame.skyColor.rgb), smoothstep(-0.05, 0.35, r.y));
     vec4 clip = frame.projectionMatrix * (frame.viewMatrix * vec4(r, 0.0));
-    if (clip.w <= 0.0) {
-        return fallback;
+    float w = 0.0;
+    vec2 suv = vec2(0.0);
+    if (clip.w > 0.0) {
+        suv = clip.xy / clip.w * 0.5 + 0.5;
+        vec2 edge = smoothstep(vec2(0.0), vec2(0.1), suv) * smoothstep(vec2(0.0), vec2(0.1), 1.0 - suv);
+        w = edge.x * edge.y;
     }
-    vec2 suv = clip.xy / clip.w * 0.5 + 0.5;
-    vec2 edge = smoothstep(vec2(0.0), vec2(0.1), suv) * smoothstep(vec2(0.0), vec2(0.1), 1.0 - suv);
-    float w = edge.x * edge.y;
-    return w > 0.0 ? mix(fallback, skyBehindClouds(packSky(textureLod(skyColor, suv, 0.0)), textureLod(sunDisc, suv, 0.0).rgb, cloudsAt(suv)), w) : fallback;
+    vec3 alone = w < 1.0 ? skyLightAt(r, r.y, 1.0) : vec3(0.0);
+    return w > 0.0 ? mix(alone, skyBehindClouds(packSky(textureLod(skyColor, suv, 0.0)), textureLod(sunDisc, suv, 0.0).rgb, cloudsAt(suv)), w) : alone;
 }
 
 // Distance along the view axis of a depth of the opaque world (infinite for the sky).
@@ -155,7 +155,7 @@ vec3 reflectedHit(RayHit hit) {
     if (bounced_light) soft = softLight(hit.position + frame.cameraFract.xyz + 0.5 * n, n, skyOn(n, hit.light.y), hit.light.y, ao, bounceFade(hit.position)).rgb;
     vec3 c = albedo * (incomingLight(ndl, visibility, soft, hit.light.x, ao) + blockMaterial(hit.blockId).emission);
     if (hit.blockId == block_emissive || hit.blockId == block_azure || hit.entityId == entity_glowing) c += albedo * 1.5;
-    return applyHaze(c, hit.position, smoothstep(0.0, 0.6, hit.light.y));
+    return applyHaze(c, hit.position, smoothstep(0.0, 0.6, hit.light.y), hazeLight(normalize(hit.position)));
 }
 #endif
 

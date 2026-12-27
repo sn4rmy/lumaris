@@ -2,7 +2,7 @@
 #include <lumaris.glsl>
 #include <lumaris_voxels.glsl>
 #include "shaders/shadow_map.glsl"
-#include "shaders/atmosphere.glsl"
+#include "shaders/sky_light.glsl"
 #include "shaders/cloud_shade.glsl"
 #include "shaders/random.glsl"
 

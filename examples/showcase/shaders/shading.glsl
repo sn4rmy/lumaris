@@ -7,7 +7,7 @@
 #include "shaders/shadow_map.glsl"
 #include "shaders/random.glsl"
 #include "shaders/view.glsl"
-#include "shaders/atmosphere.glsl"
+#include "shaders/sky_light.glsl"
 #include "shaders/cloud_shade.glsl"
 #ifndef CLOUD_LAYER_ONLY
 #define CLOUD_LAYER_ONLY
@@ -84,7 +84,7 @@ float cloudCover(vec3 relative, vec2 st) {
     return max(cover, farFog);
 }
 
-// The sky pass's output over the fog colour (the game draws nothing below the horizon: the fog colour shows there, as on screen).
+// The sky pass's output over the fog colour, for what the game leaves empty: where it draws no sky, as in blindness, and in the End.
 vec3 packSky(vec4 sky) {
     return sky.rgb + displayToScene(frame.fogColor.rgb) * (1.0 - sky.a);
 }
@@ -212,11 +212,11 @@ vec2 fogAmounts(vec3 relative) {
     return vec2(environmental * frame.fogColor.a, distance);
 }
 
-// The game's fog. The colour of the fog the camera is in (water, lava, powder snow, blindness...) is meant for the screen, as in the
-// game; render-distance fog fades into the sky behind.
-vec3 applyFog(vec3 color, vec3 relative, vec3 sky) {
+// The game's fog: what the camera is in (water, lava, powder snow, blindness...) has the light `air` (hazeLight), render-distance fog
+// fades into the sky behind.
+vec3 applyFog(vec3 color, vec3 relative, vec3 air, vec3 sky) {
     vec2 fog = fogAmounts(relative);
-    return mix(mix(color, displayToScene(frame.fogColor.rgb), fog.x), sky, fog.y);
+    return mix(mix(color, air, fog.x), sky, fog.y);
 }
 
 // Everything between the camera and a surface at `relative`: the haze (`open`: the surface's sky light, no haze in caves), the game's
@@ -224,9 +224,10 @@ vec3 applyFog(vec3 color, vec3 relative, vec3 sky) {
 // a: how much of the surface still shows.
 vec4 airInFront(vec3 relative, float open, vec3 sky, vec4 clouds, vec2 st) {
     float t = hazeTransmittance(relative, open);
-    vec4 air = vec4(hazeLight(relative / max(length(relative), 1e-3)) * (1.0 - t), t);
+    vec3 light = hazeLight(relative / max(length(relative), 1e-3));
+    vec4 air = vec4(light * (1.0 - t), t);
     vec2 fog = fogAmounts(relative);
-    air = mix(air, vec4(displayToScene(frame.fogColor.rgb), 0.0), fog.x);
+    air = mix(air, vec4(light, 0.0), fog.x);
     air = mix(air, vec4(sky, 0.0), fog.y);
     float cover = cloudCover(relative, st);
     air = air * (1.0 - clouds.a * cover) + vec4(clouds.rgb * cover, 0.0);

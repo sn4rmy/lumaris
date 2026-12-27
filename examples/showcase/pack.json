@@ -82,7 +82,10 @@
 		"gbuffer_normal": "rgb10a2",
 		"gbuffer_material": "rgb10a2",
 		"sky": "rgba16f",
-		// the sun alone, as the sky pass adds it: clouds hide it much more than the sky around it
+		// what the sky looks like this frame (sky_now.glsl), and the Milky Way (milky_way.glsl)
+		"sky_now": { "buffer": 160 },
+		"milky_way": { "format": "r8", "size": [1024, 160] },
+		// the sun, the moon and the stars alone, as the sky pass adds them: clouds hide them much more than the sky around
 		"sun_disc": "r11g11b10f",
 		"lit": "rgba16f",
 		"translucent": "rgba16f",
@@ -160,6 +163,8 @@
 		"fog_floor": { "format": "rg16f", "size": [96, 96] }
 	},
 	"passes": {
+		"sky_now": { "workgroups": [1], "storage": ["sky_now"] },
+		"milky_way": { "outputs": ["milky_way"], "update": "once" },
 		"cloud_noise": { "enabled": "cloud_quality != off || fog == volumetric || soft_smoke", "outputs": ["cloud_noise"], "update": "once" },
 		"weather_map": {
 			"enabled": "cloud_quality != off",
@@ -201,7 +206,7 @@
 				"weatherMap": { "resource": "weather_map", "wrap": "repeat" },
 				"optics": { "resource": "cloud_optics", "wrap": "repeat" }
 			},
-			"storage": [{ "resource": "cloud_tiles", "access": "read" }],
+			"storage": [{ "resource": "cloud_tiles", "access": "read" }, { "resource": "sky_now", "access": "read" }],
 			"outputs": ["cloud_trace", "cloud_trace_range"],
 			"workgroups": { "buffer": "cloud_tiles", "max": [65535] }
 		},
@@ -337,7 +342,7 @@
 				"field": { "resource": "cloud_noise", "wrap": "repeat" },
 				"cloudShadow": "cloud_shadow"
 			},
-			"storage": [{ "resource": "world_voxels", "access": "read" }],
+			"storage": [{ "resource": "world_voxels", "access": "read" }, { "resource": "sky_now", "access": "read" }],
 			"outputs": ["fog_scatter"]
 		},
 		"fog_integrate": {
@@ -366,7 +371,7 @@
 			"storage": [{ "resource": "leaf_list", "access": "read" }, { "resource": "chips", "access": "read" }, { "resource": "chip_list", "access": "read" }],
 			"generated": { "enabled": "falling_leaves || block_chips", "vertex": "shaders/litter_shadow.vert", "fragment": "shaders/litter_shadow.frag", "draw": { "buffer": "leaf_draw", "max": [6, 7168] } }
 		},
-		"sky": { "type": "sky", "outputs": { "outSky": "sky", "outSun": "sun_disc" } },
+		"sky": { "type": "sky", "inputs": { "milkyWay": { "resource": "milky_way", "wrap": "repeat" } }, "outputs": { "outSky": "sky", "outSun": "sun_disc" } },
 		"gbuffer": {
 			"type": "terrain",
 			"vertex": "shaders/gbuffer_terrain.vert",
@@ -440,7 +445,7 @@
 		"lighting": {
 			"storage": [
 				"world_rays", { "resource": "sun_shadow", "access": "read", "as": "sunShadow" },
-				{ "resource": "bounce", "access": "read" },
+				{ "resource": "bounce", "access": "read" }, { "resource": "sky_now", "access": "read" },
 				{ "resource": "world_voxels", "access": "read" }, { "resource": "bolt", "access": "read" },
 				{ "resource": "lamps", "access": "read" }, { "resource": "lamp_cells", "access": "read" }, { "resource": "lamp_casters", "access": "read" },
 				// as images, not as inputs: some GPUs (macOS) allow only 16 inputs, and these are read texel by texel anyway
@@ -478,7 +483,7 @@
 			"generated": { "enabled": "rain_splashes", "vertex": "shaders/rain_drop.vert", "fragment": "shaders/rain_drop.frag", "draw": { "buffer": "rain_draw", "offset": 8, "max": [6, 1024] } },
 			"storage": [
 				"world_rays",
-				{ "resource": "world_voxels", "access": "read" }, { "resource": "bolt", "access": "read" }, { "resource": "bounce", "access": "read" },
+				{ "resource": "world_voxels", "access": "read" }, { "resource": "bolt", "access": "read" }, { "resource": "bounce", "access": "read" }, { "resource": "sky_now", "access": "read" },
 				{ "resource": "rain_map", "access": "read", "as": "rainMap" }, { "resource": "rain_ground", "access": "read", "as": "rainGround" }, { "resource": "rain_list", "access": "read" }
 			],
 			"inputs": {
@@ -502,7 +507,7 @@
 			"draw": { "buffer": "rain_draw", "max": [3] },
 			"storage": [
 				"world_rays",
-				{ "resource": "world_voxels", "access": "read" }, { "resource": "bolt", "access": "read" }, { "resource": "bounce", "access": "read" },
+				{ "resource": "world_voxels", "access": "read" }, { "resource": "bolt", "access": "read" }, { "resource": "bounce", "access": "read" }, { "resource": "sky_now", "access": "read" },
 				{ "resource": "rain_map", "access": "read", "as": "rainMap" }, { "resource": "rain_ground", "access": "read", "as": "rainGround" }
 			],
 			"inputs": {
@@ -532,7 +537,7 @@
 		"smoke_move": {
 			"enabled": "soft_smoke",
 			"invocations": [2048],
-			"storage": [{ "resource": "world_voxels", "access": "read" }, { "resource": "bolt", "access": "read" }, { "resource": "bounce", "access": "read" }, "puffs", "puff_free", "puff_draw", "puff_order", "puff_look"],
+			"storage": [{ "resource": "world_voxels", "access": "read" }, { "resource": "bolt", "access": "read" }, { "resource": "bounce", "access": "read" }, { "resource": "sky_now", "access": "read" }, "puffs", "puff_free", "puff_draw", "puff_order", "puff_look"],
 			"inputs": {
 				"shadowMap": { "resource": "shadow_depth", "compare": true },
 				"shadowMapTranslucent": { "resource": "shadow_depth_translucent", "compare": true },

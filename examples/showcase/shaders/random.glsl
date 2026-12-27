@@ -27,4 +27,19 @@ vec3 randomDirection(inout uint state) {
 float gradientNoise(vec2 pixel) {
     return fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715))));
 }
+
+// Smooth noise, 0..1.
+float softNoise(vec3 p) {
+    ivec3 cell = ivec3(floor(p));
+    vec3 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float sum = 0.0;
+    for (int i = 0; i < 8; i++) {
+        ivec3 o = ivec3(i & 1, (i >> 1) & 1, i >> 2);
+        vec3 w = mix(1.0 - f, f, vec3(o));
+        uvec3 c = uvec3(cell + o + 4096);
+        sum += w.x * w.y * w.z * float(hash(c.x + hash(c.y + hash(c.z))) >> 8) / 16777216.0;
+    }
+    return sum;
+}
 #endif
