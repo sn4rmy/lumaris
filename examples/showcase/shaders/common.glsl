@@ -58,17 +58,34 @@ float reinhardCurveInverse(float m, float w) {
 const float ACES_SCALE = 0.6;
 const float REINHARD_SCALE = 1.5;
 
-// The vanilla scene is already display-referred (0..1), so the curves are normalised to keep white at 1 and are applied to
-// luminance only, which keeps hue and saturation. The effect is an S-curve: deeper shadows, brighter highlights.
+const float KNEE = 0.60, WHITE = 5.0, PALE = 0.25, NOON_FILL = 0.35;
+const vec2 KNEE_ACES = vec2(0.4537, 1.1564), KNEE_REINHARD = vec2(0.5307, 0.9250);
+
+// The curves run into white at a scene colour of 1, and snow in the sun is twice that. From KNEE on, in light of the screen, a softer
+// shoulder takes over, as steep as the curve where they meet (KNEE_...: at which scene colour, how steep), and only reaches white at
+// WHITE times the way it would have been in a straight line.
+float toneCurve(float x) {
+    vec2 knee = tonemap == tonemap_aces ? KNEE_ACES : KNEE_REINHARD;
+    if (x > knee.x) return KNEE + (1.0 - KNEE) * reinhardCurve(min(knee.y * (x - knee.x) / (1.0 - KNEE), WHITE), WHITE);
+    return tonemap == tonemap_aces ? acesCurve(x * ACES_SCALE) / acesCurve(ACES_SCALE) : reinhardCurve(x * REINHARD_SCALE, REINHARD_SCALE);
+}
+
+float toneCurveInverse(float m) {
+    m = min(m, 1.0);
+    vec2 knee = tonemap == tonemap_aces ? KNEE_ACES : KNEE_REINHARD;
+    if (m > KNEE) return knee.x + (1.0 - KNEE) / knee.y * reinhardCurveInverse((m - KNEE) / (1.0 - KNEE), WHITE);
+    return tonemap == tonemap_aces ? acesCurveInverse(m * acesCurve(ACES_SCALE)) / ACES_SCALE : reinhardCurveInverse(m, REINHARD_SCALE) / REINHARD_SCALE;
+}
+
+// An S-curve on luminance, which keeps hue and saturation: deeper shadows, brighter lights. In bright places part of it works on each
+// channel by itself, as film does, so that strong light grows pale (after the tone mapping of Gran Turismo 7, SIGGRAPH 2025).
 vec3 applyTonemap(vec3 color) {
+    if (tonemap == tonemap_none) return color;
     float lum = luminance(color);
-    float mapped = lum;
-    if (tonemap == tonemap_aces) {
-        mapped = acesCurve(lum * ACES_SCALE) / acesCurve(ACES_SCALE);
-    } else if (tonemap == tonemap_reinhard) {
-        mapped = reinhardCurve(lum * REINHARD_SCALE, REINHARD_SCALE);
-    }
-    return color * (mapped / max(lum, 1e-4));
+    vec3 c = color * (toneCurve(lum) / max(lum, 1e-4));
+    vec3 film = vec3(toneCurve(color.r), toneCurve(color.g), toneCurve(color.b));
+    // what is too strong for the screen in one channel is cut there: orange around a low sun and in lamps turns golden
+    return mix(min(c, 1.0), film, PALE * smoothstep(0.3, 1.2, max(color.r, max(color.g, color.b))));
 }
 
 // The linear scene colour that the composite pass (frame.options.exposure and tonemap, without bloom and frame.options.vignette) shows as this display (sRGB)
@@ -77,11 +94,7 @@ vec3 displayToScene(vec3 display) {
     vec3 color = srgbToLinear(display);
     float mapped = luminance(color);
     float lum = mapped;
-    if (tonemap == tonemap_aces) {
-        lum = acesCurveInverse(min(mapped, 1.0) * acesCurve(ACES_SCALE)) / ACES_SCALE;
-    } else if (tonemap == tonemap_reinhard) {
-        lum = reinhardCurveInverse(min(mapped, 1.0), REINHARD_SCALE) / REINHARD_SCALE;
-    }
+    if (tonemap != tonemap_none) lum = toneCurveInverse(mapped);
     return color * (lum / max(mapped, 1e-4)) / frame.options.exposure;
 }
 

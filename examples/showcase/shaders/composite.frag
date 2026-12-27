@@ -9,6 +9,20 @@ uniform sampler2D bloomTexture;
 in vec2 uv;
 out vec4 outColor;
 
+const vec4 NIGHT_EYE = vec4(0.50, 1.25, 3.30, 0.72);
+
+// By night the eye sees with its rods: hardly any colour, reds go dark first, and all of it looks blue (the Purkinje shift; after Patry,
+// "Real-Time Samurai Cinema", SIGGRAPH 2021). The brighter a place, the more it keeps its colours: lamps stay warm.
+vec3 nightSight(vec3 color) {
+    if ((frame.dimensionFlags & DIMENSION_SUN) == 0 || frame.sunDirection.y > -0.04) return color;
+    // not in a cave: it looks the same by day and by night
+    float night = smoothstep(-0.04, -0.22, frame.sunDirection.y) * smoothstep(0.0, 0.3, frame.cameraLight.w) * (1.0 - frame.effects.x);
+    float rods = dot(color, vec3(0.033, 0.765, 0.202));  // what they see of each channel (Jensen and others, "Night Rendering", 2000)
+    float light = luminance(color) / 0.035;
+    float blue = color.b / max(color.r + color.g + color.b, 1e-5);  // the sky and the water are blue already
+    return mix(color, rods * NIGHT_EYE.rgb, night * NIGHT_EYE.a * smoothstep(0.62, 0.38, blue) / (1.0 + light * light));
+}
+
 void main() {
     vec3 color = texture(sceneColor, uv).rgb;
 
@@ -17,7 +31,7 @@ void main() {
         color += texture(bloomTexture, uv).rgb * (frame.options.bloom_strength / 4.0);
     }
 
-    color = applyTonemap(color * frame.options.exposure);
+    color = applyTonemap(nightSight(color * frame.options.exposure));
 
     if (frame.options.vignette) {
         vec2 d = uv - 0.5;

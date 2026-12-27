@@ -255,6 +255,7 @@ void main() {
         cells = bounced.a;
         if (debug_view == debug_view_bounced) { outColor = vec4(soft, 1.0); return; }
     }
+    soft *= noonFill(n, skyLight);
     vec3 lit = base * incomingLight(ndl, visibility, soft, blockLight, ao);
     vec3 torch = torchLight(blockLight);  // is in there already
     vec3 torchHere = glass_light == glass_light_off ? colouredTorchLight(blockLight, near, nearFade) : glassTorchLight(blockLight, nearGlass, nearFade);

@@ -69,6 +69,11 @@ vec3 skyOn(vec3 n, float skyLight) {
     return (skyAmbient() * (0.8 + 0.2 * n.y) + skyGlow() * skyGlowOn(n)) * skyLight * skyLight;
 }
 
+// With the sun high up the bright ground lights the sides of blocks from below.
+float noonFill(vec3 n, float skyLight) {
+    return 1.0 + NOON_FILL * (1.0 - max(n.y, 0.0)) * skyLight * smoothstep(0.55, 0.95, frame.sunDirection.y) * (1.0 - frame.rain);
+}
+
 // The game's block light, which spreads around corners and casts no shadows.
 vec3 torchLight(float blockLight) {
     return TORCH_COLOUR * pow(blockLight, 2.2) * frame.options.block_light_strength;

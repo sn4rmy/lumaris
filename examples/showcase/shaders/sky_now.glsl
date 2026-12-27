@@ -17,6 +17,8 @@ const vec3 SKY_WARM = vec3(1.12, 0.62, 0.30);
 const vec3 AIR_DEPTH = vec3(0.066, 0.128, 0.285);
 const vec3 OZONE_DEPTH = vec3(0.0098, 0.028, 0.0013);
 
+const vec3 RAIN_GREY = vec3(1.00, 1.34, 1.71);  // the sky in rain, against the light of the game's, which is lilac: as grey as the clouds and a little lighter
+
 struct SkyNow {
     vec4 cold;     // rgb: tint away from the sun, a: strength of the light scattered once
     vec4 warm;     // rgb: tint towards the sun, a: how much air the sunlight goes through
@@ -65,10 +67,15 @@ SkyNow skyNow() {
     vec3 hue = top / max(light, 1e-4);
     s.biome = vec4(hue, 0.85 * smoothstep(0.3, 1.4, distance(hue, vec3(0.485, 0.995, 2.577))) * smoothstep(0.002, 0.03, light));
 
-    // the game's sky: all of it under water, in lava and where there is no sun; in rain, blindness and darkness as far as they have come
+    // the game's sky: all of it under water, in lava and where there is no sun; in rain, blindness and darkness as far as they have come.
+    // In rain only its light counts, not its colour.
     bool sun = (frame.dimensionFlags & DIMENSION_SUN) != 0;
-    s.game = vec4(displayToScene(frame.fogColor.rgb), !sun || frame.cameraFluid != FLUID_NONE ? 1.0 : max(frame.rain, max(frame.effects.y, frame.effects.z)));
-    s.gameTop = vec4(top, sun ? 16.0 / max(frame.fogRange.y, 1.0) : 1e6);
+    float hidden = !sun || frame.cameraFluid != FLUID_NONE ? 1.0 : max(frame.effects.y, frame.effects.z);
+    float share = max(frame.rain, hidden);
+    float own = share > 0.0 ? 1.0 - hidden / share : 0.0;
+    vec3 far = displayToScene(frame.fogColor.rgb);
+    s.game = vec4(mix(far, luminance(far) * RAIN_GREY, own), share);
+    s.gameTop = vec4(mix(top, light * RAIN_GREY, own), sun ? 16.0 / max(frame.fogRange.y, 1.0) : 1e6);
     return s;
 }
 #endif
