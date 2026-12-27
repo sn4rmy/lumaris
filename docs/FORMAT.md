@@ -14,8 +14,9 @@ For a pack that lights the world itself, read these first, in this order, and lo
 | Allocate and inspect data | [Resources](#3-resources), [images and material maps](#33-texture-files), [buffers](#34-storage-buffers), [world voxels](#35-world-voxels-v1-draft), [F8](#36-inspecting-resources) |
 | Find lights, obstacles and moving objects | [Light sources](#light-sources), [block shapes](#block-shapes), [tracing blocks](#tracing-blocks), [nearby entities](#nearby-entities), [what changed in the world](#what-changed-in-the-world) |
 | Tell smoke from sparks, or replace the game's particles with my own | [Kinds of particles](#kinds-of-particles-v1-draft), [new particles](#new-particles) |
+| Get exact shadows and reflections on graphics cards that trace rays | [Ray tracing in hardware](#39-ray-tracing-in-hardware-v1-draft) |
 | Draw grass or particles | [Drawing geometry from compute buffers](#415-drawing-geometry-from-compute-buffers-v1-draft), [generated geometry in the world passes](#generated-geometry-in-the-world-passes) |
-| Spend less GPU time | [Passes that do not run every frame](#417-passes-that-do-not-run-every-frame-v1-draft), [counts from the GPU](#416-counts-from-the-gpu-v1-draft) |
+| Spend less GPU time | [Drawing the world smaller than the window](#418-upscaling-v1-draft), [passes that do not run every frame](#417-passes-that-do-not-run-every-frame-v1-draft), [counts from the GPU](#416-counts-from-the-gpu-v1-draft) |
 | Know what an update can change | [Changes within version 1](#22-changes-within-version-1) |
 | Schedule rendering | [Passes](#4-passes), [execution order](#41-execution-order), [blending](#410-what-a-program-writes-and-blending), [conditions and dimensions](#411-passes-that-depend-on-options-and-dimensions) |
 | Build a bloom pyramid or run an iterative filter | [Repeating a pass and selecting mip levels](#414-repeating-a-pass-and-selecting-mip-levels-v1-draft) |
@@ -45,11 +46,14 @@ The active pack is chosen in the game: **Options → Video Settings → Shader P
 ```json
 {
   "pack": "basic",
-  "options": { "basic": { "bloom_strength": 0.8 } }
+  "options": { "basic": { "bloom_strength": 0.8 } },
+  "upscaling": "quality",
+  "upscaler": "fsr"
 }
 ```
 
 `"pack": null` (or no config file) means no pack: the game renders exactly as vanilla. `options` holds per-pack overrides of option defaults (see §5). The options screen also writes the profile the player chose, `"profiles": { "amber-hour": "low" }` (§5.1), and then only the values that differ from it; without a profile, those that differ from the defaults.
+`upscaling` (`off`, `quality`, `balanced`, `performance` or `ultra_performance`) and `upscaler` (`fsr` or `simple`) are the same for every pack (§4.18).
 
 Press **F6** (rebindable, category *Lumaris*) to reload the config and the active pack from disk.
 
@@ -315,7 +319,7 @@ A resource with `buffer` is a block of memory that passes read and write freely 
 
 ```json
 "histogram": { "buffer": 1024, "clear": true },
-"lights": { "buffer": "LIGHT_BUFFER_BYTES" },
+"lights": { "buffer": "light_buffer_bytes" },
 "visible_pixels": { "buffer": "4 * screen_width * screen_height" }
 ```
 
@@ -716,6 +720,8 @@ A shadow pass or another resource that only the other way needs can have the opp
 | `bool rayBlocked(vec3 origin, vec3 direction, float reach, uint mask)` | Whether there is any. Faster: use it for shadows. |
 | `float rayDistance()` | How far around the camera nothing is missing from the scene, in blocks: the distance of `world_rays`, less while it is still being built (a world loads, the camera flies fast). Fade over to a shadow map there. |
 | `vec4 rayTexture(RayHit hit)`, `rayTexture(hit, lod)` | The block's texture at the hit times its biome colour, or the model's with its dye and the red flash when it is hurt, sRGB-encoded like the atlas, without light. A higher `lod` (mip level) is smoother for what is far away or blurred. |
+
+The header also declares `rayAtlas`, the block atlas as a plain `sampler2D`: with `hit.uv` it gives a block's texture without the biome colour.
 
 `origin` and `hit.position` are relative to the camera, like everywhere else; `direction` needs no unit length, `reach` and `hit.distance` are in blocks. `mask` says what the ray
 may hit: `RAYS_TERRAIN` (blocks, also leaves, plants and plain glass, whose holes let rays through), `RAYS_TRANSLUCENT` (water, stained glass, ice),
@@ -1453,7 +1459,7 @@ gbuffer like terrain and, in the shadow pass, casts shadows in every cascade.
   "generated": { "vertex": "grass.vert", "fragment": "grass.frag", "draw": { "buffer": "blade_count", "max": [393216] } }
 },
 "shadows": {
-  "type": "shadow", "vertex": "shadow.vert", "fragment": "shadow.frag",
+  "type": "shadow", "vertex": "shadow.vert", "fragment": "shadow.frag", "outputs": ["shadow_depth"],
   "storage": [{ "resource": "blades", "access": "read" }],
   "generated": { "vertex": "grass_shadow.vert", "draw": { "buffer": "blade_count", "max": [393216] } }
 }
@@ -1520,7 +1526,7 @@ fullscreen or compute pass with `update` runs only when it is due, and in the ot
 "cloud_noise":   { "type": "compute", "compute": "noise.comp", "outputs": ["noise_3d"], "update": "once" },
 "weather_map":   { "type": "compute", "compute": "weather.comp", "outputs": ["weather"], "update": { "every": 60, "weather": 0.05 } },
 "sky_lut":       { "fragment": "sky_lut.frag", "outputs": ["sky_lut"], "update": { "sun": 0.25, "weather": 0.02, "every": 120 } },
-"light_volume":  { "type": "compute", "compute": "light.comp", "storage": ["light_grid"], "update": { "world": true, "moved": 4 } }
+"light_volume":  { "type": "compute", "compute": "light.comp", "invocations": [64, 64, 64], "storage": ["light_grid"], "update": { "world": true, "moved": 4 } }
 ```
 
 `"once"` runs the pass only when it must (below). The object gives triggers; the pass runs when any one of them fires:

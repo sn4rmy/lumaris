@@ -1,10 +1,10 @@
 # A pack that draws the world
 
-The [first guide](GUIDE.md) changes the finished picture. Here the pack draws the world itself: terrain, mobs and the hand, sunlight, shadows and water. It takes four steps, and each one runs. The result is the pack in [`starter/`](../starter), so you can also copy that folder and read along.
+The [first guide](GUIDE.md) changes the finished picture. Here the pack draws the world itself: terrain, mobs and the hand, sunlight, shadows and water. It takes five steps, and each one runs. The result is the pack in [`starter/`](../starter), so you can also copy that folder and read along.
 
 The code in this guide and in [`starter/`](../starter) is free to use: copy it, change it and publish it in your own packs, without credit ([CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)).
 
-Every file below is complete. Where a later step changes a file, replace the whole file. After each step press **F6** in the world.
+Every file below is complete. Where a later step changes a file, replace the whole file; only the last step, three lines long, is written into the file you have. After each step press **F6** in the world.
 
 ## How the frame is put together
 
@@ -16,6 +16,7 @@ shadow  -> shadow_depth                              what the sun sees          
 light   -> lit                                       colour with light on it    (step 2)
 water   -> layer, translucent_depth                  water and glass            (step 4)
 finish  -> picture                                   everything together
+upscale -> screen                                    the picture, as big as the window  (step 5)
 ```
 
 You do not write this order down. Lumaris finds it from what the passes read and write.
@@ -546,7 +547,7 @@ void main() {
     float clear = exp(-max(thickness, 0.0) * 0.18);
 
     // water mirrors more at flat angles; under a roof there is no sky to mirror
-    float mirror = 0.02 + 0.98 * pow(1.0 - max(dot(-view, n), 0.0), 5.0);
+    float mirror = 0.02 + 0.98 * pow(1.0 - clamp(dot(-view, n), 0.0, 1.0), 5.0);
     vec3 up = reflect(view, n);
     vec3 reflected = mix(toLinear(frame.fogColor.rgb), toLinear(frame.skyColor.rgb), smoothstep(0.0, 0.4, up.y)) * light.y;
     float glint = pow(max(dot(up, frame.shadowLightDirection.xyz), 0.0), 300.0) * sunlight(position, n, light.y);
@@ -583,6 +584,24 @@ void main() {
 
 Stand at a shore. Deep water hides the ground, shallow water shows it, and the sky appears on it towards the horizon.
 
+## 5. More frames per second
+
+With one more pass the player can have the world drawn smaller than the window and enlarged, by AMD FSR 3.1 or a plain stretch. Add three things to **`pack.json`**: a resource, the pass, and `screen` in place of `picture` as `final`.
+
+```json
+"resources": {
+	"screen": "rgba8"
+},
+"passes": {
+	"upscale": { "type": "upscale", "inputs": { "color": "picture" }, "outputs": ["screen"] }
+},
+"final": "screen"
+```
+
+The pass has no shader. **Pack Options** now has a button **Upscaling**, off until the player turns it on, and **Mode** beside it for how much smaller the world is. While it is off the pass does not run, and `picture` goes to the screen as before. FSR also smooths the edges of blocks.
+
+Put the glow and the colours your pack adds later behind this pass, so that they are worked out at the window's full size. What else a pack can do for FSR, such as keeping rain from leaving trails, is in [§4.18](FORMAT.md#418-upscaling-v1-draft).
+
 ## What to try next
 
 | Idea | Where to start |
@@ -591,6 +610,7 @@ Stand at a shore. Deep water hides the ground, shallow water shows it, and the s
 | Waving leaves | a `vertex` shader of your own for `world` and `shadow`, [§6.1](FORMAT.md#61-terrain-shaders) |
 | Light from lanterns in its own colour | [world voxels](FORMAT.md#35-world-voxels-v1-draft) |
 | Shadows from torches and lanterns | [light sources](FORMAT.md#light-sources), [block shapes](FORMAT.md#block-shapes) and `traceWorldShapes` |
+| Exact shadows and reflections on graphics cards that trace rays, with the shadow map for all others | [`world_rays`](FORMAT.md#39-ray-tracing-in-hardware-v1-draft) |
 | Anti-aliasing over time | [history](FORMAT.md#31-history), [jitter](FORMAT.md#42-jitter) and [motion vectors](FORMAT.md#37-motion-vectors-v1-draft) |
 | Other light in the Nether and the End | [dimensions](FORMAT.md#411-passes-that-depend-on-options-and-dimensions) |
 

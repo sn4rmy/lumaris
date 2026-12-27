@@ -116,6 +116,7 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - The faint light in the shadows around soul torches and soul lanterns is blue too, no longer orange.
 - Sun, shade and lamps light banners like everything around them, and water, glass and fog in front of a banner cover it.
 - Walls in houses with many lamps are no longer grainy, neither while you stand still nor while you walk or look around. The grain came from the shadows of lamps in other rooms.
+- The guide that draws the world has a fifth step, upscaling in three lines, and so has the starter pack. The examples in the documentation are now compiled with every build of Lumaris, which found three that did not work as printed.
 
 ## [0.1.0-alpha.1] - unreleased
 

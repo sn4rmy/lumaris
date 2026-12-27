@@ -100,7 +100,7 @@ For example, add the following member to the manifest.
 
 The port uses `dimension == default` for Overworld clouds and `shadow && dimension != nether` for its shadow pass, where `shadow` is a boolean option. Use `LUMARIS_DIMENSION_NETHER` and `LUMARIS_DIMENSION_END` for dimension-specific shader code. Remember that unlisted dimensions also use `default`. Check `frame.dimensionFlags` before assuming sunlight is available.
 
-For depth of field, give the focus distance a 1 × 1 history texture and bypass the filter when disabled. The Photon port can also test temporal reconstruction from reduced post-process inputs. The game still renders geometry at the display resolution. This configuration cannot measure the gain from rendering fewer world pixels.
+For depth of field, give the focus distance a 1 × 1 history texture and bypass the filter when disabled. If the old pack draws the world into a corner of the image to save time, leave that out: with an [`upscale` pass](FORMAT.md#418-upscaling-v1-draft) Lumaris draws the world smaller, enlarges it with FSR 3.1 or a plain stretch, and the player chooses how much. The pack's own temporal anti-aliasing stays off while FSR runs.
 
 ## 5. Move coloured light off the shadow pass
 

@@ -26,7 +26,8 @@
 		"surface_light": "rgba8",
 		"lit": "rgba16f",
 		"layer": "rgba16f",
-		"picture": "rgba8"
+		"picture": "rgba8",
+		"screen": "rgba8"
 	},
 
 	"passes": {
@@ -58,7 +59,9 @@
 		"finish": {
 			"inputs": ["lit", "layer", "scene_color"],
 			"outputs": ["picture"]
-		}
+		},
+		// draws the world smaller and enlarges it, if the player wants more frames per second
+		"upscale": { "type": "upscale", "inputs": { "color": "picture" }, "outputs": ["screen"] }
 	},
-	"final": "picture"
+	"final": "screen"
 }
