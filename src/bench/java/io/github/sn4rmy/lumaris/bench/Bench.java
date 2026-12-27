@@ -40,6 +40,8 @@ public final class Bench implements ClientModInitializer {
 	private static final String SHOTS = System.getProperty("lumaris.bench.shots", "lumaris-bench-shots");
 	/** Only take the pictures. */
 	private static final boolean SHOTS_ONLY = Boolean.getBoolean("lumaris.bench.shotsOnly");
+	/** Pictures of each still scene, 1.5 seconds apart ({@code -Pburst=2}): nothing moves in them, so what differs is noise. */
+	private static final int BURST = Integer.getInteger("lumaris.bench.burst", 1);
 	private static final String WORLD = "lumaris-bench";
 	/** Only visit the scenes, so that the world has all chunks the scenario needs ({@code ./gradlew benchWorld}). */
 	private static final boolean PREPARE = Boolean.getBoolean("lumaris.bench.prepare");
@@ -68,6 +70,7 @@ public final class Bench implements ClientModInitializer {
 	private int step;
 	private int look;
 	private int settledTicks;
+	private int burst;
 	private int lastSections;
 
 	private long lastFrame;
@@ -105,6 +108,11 @@ public final class Bench implements ClientModInitializer {
 
 	private void frame() {
 		long now = System.nanoTime();
+		Minecraft mc = Minecraft.getInstance();
+		if (this.state == State.WARMUP && mc.player != null) {
+			mc.player.setYRot(warmupYaw());
+			mc.player.yRotO = mc.player.getYRot();
+		}
 		if (this.state == State.MEASURE && this.lastFrame != 0L) {
 			this.frames.add((now - this.lastFrame) / 1.0e6);
 		}
@@ -235,12 +243,15 @@ public final class Bench implements ClientModInitializer {
 			}
 			case STILL -> {
 				if (seconds >= STILL_SECONDS && Still.rightFrame()) {
-					shoot(mc);
+					shoot(mc, this.burst == 0 ? "" : "-again" + this.burst);
 					enter(State.SAVING);
 				}
 			}
 			case SAVING -> {
-				if (this.shotSaved) {
+				if (this.shotSaved && ++this.burst < BURST) {
+					enter(State.STILL);
+				} else if (this.shotSaved) {
+					this.burst = 0;
 					Still.end(mc);
 					next(mc);
 				}
@@ -324,10 +335,6 @@ public final class Bench implements ClientModInitializer {
 		enter(State.STILL);
 	}
 
-	private void shoot(Minecraft mc) {
-		shoot(mc, "");
-	}
-
 	/** A picture of the step; {@code tag} goes after the scene name, "-moving" for one taken in flight. */
 	private void shoot(Minecraft mc, String tag) {
 		Scenario.Step s = this.steps.get(this.step);
@@ -398,8 +405,14 @@ public final class Bench implements ClientModInitializer {
 		if (mc.options.getCameraType() != camera) {
 			mc.options.setCameraType(camera);
 		}
-		mc.player.setYRot(looking ? LOOKS[this.look][0] : scene.yaw());
+		mc.player.setYRot(looking ? LOOKS[this.look][0] : this.state == State.WARMUP ? warmupYaw() : scene.yaw());
 		mc.player.setXRot(looking ? LOOKS[this.look][1] : scene.pitch());
+	}
+
+	private float warmupYaw() {
+		Scenario.Scene scene = this.steps.get(this.step).scene();
+		double left = this.scenario.warmupSeconds() - (System.nanoTime() - this.stateStart) / 1.0e9;
+		return scene.turn() == null ? scene.yaw() : (float) (scene.yaw() - scene.turn() * left);
 	}
 
 	private static boolean atScene(Minecraft mc, Scenario.Scene scene) {

@@ -47,6 +47,7 @@ world back. Results from different worlds can't be compared: make a new baseline
 | `sizes` | optional window sizes, `[[1920, 1080], [2560, 1440]]`; the scene column then says the size the window really got (it cannot grow past the screen) |
 | `scenes` | `name`, position, `yaw`, `pitch` and `time` (ticks of the day); optional `commands`, run when the chunks are there |
 | scene `fly` | optional `[x, y, z]` blocks per tick: the camera moves from the scene's place while warming up and measuring. A first flight that is not recorded loads the chunks along the way. Besides the still picture, each pack gets one taken in flight, `<scene>-moving-…`, to look for trails and noise |
+| scene `turn` | optional, with `fly`: the camera turns so many degrees per second on the way. `[0, 0, 0]` turns on the spot |
 | scene `only` | optional pack names measured in this scene |
 | scene `third_person` | optional `true`: the camera behind the player (F5), who is then in the picture |
 
@@ -81,6 +82,8 @@ pictures without measuring. To check that a change leaves the picture alone:
 ```
 ./gradlew bench benchCompare -PshotsOnly       # or benchFull
 ```
+
+`runBenchPort -Pburst=2` takes two pictures of each still scene, 1.5 seconds apart. Nothing moves in them, so what differs is noise.
 
 `benchCompare` does not start the game. A pixel differs when a channel is more than 6 of 255 off, and a picture is reported when more than
 0.02% of its pixels differ (about 400), with the share, the biggest difference and a picture in `bench/diff/`: the new one in grey, what
