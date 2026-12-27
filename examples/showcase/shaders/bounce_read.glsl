@@ -69,7 +69,7 @@ vec3 farLight(vec3 n, float skyLight) {
 // The eye gets used to a dim room, this picture does not: what is darker than open ground is lifted by this much. Where the sky does not
 // reach, open ground at noon is the measure, so that a cave with a torch looks the same by day and by night.
 float dimLift(vec3 light, float skyLight) {
-    float noon = luminance(vec3(0.28, 0.41, 0.56)) * frame.options.ambient_strength + 1e-4;
+    float noon = luminance(SKY_NOON) * frame.options.ambient_strength + 1e-4;
     float measure = noon * pow((luminance(skyAmbient()) + 1e-4) / noon, skyLight);
     return pow(clamp(luminance(light) / measure, 0.004, 1.0), -0.4);
 }

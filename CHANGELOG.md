@@ -74,6 +74,7 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - The flash in the End's sky is documented: the sky pass gets it as `GAME_CELESTIAL` (§4.9).
 
 ### Amber Hour
+- The light on the land follows the sun: orange with violet shade in the morning and the evening, white at noon, and slopes that face a low sun are warm even in the shade. Snow is no longer yellow at noon. At sunset the light fades out before the moon takes over.
 - Every setting explains itself in one or two short sentences. The two settings of shadow cascades moved to the page "Advanced".
 - Faster, with the same picture: water seen from above, water and glass behind a wall, a day without lamps around, the Nether. With shadows turned off the shadow map is no longer drawn, which frees 192 MB of video memory in High and 432 MB in Ultra.
 - Ultra is faster and takes 336 MB less video memory: its shadow map is a little smaller, but no longer spent on land out of sight. The old size is still there as "Resolution" on the page "Shadows".

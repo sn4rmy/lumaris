@@ -9,18 +9,60 @@
 
 #include "shaders/common.glsl"
 
-vec3 sunColor() {
-    return mix(vec3(0.10, 0.12, 0.20), vec3(1.00, 0.82, 0.59), frame.dayFactor) * frame.options.sun_strength * (1.0 - 0.75 * frame.rain);
+// The light of the sky on open ground: by day, with a low sun, at dusk and at night.
+const vec3 SKY_NOON = vec3(0.28, 0.41, 0.56);
+const vec3 SKY_LOW = vec3(0.27, 0.23, 0.54);
+const vec3 SKY_DUSK = vec3(0.10, 0.08, 0.22);
+const vec3 SKY_NIGHT = vec3(0.03, 0.035, 0.05);
+
+// Sunlight after its way through the air, with e the sine of the sun's elevation: white high up, golden low, red at the horizon (the
+// blue is scattered out along the longer path; air mass after Young 1994), kept bright as it reddens so that sunset
+// clouds glow. `honey` (0..1): how much sooner than in thin air alone it turns amber, below about 30 degrees: the pack's golden hour.
+// Below the horizon the Earth's shadow.
+vec3 sunThroughAir(float e, float honey) {
+    float s = clamp(e, 0.0, 1.0);
+    float airmass = ((1.002432 * s + 0.148386) * s + 0.0096467) / (((s + 0.149864) * s + 0.0102963) * s + 0.000303978);
+    vec3 t = exp(-airmass * vec3(0.020, 0.058, 0.150));
+    vec3 air = t / mix(1.0, max(t.r, 1e-3), 0.55);
+    vec3 amber = mix(vec3(1.05, 0.30, 0.12), vec3(1.15, 0.50, 0.18), smoothstep(0.0, 0.08, s));
+    float golden = honey * (1.0 - smoothstep(0.08, 0.50, s));
+    return mix(air, amber, golden) * smoothstep(-0.012, 0.012, e);
 }
 
-// The light of the whole sky on open, level ground.
+// The light that casts the shadows: the sun, or the moon while the sun is below the horizon. Both are gone when one takes over from
+// the other, so shadows do not jump to the other side.
+vec3 sunColor() {
+    float e = frame.sunDirection.y;
+    vec3 light = e > 0.0 ? 0.89 * sunThroughAir(e, 1.0) * smoothstep(0.0, 0.07, e) : vec3(0.10, 0.12, 0.20) * smoothstep(0.0, 0.14, -e);
+    return light * frame.options.sun_strength * (1.0 - 0.75 * frame.rain);
+}
+
+// The light of the whole sky on open, level ground: blue at noon, violet while the sun is low and lights the air from the side, then
+// dusk and night.
 vec3 skyAmbient() {
-    return mix(vec3(0.03, 0.035, 0.05), vec3(0.28, 0.41, 0.56), frame.dayFactor) * frame.options.ambient_strength;
+    float e = frame.sunDirection.y;
+    vec3 day = mix(SKY_LOW, SKY_NOON, smoothstep(0.10, 0.50, e)) * (1.0 - 0.2 * frame.rain);
+    vec3 dark = mix(SKY_NIGHT, SKY_DUSK, smoothstep(-0.24, -0.07, e));
+    return mix(dark, day, smoothstep(-0.09, 0.10, e)) * frame.options.ambient_strength;
+}
+
+// The glow of the sky around a low sun, brightest along the horizon on its side.
+vec3 skyGlow() {
+    float e = frame.sunDirection.y;
+    float low = smoothstep(-0.14, 0.02, e) * (1.0 - smoothstep(0.12, 0.50, e));
+    return sunThroughAir(max(e, 0.06), 1.0) * (0.55 * low * (1.0 - 0.8 * frame.rain) * frame.options.ambient_strength);
+}
+
+// How much of that glow a surface with normal n sees: shade that faces the low sun is warm, the other side stays blue.
+float skyGlowOn(vec3 n) {
+    vec2 sun = frame.sunDirection.xz * inversesqrt(max(dot(frame.sunDirection.xz, frame.sunDirection.xz), 1e-6));
+    float facing = 0.5 + 0.5 * dot(n.xz, sun);
+    return facing * facing * (n.y < -0.5 ? 0.5 : 1.0);
 }
 
 // The light of the sky on a surface with normal n, by the game's sky light.
 vec3 skyOn(vec3 n, float skyLight) {
-    return skyAmbient() * (0.8 + 0.2 * n.y) * skyLight * skyLight;
+    return (skyAmbient() * (0.8 + 0.2 * n.y) + skyGlow() * skyGlowOn(n)) * skyLight * skyLight;
 }
 
 // The game's block light, which spreads around corners and casts no shadows.

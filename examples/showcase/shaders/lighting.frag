@@ -292,7 +292,7 @@ void main() {
         }
         surfaceColor = applyHaze(lit, relative, smoothstep(0.0, 0.6, skyLight));
         if (shafts && shadows && fog != fog_volumetric) {
-            surfaceColor += vec3(1.0, 0.72, 0.38) * textureLod(mist, uv, 0.0).r * frame.options.mist_strength;
+            surfaceColor += sunThroughAir(max(frame.sunDirection.y, 0.0), 0.85) * textureLod(mist, uv, 0.0).r * frame.options.mist_strength;
         }
         surfaceColor = applyFog(surfaceColor, relative, clearSky);
         surfaceColor = mix(surfaceColor, behindClouds(surfaceColor, clouds), cloudCover(relative, uv));

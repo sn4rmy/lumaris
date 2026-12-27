@@ -32,24 +32,10 @@ float cloudSunReach(float y) {
     return sqrt(2.0 * max(y - float(frame.worldBounds.z), 0.0) / 80000.0);
 }
 
-// Sunlight after its way through the air, with e the sine of the sun's elevation: white high up, golden low, red at the horizon (the
-// blue is scattered out along the longer path; air mass after Kasten and Young 1989), kept bright as it reddens so that sunset
-// clouds glow. Below about 30 degrees it turns amber faster than the thin air alone would: the pack's golden hour. Below the
-// horizon the Earth's shadow.
-vec3 sunThroughAir(float e) {
-    float s = clamp(e, 0.0, 1.0);
-    float airmass = 1.0 / (s + 0.50572 * pow(degrees(asin(s)) + 6.07995, -1.6364));
-    vec3 t = exp(-airmass * vec3(0.020, 0.058, 0.150));
-    vec3 air = t / mix(1.0, max(t.r, 1e-3), 0.55);
-    vec3 amber = mix(vec3(1.05, 0.30, 0.12), vec3(1.15, 0.50, 0.18), smoothstep(0.0, 0.08, s));
-    float golden = 0.85 * (1.0 - smoothstep(0.08, 0.50, s));
-    return mix(air, amber, golden) * smoothstep(-0.012, 0.012, e);
-}
-
 // The light reaching the clouds at height y, before the clouds themselves take any of it away.
 vec3 cloudLightColor(float y) {
     float strength = frame.options.sun_strength * 0.53 * (1.0 - 0.68 * cloudRain());
-    if (cloudSunLit()) return sunThroughAir(frame.sunDirection.y + cloudSunReach(y)) * strength;
+    if (cloudSunLit()) return sunThroughAir(frame.sunDirection.y + cloudSunReach(y), 0.85) * strength;
     float moonUp = smoothstep(-0.02, 0.1, frame.moonDirection.y + cloudSunReach(y));
     return vec3(0.095, 0.15, 0.29) * strength * moonUp * smoothstep(-0.24, -0.40, frame.sunDirection.y);
 }
@@ -176,7 +162,7 @@ void marchClouds(vec3 ray, float jitter, out vec4 cloud_light, out vec2 cloud_ra
             // a little blue (the idea is from Nubis 2023). Thin wisps are open to it wherever they are
             float open = 0.18 + 0.82 * sqrt(1.0 - inside * min(density, 1.0)) * exp(-0.045 * o.y);
             vec3 sky = ambient * open + ground * (1.0 - top);
-            vec3 lightColor = sunLit ? sunThroughAir(sunE + cloudSunReach(p.y)) * strength : moonLight;
+            vec3 lightColor = sunLit ? sunThroughAir(sunE + cloudSunReach(p.y), 0.85) * strength : moonLight;
             color += mass * (sky + lightColor * (0.46 * sunlight * powder));
             moment += mass * t;
             trans *= 1.0 - alpha;
