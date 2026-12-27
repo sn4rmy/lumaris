@@ -600,6 +600,8 @@ With one more pass the player can have the world drawn smaller than the window a
 
 The pass has no shader. **Pack Options** now has a button **Upscaling**, off until the player turns it on, and **Mode** beside it for how much smaller the world is. While it is off the pass does not run, and `picture` goes to the screen as before. FSR also smooths the edges of blocks.
 
+Do not be surprised if this small pack gets no faster: FSR takes about 0.6 ms itself at 1920×1080 on an RTX 3060, more than there is to save here. It pays off as your pack grows, and on big screens. The plain stretch costs next to nothing.
+
 Put the glow and the colours your pack adds later behind this pass, so that they are worked out at the window's full size. What else a pack can do for FSR, such as keeping rain from leaving trails, is in [§4.18](FORMAT.md#418-upscaling-v1-draft).
 
 ## What to try next
