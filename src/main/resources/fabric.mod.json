@@ -3,7 +3,7 @@
 	"id": "lumaris",
 	"version": "${version}",
 	"name": "Lumaris",
-	"description": "Native Vulkan shader pack runtime with its own pack format.",
+	"description": "Shaders for Minecraft's Vulkan renderer. Comes with a shader pack of its own, Amber Hour: pick it in Options, Video Settings, Shader Pack. Other packs made for Lumaris work too.",
 	"authors": [
 		"sn4rmy"
 	],

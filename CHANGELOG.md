@@ -5,6 +5,8 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 
 ## [Unreleased]
 
+The short version: Amber Hour has a new look, from the sky to the Nether, with bounced light, wet ground and puddles, pieces of broken blocks, smoke and glowing portals. There is upscaling with FSR 3.1 for more frames per second, and ray traced shadows and reflections for graphics cards that can do it. Packs load about three times faster.
+
 ### For players
 - Upscaling, on the pack's options screen: the world is drawn smaller than the window and enlarged, for more frames per second. There are two upscalers to choose from: AMD FSR 3.1, sharper, and a simple stretch, faster and softer. The interface and outlines stay sharp. Off by default, and only for packs that support it; Amber Hour does. Works on graphics cards of any brand.
 - A block of another mod whose colour cannot be worked out no longer turns the pack off: it counts as grey, and the log names it.
@@ -75,6 +77,7 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - `ray_query` (§6.5) is there only if the GPU has room for the textures of the ray tracing scene next to 16 inputs. Otherwise the pack takes its path without rays, where it was turned off with a strange message before.
 - The flash in the End's sky is documented: the sky pass gets it as `GAME_CELESTIAL` (§4.9).
 - The dye and the patterns of banners and shields go to the `entities` and `hand` programs of the translucent pass (§4.8), if the pack draws their cloth. Until now the game lit them, over everything the pack had drawn.
+- The guide that draws the world has a fifth step, upscaling in three lines, and so has the starter pack. The examples in the documentation are compiled with every build of Lumaris now; three that did not load as printed are fixed.
 
 ### Amber Hour
 - The light on the land follows the sun: orange with violet shade in the morning and the evening, white at noon, and slopes that face a low sun are warm even in the shade. Snow is no longer yellow at noon. At sunset the light fades out before the moon takes over.
@@ -89,7 +92,7 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - Torches, lanterns and lights in hands have a soft halo without the volumetric fog too, on every profile but Low. "Lamp halos" sets how strong it is.
 - Bloom is wider and softer. It spreads the light of bright places instead of adding to it, so the picture gets softer but not paler.
 - Clouds no longer stay white in a black sky when you are blinded.
-- Every setting explains itself in one or two short sentences. The two settings of shadow cascades moved to the page "Advanced".
+- Every setting explains itself in one or two short sentences, and the expensive ones say so. The two settings of shadow cascades moved to the page "Advanced".
 - Faster, with the same picture: water seen from above, water and glass behind a wall, a day without lamps around, the Nether. With shadows turned off the shadow map is no longer drawn, which frees 192 MB of video memory in High and 432 MB in Ultra.
 - Ultra is faster and takes 336 MB less video memory: its shadow map is a little smaller, but no longer spent on land out of sight. The old size is still there as "Resolution" on the page "Shadows".
 - The setting "Cloud tiling" is gone: turning it off only made clouds slower. On 5K screens the finest clouds no longer miss a part of the sky.
@@ -116,7 +119,6 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 - The faint light in the shadows around soul torches and soul lanterns is blue too, no longer orange.
 - Sun, shade and lamps light banners like everything around them, and water, glass and fog in front of a banner cover it.
 - Walls in houses with many lamps are no longer grainy, neither while you stand still nor while you walk or look around. The grain came from the shadows of lamps in other rooms.
-- The guide that draws the world has a fifth step, upscaling in three lines, and so has the starter pack. The examples in the documentation are now compiled with every build of Lumaris, which found three that did not work as printed.
 
 ## [0.1.0-alpha.1] - unreleased
 
