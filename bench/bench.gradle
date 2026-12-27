@@ -152,27 +152,36 @@ abstract class BenchShots extends DefaultTask {
 		StringBuilder out = new StringBuilder()
 		int compared = 0
 		int over = 0
-		(shots.listFiles()?.findAll { it.directory } ?: []).sort().each { File scenario ->
-			scenario.listFiles().findAll { it.name.endsWith('.png') }.sort().each { File shot ->
-				String name = "${scenario.name}/${shot.name}"
-				File before = new File(reference, name)
-				if (!before.exists()) {
-					out << "  ${name}: no reference\n"
-					return
-				}
-				compared++
-				def result = ImageDiff.compare(before, shot, tolerance)
-				if (result == null) {
-					over++
-					out << "  ${name}: not the same size as the reference\n"
-				} else if (result.share > limit) {
-					over++
-					File picture = new File(diff, name)
-					picture.parentFile.mkdirs()
-					javax.imageio.ImageIO.write(result.picture, 'png', picture)
-					out << String.format(Locale.ROOT, '  %-40s %6.2f%% of the pixels, at most %d of 255%n', name, result.share, result.most)
-				}
+		List<File> all = (shots.listFiles()?.findAll { it.directory } ?: []).sort().collectMany { File scenario ->
+			scenario.listFiles().findAll { it.name.endsWith('.png') }.sort()
+		}
+		def (List<File> known, List<File> without) = all.split { new File(reference, "${it.parentFile.name}/${it.name}").exists() }
+		// four at once: each takes some 25 MB
+		def pool = new java.util.concurrent.ForkJoinPool(4)
+		def results = pool.submit({
+			known.parallelStream().map { File shot ->
+				File before = new File(reference, "${shot.parentFile.name}/${shot.name}")
+				java.nio.file.Files.mismatch(before.toPath(), shot.toPath()) == -1L ? 'same' : ImageDiff.compare(before, shot, tolerance)
+			}.map { java.util.Optional.ofNullable(it) }.toList()
+		} as java.util.concurrent.Callable).get()
+		pool.shutdown()
+		known.eachWithIndex { File shot, int i ->
+			String name = "${shot.parentFile.name}/${shot.name}"
+			def result = results[i].orElse(null)
+			compared++
+			if (result == null) {
+				over++
+				out << "  ${name}: not the same size as the reference\n"
+			} else if (result != 'same' && result.share > limit) {
+				over++
+				File picture = new File(diff, name)
+				picture.parentFile.mkdirs()
+				javax.imageio.ImageIO.write(result.picture, 'png', picture)
+				out << String.format(Locale.ROOT, '  %-40s %6.2f%% of the pixels, at most %d of 255%n', name, result.share, result.most)
 			}
+		}
+		if (without) {
+			out << "  no reference for ${without.size()} pictures, in ${without*.parentFile*.name.unique().size()} folders\n"
 		}
 		println "\n${compared} pictures compared, ${over} with more than ${limit}% of the pixels off by more than ${tolerance}"
 		print out
