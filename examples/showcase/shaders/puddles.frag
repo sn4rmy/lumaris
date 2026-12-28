@@ -26,11 +26,12 @@ void main() {
     float inCell = fract(relative.y + frame.cameraFract.y + 0.03);
     // looking down into a puddle, or far away, what the screen does not show would hardly be seen in it
     float reach = water * fresnel > 0.1 ? 12.0 * (1.0 - smoothstep(20.0, 32.0, length(relative))) : 0.0;
-    vec3 reflection = waterReflection(relative, r, light.y, inCell < 0.1 ? 0.12 : 1.05 - inCell, reach);
+    vec4 near = waterReflection(relative, r, light.y, inCell < 0.1 ? 0.12 : 1.05 - inCell, reach);
+    vec3 reflection = near.a > 0.0 ? near.rgb + near.a * skyReflection(r) : near.rgb;
     vec3 glint = sunGlint(r);
     if (dot(glint, glint) > 1e-6) glint *= sunVisibility(relative, vec3(0.0, 1.0, 0.0), light.y);
     float coverage = water * fresnel;
-    vec4 air = airInFront(relative, smoothstep(0.0, 0.6, light.y), clearSkyAt(pixel), cloudsAt(st), st);
+    vec4 air = airHere(relative, light.y);
     outColor = vec4(throughAir(water * (fresnel * reflection + glint), coverage, air), coverage);
     outMask = vec4(0.0, 0.25 * water, 0.0, 0.0);  // the rings move, for the upscaler
 }

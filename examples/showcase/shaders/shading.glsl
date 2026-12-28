@@ -228,12 +228,12 @@ vec3 applyFog(vec3 color, vec3 relative, vec3 air, vec3 sky, float glows) {
 // a: how much of the surface still shows.
 vec4 airInFront(vec3 relative, float open, vec3 sky, vec4 clouds, vec2 st) {
     float t = hazeTransmittance(relative, open);
-    vec3 light = hazeLight(relative / max(length(relative), 1e-3));
-    vec4 air = vec4(light * (1.0 - t), t);
     vec2 fog = fogAmounts(relative);
+    vec3 light = t < 1.0 || fog.x > 0.0 ? hazeLight(relative / max(length(relative), 1e-3)) : vec3(0.0);
+    vec4 air = vec4(light * (1.0 - t), t);
     air = mix(air, vec4(light, 0.0), fog.x);
     air = mix(air, vec4(sky, 0.0), fog.y);
-    float cover = cloudCover(relative, st);
+    float cover = clouds.a > 0.0 ? cloudCover(relative, st) : 0.0;
     air = air * (1.0 - clouds.a * cover) + vec4(clouds.rgb * cover, 0.0);
     vec4 fogNear = fogInFront(relative, st, false);
     return air * fogNear.a + vec4(fogNear.rgb, 0.0);

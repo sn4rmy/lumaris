@@ -32,13 +32,21 @@ vec3 clearSkyAt(ivec2 pixel) {
     return packSky(texelFetch(skyColor, pixel, 0), viewRay(screenPoint()));
 }
 
+// airInFront() for this pixel. Most of what is drawn here is too near for the sky and the clouds to be seen in front of it.
+vec4 airHere(vec3 relative, float skyLight) {
+    vec2 st = screenPoint();
+    bool fades = fogAmounts(relative).y > 0.0;
+    vec3 sky = fades ? clearSkyAt(ivec2(gl_FragCoord.xy)) : vec3(0.0);
+    vec4 clouds = fades || max(relative.y, 0.0) + frame.cameraPosition.y > floorY ? cloudsAt(st) : vec4(0.0);
+    return airInFront(relative, smoothstep(0.0, 0.6, skyLight), sky, clouds, st);
+}
+
 // Glass, ice, slime, translucent mobs, particles and rain, blended over the world. Most of their colour is light passing through
 // them, so they are lit from both sides (like the foliage in the lighting pass), not only on the side facing the sun.
 vec4 shadeTranslucent(vec3 base, float alpha, vec3 n, vec3 relative, vec2 light, vec3 soft) {
     float ndl = 0.5 + 0.5 * abs(dot(n, frame.shadowLightDirection.xyz));
     vec3 c = base * incomingLight(n, ndl, sunVisibility(relative, n, light.y), soft, light.x, 1.0) * alpha;
-    vec2 st = screenPoint();
-    c = throughAir(c, alpha, airInFront(relative, smoothstep(0.0, 0.6, light.y), clearSkyAt(ivec2(gl_FragCoord.xy)), cloudsAt(st), st));
+    c = throughAir(c, alpha, airHere(relative, light.y));
     return vec4(c, alpha);
 }
 
@@ -72,44 +80,54 @@ vec3 skyReflection(vec3 r) {
 
 // Distance along the view axis of a depth of the opaque world (infinite for the sky).
 float viewDepth(float depth) {
-    vec4 v = frame.projectionMatrixInverse * vec4(0.0, 0.0, depth, 1.0);
-    return -v.z / v.w;
+    mat4 back = frame.projectionMatrixInverse;
+    return -(back[2][2] * depth + back[3][2]) / (back[2][3] * depth + back[3][3]);
 }
 
-// Where a point relative to the camera is on the jittered screen; z: its distance along the view axis.
-vec3 onScreen(vec3 point) {
-    vec4 clip = frame.projectionMatrix * (frame.viewMatrix * vec4(point, 1.0));
-    return vec3(clip.xy / clip.w * 0.5 + 0.5 + frame.jitter.xy * frame.screenSize.zw, clip.w);
+// A point relative to the camera (w 1) or a direction (w 0) for the search below: divided by w, x and y are a place on the jittered screen
+// and z is the depth there. A step along a ray is then an addition.
+vec4 onScreen(vec4 p) {
+    vec4 clip = frame.projectionMatrix * (frame.viewMatrix * p);
+    return vec4(0.5 * clip.xy + (0.5 + frame.jitter.xy * frame.screenSize.zw) * clip.w, clip.zw);
 }
 
 // The lit world reflected along r from `origin`, found on the screen: the ray goes out in steps that grow with distance until it
-// passes behind the opaque depth, then the crossing is narrowed down. a: how far to trust it (0 when nothing was found; fades out at
-// the edges of the screen).
-vec4 screenReflection(vec3 origin, vec3 r, float noise, int steps) {
-    float t = 0.0;
+// passes behind the opaque depth, then the crossing is narrowed down. Four steps at a time, so that the GPU waits for the memory once
+// instead of four times. a: how far to trust it (0 when nothing was found; fades out at the edges of the screen).
+vec4 screenReflection(vec3 origin, vec3 r, float noise, int fours) {
+    vec4 from = onScreen(vec4(origin, 1.0)), way = onScreen(vec4(r, 0.0));
     float stride = 0.4 + 0.5 * noise;
-    for (int i = 0; i < steps; i++) {
-        float last = t;
-        t += stride;
-        vec3 q = onScreen(origin + r * t);
-        if (q.z <= 0.05 || any(lessThan(q.xy, vec2(0.0))) || any(greaterThan(q.xy, vec2(1.0)))) return vec4(0.0);
-        float behind = q.z - viewDepth(textureLod(sceneDepth, q.xy, 0.0).r);
-        if (behind > 0.0) {
-            if (behind > max(1.2, 1.5 * stride)) return vec4(0.0);  // passed behind something in front: unknown
-            float lo = last;
-            float hi = t;
-            for (int k = 0; k < 4; k++) {
-                float mid = 0.5 * (lo + hi);
-                vec3 m = onScreen(origin + r * mid);
-                if (m.z > viewDepth(textureLod(sceneDepth, m.xy, 0.0).r)) hi = mid; else lo = mid;
-            }
-            q = onScreen(origin + r * hi);
-            vec2 edge = smoothstep(vec2(0.0), vec2(0.08), q.xy) * smoothstep(vec2(0.0), vec2(0.08), 1.0 - q.xy);
-            return vec4(textureLod(litColor, q.xy, 0.0).rgb, edge.x * edge.y);
+    float lo = 0.0, hi = 0.0;
+    for (int i = 0; i < fours; i++) {
+        vec4 t = lo + stride * vec4(1.0, 2.3, 3.99, 6.187);  // each step 1.3 times as long as the one before
+        vec4 w = from.w + way.w * t;
+        vec4 x = (from.x + way.x * t) / w, y = (from.y + way.y * t) / w, z = (from.z + way.z * t) / w;
+        vec4 depth = vec4(textureLod(sceneDepth, vec2(x.x, y.x), 0.0).r, textureLod(sceneDepth, vec2(x.y, y.y), 0.0).r,
+                          textureLod(sceneDepth, vec2(x.z, y.z), 0.0).r, textureLod(sceneDepth, vec2(x.w, y.w), 0.0).r);
+        // behind something, or off the screen
+        vec4 ends = vec4(lessThan(z, depth)) + vec4(lessThan(w, vec4(0.05))) + step(0.5, max(abs(x - 0.5), abs(y - 0.5)));
+        if (dot(ends, vec4(1.0)) > 0.0) {
+            hi = ends.x > 0.0 ? t.x : ends.y > 0.0 ? t.y : ends.z > 0.0 ? t.z : t.w;
+            lo = ends.x > 0.0 ? lo : ends.y > 0.0 ? t.x : ends.z > 0.0 ? t.y : t.z;
+            break;
         }
-        stride *= 1.3;
+        lo = t.w;
+        stride *= 2.8561;
     }
-    return vec4(0.0);
+    if (hi == 0.0) return vec4(0.0);
+    vec4 p = from + way * hi;
+    vec2 q = p.xy / p.w;
+    if (p.w < 0.05 || max(abs(q.x - 0.5), abs(q.y - 0.5)) >= 0.5) return vec4(0.0);
+    if (p.w - viewDepth(textureLod(sceneDepth, q, 0.0).r) > max(1.2, 1.5 * (hi - lo))) return vec4(0.0);  // passed behind something in front: unknown
+    for (int k = 0; k < 4; k++) {
+        float mid = 0.5 * (lo + hi);
+        p = from + way * mid;
+        if (p.z < textureLod(sceneDepth, p.xy / p.w, 0.0).r * p.w) hi = mid; else lo = mid;
+    }
+    p = from + way * hi;
+    q = p.xy / p.w;
+    vec2 edge = smoothstep(vec2(0.0), vec2(0.08), q) * smoothstep(vec2(0.0), vec2(0.08), 1.0 - q);
+    return vec4(textureLod(litColor, q, 0.0).rgb, edge.x * edge.y);
 }
 
 // A block the screen does not show, seen in the water: its colour from the voxels (the average of its textures, grass and leaves by
@@ -182,30 +200,30 @@ vec4 landReflection(vec3 relative, vec3 r) {
 }
 
 // The blocks a ray meets in the voxels around the camera (a cliff, a roof, the far shore just off screen) instead of the sky they hide.
-vec3 blockReflection(vec3 relative, vec3 r, float skyLight, float lift, float reach) {
+// rgb: their light, a: how much of the sky it lets through (skyReflection).
+vec4 blockReflection(vec3 relative, vec3 r, float skyLight, float lift, float reach) {
     bool blocks = water_reflections == water_reflections_world || water_reflections == water_reflections_rays;
     WorldHit hit;
     if (blocks && reach > 0.0 && traceWorld(relative + vec3(0.0, lift, 0.0), r, reach, VOXEL_OCCLUDER, hit)) {
-        return reflectedBlock(hit, relative + r * hit.distance);
+        return vec4(reflectedBlock(hit, relative + r * hit.distance), 0.0);
     }
     // under a roof the sky is not what the water sees; the voxels tell that apart, sky light only roughly
-    vec3 sky = skyReflection(r) * (blocks ? mix(1.0, skyLight * skyLight, 0.4) : skyLight * skyLight);
+    float sky = blocks ? mix(1.0, skyLight * skyLight, 0.4) : skyLight * skyLight;
     if (reach < 48.0 && dot(relative.xz, relative.xz) < 40.0 * 40.0) {
         vec4 land = landReflection(relative, r);
-        sky = mix(sky, land.rgb, land.a);
+        return vec4(land.rgb * land.a, sky * (1.0 - land.a));
     }
-    return sky;
+    return vec4(0.0, 0.0, 0.0, sky);
 }
 
 // What the water reflects along r: the lit world where the screen shows it; elsewhere, with "rays", what a ray through the real geometry
-// and the models around meets, and with "world" the blocks in the voxels.
+// and the models around meets, and with "world" the blocks in the voxels. rgb and a as above.
 // `lift`: how far above the water the voxel ray starts, to leave the block the water is in; `reach`: how far it goes (0: not at all; below 48 for
 // puddles, which ask the rain map for trees and hills then).
-vec3 waterReflection(vec3 relative, vec3 r, float skyLight, float lift, float reach) {
-    vec4 found = water_reflections != water_reflections_sky ? screenReflection(relative, r, pixelNoise(), reach < 48.0 ? 13 : 22) : vec4(0.0);
-    if (found.a >= 1.0) {
-        return found.rgb;
-    }
+vec4 waterReflection(vec3 relative, vec3 r, float skyLight, float lift, float reach) {
+    vec4 found = water_reflections != water_reflections_sky ? screenReflection(relative, r, pixelNoise(), reach < 48.0 ? 3 : 5) : vec4(0.0);
+    if (found.a >= 1.0) return vec4(found.rgb, 0.0);
+    vec4 other;
 #ifdef LUMARIS_RAYS
     if (water_reflections == water_reflections_rays && reach > 0.0) {
         RayHit met;
@@ -214,12 +232,12 @@ vec3 waterReflection(vec3 relative, vec3 r, float skyLight, float lift, float re
         // towards the end of the scene hills fade into the sky behind them; while it is still small, just after joining a world, into
         // what the voxels know
         float beyond = meets ? smoothstep(0.75 * far, 0.95 * far, length(met.position)) : 1.0;
-        vec3 other = beyond == 0.0 ? vec3(0.0) : far < 48.0 ? blockReflection(relative, r, skyLight, lift, reach) : skyReflection(r);
-        if (beyond < 1.0) other = mix(reflectedHit(met), other, beyond);
-        return mix(other, found.rgb, found.a);
-    }
+        other = beyond > 0.0 && far < 48.0 ? blockReflection(relative, r, skyLight, lift, reach) : vec4(0.0, 0.0, 0.0, 1.0);
+        if (beyond < 1.0) other = mix(vec4(reflectedHit(met), 0.0), other, beyond);
+    } else
 #endif
-    return mix(blockReflection(relative, r, skyLight, lift, reach), found.rgb, found.a);
+    other = blockReflection(relative, r, skyLight, lift, reach);
+    return mix(other, vec4(found.rgb, 0.0), found.a);
 }
 
 // Water: what is behind it (bent by the waves, absorbed with depth), the world and the sky reflected at grazing angles, the sun's
@@ -233,6 +251,20 @@ vec4 shadeWater(vec3 waterColor, vec3 n, vec3 relative, vec2 light, bool fromBel
     if (rain_splashes && rainfall() > 0.0 && abs(n.y) > 0.9) {
         vec2 rings = rainRings(relative, rainOn(relative, vec3(0.0, 1.0, 0.0), light.y, false, 0.0).x);
         n = normalize(n + vec3(rings.x, 0.0, rings.y));
+    }
+    float cosine = clamp(dot(-v, n), 0.0, 1.0);  // can come out a hair above 1, and pow of a negative number is not a number
+    float fresnel = 0.02 + 0.98 * pow(1.0 - cosine, 5.0);
+    vec3 r = reflect(v, n);
+    r.y = abs(r.y);  // waves can tip a grazing reflection below the surface
+    // The reflection comes first, with its long searches: what is known before them has to be kept in the GPU's registers all the while.
+    vec3 reflection = vec3(0.0);
+    if (!fromBelow) {
+        // seen from above it gives back a few hundredths of the light: the sky will do, nobody misses the hill in it
+        float worth = smoothstep(0.028, 0.045, fresnel);
+        vec4 near = worth > 0.0 ? waterReflection(relative, r, light.y, 0.12, 48.0) : vec4(0.0);
+        reflection = near.rgb * worth;
+        float sky = mix(light.y * light.y, near.a, worth);
+        if (sky > 0.0) reflection += sky * skyReflection(r);
     }
     vec3 visibility = sunVisibility(relative, n, light.y);
     vec3 up = vec3(0.0, 1.0, 0.0);
@@ -248,14 +280,13 @@ vec4 shadeWater(vec3 waterColor, vec3 n, vec3 relative, vec2 light, bool fromBel
         behind = textureLod(sceneDepth, bentUv, 0.0).r;
     }
     vec3 background = textureLod(litColor, bentUv, 0.0).rgb;
-    float cosine = clamp(dot(-v, n), 0.0, 1.0);  // can come out a hair above 1, and pow of a negative number is not a number
 
     if (fromBelow) {
         vec3 t = refract(v, n, 1.333);
         if (dot(t, t) == 0.0) {
             return vec4(scatter, 0.0);
         }
-        float fresnel = 0.02 + 0.98 * pow(1.0 - clamp(dot(t, -n), 0.0, 1.0), 5.0);
+        fresnel = 0.02 + 0.98 * pow(1.0 - clamp(dot(t, -n), 0.0, 1.0), 5.0);
         return vec4(mix(background, scatter, fresnel), 1.0 - fresnel);
     }
 
@@ -264,20 +295,13 @@ vec4 shadeWater(vec3 waterColor, vec3 n, vec3 relative, vec2 light, bool fromBel
     vec3 transmittance = exp(-thickness * vec3(0.30, 0.07, 0.05)) * 0.8;
     float through = dot(transmittance, vec3(1.0 / 3.0));
 
-    vec3 r = reflect(v, n);
-    r.y = abs(r.y);  // waves can tip a grazing reflection below the surface
-    float fresnel = 0.02 + 0.98 * pow(1.0 - cosine, 5.0);
-    // seen from above it gives back a few hundredths of the light: the sky will do, nobody misses the hill in it
-    float worth = smoothstep(0.028, 0.045, fresnel);
-    vec3 reflection = worth < 1.0 ? skyReflection(r) * light.y * light.y : vec3(0.0);
-    if (worth > 0.0) reflection = mix(reflection, waterReflection(relative, r, light.y, 0.12, 48.0), worth);
     vec3 glint = sunGlint(r) * visibility;
     // The water's own light (scattered inside, reflected, the glint) goes through the air in front of the surface. What is seen
     // through it is the lit world, which went through the air already. The light of that air (haze, a cloud the camera is in) reaches
     // the eye without passing the water, so the water must not tint it.
     vec3 own = (1.0 - fresnel) * scatter * (1.0 - transmittance) + fresnel * reflection + glint;
     float coverage = 1.0 - (1.0 - fresnel) * through;
-    vec4 air = airInFront(relative, smoothstep(0.0, 0.6, light.y), clearSkyAt(ivec2(gl_FragCoord.xy)), cloudsAt(screenUv), screenUv);
+    vec4 air = airHere(relative, light.y);
     background = transmittance * max(background - air.rgb, vec3(0.0)) + through * air.rgb;
     return vec4((1.0 - fresnel) * background + throughAir(own, coverage, air), (1.0 - fresnel) * through);
 }
