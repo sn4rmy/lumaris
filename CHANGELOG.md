@@ -54,7 +54,7 @@ The short version: Amber Hour has a new look, from the sky to the Nether, with b
 - F7 lists the slowest passes first, and what does not fit on the screen as one line with its total.
 - F8 has a list with a search field instead of one button for all resources, and a slider for the slice.
 - F7 has room for the times of about 240 passes. From some 55 on, the times of the whole frame and the whole pack were missing.
-- `traceWorld` and `traceWorldShapes` cross sections of nothing but air in one step. Rays towards the sky, like those of reflections, are much cheaper; what they hit stays the same.
+- `traceWorld` and `traceWorldShapes` cross sections of nothing but air in one step, and in all others cubes of air of up to 8 blocks. Rays towards the sky or over a lake, like those of reflections, are much cheaper; what they hit stays the same.
 - `distance` of the shadow pass (§4) is an upper limit now: the map never reaches past the farthest block the player can see. Shaders take the real value from `frame.shadowDistance`.
 - Without Sodium, chunk sections the camera has not seen yet are in the shadow map and in the ray tracing scene too, except for what lies entirely under the ground.
 - The light list of `world_voxels` (§3.5) has lamps first and lava after them, so a lake of lava no longer leaves lamps out.
@@ -98,6 +98,7 @@ The short version: Amber Hour has a new look, from the sky to the Nether, with b
 - Shadows of lamps cost about half as much in houses, in Ultra well under half, and the picture stays the same. When you open a door or break a wall the light follows faster.
 - Shadows of the sun and moon cost about a quarter less, and up to two fifths less while you look around.
 - Lighting the picture costs up to a third less.
+- Water costs about a third less, and the sky, sun shafts and halos of lamps about half as much, most of all in houses and in towns.
 - Ultra is faster and takes 336 MB less video memory: its shadow map is a little smaller, but no longer spent on land out of sight. The old size is still there as "Resolution" on the page "Shadows".
 - The setting "Cloud tiling" is gone: turning it off only made clouds slower. On 5K screens the finest clouds no longer miss a part of the sky.
 - No more black dots on water on some graphics cards.

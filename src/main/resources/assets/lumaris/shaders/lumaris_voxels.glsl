@@ -30,7 +30,11 @@ uint lumarisVoxelPage(ivec3 blockPos, out uint index) {
     index = lumarisVoxelIndex(p);
     return lumarisSectionEntry(p >> 4) & ~LUMARIS_SECTION_AIR;
 }
+// Air has neither a group nor light of its own. In those bits it says how large a cube of air begins there, for each of the eight ways a
+// ray can go (LUMARIS_AIR_AHEAD in the byte above, unless a pack has given air a group): 1, 2, 4 or 8 blocks, as far as the section goes.
+const uint LUMARIS_AIR_AHEAD = 0x11u;
 WorldVoxel lumarisUnpackVoxel(uint v) {
+    if (v >> 24 == LUMARIS_AIR_AHEAD) v &= 0xf0ff0000u;
     // four bits for five flags: a block is always loaded, so there the lowest bit says whether light shines through it
     uint flags = v >> 28;
     if ((flags & VOXEL_BLOCK) != 0u) flags = flags | VOXEL_LOADED | (flags & 1u) << 4;

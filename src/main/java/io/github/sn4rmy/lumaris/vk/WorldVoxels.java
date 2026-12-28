@@ -61,6 +61,7 @@ public final class WorldVoxels {
 	private final int shapePlane;
 	private final BlockPos.MutableBlockPos colourPos = new BlockPos.MutableBlockPos();
 	private final ByteBuffer page;
+	private final AirAhead airAhead = new AirAhead();
 	/** Which blocks of {@link #page} fill their cell, for the light list. */
 	private final BitSet closed = new BitSet(4096);
 	/** Which of them are a liquid, not only wet: lava goes to the end of the light list. */
@@ -300,6 +301,9 @@ public final class WorldVoxels {
 							Neighbours neighbours = new Neighbours(level, sx, sy, sz);
 							lights.scan(slot, page, closed, liquid, neighbours);
 							chunks |= neighbours.chunks;
+						}
+						if (!air.get(slot)) {
+							airAhead.write(page);
 						}
 						asked[slot] = (short) chunks;
 						if (shapes != null) {

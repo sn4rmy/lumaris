@@ -389,7 +389,7 @@ leaves, vines and water follow the biome, spruce and birch leaves their fixed co
 their fluid's texture (water, lava) or the particle texture (chests, signs, beds). `a` is how opaque the block's faces are on
 average: 1 for stone, about 0.6–0.8 for leaves, low for glass. Air and voxels outside the volume give all zeros. Colours follow
 resource pack reloads. The colour doubles the volume's memory (the example above takes about 8 MiB) and adds the colour work to each
-section update on the CPU (about 40 µs a section on a desktop CPU, besides about 50 µs for the rest of the voxel; at most eight
+section update on the CPU (about 40 µs a section on a desktop CPU, besides about 100 µs for the rest of the voxel; at most eight
 sections a frame, and only while they change), so leave it off unless the pack reads it.
 
 #### Block shapes
@@ -476,8 +476,8 @@ before shading pixels.
 `traceWorld(origin, direction, reach, mask, hit)` works with or without the light list. Pass a camera-relative world position,
 a direction of any nonzero length, a distance in blocks and a bit mask. Offset a surface slightly along its normal to avoid
 self-intersection. The ray visits whole cells, starting at distance zero and stopping before `reach`. It skips missing pages
-and clips to the volume. Sections of 16 × 16 × 16 blocks with nothing but air are crossed in one step, so a long ray towards the sky
-costs little; what a ray costs is mostly the blocks it passes near the ground and in caves. The first cell with **any** requested flag wins. Use `VOXEL_BLOCK` for all non-air blocks or
+and clips to the volume. Sections of 16 × 16 × 16 blocks with nothing but air are crossed in one step and cubes of air of up to 8 blocks in
+the others too, so a long ray towards the sky or over a lake costs little; what a ray costs is mostly the blocks it passes close by. The first cell with **any** requested flag wins. Use `VOXEL_BLOCK` for all non-air blocks or
 `VOXEL_OCCLUDER | VOXEL_FLUID` for occluders and fluids.
 
 On success `WorldHit` contains the absolute `ivec3 block`, its `WorldVoxel voxel`, `float distance` and a `vec3 normal`
