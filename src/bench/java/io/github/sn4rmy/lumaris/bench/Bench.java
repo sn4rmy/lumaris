@@ -27,6 +27,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ChunkTrackingView;
 import net.minecraft.world.phys.Vec3;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The benchmark, a development mod of its own that is not in Lumaris's jar. Does nothing without {@code -Dlumaris.bench=<scenario file>}
@@ -47,6 +48,8 @@ public final class Bench implements ClientModInitializer {
 	private static final boolean PREPARE = Boolean.getBoolean("lumaris.bench.prepare");
 	private static final double TIMEOUT_SECONDS = PREPARE ? 1200.0 : 180.0;
 	private static final int SETTLED_TICKS = 40;
+	/** Blocks: on a path the camera looks at the point so far ahead, so it turns round a corner in about half a second. */
+	private static final double LOOK_AHEAD = 3.0;
 	/** Time for the pack's TAA to forget what moved. */
 	private static final double STILL_SECONDS = 1.5;
 	/**
@@ -67,8 +70,11 @@ public final class Bench implements ClientModInitializer {
 	private List<GpuProfiler.Timing> lastTimings = List.of();
 	private State state = State.TITLE;
 	private long stateStart = System.nanoTime();
+	private long moveStart;
 	private int step;
 	private int look;
+	/** The build that stands in the world as its commands made it. */
+	private @Nullable String built;
 	private int settledTicks;
 	private int burst;
 	private int lastSections;
@@ -109,8 +115,8 @@ public final class Bench implements ClientModInitializer {
 	private void frame() {
 		long now = System.nanoTime();
 		Minecraft mc = Minecraft.getInstance();
-		if (this.state == State.WARMUP && mc.player != null) {
-			mc.player.setYRot(warmupYaw());
+		if (mc.player != null && onTheWay()) {
+			mc.player.setYRot(yaw());
 			mc.player.yRotO = mc.player.getYRot();
 		}
 		if (this.state == State.MEASURE && this.lastFrame != 0L) {
@@ -171,12 +177,21 @@ public final class Bench implements ClientModInitializer {
 				}
 			}
 			case LOAD -> {
-				if (settled(mc, SETTLED_TICKS) && chunksLoaded(mc)) {
-					// mobs saved with the world
-					command(mc, "kill @e[type=!player]");
-					List<String> commands = this.steps.get(this.step).scene().commands();
-					if (commands != null) {
-						commands.forEach(c -> command(mc, c));
+				if (trial() && this.step > 0 && this.steps.get(this.step).samePlace(this.steps.get(this.step - 1))) {
+					if (settled(mc, SETTLED_TICKS / 4)) {
+						warmUp(mc);
+					}
+				} else if (settled(mc, SETTLED_TICKS) && chunksLoaded(mc)) {
+					if (scene().build() == null || !scene().build().equals(this.built) || scene().commands() != null) {
+						// mobs saved with the world
+						command(mc, "kill @e[type=!player]");
+						if (scene().build() != null) {
+							this.scenario.builds().get(scene().build()).forEach(c -> command(mc, c));
+						}
+						if (scene().commands() != null) {
+							scene().commands().forEach(c -> command(mc, c));
+						}
+						this.built = scene().commands() == null ? scene().build() : null;
 					}
 					// which sections get built depends on the order the chunks came in: build them again with all chunks there
 					mc.levelExtractor.allChanged();
@@ -192,10 +207,7 @@ public final class Bench implements ClientModInitializer {
 			}
 			case BUILD -> {
 				if (settled(mc, SETTLED_TICKS)) {
-					mc.gui.hud.getChat().clearMessages(false);
-					profiler(true);
-					System.gc();
-					enter(State.WARMUP);
+					warmUp(mc);
 				}
 			}
 			case WARMUP -> {
@@ -209,7 +221,7 @@ public final class Bench implements ClientModInitializer {
 						return;
 					}
 					if (SHOTS_ONLY) {
-						if (this.steps.get(this.step).scene().fly() != null) {
+						if (scene().moves()) {
 							shoot(mc, "-moving");
 							enter(State.MOVING);
 						} else {
@@ -227,7 +239,10 @@ public final class Bench implements ClientModInitializer {
 				addTimings();
 				if (seconds >= this.scenario.measureSeconds()) {
 					if (record(mc)) {
-						if (this.steps.get(this.step).scene().fly() != null) {
+						if (trial()) {
+							profiler(false);
+							next(mc);
+						} else if (scene().moves()) {
 							shoot(mc, "-moving");
 							enter(State.MOVING);
 						} else {
@@ -238,7 +253,13 @@ public final class Bench implements ClientModInitializer {
 			}
 			case MOVING -> {
 				if (this.shotSaved) {
-					still(mc);
+					if (scene().path() != null) {
+						// where it stopped is a little different every time
+						profiler(false);
+						next(mc);
+					} else {
+						still(mc);
+					}
 				}
 			}
 			case STILL -> {
@@ -259,6 +280,22 @@ public final class Bench implements ClientModInitializer {
 			case DONE -> {
 			}
 		}
+	}
+
+	/**
+	 * Another pack at the same place finds the chunks as the last one left them, and no pictures are taken: a step takes half the time.
+	 * The log gets the GPU times of every half second.
+	 */
+	private boolean trial() {
+		return Boolean.TRUE.equals(this.scenario.trial()) && !SHOTS_ONLY;
+	}
+
+	private void warmUp(Minecraft mc) {
+		mc.gui.hud.getChat().clearMessages(false);
+		profiler(true);
+		System.gc();
+		enter(State.WARMUP);
+		this.moveStart = this.stateStart;
 	}
 
 	private void resize(Minecraft mc) {
@@ -397,22 +434,52 @@ public final class Bench implements ClientModInitializer {
 			mc.mouseHandler.releaseMouse();
 		}
 		mc.player.getAbilities().flying = true;
-		boolean moving = scene.fly() != null && (this.state == State.WARMUP || this.state == State.MEASURE || this.state == State.MOVING);
-		mc.player.setDeltaMovement(moving ? new Vec3(scene.fly().get(0), scene.fly().get(1), scene.fly().get(2)) : Vec3.ZERO);
+		boolean moving = scene.moves() && onTheWay();
+		mc.player.setDeltaMovement(!moving ? Vec3.ZERO : scene.path() != null ? scene.along(travelled()).subtract(mc.player.position())
+			: new Vec3(scene.fly().get(0), scene.fly().get(1), scene.fly().get(2)));
 		boolean looking = this.state == State.LOOK;
 		net.minecraft.client.CameraType camera = Boolean.TRUE.equals(scene.thirdPerson()) && !looking
 			? net.minecraft.client.CameraType.THIRD_PERSON_BACK : net.minecraft.client.CameraType.FIRST_PERSON;
 		if (mc.options.getCameraType() != camera) {
 			mc.options.setCameraType(camera);
 		}
-		mc.player.setYRot(looking ? LOOKS[this.look][0] : this.state == State.WARMUP ? warmupYaw() : scene.yaw());
+		mc.player.setYRot(looking ? LOOKS[this.look][0] : yaw());
 		mc.player.setXRot(looking ? LOOKS[this.look][1] : scene.pitch());
 	}
 
-	private float warmupYaw() {
-		Scenario.Scene scene = this.steps.get(this.step).scene();
-		double left = this.scenario.warmupSeconds() - (System.nanoTime() - this.stateStart) / 1.0e9;
-		return scene.turn() == null ? scene.yaw() : (float) (scene.yaw() - scene.turn() * left);
+	private Scenario.Scene scene() {
+		return this.steps.get(this.step).scene();
+	}
+
+	private boolean onTheWay() {
+		return this.state == State.WARMUP || this.state == State.MEASURE || this.state == State.MOVING;
+	}
+
+	/** Seconds since the warm-up began. */
+	private double moveSeconds() {
+		return (System.nanoTime() - this.moveStart) / 1.0e9;
+	}
+
+	private double travelled() {
+		return scene().speed() * 20.0 * moveSeconds();
+	}
+
+	private float yaw() {
+		Scenario.Scene scene = scene();
+		double yaw = scene.yaw();
+		if (!onTheWay()) {
+			return (float) yaw;
+		}
+		if (scene.path() != null) {
+			Vec3 way = scene.along(travelled() + LOOK_AHEAD).subtract(scene.along(travelled()));
+			yaw = Math.toDegrees(Math.atan2(-way.x, way.z));
+		} else if (scene.turn() != null && this.state == State.WARMUP) {
+			yaw -= scene.turn() * (this.scenario.warmupSeconds() - moveSeconds());
+		}
+		if (scene.swing() != null) {
+			yaw += scene.swing().get(0) * Math.sin(moveSeconds() * 2.0 * Math.PI / scene.swing().get(1));
+		}
+		return (float) yaw;
 	}
 
 	private static boolean atScene(Minecraft mc, Scenario.Scene scene) {
@@ -445,6 +512,11 @@ public final class Bench implements ClientModInitializer {
 			return;
 		}
 		this.lastTimings = timings;
+		if (trial()) {
+			// some passes jump between two costs with nothing changed: averages hide it
+			LumarisClient.LOGGER.info("Benchmark window: {} {} at {} {}: {}", scene().name(), this.steps.get(this.step).pack().name(),
+				Minecraft.getInstance().player.position(), Math.round(Minecraft.getInstance().player.getYRot()), timings);
+		}
 		for (GpuProfiler.Timing t : timings) {
 			double[] sum = this.gpu.computeIfAbsent(t.name(), k -> new double[2]);
 			sum[0] += t.millis();

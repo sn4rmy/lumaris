@@ -1,4 +1,4 @@
-// ./gradlew bench, benchFull, benchBaseline, benchCompare, benchReference, benchWorld: see bench/README.md
+// ./gradlew bench, benchFull, benchPlay, benchBaseline, benchCompare, benchReference, benchWorld: see bench/README.md
 
 import org.gradle.api.file.ConfigurableFileCollection
 import org.gradle.api.file.DirectoryProperty
@@ -331,6 +331,7 @@ def benchRun = { String scenario, boolean sodium, boolean prepare ->
 
 def quick = [benchRun('quick', false, false), benchRun('quick', true, false)]
 def full = [benchRun('full', false, false), benchRun('full', true, false)]
+def play = [benchRun('play', false, false), benchRun('play', true, false)]
 def world = benchRun('full', false, true)
 
 tasks.register('bench', BenchCompare) {
@@ -351,10 +352,19 @@ tasks.register('benchFull', BenchCompare) {
 	onlyIf { !shotsOnly }
 }
 
+tasks.register('benchPlay', BenchCompare) {
+	group = 'benchmark'
+	description = 'Measures Amber Hour in the places where people play, with and without Sodium.'
+	dependsOn play*.task
+	results.from play*.result
+	baseline = file('bench/baseline.csv')
+	onlyIf { !shotsOnly }
+}
+
 tasks.register('benchCompare', BenchShots) {
 	group = 'benchmark'
 	description = 'Compares the pictures of the last bench and benchFull with bench/reference.'
-	mustRunAfter 'bench', 'benchFull'
+	mustRunAfter 'bench', 'benchFull', 'benchPlay'
 	shots = file('bench/shots')
 	reference = file('bench/reference')
 	diff = file('bench/diff')
@@ -372,8 +382,8 @@ tasks.register('benchReference', Copy) {
 
 tasks.register('benchBaseline', BenchBaseline) {
 	group = 'benchmark'
-	description = 'Saves the last results of bench and benchFull as the new bench/baseline.csv.'
-	results.from((quick + full)*.result)
+	description = 'Saves the last results of bench, benchFull and benchPlay as the new bench/baseline.csv.'
+	results.from((quick + full + play)*.result)
 	baseline = file('bench/baseline.csv')
 }
 

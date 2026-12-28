@@ -6,6 +6,7 @@ picture of every step, to compare with reference pictures.
 ```
 ./gradlew bench           # quick: one scene, without and with Sodium, about 3 minutes
 ./gradlew benchFull       # all scenes at 12 and 24 chunks, about 20 minutes
+./gradlew benchPlay       # Amber Hour where people play: a village full of lamps, a furnished house, a storage; about 8 minutes
 ./gradlew benchBaseline   # save the last results as the new baseline
 
 ./gradlew benchCompare    # compare the pictures of the last runs with the reference
@@ -30,6 +31,8 @@ To make the world again: create a normal world in creative mode, with cheats, wi
 /fill -24 -20 -24 24 -12 24 cave_air
 ```
 
+`scenarios/play.json` builds on the village at -200 78 360, which this seed has.
+
 Copy the save to `bench/world/` and run `./gradlew benchWorld`. It visits all scenes, so that no run has to generate chunks, and saves the
 world back. Results from different worlds can't be compared: make a new baseline after that.
 
@@ -48,8 +51,14 @@ world back. Results from different worlds can't be compared: make a new baseline
 | `scenes` | `name`, position, `yaw`, `pitch` and `time` (ticks of the day); optional `commands`, run when the chunks are there |
 | scene `fly` | optional `[x, y, z]` blocks per tick: the camera moves from the scene's place while warming up and measuring. A first flight that is not recorded loads the chunks along the way. Besides the still picture, each pack gets one taken in flight, `<scene>-moving-…`, to look for trails and noise |
 | scene `turn` | optional, with `fly`: the camera turns so many degrees per second on the way. `[0, 0, 0]` turns on the spot |
+| scene `swing` | optional `[degrees, seconds]`, with `fly` or `path`: the camera looks that far to the left and right, once in so many seconds, also while it is measured |
+| scene `path` | optional list of `[x, y, z]`, with `speed` in blocks per tick (0.28 is a sprint): the camera runs through these points from the scene's place and back to it, looking where it goes. No still picture, only the one taken on the run |
+| scene `build` | optional name of a list of commands in `builds`, run like `commands`. The scenes after it with the same `build` find it standing |
 | scene `only` | optional pack names measured in this scene |
 | scene `third_person` | optional `true`: the camera behind the player (F5), who is then in the picture |
+
+| `builds` | optional lists of commands by name, for places that several scenes share |
+| `trial` | optional `true`, for comparing packs quickly: between two packs at the same place the chunks stay as they are, no pictures are taken, and the log gets the GPU times of every half second (`Benchmark window`) |
 
 Every scene is measured at every distance with every pack. Before that the game loads all chunks, looks around once (without a pack it builds only
 what was seen) and waits until nothing changes any more. Weather, daylight cycle, mob spawning and
@@ -73,6 +82,10 @@ The comparison shows the three main values of every scene and then everything th
 driver, the game, Sodium or the window size is not the same as in the baseline.
 
 Runs on one machine differ by about ±1% in the average and ±2% in the 1% low.
+
+Single passes can differ by much more. On an RTX 3060 the `lamp_rays` and `lighting` of Amber Hour jump between two costs, 1.61 and 1.92 ms or
+1.24 and 1.52 ms, with nothing changed, for a second or for a whole measurement. An average mixes the two. To tell whether a change to such a
+pass helps, run a `trial` with the old and the new pack in turns and compare the same levels in the half seconds of the log.
 
 ## Pictures
 
