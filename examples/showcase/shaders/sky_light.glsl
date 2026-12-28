@@ -5,12 +5,13 @@
 // without a seam. Air scatters blue light most, and in a thin flat layer of it, lit by the sun, the light scattered once has a closed
 // form; what is scattered more often is a second, simpler term.
 
+#ifndef SKY_PASS
+#define READS_NOW
+#endif
 #include "shaders/sky_now.glsl"
 
 #ifdef SKY_PASS
 flat in SkyNow now;  // sky passes have no storage: from sky.vert
-#else
-layout(std430) readonly buffer sky_now { SkyNow now; };
 #endif
 
 // Along direction `dir` (unit), at height y of the sky (the sine of the elevation, below 0 as at the horizon); `dust` 0 leaves out the

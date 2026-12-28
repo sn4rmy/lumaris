@@ -9,6 +9,7 @@
 
 #include "shaders/common.glsl"
 #include "shaders/other_worlds.glsl"
+#include "shaders/now.glsl"
 
 // The light of the sky on open ground: by day, with a low sun, at dusk and at night.
 const vec3 SKY_NOON = vec3(0.28, 0.41, 0.56);
@@ -37,35 +38,55 @@ vec3 sunThroughAir(float e, float honey) {
 // The light that casts the shadows: the sun, or the moon while the sun is below the horizon. Both are gone when one takes over from
 // the other, so shadows do not jump to the other side. In the End the glow of the sky straight above.
 vec3 sunColor() {
+#ifdef READS_NOW
+    return airNow.sun.rgb;
+#else
     if (inTheEnd()) return END_LIGHT * frame.options.sun_strength;
     float e = frame.sunDirection.y;
     vec3 light = e > 0.0 ? 0.89 * sunThroughAir(e, 1.0) * smoothstep(0.0, 0.07, e) : vec3(0.10, 0.12, 0.20) * smoothstep(0.0, 0.14, -e);
     return light * frame.options.sun_strength * (1.0 - 0.75 * frame.rain);
+#endif
 }
 
 // The light of the whole sky on open, level ground: blue at noon, violet while the sun is low and lights the air from the side, then
 // dusk and night.
 vec3 skyAmbient() {
+#ifdef READS_NOW
+    return airNow.ambient.rgb;
+#else
     if (inTheEnd()) return END_SKY * frame.options.ambient_strength;
     float e = frame.sunDirection.y;
     vec3 day = mix(SKY_LOW, SKY_NOON, smoothstep(0.10, 0.50, e)) * (1.0 - 0.2 * frame.rain);
     vec3 dark = mix(SKY_NIGHT, SKY_DUSK, smoothstep(-0.24, -0.07, e));
     return mix(dark, day, smoothstep(-0.09, 0.10, e)) * frame.options.ambient_strength;
+#endif
 }
 
 // The glow of the sky around a low sun, brightest along the horizon on its side; in the End that of the bright side of the sky.
 vec3 skyGlow() {
+#ifdef READS_NOW
+    return airNow.glow.rgb;
+#else
     if (inTheEnd()) return END_GLOW * frame.options.ambient_strength;
     float e = frame.sunDirection.y;
     float low = smoothstep(-0.14, 0.02, e) * (1.0 - smoothstep(0.12, 0.50, e));
     return sunThroughAir(max(e, 0.06), 1.0) * (0.55 * low * (1.0 - 0.8 * frame.rain) * frame.options.ambient_strength);
+#endif
+}
+
+// The side of the sky it is on.
+vec2 skyGlowWay() {
+#ifdef READS_NOW
+    return airNow.way.xy;
+#else
+    vec2 sun = inTheEnd() ? END_HEART.xz : frame.sunDirection.xz;
+    return sun * inversesqrt(max(dot(sun, sun), 1e-6));
+#endif
 }
 
 // How much of that glow a surface with normal n sees: shade that faces the low sun is warm, the other side stays blue.
 float skyGlowOn(vec3 n) {
-    vec2 sun = inTheEnd() ? END_HEART.xz : frame.sunDirection.xz;
-    sun *= inversesqrt(max(dot(sun, sun), 1e-6));
-    float facing = 0.5 + 0.5 * dot(n.xz, sun);
+    float facing = 0.5 + 0.5 * dot(n.xz, skyGlowWay());
     return facing * facing * (n.y < -0.5 ? 0.5 : 1.0);
 }
 
@@ -75,8 +96,16 @@ vec3 skyOn(vec3 n, float skyLight) {
 }
 
 // With the sun high up the bright ground lights the sides of blocks from below.
+float noonFillNow() {
+#ifdef READS_NOW
+    return airNow.sun.a;
+#else
+    return NOON_FILL * smoothstep(0.55, 0.95, frame.sunDirection.y) * (1.0 - frame.rain);
+#endif
+}
+
 float noonFill(vec3 n, float skyLight) {
-    return 1.0 + NOON_FILL * (1.0 - max(n.y, 0.0)) * skyLight * smoothstep(0.55, 0.95, frame.sunDirection.y) * (1.0 - frame.rain);
+    return 1.0 + noonFillNow() * (1.0 - max(n.y, 0.0)) * skyLight;
 }
 
 // The game's block light, which spreads around corners and casts no shadows.
@@ -103,6 +132,9 @@ float morningMist() {
 
 // Extinction per block at sea level (x) and how fast it falls off with height, 1 / scale height (y).
 vec2 hazeMedium() {
+#ifdef READS_NOW
+    return airNow.haze.xy;
+#else
     float mist = morningMist();
     float wet = max(frame.rain, 0.5 * frame.wetness);
     if (fog == fog_dawn) {
@@ -115,6 +147,7 @@ vec2 hazeMedium() {
     float thickness = layered ? 0.43 + 0.22 * mist + 1.85 * wet : 1.0 + 1.6 * mist + 1.3 * wet;
     float density = 0.0024 * frame.options.mist_strength * thickness * (0.85 + 0.3 * frame.climate.y);
     return vec2(density, 1.0 / mix(80.0, layered ? 60.0 : 36.0, mist));
+#endif
 }
 
 // How much ground mist there is, 0..about 1 at the default strength: it gathers in the evening and through the night, is thickest
@@ -133,9 +166,13 @@ float mistAmount() {
 // fog looks from a hill: valleys, lakes, rivers and plains under it, hills and the view from above clear. x: density at the bottom,
 // y: the top (world y), z: the blocks over which it thins out below the top.
 vec3 fogSea() {
+#ifdef READS_NOW
+    return airNow.sea.xyz;
+#else
     float amount = mistAmount();
     float top = float(frame.worldBounds.z) + mix(6.0, 22.0, clamp(amount, 0.0, 1.0));
     return vec3(0.025 * frame.options.mist_strength * amount, top, 8.0);
+#endif
 }
 
 float fogSeaDensity(float y, vec3 sea) {
@@ -174,7 +211,11 @@ float hazeDepthBetween(vec3 dir, float a, float b) {
 }
 
 bool hazeActive() {
+#ifdef READS_NOW
+    return fog != fog_off && airNow.way.z > 0.0;
+#else
     return fog != fog_off && (fog != fog_dawn || morningMist() > 0.0) && (frame.dimensionFlags & DIMENSION_SUN) != 0 && frame.cameraFluid == FLUID_NONE && frame.options.mist_strength > 0.0;
+#endif
 }
 
 // ---- Volumetric fog ----

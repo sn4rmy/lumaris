@@ -2,12 +2,13 @@
 #define AMBER_LAMPS_GLSL
 #include <lumaris_trace.glsl>
 #include "shaders/common.glsl"
+#include "shaders/lamp_gain.glsl"
 // Lamps that cast shadows. `lamps` picks the lamps out of the light list of world_voxels and finds where in its block each one shines
 // from, `lamp_cells` notes for every 4-block cell of the volume which lamps reach it (both only when the world changes),
 // `lamp_casters` adds the lights entities carry and the bodies that stand in the light (every frame). `lamp_rays` then sends one ray
 // per pixel to a lamp picked by how much it gives there and notes in `lamp_memory` which lamps are seen from where, lamp_resolve and
-// lamp_filter average the answers, and the lighting pass multiplies the light the lamps would give without shadows (lamp_light.glsl) by
-// the part that arrives.
+// lamp_filter average the answers, and lamp_filter multiplies the light the lamps would give without shadows (lamp_light.glsl) by the part
+// that arrives, for the lighting pass.
 //
 // All of that has three channels. With glass_light they are the red, green and blue of the light, so between a lamp behind red glass and
 // one behind blue a post has a blue and a red shadow. With it off they are the warm lamps, the cool ones and the violet portals.
@@ -86,10 +87,6 @@ layout(std430) buffer lamp_casters {
     uint lampChanges[LAMPS + 1];  // for each placed lamp those of recentChanges its light can meet
     LampNow lampNow[];
 };
-
-// How strong coloured lamplight is, as one number: 1 for LIGHT_COLOUR (violet a little more), and about 1 for that of a pane
-// made as bright as they are.
-const vec3 LAMP_STRENGTH = vec3(0.6, 0.556, 0.504);
 
 float lampLevel(float w) {
     return float(int(w) & 15);

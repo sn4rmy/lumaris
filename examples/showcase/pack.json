@@ -83,7 +83,7 @@
 		"gbuffer_material": "rgb10a2",
 		"sky": "rgba16f",
 		// what the sky looks like this frame (sky_now.glsl), and the Milky Way (milky_way.glsl)
-		"sky_now": { "buffer": 208 },
+		"sky_now": { "buffer": 320 },
 		"milky_way": { "format": "r8", "size": [1024, 160] },
 		// the veils in the sky of the End (end_veils.glsl)
 		"end_veils": { "format": "rg8", "size": [1024, 512] },
@@ -153,7 +153,7 @@
 		"rain_ground": { "format": "rg8", "size": [1024, 1024] },
 		"rain_draw": { "buffer": 16, "clear": true },
 		"rain_list": { "buffer": 32768 },
-		"lamp_shadow": { "format": "rgba8", "scale": "local_light * lamp_shadows / lamp_shadow_step" },
+		"lamp_lit": { "format": "rgba16f", "scale": "local_light * lamp_shadows / lamp_shadow_step" },
 		// shadows of the sun by rays (sun_rays.glsl)
 		"sun_rays": "r8",
 		"sun_history": { "format": "rgba16f", "history": true },
@@ -290,7 +290,7 @@
 		"lamp_filter": {
 			"enabled": "local_light && lamp_shadows",
 			"inputs": { "seen": "lamp_history", "guide": "lamp_guide", "light": "lamp_sum" },
-			"outputs": ["lamp_shadow"],
+			"outputs": ["lamp_lit"],
 			"workgroups": { "buffer": "lamp_casters", "max": [2048, 2048, 1] }
 		},
 		// falling leaves: compute moves them and starts new ones under leaf blocks it finds in the voxels; the terrain and shadow passes
@@ -463,7 +463,7 @@
 				{ "resource": "world_voxels", "access": "read" }, { "resource": "bolt", "access": "read" },
 				{ "resource": "lamps", "access": "read" }, { "resource": "lamp_cells", "access": "read" }, { "resource": "lamp_casters", "access": "read" },
 				// as images, not as inputs: some GPUs (macOS) allow only 16 inputs, and these are read texel by texel anyway
-				{ "resource": "lamp_shadow", "access": "read", "as": "lampShadow" }, { "resource": "lamp_sum", "access": "read", "as": "lampSum" },
+				{ "resource": "lamp_lit", "access": "read", "as": "lampLit" }, { "resource": "lamp_sum", "access": "read", "as": "lampSum" },
 				{ "resource": "lamp_guide", "access": "read", "as": "lampGuide" }, { "resource": "sky", "access": "read", "as": "skyImage" },
 				{ "resource": "rain_map", "access": "read", "as": "rainMap" }, { "resource": "rain_ground", "access": "read", "as": "rainGround" }
 			],

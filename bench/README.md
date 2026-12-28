@@ -85,7 +85,7 @@ driver, the game, Sodium or the window size is not the same as in the baseline.
 Runs on one machine differ by about ±1% in the average and ±2% in the 1% low.
 
 Single passes can differ by much more. On an RTX 3060 the `lamp_rays` and `lighting` of Amber Hour jump between two costs, 1.61 and 1.92 ms or
-1.24 and 1.52 ms, with nothing changed, for a second or for a whole measurement. An average mixes the two. To tell whether a change to such a
+0.90 and 1.02 ms, with nothing changed, for a second or for a whole measurement. An average mixes the two. To tell whether a change to such a
 pass helps, run a `trial` with the old and the new pack in turns and compare the same levels in the half seconds of the log.
 
 ## Pictures

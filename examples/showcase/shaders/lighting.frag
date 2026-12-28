@@ -31,9 +31,9 @@ uniform readonly image2D rainGround;  // rain_ground
 uniform readonly image2D sunShadow;  // sun_shadow: how much of the sun the rays saw
 #endif
 
-uniform readonly image2D lampShadow;  // lamp_shadow: how much of the light of the lamps arrives, in each of the channels of lamps.glsl
-uniform readonly image2D lampSum;     // lamp_sum: their light without shadows
-uniform readonly image2D lampGuide;   // lamp_guide: normal and distance of the pixels these were made for
+uniform readonly image2D lampLit;    // lamp_lit: the light of the lamps with their shadows, in the channels of lamps.glsl
+uniform readonly image2D lampSum;    // lamp_sum: the same without shadows
+uniform readonly image2D lampGuide;  // lamp_guide: normal and distance of the pixels these were made for
 
 const float LAMP_BOUNCE = 0.35;  // what the walls and the air pass on: the part of the old, shadowless lamplight that stays
 const float LAMP_KEPT = 0.3;     // the same where bounced light tells what the walls pass on; less where that is a lot
@@ -43,21 +43,18 @@ const float LAMP_KEPT = 0.3;     // the same where bounced light tells what the 
 vec4 lampLight(ivec2 pixel, vec3 relative, vec3 n, bool thin, float blockLight) {
     if (lampGroups[0] == 0u) return vec4(0.0);  // no lamps: the passes for them did not run, their images are old
     float dist = length(relative);
-    vec4 sum;  // rgb: the channels, a: how much of the block light they explain
-    vec3 arrives;
+    vec4 lit;  // rgb: the channels, a: how much of the block light they explain
     if (lamp_shadow_step == 1) {
-        sum = imageLoad(lampSum, pixel);
-        sum.a = mod(sum.a, 2.0);
-        arrives = imageLoad(lampShadow, pixel).rgb;
+        lit = imageLoad(lampLit, pixel);
     } else {
         // from the texels around that lie on the same surface
-        ivec2 size = imageSize(lampShadow);
+        ivec2 size = imageSize(lampLit);
         vec2 q = (vec2(pixel) - float(lamp_shadow_step / 2)) / float(lamp_shadow_step);
         ivec2 b = ivec2(floor(q));
         vec2 f = q - vec2(b);
-        sum = vec4(0.0);
-        arrives = vec3(0.0);
+        lit = vec4(0.0);
         float total = 0.0, fit = 0.0;
+        vec4 weight;
         for (int i = 0; i < 4; i++) {
             ivec2 o = ivec2(i & 1, i >> 1);
             ivec2 at = clamp(b + o, ivec2(0), size - 1);
@@ -66,29 +63,33 @@ vec4 lampLight(ivec2 pixel, vec3 relative, vec3 n, bool thin, float blockLight) 
             float same = g.w > 0.0 && dot(g.xyz, n) > 0.95 ? exp(-abs(g.w - dist) / (0.02 * dist + 0.02)) : 0.0;
             fit = max(fit, same);
             w *= same + 1e-5;
-            vec4 s = imageLoad(lampSum, at);
-            s = vec4(s.rgb, mod(s.a, 2.0)) * w;
-            sum += s;
-            arrives += imageLoad(lampShadow, at).rgb * s.rgb;  // a texel no lamp shines on has no answer
+            lit += imageLoad(lampLit, at) * w;
             total += w;
+            weight[i] = w;
         }
-        arrives = mix(vec3(0.5), arrives / max(sum.rgb, vec3(1e-12)), greaterThan(sum.rgb, vec3(1e-12)));
-        sum /= total;
-        if (fit < 0.1) {
-            // an edge or a thin rail that none of them hit: work out its light here and keep only their shadows
+        lit /= total;
+        if (fit < 0.1 && dist * abs(frame.projectionMatrixInverse[1][1]) * frame.screenSize.w < 1.0 / 128.0) {
+            // an edge or a thin rail that none of them hit: work out its light here and keep only their shadows. Not far away, where a texel of a
+            // block is less than four pixels wide: in the leaves of a wood this was a sixth of the pass, and nobody can see it
+            vec3 open = vec3(0.0);
+            for (int i = 0; i < 4; i++) {
+                vec3 s = imageLoad(lampSum, clamp(b + ivec2(i & 1, i >> 1), ivec2(0), size - 1)).rgb;
+                open += s * (lampGain(s) * weight[i] / total);
+            }
+            vec3 arrives = mix(vec3(0.5), min(lit.rgb / max(open, vec3(1e-12)), 1.0), greaterThan(open, vec3(1e-12)));  // where none shines there is no answer
             vec3 camera = cameraInVolume();
             vec3 p = relative + camera + n * (0.02 + 0.001 * dist);
             int near = lampsNear(p);
-            sum = vec4(0.0, 0.0, 0.0, lampsExplain(near, p, blockLight, camera));
+            vec4 sum = vec4(0.0, 0.0, 0.0, lampsExplain(near, p, blockLight, camera));
             uint left = thin ? lampsListed(near) : lampsFacing(near, n);
             for (int k = -1, i; (i = nextLamp(near, left, k)) >= 0;) {
                 float w = lampOn(i, lampNow[i], p, n, thin);
                 if (w > 0.0) sum.rgb += w * lampColours(i, lampNow[i], p);
             }
+            lit = vec4(sum.rgb * arrives * lampGain(sum.rgb), sum.a);
         }
     }
-    vec3 lit = sum.rgb * arrives * lampGain(sum.rgb);
-    return vec4(lampColour(lit) * frame.options.block_light_strength, sum.a);
+    return vec4(lampColour(lit.rgb) * frame.options.block_light_strength, lit.a);
 }
 
 // The game's block light, which knows nothing of glass, in the colour that the voxel light has from the glass on its way.
@@ -151,16 +152,19 @@ vec3 wetColour(vec3 base, float wet, float puddle, bool soaks) {
 }
 
 in vec2 uv;
+
+vec3 clearSkyAt(ivec2 pixel) {
+    return packSky(imageLoad(skyImage, pixel), viewRay(uv));
+}
+
 out vec4 outColor;  // rgb: linear colour, a: how much water stands on the ground, for the puddles pass
 
 void main() {
     ivec2 pixel = ivec2(gl_FragCoord.xy);
-    vec3 clearSky = packSky(imageLoad(skyImage, pixel), viewRay(uv));
-    vec4 clouds = cloudsAt(uv);
     vec4 albedo = texelFetch(gbufferAlbedo, pixel, 0);
     int blockId = surfaceId(albedo.a);
     if (blockId < 0 || debug_view == debug_view_scene) {
-        vec3 sky = skyBehindClouds(clearSky, texelFetch(sunDisc, pixel, 0).rgb, clouds);
+        vec3 sky = skyBehindClouds(clearSkyAt(pixel), texelFetch(sunDisc, pixel, 0).rgb, cloudsAt(uv));
         vec4 fogNear = fogInFront(vec3(0.0), uv, true);
         outColor = vec4(sky * fogNear.a + fogNear.rgb, 0.0);
         return;
@@ -279,10 +283,14 @@ void main() {
         near = vec3(0.0);
     }
     vec3 surfaceColor;
-    vec3 air = hazeLight(normalize(relative));
+    float dist = length(relative);
+    vec3 dir = relative / max(dist, 0.001);
+    // most of the picture is too near for the sky and the clouds to be seen in front of it, and often the air is clear
+    float haze = hand == 0.0 ? hazeTransmittance(relative, smoothstep(0.0, 0.6, skyLight)) : 1.0;
+    vec2 gameFog = fogAmounts(relative);
+    vec3 air = haze < 1.0 || gameFog.x > 0.0 ? hazeLight(dir) : vec3(0.0);
+    vec3 clearSky = gameFog.y > 0.0 || wet > 0.0 ? clearSkyAt(pixel) : vec3(0.0);
     if (hand == 0.0) {
-        float dist = length(relative);
-        vec3 dir = relative / max(dist, 0.001);
         lit += near * (base + 0.07) * frame.options.lantern_glow * nearFade * spread;
         float glint = pow(max(0.0, dot(reflect(dir, n), lightDir)), 48.0);
         // a wet surface shines too: a film of water mirrors the horizon at a flat angle, and the sun when it is back
@@ -293,12 +301,14 @@ void main() {
             grazing *= grazing;
             lit += film * skyLight * skyLight * (0.03 + 0.36 * grazing * grazing) * clearSky;
         }
-        surfaceColor = applyHaze(lit, relative, smoothstep(0.0, 0.6, skyLight), air);
+        surfaceColor = mix(air, lit, haze);
         if (shafts && shadows && fog != fog_volumetric) {
             surfaceColor += sunThroughAir(max(frame.sunDirection.y, 0.0), 0.85) * textureLod(mist, uv, 0.0).r * frame.options.mist_strength;
         }
         surfaceColor = applyFog(surfaceColor, relative, air, clearSky, blockId == block_emissive || blockId == block_azure ? 1.0 : 0.0);
-        surfaceColor = mix(surfaceColor, behindClouds(surfaceColor, clouds), cloudCover(relative, uv));
+        if (gameFog.y > 0.0 || max(relative.y, 0.0) + frame.cameraPosition.y > floorY) {
+            surfaceColor = mix(surfaceColor, behindClouds(surfaceColor, cloudsAt(uv)), cloudCover(relative, uv));
+        }
         vec4 fogNear = fogInFront(relative, uv, false);
         surfaceColor = surfaceColor * fogNear.a + fogNear.rgb;
     } else {

@@ -3,9 +3,6 @@
 #include "shaders/lamps.glsl"
 // The lamps that reach a point, and their light there without shadows.
 
-const float LAMP_POWER = 3.4;
-const float LAMP_LIMIT = 2.4;  // many lamps together come near this, so a hall full of torches does not burn out
-
 vec4 lampOf(int i) {
     return i < LAMPS ? lampAt[i] : carriedAt[i - LAMPS];
 }
@@ -86,10 +83,6 @@ vec3 lampColour(vec3 channels) {
     return glass_light == glass_light_off ? mat3(LIGHT_COLOUR[0], LIGHT_COLOUR[1], LIGHT_COLOUR[2]) * channels : channels;
 }
 
-float lampStrength(vec3 channels) {
-    return glass_light == glass_light_off ? channels.r + channels.g + channels.b : dot(channels, LAMP_STRENGTH);
-}
-
 // How much of the game's block light at p comes from the lamps of that cell and the carried ones, or from lamps like them: that light loses
 // a level per block, counted along the axes.
 float lampsExplain(int near, vec3 p, float blockLight, vec3 camera) {
@@ -104,12 +97,6 @@ float lampsExplain(int near, vec3 p, float blockLight, vec3 camera) {
         if (level > -3.5) known = max(known, lampFade(lampNow[i].at.xyz, camera) * smoothstep(-3.5, -1.0, level));
     }
     return known;
-}
-
-// What makes light of the sum of what the lamps give, in those channels.
-float lampGain(vec3 sum) {
-    float all_ = LAMP_POWER * lampStrength(sum);
-    return all_ > 1e-4 ? LAMP_POWER * LAMP_LIMIT * (1.0 - exp(-all_ / LAMP_LIMIT)) / all_ : 0.0;
 }
 
 // A point of the lamp to look at from p. The light of a full block comes out of its open sides: the point is a little in front of one

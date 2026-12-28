@@ -1,8 +1,8 @@
 #ifndef AMBER_SKY_NOW_GLSL
 #define AMBER_SKY_NOW_GLSL
 
-// What the sky looks like this frame: all that is the same in every direction, worked out once a frame (sky_now.comp and, for the sky
-// pass, sky.vert) for skyLightAt() in sky_light.glsl.
+// What the sky looks like this frame: all that is the same in every direction (SkyNow in now.glsl), worked out by sky_now.comp and, for the
+// sky pass, by sky.vert, for skyLightAt() in sky_light.glsl.
 
 #include "shaders/atmosphere.glsl"
 
@@ -18,22 +18,6 @@ const vec3 AIR_DEPTH = vec3(0.066, 0.128, 0.285);
 const vec3 OZONE_DEPTH = vec3(0.0098, 0.028, 0.0013);
 
 const vec3 RAIN_GREY = vec3(1.00, 1.34, 1.71);  // the sky in rain, against the light of the game's, which is lilac: as grey as the clouds and a little lighter
-
-struct SkyNow {
-    vec4 cold;     // rgb: tint away from the sun, a: strength of the light scattered once
-    vec4 warm;     // rgb: tint towards the sun, a: how much air the sunlight goes through
-    vec4 often;    // rgb: strength of the light scattered more than once
-    vec4 dust;     // rgb: the glow around the sun
-    vec4 onceLow;  // what skyAir() says for the horizon and all below it, where most of the land is seen
-    vec4 oftenLow;
-    vec4 night;    // rgb: the sky of the night, a: strength of the glow around the moon
-    vec4 biome;    // rgb: colour of the biome's own sky, a: how much it counts
-    vec4 game;     // rgb: the game's fog colour, a: how much the game's sky counts instead of the pack's
-    vec4 gameTop;  // rgb: the game's sky colour, a: at which height of the sky it gives way to the fog colour
-    vec4 gameLow;  // rgb: what glows below where there is no sun, a: how far down that is, 0 without it
-    vec4 place;    // rgb: the light every surface gets without the sky and without lamps (placeLights)
-    vec4 lava;     // rgb: what the lava below adds on those that face down
-};
 
 // How much light the air at height y of the sky scatters, once and more often (SkyNow.cold.a, warm.a and often.rgb); a: how much dust
 // lies along that way.

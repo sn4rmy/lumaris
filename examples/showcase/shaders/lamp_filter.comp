@@ -2,12 +2,18 @@
 #include <lumaris.glsl>
 // What noise is left in the averaged answers, smoothed over the neighbours on the same surface that say about the same. How different
 // they may be follows from the number of frames in the average: where the answer is certain, in light or in full shadow, the edge
-// between the two stays sharp.
+// between the two stays sharp. What comes out is the light of the lamps itself, with their shadows.
 layout(local_size_x = 8, local_size_y = 8) in;
 uniform sampler2D seen;   // lamp_history
 uniform sampler2D guide;  // lamp_guide
 uniform sampler2D light;  // lamp_sum, a: 2 and more where a lamp is in doubt
-uniform writeonly image2D lamp_shadow;
+uniform writeonly image2D lamp_lit;  // rgb: the light that arrives, in the channels of lamps.glsl, a: how much of the game's light the lamps explain
+#include "shaders/lamp_gain.glsl"
+
+void answer(ivec2 cell, vec3 arrives) {
+    vec4 sum = texelFetch(light, cell, 0);
+    imageStore(lamp_lit, cell, vec4(sum.rgb * arrives * lampGain(sum.rgb), mod(sum.a, 2.0)));
+}
 
 // The 8 neighbours to one side, the others are opposite. Their numbers in gradientNoise (lamp_rays) fall where they cancel best what the
 // average over frames leaves of the noise (found by a search).
@@ -21,19 +27,19 @@ vec3 at(ivec2 cell, float dist, vec2 size) {
 
 void main() {
     ivec2 cell = ivec2(gl_GlobalInvocationID.xy);
-    ivec2 size = imageSize(lamp_shadow);
+    ivec2 size = imageSize(lamp_lit);
     if (any(greaterThanEqual(cell, size))) return;
     vec4 centre = texelFetch(seen, cell, 0);
     vec4 g = texelFetch(guide, cell, 0);
     if (g.w == 0.0) {
-        imageStore(lamp_shadow, cell, vec4(1.0));
+        imageStore(lamp_lit, cell, vec4(0.0));
         return;
     }
     bvec3 silent = lessThan(centre.rgb, vec3(0.0));  // no lamp to ask about
     centre.rgb = max(centre.rgb, vec3(0.0));
     if (all(silent) || centre.a > 6.0 && all(greaterThan(abs(centre.rgb - 0.5), vec3(0.498))) || centre.a > 8.0 && texelFetch(light, cell, 0).a < 2.0) {
         // every ray so far said the same, or the memory is sure of every lamp
-        imageStore(lamp_shadow, cell, vec4(centre.rgb, 0.0));
+        answer(cell, centre.rgb);
         return;
     }
     vec3 guess = (centre.rgb * centre.a + 1.0) / (centre.a + 2.0);
@@ -53,5 +59,5 @@ void main() {
         sum += s.rgb * w;
         total += w;
     }
-    imageStore(lamp_shadow, cell, vec4(sum / total, 0.0));
+    answer(cell, sum / total);
 }

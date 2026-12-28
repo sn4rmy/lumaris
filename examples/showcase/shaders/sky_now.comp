@@ -1,10 +1,18 @@
 #version 460
 #include <lumaris.glsl>
 #include "shaders/sky_now.glsl"
-// The part of the sky's light that is the same in every direction, once a frame.
+// The light and the air of this frame, as far as they are the same everywhere (now.glsl).
 layout(local_size_x = 1) in;
-layout(std430) writeonly buffer sky_now { SkyNow now; };
+layout(std430) writeonly buffer sky_now { SkyNow now; AirNow airNow; };
 
 void main() {
     now = skyNow();
+    airNow.sun = vec4(sunColor(), noonFillNow());
+    airNow.ambient = vec4(skyAmbient(), 0.0);
+    airNow.glow = vec4(skyGlow(), 0.0);
+    airNow.way = vec4(skyGlowWay(), hazeActive() ? 1.0 : 0.0, 0.0);
+    airNow.haze = vec4(hazeMedium(), 0.0, 0.0);
+    airNow.sea = vec4(fogSea(), 0.0);
+    float noon = luminance(SKY_NOON) * frame.options.ambient_strength + 1e-4;
+    airNow.dim = vec4(log2(noon), log2((luminance(skyAmbient()) + 1e-4) / noon), 0.0, 0.0);
 }

@@ -5,11 +5,20 @@
 const float SKY_KEPT = 0.15;   // the part of the game's sky light that stays under the bounced light, so closed rooms are not black
 const float BOUNCE_AO = 0.6;  // how much of the game's corner shading stays with it: the cells know of whole blocks only
 
-// One side of a cell with its weight, nothing if there is no cell.
-vec4 cellSide(ivec3 block, uint side, float w) {
-    uint tag;
-    uint cell = bounceCell(block, tag);
-    return bounceKnown(bounceCells[cell], tag) ? w * vec4(unpackLight(bounceCells[cell + side]), 1.0) : vec4(0.0);
+// One side of four cells in a square, mixed by g; a cell that is not there counts nothing. All are read before any is looked at: one wait
+// for the memory instead of eight.
+vec4 fourCells(ivec3 first, ivec3 u, ivec3 v, vec2 g, uint side) {
+    uvec4 tag, cell;
+    cell.x = bounceCell(first, tag.x);
+    cell.y = bounceCell(first + u, tag.y);
+    cell.z = bounceCell(first + v, tag.z);
+    cell.w = bounceCell(first + u + v, tag.w);
+    uvec4 state = uvec4(bounceCells[cell.x], bounceCells[cell.y], bounceCells[cell.z], bounceCells[cell.w]);
+    cell += side;
+    uvec4 light = uvec4(bounceCells[cell.x], bounceCells[cell.y], bounceCells[cell.z], bounceCells[cell.w]);
+    vec4 w = vec4(1.0 - g.x, g.x, 1.0 - g.x, g.x) * vec4(vec2(1.0 - g.y), vec2(g.y));
+    w *= vec4(bounceKnown(state.x, tag.x), bounceKnown(state.y, tag.y), bounceKnown(state.z, tag.z), bounceKnown(state.w, tag.w));
+    return vec4(w.x * unpackLight(light.x) + w.y * unpackLight(light.y) + w.z * unpackLight(light.z) + w.w * unpackLight(light.w), w.x + w.y + w.z + w.w);
 }
 
 // The cells around a point mixed by distance; at: in blocks from the lowest corner of the camera's block. Those inside something solid are
@@ -25,13 +34,16 @@ vec4 bouncedLight(vec3 at, vec3 n, bool both) {
     ivec3 first = frame.cameraBlock.xyz + ivec3(low);
     vec4 sum = vec4(0.0);
     int face = share.y > 0.996 ? 1 : share.x > 0.996 ? 0 : share.z > 0.996 ? 2 : -1;
-    if (!both && face >= 0 && f[face] == 0.0) {
-        // the face of a block, as most of the screen is: four cells, and one side of each
+    if (!both && face >= 0) {
+        // most of the screen: one side of the four cells in front of the face of a block, of eight where it lies within its block, as on a slab
         ivec3 u = face == 0 ? ivec3(0, 1, 0) : ivec3(1, 0, 0), v = face == 2 ? ivec3(0, 1, 0) : ivec3(0, 0, 1);
         vec2 g = face == 0 ? f.yz : face == 1 ? f.xz : f.xy;
         uint s = face == 0 ? side.x : face == 1 ? side.y : side.z;
-        sum = cellSide(first, s, (1.0 - g.x) * (1.0 - g.y)) + cellSide(first + u, s, g.x * (1.0 - g.y)) + cellSide(first + v, s, (1.0 - g.x) * g.y)
-            + cellSide(first + u + v, s, g.x * g.y);
+        for (int layer = 0; layer < 2; layer++) {
+            float w = layer == 0 ? 1.0 - f[face] : f[face];
+            if (w > 0.004) sum += w * fourCells(first, u, v, g, s);
+            first[face]++;
+        }
         return sum.a > 0.0 ? vec4(sum.rgb / sum.a, sum.a) : vec4(0.0);
     }
     for (int i = 0; i < 8; i++) {
@@ -69,9 +81,8 @@ vec3 farLight(vec3 n, float skyLight) {
 // The eye gets used to a dim room, this picture does not: what is darker than open ground is lifted by this much. Where the sky does not
 // reach, open ground at noon is the measure, so that a cave with a torch looks the same by day and by night.
 float dimLift(vec3 light, float skyLight) {
-    float noon = luminance(SKY_NOON) * frame.options.ambient_strength + 1e-4;
-    float measure = noon * pow((luminance(skyAmbient()) + 1e-4) / noon, skyLight);
-    return pow(clamp(luminance(light) / measure, 0.004, 1.0), -0.4);
+    float measure = airNow.dim.x + airNow.dim.y * skyLight;
+    return exp2(-0.4 * clamp(log2(max(luminance(light), 1e-12)) - measure, -7.966, 0.0));  // 0.004 to 1
 }
 
 // Near the edge of the voxels, which is at least 40 blocks away, the light of the sky as it is without all this takes over.
