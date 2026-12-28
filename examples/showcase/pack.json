@@ -380,7 +380,7 @@
 			"distance": "shadow_distance",
 			"cascades": "shadow_cascades",
 			"cascade_fit": "shadow_cascade_fit",
-			"cascade_intervals": [1, 1, 2, 4],
+			"cascade_intervals": [1, 2, 2, 4],
 			"translucent": { "vertex": "shaders/shadow_translucent.vert", "fragment": "shaders/shadow_translucent.frag", "blend": "multiply" },
 			"storage": [{ "resource": "leaf_list", "access": "read" }, { "resource": "chips", "access": "read" }, { "resource": "chip_list", "access": "read" }],
 			"generated": { "enabled": "falling_leaves || block_chips", "vertex": "shaders/litter_shadow.vert", "fragment": "shaders/litter_shadow.frag", "draw": { "buffer": "leaf_draw", "max": [6, 7168] } }

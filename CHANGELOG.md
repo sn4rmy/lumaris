@@ -78,6 +78,7 @@ The short version: Amber Hour has a new look, from the sky to the Nether, with b
 - The flash in the End's sky is documented: the sky pass gets it as `GAME_CELESTIAL` (§4.9).
 - The dye and the patterns of banners and shields go to the `entities` and `hand` programs of the translucent pass (§4.8), if the pack draws their cloth. Until now the game lit them, over everything the pack had drawn.
 - The guide that draws the world has a fifth step, upscaling in three lines, and so has the starter pack. The examples in the documentation are compiled with every build of Lumaris now; three that did not load as printed are fixed.
+- `cascade_intervals` (§4) saves time while the camera turns too: every cascade but the last keeps its map at up to about 7 degrees per frame. Until now 1.25 degrees, an ordinary look around, had all of them drawn in every frame.
 
 ### Amber Hour
 - The light on the land follows the sun: orange with violet shade in the morning and the evening, white at noon, and slopes that face a low sun are warm even in the shade. Snow is no longer yellow at noon. At sunset the light fades out before the moon takes over.
@@ -95,6 +96,7 @@ The short version: Amber Hour has a new look, from the sky to the Nether, with b
 - Every setting explains itself in one or two short sentences, and the expensive ones say so. The two settings of shadow cascades moved to the page "Advanced".
 - Faster, with the same picture: water seen from above, water and glass behind a wall, a day without lamps around, the Nether. With shadows turned off the shadow map is no longer drawn, which frees 192 MB of video memory in High and 432 MB in Ultra.
 - Shadows of lamps cost about half as much in houses, in Ultra well under half, and the picture stays the same. When you open a door or break a wall the light follows faster.
+- Shadows of the sun and moon cost about a quarter less, and up to two fifths less while you look around.
 - Ultra is faster and takes 336 MB less video memory: its shadow map is a little smaller, but no longer spent on land out of sight. The old size is still there as "Resolution" on the page "Shadows".
 - The setting "Cloud tiling" is gone: turning it off only made clouds slower. On 5K screens the finest clouds no longer miss a part of the sky.
 - No more black dots on water on some graphics cards.
