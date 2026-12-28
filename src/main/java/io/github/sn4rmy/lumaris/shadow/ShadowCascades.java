@@ -18,6 +18,13 @@ public final class ShadowCascades {
 	/** The turn of the view, in radians, that the casters drawn into a map allow for before it has to be drawn again. */
 	private static final float MIN_TURN = (float) Math.toRadians(0.5);
 	private static final float MAX_TURN = (float) Math.toRadians(2.5);
+	/**
+	 * From this turn per frame on, a cascade with a larger one behind it may drift further: what its map misses at the edges of the picture
+	 * comes from the larger one, a little coarser, for the frame or two until it is drawn again. A view that slows down gets it at once.
+	 */
+	private static final float FAST_TURN = MAX_TURN * 0.5F;
+	private static final float MAX_FAST_DRIFT = 0.1F;
+	private static final float MAX_FAST_TURN = (float) Math.toRadians(8.0);
 
 	private static final class Drawn {
 		final Matrix4f view = new Matrix4f();
@@ -72,11 +79,16 @@ public final class ShadowCascades {
 	/** By how much (radians) to widen the view for a cascade that is drawn now, so that it can be kept while the camera turns on. */
 	float allowance(int cascade) {
 		int interval = this.intervals[cascade];
-		if (interval == 1 || this.turn > MAX_TURN * 0.5F) {
+		float most = turnsFast(cascade) ? MAX_FAST_TURN : MAX_TURN;
+		if (interval == 1 || this.turn > most * 0.85F) {
 			// turning too fast to keep it even once
 			return 0.0F;
 		}
-		return Math.min(MAX_TURN, MIN_TURN + this.turn * interval * 1.5F);
+		return Math.min(most, MIN_TURN + this.turn * interval * 1.5F);
+	}
+
+	private boolean turnsFast(int cascade) {
+		return this.turn > FAST_TURN && cascade < this.intervals.length - 1;
 	}
 
 	/**
@@ -95,7 +107,8 @@ public final class ShadowCascades {
 		}
 		Vector3f moved = moved(d, frame);
 		Vector3f clip = d.volume.viewProjection().transformPosition(new Vector3f(center).add(moved));
-		if (Math.abs(clip.x) > MAX_DRIFT || Math.abs(clip.y) > MAX_DRIFT) {
+		float drift = turnsFast(cascade) ? MAX_FAST_DRIFT : MAX_DRIFT;
+		if (Math.abs(clip.x) > drift || Math.abs(clip.y) > drift) {
 			return false;
 		}
 		return corners == null || d.volume.covers(moved, corners, margin);
