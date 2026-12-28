@@ -7,6 +7,7 @@
 		"AnimationStateAccessor",
 		"ClientLevelMixin",
 		"LumarisRendererMixin",
+		"SkyRendererMixin",
 		"TextureAtlasAccessor",
 		"TraceDeferredMixin",
 		"TraceGpuMixin",

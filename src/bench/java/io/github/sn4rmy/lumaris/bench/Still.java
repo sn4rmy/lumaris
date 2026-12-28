@@ -17,6 +17,9 @@ public final class Still {
 	public static final long GAME_TIME = 100_000L;
 	/** Length of Lumaris's jitter sequence: with TAA the picture depends a little on the place in it. */
 	private static final int JITTER_SAMPLES = 8;
+	/** Degrees the sun and the moon move on in every frame of a still picture ({@code -PsunRate}): 0.0025 is their pace at 120 FPS. */
+	private static final double SUN_RATE = Double.parseDouble(System.getProperty("lumaris.bench.sunRate", "0"));
+	private static int beganAt;
 	/** The pack's frame index of the last frame. */
 	public static int frameIndex;
 	private static boolean active;
@@ -28,8 +31,14 @@ public final class Still {
 		return active;
 	}
 
+	/** How far the sun has moved on since the picture began, in radians. */
+	public static float sunMoved() {
+		return active ? (float) Math.toRadians(SUN_RATE * (frameIndex - beganAt)) : 0.0F;
+	}
+
 	static void begin(Minecraft mc) {
 		active = true;
+		beganAt = frameIndex;
 		mc.level.tickRateManager().setFrozen(true);
 		mc.level.setTimeFromServer(GAME_TIME);
 		// flames of torches are born at random, no new ones come while the level is frozen

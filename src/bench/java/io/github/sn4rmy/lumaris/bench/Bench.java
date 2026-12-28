@@ -52,7 +52,7 @@ public final class Bench implements ClientModInitializer {
 	/** Blocks: on a path the camera looks at the point so far ahead, so it turns round a corner in about half a second. */
 	private static final double LOOK_AHEAD = 3.0;
 	/** Time for the pack's TAA to forget what moved. */
-	private static final double STILL_SECONDS = 1.5;
+	private static final double STILL_SECONDS = Double.parseDouble(System.getProperty("lumaris.bench.burstSeconds", "1.5"));
 	/**
 	 * Yaw and pitch of the look around before measuring. The game builds a section when it is first seen, and the shadow pass draws what
 	 * is built, also behind the camera.
@@ -279,7 +279,7 @@ public final class Bench implements ClientModInitializer {
 				}
 			}
 			case STILL -> {
-				if (seconds >= STILL_SECONDS && Still.rightFrame()) {
+				if (seconds >= (this.burst == 0 ? 1.5 : STILL_SECONDS) && Still.rightFrame()) {
 					shoot(mc, this.burst == 0 ? "" : "-again" + this.burst);
 					enter(State.SAVING);
 				}
