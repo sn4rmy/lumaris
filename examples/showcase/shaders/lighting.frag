@@ -22,6 +22,7 @@ uniform sampler2D mist;
 #include <lumaris_voxels.glsl>
 #include "shaders/waves.glsl"
 #include "shaders/lamp_light.glsl"
+#include "shaders/lamp_images.glsl"
 #include "shaders/bounce_read.glsl"
 uniform readonly image2D rainMap;     // rain_map
 uniform readonly image2D rainGround;  // rain_ground
@@ -49,7 +50,7 @@ vec4 lampLight(ivec2 pixel, vec3 relative, vec3 n, bool thin, float blockLight) 
     } else {
         // from the texels around that lie on the same surface
         ivec2 size = imageSize(lampLit);
-        vec2 q = (vec2(pixel) - float(lamp_shadow_step / 2)) / float(lamp_shadow_step);
+        vec2 q = texelOfPixel(vec2(pixel));
         ivec2 b = ivec2(floor(q));
         vec2 f = q - vec2(b);
         lit = vec4(0.0);
@@ -59,7 +60,7 @@ vec4 lampLight(ivec2 pixel, vec3 relative, vec3 n, bool thin, float blockLight) 
             ivec2 o = ivec2(i & 1, i >> 1);
             ivec2 at = clamp(b + o, ivec2(0), size - 1);
             vec4 g = imageLoad(lampGuide, at);
-            float w = (o.x == 1 ? f.x : 1.0 - f.x) * (o.y == 1 ? f.y : 1.0 - f.y) + 1e-3;
+            float w = cornerWeight(o, f) + 1e-3;
             float same = g.w > 0.0 && dot(g.xyz, n) > 0.95 ? exp(-abs(g.w - dist) / (0.02 * dist + 0.02)) : 0.0;
             fit = max(fit, same);
             w *= same + 1e-5;

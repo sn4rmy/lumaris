@@ -156,8 +156,8 @@ void main() {
             vec3 at = vec3(where.xyz) + 0.5;
             bool shines = v.emission > 3u && (v.flags & VOXEL_FLUID) == 0u;
             int group = int(v.groupId);
-            bool isPortal = group == block_nether_portal || group == block_end_portal;
-            if (shines && isPortal) {
+            bool itsPortal = group == block_nether_portal || group == block_end_portal;
+            if (shines && itsPortal) {
                 shines = portal(block, group, at, where);
             } else if (shines && shape == SHAPE_WHOLE) {
                 int sides = openSides(block);
@@ -179,8 +179,8 @@ void main() {
                 if (slot < LAMPS) {
                     float level = float(v.emission);
                     int kind = lightKind(group);
-                    if (glass_light != glass_light_off && !isPortal) {
-                        bool stained = false;
+                    bool stained = false;
+                    if (glass_light != glass_light_off && !itsPortal) {
                         // of a 2x2x2 group of full lamps that counts as one, the sides of all of them
                         bool several = shape == SHAPE_WHOLE && (block & 1) == ivec3(0);
                         for (int s = 0; s < 6; s++) {
@@ -191,9 +191,8 @@ void main() {
                             }
                             lampSide[6 * slot + s] = packSide(side / max(side.a, 1.0));
                         }
-                        if (stained) level += 0.5;
                     }
-                    lampAt[slot] = vec4(at, level + float(16 * kind + (isPortal ? 64 : 0)));
+                    lampAt[slot] = vec4(at, packLamp(level, kind, stained, itsPortal));
                     lampBlock[slot] = where;
                 }
             }

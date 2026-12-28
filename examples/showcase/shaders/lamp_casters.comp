@@ -91,7 +91,7 @@ void main() {
             bool cool = !burning && int(group) == block_azure;
             vec3 at = lightOf(e) + cameraInVolume();
             float level = float(entityLight(e));
-            carriedLight[lamp] = vec4(at, level + float(16 * (cool ? LIGHT_COOL : LIGHT_WARM)));
+            carriedLight[lamp] = vec4(at, packLamp(level, cool ? LIGHT_COOL : LIGHT_WARM, false, false));
             if (distance(carriedAt[lamp].xyz, at) > 0.002) atomicOr(carriedMoved, 1u << lamp);
             carriedAt[lamp] = carriedLight[lamp];
             carriedBlock[lamp] = ivec4(floor(at), burning ? 77 : 26);
@@ -128,7 +128,7 @@ void main() {
             vec3 d = max(max(at - h - e.boundsMax, e.boundsMin - at - h), vec3(0.0));
             // a lamp inside the box shines out of it
             float r2 = dot(d, d);
-            if ((r2 > 0.0 || lamp.w >= 64.0) && lampFalloff(lamp.w, r2) > 0.0) mask |= 1u << k;
+            if ((r2 > 0.0 || isPortal(lamp.w)) && lampFalloff(lamp.w, r2) > 0.0) mask |= 1u << k;
         }
         if (!isCarried) {
             uint changes = 0u;
@@ -143,7 +143,7 @@ void main() {
         float level = lampLevel(lamp.w), power = level / 15.0;
         int kind = lampKind(lamp.w);
         vec3 gives = glass_light == glass_light_off ? vec3(kind == LIGHT_WARM, kind == LIGHT_COOL, kind == LIGHT_VIOLET) : LIGHT_COLOUR[kind];
-        uint bits = uint(level) << 24 | (lamp.w >= 64.0 ? LAMP_IS_PORTAL : 0u) | (!isCarried && fract(lamp.w) != 0.0 ? LAMP_STAINED : 0u)
+        uint bits = uint(level) << 24 | (isPortal(lamp.w) ? LAMP_IS_PORTAL : 0u) | (!isCarried && isStained(lamp.w) ? LAMP_STAINED : 0u)
             | (!isCarried && (lampBlock[i].w & (LAMP_WHOLE | LAMP_PORTAL)) != 0 ? LAMP_WIDE : 0u);
         uvec3 b = uvec3((isCarried ? ivec3(floor(lamp.xyz)) : lampBlock[i].xyz) + worldVoxelOrigin());
         lampNow[i] = LampNow(vec4(lamp.xyz, power * power * lampFade(lamp.xyz, camera)), 1.0 / (0.72 * level * level),

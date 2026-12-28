@@ -6,13 +6,14 @@
 layout(local_size_x = 8, local_size_y = 8) in;
 uniform sampler2D seen;   // lamp_history
 uniform sampler2D guide;  // lamp_guide
-uniform sampler2D light;  // lamp_sum, a: 2 and more where a lamp is in doubt
+uniform sampler2D light;  // lamp_sum
 uniform writeonly image2D lamp_lit;  // rgb: the light that arrives, in the channels of lamps.glsl, a: how much of the game's light the lamps explain
 #include "shaders/lamp_gain.glsl"
+#include "shaders/lamp_images.glsl"
 
 void answer(ivec2 cell, vec3 arrives) {
     vec4 sum = texelFetch(light, cell, 0);
-    imageStore(lamp_lit, cell, vec4(sum.rgb * arrives * lampGain(sum.rgb), mod(sum.a, 2.0)));
+    imageStore(lamp_lit, cell, vec4(sum.rgb * arrives * lampGain(sum.rgb), explainedOf(sum.a)));
 }
 
 // The 8 neighbours to one side, the others are opposite. Their numbers in gradientNoise (lamp_rays) fall where they cancel best what the
@@ -37,7 +38,7 @@ void main() {
     }
     bvec3 silent = lessThan(centre.rgb, vec3(0.0));  // no lamp to ask about
     centre.rgb = max(centre.rgb, vec3(0.0));
-    if (all(silent) || centre.a > 6.0 && all(greaterThan(abs(centre.rgb - 0.5), vec3(0.498))) || centre.a > 8.0 && texelFetch(light, cell, 0).a < 2.0) {
+    if (all(silent) || centre.a > 6.0 && all(greaterThan(abs(centre.rgb - 0.5), vec3(0.498))) || centre.a > 8.0 && levelOf(texelFetch(light, cell, 0).a) == 0.0) {
         // every ray so far said the same, or the memory is sure of every lamp
         answer(cell, centre.rgb);
         return;

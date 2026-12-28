@@ -16,8 +16,8 @@
 // Positions of lamps are in blocks from worldVoxelOrigin(), so what is worked out once stays right while the camera moves.
 
 //
-// A lamp is two vectors. The first is all that is needed to work out its light: xyz the middle of the light, w its level, 16 times its
-// kind (LIGHT_), half a level more when there is stained glass beside it (lampSide has its colours then) and 64 for a portal. The second
+// A lamp is two vectors. The first is all that is needed to work out its light: xyz the middle of the light, w what packLamp() makes of its
+// level, its kind (LIGHT_), whether there is stained glass beside it (lampSide has its colours then) and whether it is a portal. The second
 // is for the ray: xyz the block it is in, w half its size in 1/256 block (how soft its shadows are) and, for a lamp that fills its block
 // (glowstone), LAMP_WHOLE and its open sides from bit 16 on. A portal is one lamp, however large: a flat one, w is the axis it is flat
 // along and from bits 2 and 7 on its size along the two others.
@@ -88,6 +88,12 @@ layout(std430) buffer lamp_casters {
     LampNow lampNow[];
 };
 
+const float PORTAL_MARK = 64.0;
+
+float packLamp(float level, int kind, bool stained, bool portal) {
+    return level + float(16 * kind) + (stained ? 0.5 : 0.0) + (portal ? PORTAL_MARK : 0.0);
+}
+
 float lampLevel(float w) {
     return float(int(w) & 15);
 }
@@ -96,9 +102,17 @@ int lampKind(float w) {
     return (int(w) >> 4) & 3;
 }
 
+bool isStained(float w) {
+    return fract(w) != 0.0;
+}
+
+bool isPortal(float w) {
+    return w >= PORTAL_MARK;
+}
+
 // Half the size of a lamp to each side: 0 for all but portals.
 vec3 lampHalf(int i, float w) {
-    if (w < 64.0) return vec3(0.0);
+    if (!isPortal(w)) return vec3(0.0);
     int size = lampBlock[i].w, axis = size & 3;
     vec3 h = vec3(0.0);
     h[(axis + 1) % 3] = 0.5 * float(size >> 2 & 31);
@@ -108,7 +122,7 @@ vec3 lampHalf(int i, float w) {
 
 // The point of lamp i its light on p comes from.
 vec3 lampPoint(int i, vec4 lamp, vec3 p) {
-    if (lamp.w < 64.0) return lamp.xyz;
+    if (!isPortal(lamp.w)) return lamp.xyz;
     vec3 h = max(lampHalf(i, lamp.w) - PORTAL_EDGE, vec3(0.0));
     return clamp(p, lamp.xyz - h, lamp.xyz + h);
 }

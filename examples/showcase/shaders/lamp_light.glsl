@@ -105,7 +105,7 @@ vec3 pointOn(int i, vec3 p, vec2 u) {
     vec4 lamp = lampOf(i);
     ivec4 block = lampPlace(i);
     vec3 at = lamp.xyz;
-    if (lamp.w >= 64.0) {
+    if (isPortal(lamp.w)) {
         // of a portal, the part around the point the light is reckoned from
         int axis = block.w & 3;
         vec3 h = lampHalf(i, lamp.w) - 0.1;
