@@ -55,6 +55,7 @@ The short version: Amber Hour has a new look, from the sky to the Nether, with b
 - F8 has a list with a search field instead of one button for all resources, and a slider for the slice.
 - F7 has room for the times of about 240 passes. From some 55 on, the times of the whole frame and the whole pack were missing.
 - `traceWorld` and `traceWorldShapes` cross sections of nothing but air in one step, and in all others cubes of air of up to 8 blocks. Rays towards the sky or over a lake, like those of reflections, are much cheaper; what they hit stays the same.
+- `voxelShapeBits(shape, p)` (§3.5) reads 4 × 4 × 4 sixteenths of a block's shape at once, for shaders that go over a whole shape. Amber Hour finds its lamps with it six times faster.
 - `distance` of the shadow pass (§4) is an upper limit now: the map never reaches past the farthest block the player can see. Shaders take the real value from `frame.shadowDistance`.
 - Without Sodium, chunk sections the camera has not seen yet are in the shadow map and in the ray tracing scene too, except for what lies entirely under the ground.
 - The light list of `world_voxels` (§3.5) has lamps first and lava after them, so a lake of lava no longer leaves lamps out.

@@ -78,10 +78,15 @@ bool lumarisBrickSolid(uvec2 brick, ivec3 p) {
 bool voxelShapeSolid(uint shape, ivec3 p) {
     return shape == SHAPE_WHOLE || (shape != SHAPE_EMPTY && lumarisBrickSolid(lumarisShapeBrick(shape, p), p));
 }
+// The 4 x 4 x 4 sixteenths around p in one read: bit x + 4 * z + 16 * y, each 0..3, the first 32 bits in .x.
+uvec2 voxelShapeBits(uint shape, ivec3 p) {
+    return shape == SHAPE_WHOLE ? uvec2(~0u) : shape == SHAPE_EMPTY ? uvec2(0u) : lumarisShapeBrick(shape, p);
+}
 #elif defined(LUMARIS_VOXEL_SHAPE_OFF)
 // "shape" is off for now: every block fills its cell, as for traceWorld
 uint worldVoxelShape(ivec3 blockPos) { return (worldVoxel(blockPos).flags & VOXEL_BLOCK) != 0u ? SHAPE_WHOLE : SHAPE_EMPTY; }
 bool voxelShapeSolid(uint shape, ivec3 p) { return shape != SHAPE_EMPTY; }
+uvec2 voxelShapeBits(uint shape, ivec3 p) { return uvec2(shape != SHAPE_EMPTY ? ~0u : 0u); }
 #else
 // the error for using it names what is missing
 #define worldVoxelShape worldVoxelShape_needs_shape_in_world_voxels
