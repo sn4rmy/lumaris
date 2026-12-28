@@ -2,6 +2,7 @@
 #include <lumaris.glsl>
 #include <lumaris_world_entities.glsl>
 #include "shaders/lamps.glsl"
+#include "shaders/atmosphere.glsl"
 // Every frame: the lights entities carry, as lamps, the entities that stand in lamplight, as boxes, and for each lamp which of those
 // boxes its light can meet, one bit each. One workgroup. Without a single lamp the passes after it have nothing to do: lampGroups is
 // how many workgroups they run. They stop two frames late, so that both images of lamp_history forget the old lamps.
@@ -15,6 +16,7 @@ shared vec4 carriedLight[CARRIED];  // where, level
 shared int casterTotal;
 shared int carriedTotal;
 shared uint carriedMoved;
+shared uint bodiesMoving;
 
 // Mobs, players, boats, falling blocks; not items, arrows or sparks, nor the player while invisible.
 bool castsShadow(WorldEntity e) {
@@ -45,6 +47,7 @@ void main() {
         casterTotal = 0;
         carriedTotal = 0;
         carriedMoved = 0u;
+        bodiesMoving = 0u;
     }
     barrier();
     if (id < entities) {
@@ -63,7 +66,12 @@ void main() {
             float look = atan(e.look.z, e.look.x);
             // the buffer still has the last frame; another entity in this place counts as moving once, which does no harm
             bool moves = dot(e.velocity, e.velocity) > 1e-6 || abs(look - casterBox[2 * caster + 1].w) > 0.005;
-            casterWay[caster] = vec4(e.velocity * 10.0, moves);
+            if (moves) atomicOr(bodiesMoving, 1u << caster);
+            // half a second of its way, and room for arms and for the size of a flame
+            vec3 way = moves ? e.velocity * 10.0 : vec3(0.0);
+            float room = moves ? 0.9 : 0.6;
+            casterSpace[2 * caster] = vec4(min(e.boundsMin, e.boundsMin - way) - room, moves);
+            casterSpace[2 * caster + 1] = vec4(max(e.boundsMax, e.boundsMax - way) + room, moves);
             casterBox[2 * caster + 1] = vec4(e.boundsMax, look);
             atomicAdd(casterTotal, 1);
         }
@@ -84,8 +92,11 @@ void main() {
     barrier();
     if (id == 0) {
         casterCount = casterTotal;
+        steady = carriedCount == carriedTotal && carriedMoved == 0u && frame.frameIndex - lampsMade > 1 ? min(steady + 1, 1000) : 0;
         carriedCount = carriedTotal;
         carriedMoves = carriedMoved;
+        movingBodies = bodiesMoving;
+        openSky = luminance(skyOn(vec3(0.0, 1.0, 0.0), 1.0));
         uvec2 groups = (uvec2(frame.screenSize.xy) + uint(8 * lamp_shadow_step - 1)) / uint(8 * lamp_shadow_step);
         idleFrames = lampCount + carriedTotal > 0 ? 0 : min(idleFrames + 1, 3);
         lampGroups[0] = idleFrames < 3 ? groups.x : 0u;
@@ -97,10 +108,10 @@ void main() {
         bool isCarried = i >= LAMPS;
         if (i >= (isCarried ? LAMPS + carriedTotal : lampCount)) continue;
         uint mask = 0u;
+        vec4 lamp = isCarried ? carriedLight[i - LAMPS] : lampAt[i];
         for (int k = 0; k < casterTotal; k++) {
             if (isCarried && carriedEntity[i - LAMPS] == casterEntity[k]) continue;
             WorldEntity e = worldEntities[casterEntity[k]];
-            vec4 lamp = isCarried ? carriedLight[i - LAMPS] : lampAt[i];
             vec3 at = lamp.xyz - camera;
             vec3 h = isCarried ? vec3(0.0) : lampHalf(i, lamp.w);
             vec3 d = max(max(at - h - e.boundsMax, e.boundsMin - at - h), vec3(0.0));
@@ -108,6 +119,13 @@ void main() {
             float r2 = dot(d, d);
             if ((r2 > 0.0 || lamp.w >= 64.0) && lampFalloff(lamp.w, r2) > 0.0) mask |= 1u << k;
         }
-        casterMask[i] = mask;
+        float level = lampLevel(lamp.w), power = level / 15.0;
+        int kind = lampKind(lamp.w);
+        vec3 gives = glass_light == glass_light_off ? vec3(kind == LIGHT_WARM, kind == LIGHT_COOL, kind == LIGHT_VIOLET) : LIGHT_COLOUR[kind];
+        uint bits = uint(level) << 24 | (lamp.w >= 64.0 ? LAMP_IS_PORTAL : 0u) | (!isCarried && fract(lamp.w) != 0.0 ? LAMP_STAINED : 0u)
+            | (!isCarried && (lampBlock[i].w & (LAMP_WHOLE | LAMP_PORTAL)) != 0 ? LAMP_WIDE : 0u);
+        uvec3 b = uvec3((isCarried ? ivec3(floor(lamp.xyz)) : lampBlock[i].xyz) + worldVoxelOrigin());
+        lampNow[i] = LampNow(vec4(lamp.xyz, power * power * lampFade(lamp.xyz, camera)), 1.0 / (0.72 * level * level),
+            packUnorm4x8(vec4(LAMP_COLOURS * gives, 0.0)) | bits, mask, b.x * 73856093u + b.y * 19349663u + b.z * 83492791u);
     }
 }

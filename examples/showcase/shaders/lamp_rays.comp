@@ -8,7 +8,8 @@
 // as its share of that channel's light there, and a ray through the shapes of the blocks tells whether it is seen. The channels share
 // one random number, so mostly they pick the same lamp and one ray does for all. Averaged, the answers are the part of the lamplight
 // that arrives, -8 in a channel no lamp gives the surface any light in. The ray ends somewhere on the flame, so shadows get softer with
-// distance. The alpha of lamp_rays says that something moves here. lamp_guide keeps the normal and distance the filters compare.
+// distance. The alpha of lamp_rays says how many
+// answers to average, fewer where something moves, or -1 in a frame in which this pixel asks nothing. lamp_guide keeps the normal and distance the filters compare.
 //
 // In a house most lamps are behind some wall. Guessing anew in every frame which ones is grainy wherever the average is young: at every
 // step and turn of the camera. Hence lamp_memory: how many rays of a lamp have arrived so far at each piece of a surface, 2 blocks wide.
@@ -20,19 +21,51 @@ uniform sampler2D gbufferAlbedo;
 uniform sampler2D gbufferNormal;
 uniform sampler2D gbufferMaterial;
 uniform sampler2D handDepth;
+uniform sampler2D velocity;   // motion_vectors
+uniform sampler2D lastGuide;  // prev:lamp_guide
+uniform sampler2D lastSum;    // prev:lamp_sum
 uniform writeonly image2D lamp_rays;
 uniform writeonly image2D lamp_guide;
-uniform writeonly image2D lamp_sum;  // rgb: what the lamps would give without shadows; a: how much of the game's light they explain
+uniform writeonly image2D lamp_sum;  // rgb: what the lamps would give without shadows; a: how much of the game's light they explain (0..1), and twice level - 1 (turnOf)
 
 // A row for each piece of a surface, in it one number for each lamp of the cell (lamp_cells): a mark of whose it is from bit 20 on, the
 // rays sent from bit 10 on, those that arrived below.
-layout(std430) buffer lamp_memory { uint lampMemory[]; };
 const uint ROWS = 65536u;
+layout(std430) buffer lamp_memory {
+    uint rowOwner[ROWS];  // whose row it is, from bit 12 on, and when it was last asked for, in 16 frames
+    uint lampMemory[];
+};
+const float LEAST_DOUBT = 0.1;  // even a lamp the memory is sure of gets a ray now and then
+const float RAYS = 8.0;         // a ray in every frame where a third of the light is in doubt
+const float SHARES = 4.0;       // a ray at least every so many frames
 const uint REMEMBERED = 1000u;  // rays, then half of them are forgotten: blocks change
 
-uint markOf(vec3 lamp, uint surface) {
-    uvec3 b = uvec3(ivec3(lamp) + worldVoxelOrigin());
-    return ((b.x * 73856093u ^ b.y * 19349663u ^ b.z * 83492791u ^ surface) * 0x9e3779b1u) >> 20;
+uint markOf(int lamp, uint surface) {
+    return ((lampNow[lamp].mark ^ surface) * 0x9e3779b1u) >> 20;
+}
+
+// The row of a surface: one of four its hash allows, taken from whoever has not been seen for longest. Two that shared one would wipe
+// out each other's numbers in every frame. The last row is for those that find all four in use.
+uint rowOf(uint surface) {
+    uint own = surface & 0xfffff000u, now = uint(frame.frameIndex) >> 4 & 4095u;
+    uint oldest = 2u, best = ROWS, its = 0u;
+    for (uint i = 0u; i < 4u; i++) {
+        uint at = (surface + i * 17389u) % ROWS;
+        uint e = rowOwner[at];
+        if ((e & 0xfffff000u) == own) {
+            if ((e & 4095u) != now) rowOwner[at] = own | now;
+            return at;
+        }
+        uint age = e == 0u ? 4096u : (now - e) & 4095u;
+        if (age > oldest) {
+            oldest = age;
+            best = at;
+            its = e;
+        }
+    }
+    if (best == ROWS) return ROWS;
+    uint was = atomicCompSwap(rowOwner[best], its, own | now);
+    return was == its || (was & 0xfffff000u) == own ? best : ROWS;
 }
 
 // The part of the light of a lamp that has arrived there so far, half of it when nothing is known.
@@ -41,13 +74,14 @@ float remembered(uint at, uint mark) {
     return e >> 20 == mark ? (float(e & 1023u) + 0.5) / (float(e >> 10 & 1023u) + 1.0) : 0.5;
 }
 
-void remember(uint at, uint mark, bool arrived, uint luck) {
+// chance: of being written down, once 64 rays are known.
+void remember(uint at, uint mark, bool arrived, float chance, uint luck) {
     uint e = lampMemory[at], sent = 0u, came = 0u;
     if (e >> 20 == mark) {
         sent = e >> 10 & 1023u;
         came = e & 1023u;
     }
-    if (sent > 64u && (luck & 7u) != 0u) return;  // it knows enough: one ray in 8 will do
+    if (sent > 64u && float(luck >> 8) / 16777216.0 >= chance) return;
     if (sent >= REMEMBERED) {
         sent /= 2u;
         came /= 2u;
@@ -99,39 +133,87 @@ bool bodyHit(int k, vec3 o, vec3 d, float reach) {
     return false;
 }
 
-// 1 when the light of lamp i arrives at p (in blocks from worldVoxelOrigin()). moves: the lamp does, or a body near the ray.
-float sees(int i, vec3 p, vec3 n, bool thin, bool onEntity, vec2 u, inout bool moves) {
-    ivec4 block = lampPlace(i);
-    vec3 camera = cameraInVolume();
-    vec3 start = p;
-    vec3 target = pointOn(i, p, u);
-    vec3 d = target - start;
-    float reach = length(d);
-    d /= max(reach, 1e-4);
-    vec3 o = start - camera;
-    float open = beforeLamp(block, p, d, reach);
-    if (i >= LAMPS && (carriedMoves >> (i - LAMPS) & 1u) != 0u) moves = true;
-    for (uint m = casterMask[i]; m != 0u; m &= m - 1u) {
+// Does an entity shade itself? Parts of a model reach out of its box: o, a point of an entity, lies in body k.
+bool ownBody(int k, vec3 o) {
+    return all(greaterThan(o, casterBox[2 * k].xyz - 0.4)) && all(lessThan(o, casterBox[2 * k + 1].xyz + 0.4));
+}
+
+// Can a body stand between o (relative to the camera) and any part of a lamp, a way of d? moves: one that does so moves, or has just been
+// there.
+bool bodyNear(LampNow lamp, vec3 o, vec3 d, bool onEntity, inout bool moves) {
+    vec3 inverse = 1.0 / mix(d, vec3(1e-6), lessThan(abs(d), vec3(1e-6)));
+    vec3 a = -o * inverse;
+    vec3 wide = (lamp.colour & LAMP_WIDE) != 0u ? 0.7 * abs(inverse) : vec3(0.0);
+    bool near = false;
+    for (uint m = lamp.bodies; m != 0u; m &= m - 1u) {
         int k = findLSB(m);
-        vec3 low = casterBox[2 * k].xyz, high = casterBox[2 * k + 1].xyz;
-        // parts of a model reach out of its box: an entity does not shade itself
-        if (onEntity && all(greaterThan(o, low - 0.4)) && all(lessThan(o, high + 0.4))) continue;
-        vec4 way = casterWay[k];
-        if (way.w > 0.0 && boxHit(o, d, reach, min(low, low - way.xyz) - 0.5, max(high, high - way.xyz) + 0.5)) moves = true;
-        if (bodyHit(k, o, d, reach)) return 0.0;
+        vec4 low = casterSpace[2 * k];
+        vec3 b = a + low.xyz * inverse, c = a + casterSpace[2 * k + 1].xyz * inverse;
+        vec3 enter = min(b, c) - wide, leave = max(b, c) + wide;
+        if (min(leave.x, min(leave.y, leave.z)) < max(max(enter.x, max(enter.y, enter.z)), 0.0) || max(enter.x, max(enter.y, enter.z)) > 1.0) continue;
+        if (onEntity && ownBody(k, o)) continue;
+        near = true;
+        if (low.w > 0.0) moves = true;
     }
+    return near;
+}
+
+// Does one stand in the way of this ray to lamp i?
+bool bodyBefore(int i, vec3 o, vec3 d, float reach, bool onEntity) {
+    for (uint m = lampNow[i].bodies; m != 0u; m &= m - 1u) {
+        int k = findLSB(m);
+        if (!(onEntity && ownBody(k, o)) && bodyHit(k, o, d, reach)) return true;
+    }
+    return false;
+}
+
+// Does the light of lamp i get past the blocks to p (in blocks from worldVoxelOrigin())? o: p relative to the camera.
+bool blocksLet(int i, vec3 p, vec3 o, vec3 d, float reach, bool thin) {
+    ivec4 block = lampPlace(i);
+    float open = beforeLamp(block, p, d, reach);
     if (thin) {
         // plants stand a little off the middle of their block, their shape does not: start where the ray leaves the block
-        vec3 f = fract(start);
+        vec3 f = fract(p);
         vec3 out_ = (mix(vec3(0.0), vec3(1.0), greaterThan(d, vec3(0.0))) - f) / mix(d, vec3(1e-6), lessThan(abs(d), vec3(1e-6)));
         float skip = min(out_.x, min(out_.y, out_.z)) + 0.001;
         o += d * skip;
         open -= skip;
     }
-    if (open <= 0.0) return 1.0;
+    if (open <= 0.0) return true;
     WorldHit hit;
-    if (!traceWorldShapes(o, d, open, VOXEL_BLOCK, hit)) return 1.0;
-    return all(equal(hit.block, block.xyz + worldVoxelOrigin())) ? 1.0 : 0.0;
+    return !traceWorldShapes(o, d, open, VOXEL_BLOCK, hit) || all(equal(hit.block, block.xyz + worldVoxelOrigin()));
+}
+
+// In how many frames of 8 a pixel asks, in twos: 1 to 4 (SHARES). The frames are spread so that no steady motion of the camera, which
+// takes a point of the world from one 8x8 tile to the next, keeps it from having its turn.
+bool turnOf(float level) {
+    uint f = uint(frame.frameIndex & 7);
+    return float((gl_WorkGroupID.x + 2u * gl_WorkGroupID.y + f * (f + 1u) / 2u) & 3u) < level;
+}
+
+// What lamp_sum said of this point in the last frame, if nothing has changed and it need not ask now: false when it has to be worked out.
+bool lastTime(ivec2 pixel, vec3 relative, vec3 n, ivec2 size, out vec4 sum) {
+    if (frame.historyValid == 0 || steady < 1) return false;
+    vec2 back = (vec2(pixel) + 0.5) * frame.screenSize.zw + texelFetch(velocity, pixel, 0).xy;
+    vec2 q = (back * frame.screenSize.xy - 0.5 - float(lamp_shadow_step / 2)) / float(lamp_shadow_step);
+    ivec2 b = ivec2(floor(q));
+    if (any(lessThan(b, ivec2(0))) || any(greaterThanEqual(b + 1, size))) return false;
+    vec2 f = q - vec2(b);
+    ivec2 middle = b + ivec2(round(f));
+    sum = texelFetch(lastSum, middle, 0);
+    float level = floor(sum.a * 0.5) + 1.0;
+    if (turnOf(level)) return false;
+    float before = length(relative + frame.cameraMotion.xyz);
+    vec4 all_ = vec4(0.0);
+    for (int i = 0; i < 4; i++) {
+        ivec2 o = ivec2(i & 1, i >> 1);
+        vec4 g = texelFetch(lastGuide, b + o, 0);
+        if (abs(g.w - before) > 0.02 * before + 0.04 || dot(g.xyz, n) < 0.99) return false;
+        vec4 s = texelFetch(lastSum, b + o, 0);
+        all_ += vec4(s.rgb, mod(s.a, 2.0)) * ((o.x == 1 ? f.x : 1.0 - f.x) * (o.y == 1 ? f.y : 1.0 - f.y));
+    }
+    sum = vec4(all_.rgb, all_.a + 2.0 * (level - 1.0));
+    return true;
 }
 
 void main() {
@@ -140,10 +222,10 @@ void main() {
     if (any(greaterThanEqual(cell, size))) return;
     ivec2 pixel = min(cell * lamp_shadow_step + lamp_shadow_step / 2, ivec2(frame.screenSize.xy) - 1);
     vec3 seen = vec3(-8.0);
-    bool moves = false;
+    float news = 1.0;
     vec4 guide = vec4(0.0);
     vec3 sum = vec3(0.0);
-    float known = 0.0;
+    float known = 0.0, level = 1.0;
     int id = surfaceId(texelFetch(gbufferAlbedo, pixel, 0).a);
     if (id >= 0 && texelFetch(handDepth, pixel, 0).r == 0.0) {
         vec2 st = (vec2(pixel) + 0.5 - frame.jitter.xy) * frame.screenSize.zw;
@@ -152,63 +234,136 @@ void main() {
         vec3 n = unpackNormal(normal.xyz);
         float dist = length(relative);
         guide = vec4(n, dist);
+        vec4 last;
+        if (normal.w != SURFACE_ENTITY && lastTime(pixel, relative, n, size, last)) {
+            // nothing to ask in this frame
+            imageStore(lamp_rays, cell, vec4(mix(vec3(-8.0), vec3(0.5), greaterThan(last.rgb, vec3(0.0005))), -1.0));
+            imageStore(lamp_guide, cell, guide);
+            imageStore(lamp_sum, cell, last);
+            return;
+        }
         vec3 camera = cameraInVolume();
         vec3 p = relative + camera + n * (0.02 + 0.001 * dist);
-        float blockLight = texelFetch(gbufferMaterial, pixel, 0).r;
+        vec2 gameLight = texelFetch(gbufferMaterial, pixel, 0).rg;  // of blocks, of the sky
         bool thin = id == block_foliage;
-        moves = normal.w == SURFACE_ENTITY;
+        bool onEntity = normal.w == SURFACE_ENTITY;
+        bool moves = onEntity;
         vec2 at = vec2(cell);
         vec3 u = vec3(gradientNoise(at), gradientNoise(at + vec2(47.0, 17.0)), gradientNoise(at + vec2(113.0, 59.0)));
         u = fract(u + float(frame.frameIndex & 1023) * vec3(0.8191725, 0.6710436, 0.6180340));
-        vec3 choice = vec3(u.z);
+        vec3 o = p - camera;
         int near = lampsNear(p);
-        ivec3 pick = ivec3(-1);
         vec3 side = abs(n);
         int axis = side.x > side.y && side.x > side.z ? 0 : side.y > side.z ? 1 : 2;
         uvec3 piece = uvec3(ivec3(floor(p)) + worldVoxelOrigin() >> 1);
-        uint surface = hash(piece.x * 73856093u ^ piece.y * 19349663u ^ piece.z * 83492791u ^ uint(2 * axis + int(n[axis] > 0.0)));
-        uint row = surface % ROWS * uint(CELL_LAMPS);
-        ivec3 column = ivec3(0);
-        vec3 expected = vec3(0.0), guess = vec3(0.0);  // the light that should arrive, and the part of the picked lamp's
-        for (int k = 0, i; (i = nextLamp(near, k)) >= 0;) {
-            vec4 lamp = lampOf(i);
-            if (known < 1.0) known = max(known, lampExplains(i, lamp, p, blockLight, camera));
-            float w = lampOn(i, lamp, p, n, thin || id == block_leaves, camera);
+        // added, not xor: that gives (x, z) and (-x, -z) the same number
+        uint surface = hash(piece.x * 73856093u + piece.y * 19349663u + piece.z * 83492791u + uint(2 * axis + int(n[axis] > 0.0)));
+        uint row = rowOf(surface) * uint(CELL_LAMPS);
+        bool bothSides = thin || id == block_leaves;
+        vec3 expected = vec3(0.0);  // the light that should arrive
+        float strength = 0.0;
+        // the lamp to send a ray to: what the memory does not know of it, of all lamps and of this one; its place in the row; its light
+        int asked = -1, column = 0;
+        float doubt = 0.0, itsDoubt = 0.0, guess = 0.0, choice = u.z;
+        vec3 askedLight = vec3(0.0);
+        uint bodied = 0u;  // the lamps whose light can meet a body, by their place in the row
+        bool restless = false;  // one that moves
+        int shaded = -1;
+        float shadeable = 0.0, itsShade = 0.0, shadedChoice = u.z;
+        vec3 shadedLight = vec3(0.0);
+        uint left = bothSides ? lampsListed(near) : lampsFacing(near, n);
+        for (int k = -1, i; (i = nextLamp(near, left, k)) >= 0;) {
+            float w = lampOn(i, lampNow[i], p, n, bothSides);
             if (w <= 0.0) continue;
-            vec3 light = w * lampChannels(i, lamp, p);
+            vec3 light = w * lampColours(i, lampNow[i], p);
+            float bright = lampStrength(light);
             sum += light;
+            strength += bright;
             // a carried lamp moves, nothing is known of it
-            float arrives = i < LAMPS ? remembered(row + uint(k - 1), markOf(lamp.xyz, surface)) : 1.0;
+            bool carried = i >= LAMPS;
+            if (carried && (carriedMoves >> (i - LAMPS) & 1u) != 0u) moves = true;
+            float arrives = carried ? 1.0 : remembered(row + uint(k), markOf(i, surface));
             expected += light * arrives;
-            vec3 share = light / max(sum, vec3(1e-12));
-            bvec3 taken = lessThan(choice, share);
-            pick = mix(pick, ivec3(i), taken);
-            column = mix(column, ivec3(k - 1), taken);
-            guess = mix(guess, vec3(arrives), taken);
-            choice = mix((choice - share) / max(1.0 - share, vec3(1e-4)), choice / max(share, vec3(1e-12)), taken);
+            float d = bright * (carried ? 0.5 : max(sqrt(arrives * (1.0 - arrives)), LEAST_DOUBT));
+            doubt += d;
+            float share = d / doubt;
+            if (choice < share) {
+                asked = i;
+                column = k;
+                itsDoubt = d;
+                guess = arrives;
+                askedLight = light;
+                choice /= share;
+            } else {
+                choice = (choice - share) / max(1.0 - share, 1e-4);
+            }
+            if (!carried && arrives > 0.01 && lampNow[i].bodies != 0u) {
+                bodied |= 1u << k;
+                if ((lampNow[i].bodies & movingBodies) != 0u) restless = true;
+            }
         }
-        // where the memory is sure of a lamp and nobody stands near its light, half of the rays are enough: in turns, 8x8 pixels at a time
-        bool rest = ((gl_WorkGroupID.x + gl_WorkGroupID.y + uint(frame.frameIndex)) & 1u) != 0u;
-        uint luck = hash(uint(cell.x) + 8192u * uint(cell.y) + 40503u * uint(frame.frameIndex));
-        bvec3 asked = greaterThan(sum, vec3(0.0005));
-        expected /= max(sum, vec3(1e-12));
-        vec3 correction = vec3(0.0);
-        for (int c = 0; c < 3; c++) {
-            if (pick[c] < 0 || !asked[c]) continue;
-            if (c > 0 && pick[c] == pick[0] && asked[0]) correction[c] = correction[0];
-            else if (c > 1 && pick[c] == pick[1] && asked[1]) correction[c] = correction[1];
-            else {
-                bool sure = pick[c] < LAMPS && abs(guess[c] - 0.5) > 0.49 && casterMask[pick[c]] == 0u;
-                if (!(sure && rest)) {
-                    float answer = sees(pick[c], p, n, thin, normal.w == SURFACE_ENTITY, u.xy, moves);
-                    correction[c] = (answer - guess[c]) * (sure ? 2.0 : 1.0);
-                    if (pick[c] < LAMPS) remember(row + uint(column[c]), markOf(lampAt[pick[c]].xyz, surface), answer > 0.5, luck);
+        known = lampsExplain(near, p, gameLight.r, camera);
+        if (strength > 0.0005) {
+            // how often to ask: less where little is unknown, or little of it shows by the light of the sky; in turns, 8x8 pixels at a time
+            float lamps_ = strength * lampGain(sum) * frame.options.block_light_strength;
+            float unknown = doubt / strength * lamps_ / (lamps_ + openSky * gameLight.g * gameLight.g);
+            level = clamp(ceil(unknown * unknown * RAYS * SHARES), moves ? 2.0 : 1.0, SHARES);
+            bool asks = turnOf(level);
+            news = -1.0;
+            uint before = 0u;
+            // bodies are looked for when it asks, and where one of them moves in every second frame at least
+            if (restless) level = max(level, 2.0);
+            if (turnOf(level)) {
+                // the lamp to look for bodies in front of, of those that have one near their way here: few, so their light is worked out again
+                for (; bodied != 0u; bodied &= bodied - 1u) {
+                    int k = findLSB(bodied), i = lampListed(near, k);
+                    if (!bodyNear(lampNow[i], o, lampNow[i].at.xyz - p, onEntity, moves)) continue;
+                    before |= 1u << k;
+                    vec3 light = lampOn(i, lampNow[i], p, n, bothSides) * lampColours(i, lampNow[i], p) * remembered(row + uint(k), markOf(i, surface));
+                    float d = lampStrength(light);
+                    shadeable += d;
+                    float share = d / shadeable;
+                    if (shadedChoice < share) {
+                        shaded = i;
+                        itsShade = d;
+                        shadedLight = light;
+                        shadedChoice /= share;
+                    } else {
+                        shadedChoice = (shadedChoice - share) / max(1.0 - share, 1e-4);
+                    }
+                }
+                if (shaded >= 0) {
+                    vec3 d = pointOn(shaded, p, u.xy) - p;
+                    float reach = length(d);
+                    if (bodyBefore(shaded, o, d / max(reach, 1e-4), reach, onEntity)) expected -= shadedLight * (shadeable / itsShade);
                 }
             }
-            seen[c] = expected[c] + correction[c];
+            if (shaded >= 0) {
+                asks = true;
+                level = max(level, 2.0);
+            }
+            if (asks) news = moves ? 24.0 : max(48.0 * level / SHARES, 16.0);
+            if (asks) {
+                vec3 d = pointOn(asked, p, u.xy) - p;
+                float reach = length(d);
+                d /= max(reach, 1e-4);
+                bool carried = asked >= LAMPS;
+                bool blocked = (carried || (before >> column & 1u) != 0u) && bodyBefore(asked, o, d, reach, onEntity);
+                if (!blocked || carried) {
+                    bool arrived = !blocked && blocksLet(asked, p, o, d, reach, thin);
+                    expected += askedLight * ((float(arrived) - guess) * doubt / itsDoubt);
+                    // the memory is of blocks only: bodies move
+                    // A surface near by has thousands of pixels: with all of them the memory would turn over within a frame, and say
+                    // something else to its first pixels than to its last.
+                    float chance = min(1e-4 * float(lamp_shadow_step * lamp_shadow_step) * dist * dist, 0.125);
+                    uint luck = hash(uint(cell.x) + 8192u * uint(cell.y) + 40503u * uint(frame.frameIndex));
+                    if (!carried) remember(row + uint(column), markOf(asked, surface), arrived, chance, luck);
+                }
+            }
         }
+        seen = mix(vec3(-8.0), expected / max(sum, vec3(1e-12)), greaterThan(sum, vec3(0.0005)));
     }
-    imageStore(lamp_rays, cell, vec4(seen, moves));
+    imageStore(lamp_rays, cell, vec4(seen, news));
     imageStore(lamp_guide, cell, guide);
-    imageStore(lamp_sum, cell, vec4(sum, known));
+    imageStore(lamp_sum, cell, vec4(sum, known + 2.0 * (level - 1.0)));
 }

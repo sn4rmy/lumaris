@@ -133,15 +133,15 @@
 		"puff_order": { "buffer": 8192 },
 		"puff_look": { "buffer": 360448 },
 		"glow_age": { "buffer": 8192 },
-		// shadows of lamps (lamps.glsl): the lamps, 32 bytes for each 4-block cell of the voxel volume, carried lights and the bodies in the way
+		// shadows of lamps (lamps.glsl): the lamps, 64 bytes for each 4-block cell of the voxel volume, carried lights and the bodies in the way
 		"lamps": { "buffer": 14296 },
-		"lamp_cells": { "buffer": 442368 },
-		"lamp_casters": { "buffer": 2876 },
+		"lamp_cells": { "buffer": 884736 },
+		"lamp_casters": { "buffer": 10768 },
 		"lamp_rays": { "format": "rgba16f", "scale": "1 / lamp_shadow_step" },
 		// what the rays have learned: which lamps shine on which piece of a surface
-		"lamp_memory": { "buffer": "8388608 * local_light * lamp_shadows" },
+		"lamp_memory": { "buffer": "8650880 * local_light * lamp_shadows" },
 		// "lighting" reads these with imageLoad, so they shrink by themselves while their effect is off
-		"lamp_sum": { "format": "rgba16f", "scale": "local_light * lamp_shadows / lamp_shadow_step" },
+		"lamp_sum": { "format": "rgba16f", "scale": "local_light * lamp_shadows / lamp_shadow_step", "history": true },
 		"lamp_guide": { "format": "rgba16f", "scale": "local_light * lamp_shadows / lamp_shadow_step", "history": true },
 		"lamp_history": { "format": "rgba16f", "scale": "1 / lamp_shadow_step", "history": true },
 		// bounced light (bounce.glsl): 32 bytes for each block of the voxel volume, the mean of those in the open, and this frame's list of blocks
@@ -270,6 +270,9 @@
 			"inputs": {
 				"sceneDepth": "scene_depth",
 				"handDepth": "hand_depth",
+				"velocity": "motion_vectors",
+				"lastGuide": "prev:lamp_guide",
+				"lastSum": "prev:lamp_sum",
 				"gbufferAlbedo": { "resource": "gbuffer_albedo", "filter": "nearest" },
 				"gbufferNormal": { "resource": "gbuffer_normal", "filter": "nearest" },
 				"gbufferMaterial": { "resource": "gbuffer_material", "filter": "nearest" }

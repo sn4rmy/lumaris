@@ -1,8 +1,8 @@
 #version 460
 #include <lumaris.glsl>
 #include "shaders/lamps.glsl"
-// Which lamps reach each 4-block cell of the voxel volume: the numbers of the 32 brightest there, a byte each, brightest first, 255 for
-// none. One invocation per cell; runs when the world changes.
+// Which lamps reach each 4-block cell of the voxel volume: the numbers of the 32 brightest there, brightest first, and which of them can
+// light a surface that faces this way or that. One invocation per cell; runs when the world changes.
 layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
 
 void main() {
@@ -28,9 +28,21 @@ void main() {
         number[k] = uint(i);
     }
     uint words[CELL_LAMPS / 4];
-    for (int i = 0; i < CELL_LAMPS / 4; i++) words[i] = 0xffffffffu;
+    for (int i = 0; i < CELL_LAMPS / 4; i++) words[i] = 0u;
     for (int k = 0; k < n; k++) words[k >> 2] = bitfieldInsert(words[k >> 2], number[k], 8 * (k & 3), 8);
-    int at = 2 * (cell.x + size.x * (cell.z + size.z * cell.y));
+    uint facing[6] = uint[](0u, 0u, 0u, 0u, 0u, 0u);  // in the order of SIDE
+    for (int k = 0; k < n; k++) {
+        int i = int(number[k]);
+        vec3 h = lampHalf(i, lampAt[i].w);
+        for (int s = 0; s < 6; s++) {
+            int axis = s >> 1;
+            bool ahead = (s & 1) == 0 ? lampAt[i][axis] - h[axis] < low[axis] + float(LAMP_CELL) : lampAt[i][axis] + h[axis] > low[axis];
+            facing[s] |= uint(ahead) << k;
+        }
+    }
+    int at = 4 * (cell.x + size.x * (cell.z + size.z * cell.y));
     lampCell[at] = uvec4(words[0], words[1], words[2], words[3]);
     lampCell[at + 1] = uvec4(words[4], words[5], words[6], words[7]);
+    lampCell[at + 2] = uvec4(facing[0], facing[1], facing[2], n == 0 ? 0u : 0xffffffffu >> (32 - n));
+    lampCell[at + 3] = uvec4(facing[3], facing[4], facing[5], 0u);
 }

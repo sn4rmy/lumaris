@@ -23,7 +23,7 @@
 const int LAMP_WHOLE = 0x8000;
 const int LAMP_PORTAL = 0x4000;
 const float PORTAL_EDGE = 1.2;  // blocks: its light counts as coming from the nearest point that is this far inside
-const int LAMPS = 255;        // placed lamps; 255 in lamp_cells means "none"
+const int LAMPS = 255;        // placed lamps
 const int CARRIED = 8;        // lamps carried by entities, numbers LAMPS and up
 const int CASTERS = 32;       // entities that cast shadows
 const int LAMP_CELL = 4;
@@ -32,21 +32,39 @@ const int CELL_LAMPS = 32;    // lamps a cell remembers
 // what is tall and thin has shoulders and a head: players, zombies, villagers.
 const float BODY_BOX = 0.0, BODY_ROUND = 1.0, BODY_PERSON = 2.0;
 
+// lampsMade: the frame in which the lamps were last looked for.
 // Lumaris makes them readonly in the passes that only read them ("access": "read" in pack.json).
-layout(std430) buffer lamps { int lampCount; int lampPad[3]; vec4 lampAt[LAMPS]; ivec4 lampBlock[LAMPS]; uint lampSide[6 * LAMPS]; };
-layout(std430) buffer lamp_cells { uvec4 lampCell[]; };  // two for each cell
+layout(std430) buffer lamps { int lampCount; int lampsMade; int lampPad[2]; vec4 lampAt[LAMPS]; ivec4 lampBlock[LAMPS]; uint lampSide[6 * LAMPS]; };
+// Four for each cell: the numbers of its lamps, a byte each, in the first two; in the others a bit for each of them that can light a
+// surface facing -x +x -y | +y -z +z, and last (w of the third) one for each lamp there is.
+layout(std430) buffer lamp_cells { uvec4 lampCell[]; };
+// What the passes need of a lamp for every pixel, worked out once a frame.
+struct LampNow {
+    vec4 at;      // the middle of its light; w: how bright it is, less near the edge of the volume
+    float range;  // 1 / the squared distance its light reaches
+    uint colour;  // how much it gives in each of the three channels (packUnorm4x8 of LAMP_COLOURS times that), from bit 24 on its level and the bits below
+    uint bodies;  // which bodies of lamp_casters its light can meet, a bit each
+    uint mark;    // its block, for lamp_memory
+};
+// has a size (lampPoint), glass beside it (lampColours), shines from more than the middle of its block
+const uint LAMP_IS_PORTAL = 0x40000000u, LAMP_STAINED = 0x20000000u, LAMP_WIDE = 0x10000000u;
+const float LAMP_COLOURS = 1.0 / 1.2;
+
 layout(std430) buffer lamp_casters {
     uint lampGroups[3];
     int carriedCount;
     int casterCount;
     int idleFrames;
     uint carriedMoves;            // a bit for each carried lamp that is not where it was in the last frame
-    int casterPad;
+    uint movingBodies;            // a bit for each body that moves or turns
+    int steady;                   // frames since a lamp has come, gone or moved
+    int casterPad[2];
+    float openSky;                // how bright the light of the open sky is on the ground (skyOn)
     vec4 carriedAt[CARRIED];
     ivec4 carriedBlock[CARRIED];
     vec4 casterBox[2 * CASTERS];  // lowest corner relative to the camera and what it is (BODY_), highest corner and where it looks
-    vec4 casterWay[CASTERS];      // xyz: how far it came in the last half second, w: 1 when it moves or turns
-    uint casterMask[];
+    vec4 casterSpace[2 * CASTERS];  // the same box with the way it came in the last half second and its arms, w: 1 when it moves or turns
+    LampNow lampNow[];
 };
 
 // How strong coloured lamplight is, as one number: 1 for LIGHT_COLOUR (violet a little more), and about 1 for that of a pane
@@ -122,6 +140,12 @@ bool sideClosed(uint shape, int s) {
 // The camera, in blocks from worldVoxelOrigin().
 vec3 cameraInVolume() {
     return vec3(frame.cameraBlock.xyz - worldVoxelOrigin()) + frame.cameraFract.xyz;
+}
+
+// Lamps near the edge of the voxel volume fade out: the ones beyond it are not known, and their light comes from the game's.
+float lampFade(vec3 at, vec3 camera) {
+    vec3 d = abs(at - camera);
+    return 1.0 - smoothstep(30.0, 38.0, max(d.x, max(d.y, d.z)));
 }
 
 // How bright a lamp (its w) is at the squared distance r2, without its colour: soft near the flame, and gone a little before the

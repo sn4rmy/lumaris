@@ -163,5 +163,8 @@ void main() {
         // the lights come nearest sections first: the ones that fit are the near ones
         barrier();
     }
-    if (id == 0) lampCount = min(count, LAMPS);
+    if (id == 0) {
+        lampCount = min(count, LAMPS);
+        lampsMade = frame.frameIndex;
+    }
 }

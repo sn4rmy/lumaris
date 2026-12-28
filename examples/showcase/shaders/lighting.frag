@@ -47,6 +47,7 @@ vec4 lampLight(ivec2 pixel, vec3 relative, vec3 n, bool thin, float blockLight) 
     vec3 arrives;
     if (lamp_shadow_step == 1) {
         sum = imageLoad(lampSum, pixel);
+        sum.a = mod(sum.a, 2.0);
         arrives = imageLoad(lampShadow, pixel).rgb;
     } else {
         // from the texels around that lie on the same surface
@@ -65,7 +66,8 @@ vec4 lampLight(ivec2 pixel, vec3 relative, vec3 n, bool thin, float blockLight) 
             float same = g.w > 0.0 && dot(g.xyz, n) > 0.95 ? exp(-abs(g.w - dist) / (0.02 * dist + 0.02)) : 0.0;
             fit = max(fit, same);
             w *= same + 1e-5;
-            vec4 s = imageLoad(lampSum, at) * w;
+            vec4 s = imageLoad(lampSum, at);
+            s = vec4(s.rgb, mod(s.a, 2.0)) * w;
             sum += s;
             arrives += imageLoad(lampShadow, at).rgb * s.rgb;  // a texel no lamp shines on has no answer
             total += w;
@@ -77,12 +79,11 @@ vec4 lampLight(ivec2 pixel, vec3 relative, vec3 n, bool thin, float blockLight) 
             vec3 camera = cameraInVolume();
             vec3 p = relative + camera + n * (0.02 + 0.001 * dist);
             int near = lampsNear(p);
-            sum = vec4(0.0);
-            for (int k = 0, i; (i = nextLamp(near, k)) >= 0;) {
-                vec4 lamp = lampOf(i);
-                float w = lampOn(i, lamp, p, n, thin, camera);
-                if (w > 0.0) sum.rgb += w * lampChannels(i, lamp, p);
-                sum.a = max(sum.a, lampExplains(i, lamp, p, blockLight, camera));
+            sum = vec4(0.0, 0.0, 0.0, lampsExplain(near, p, blockLight, camera));
+            uint left = thin ? lampsListed(near) : lampsFacing(near, n);
+            for (int k = -1, i; (i = nextLamp(near, left, k)) >= 0;) {
+                float w = lampOn(i, lampNow[i], p, n, thin);
+                if (w > 0.0) sum.rgb += w * lampColours(i, lampNow[i], p);
             }
         }
     }

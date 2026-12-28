@@ -19,58 +19,66 @@ int lampsNear(vec3 p) {
     ivec3 size = worldVoxelSize() / LAMP_CELL;
     ivec3 cell = ivec3(floor(p / float(LAMP_CELL)));
     if (any(lessThan(cell, ivec3(0))) || any(greaterThanEqual(cell, size))) return -1;
-    return 2 * (cell.x + size.x * (cell.z + size.z * cell.y));
+    return 4 * (cell.x + size.x * (cell.z + size.z * cell.y));
 }
 
-// The k-th lamp that reaches the point, or -1 after the last. The placed ones come first, then all the carried ones.
-int nextLamp(int near, inout int k) {
-    if (k < CELL_LAMPS && near >= 0) {
-        uint i = (lampCell[near + (k >> 4)][(k >> 2) & 3] >> (8 * (k & 3))) & 255u;
-        if (i != 255u) {
-            k++;
-            return int(i);
-        }
+// The lamps of that cell, a bit for each place in its list.
+uint lampsListed(int near) {
+    return near < 0 ? 0u : lampCell[near + 2].w;
+}
+
+// Those of them that are not behind every surface with normal n in the cell.
+uint lampsFacing(int near, vec3 n) {
+    if (near < 0) return 0u;
+    uvec3 a = lampCell[near + 2].xyz, b = lampCell[near + 3].xyz;
+    return (n.x < 0.0 ? a.x : n.x > 0.0 ? a.y : 0u) | (n.y < 0.0 ? a.z : n.y > 0.0 ? b.x : 0u) | (n.z < 0.0 ? b.y : n.z > 0.0 ? b.z : 0u);
+}
+
+// The number of the lamp at place k of the list.
+int lampListed(int near, int k) {
+    return int(lampCell[near + (k >> 4)][(k >> 2) & 3] >> (8 * (k & 3)) & 255u);
+}
+
+// Goes through the lamps of `left` (taken out one by one), then all the carried ones; -1 after the last. k: start with -1, then the place of
+// the lamp in the list, CELL_LAMPS and up for a carried one.
+int nextLamp(int near, inout uint left, inout int k) {
+    if (left != 0u) {
+        k = findLSB(left);
+        left &= left - 1u;
+        return lampListed(near, k);
     }
-    k = max(k, CELL_LAMPS);
+    k = max(k + 1, CELL_LAMPS);
     int c = k - CELL_LAMPS;
-    k++;
     return c < carriedCount ? LAMPS + c : -1;
 }
 
-// Lamps near the edge of the voxel volume fade out: the ones beyond it are not known, and their light comes from the game's.
-float lampFade(vec3 at, vec3 camera) {
-    vec3 d = abs(at - camera);
-    return 1.0 - smoothstep(30.0, 38.0, max(d.x, max(d.y, d.z)));
-}
-
-// Light of a lamp on a surface at p with normal n, without its colour. thin: leaves and grass, lit from both sides.
-float lampOn(int i, vec4 lamp, vec3 p, vec3 n, bool thin, vec3 camera) {
-    vec3 d = lampPoint(i, lamp, p) - p;
+// Light of lamp i on a surface at p with normal n, without its colour. thin: leaves and grass, lit from both sides.
+float lampOn(int i, LampNow lamp, vec3 p, vec3 n, bool thin) {
+    vec3 d = ((lamp.colour & LAMP_IS_PORTAL) == 0u ? lamp.at.xyz : lampPoint(i, lampAt[i], p)) - p;
     float ndl = dot(n, d);
-    if (ndl <= 0.0 && !thin) return 0.0;
     float r2 = dot(d, d);
-    float light = lampFalloff(lamp.w, r2);
-    if (light <= 0.0) return 0.0;
-    ndl /= sqrt(max(r2, 1e-4));
+    float x = r2 * lamp.range;  // the same as lampFalloff
+    if (x >= 1.0 || ndl <= 0.0 && !thin) return 0.0;
+    ndl *= inversesqrt(max(r2, 1e-4));
     // a lamp stands low and lights the floor at a glancing angle; the curve keeps that light, and with it the shadows, visible
-    ndl = thin ? mix(max(ndl, 0.0), 0.5 + 0.5 * abs(ndl), 0.7) : 0.95 * sqrt(max(ndl, 0.0));
-    return light * ndl * lampFade(lamp.xyz, camera);
+    ndl = thin ? mix(max(ndl, 0.0), 0.5 + 0.5 * abs(ndl), 0.7) : 0.95 * sqrt(ndl);
+    float window = 1.0 - x * x;
+    return lamp.at.w * window * window * ndl / (1.0 + 0.12 * r2);
 }
 
-// The part of a lamp's light at p in each of the three channels.
-vec3 lampChannels(int i, vec4 lamp, vec3 p) {
-    int kind = lampKind(lamp.w);
-    if (glass_light == glass_light_off) return vec3(kind == LIGHT_WARM, kind == LIGHT_COOL, kind == LIGHT_VIOLET);
-    vec3 own = LIGHT_COLOUR[kind];
-    if (i >= LAMPS || fract(lamp.w) == 0.0) return own;
-    // from the three sides of its block that p can see, each as much as it faces p; a closed one gives nothing
-    vec3 away = p - vec3(lampBlock[i].xyz) - 0.5;
-    vec4 sum = vec4(0.0);
-    for (int axis = 0; axis < 3; axis++) {
-        vec4 side = unpackSide(lampSide[6 * i + 2 * axis + (away[axis] > 0.0 ? 1 : 0)]);
-        sum += vec4(side.rgb, 1.0) * (side.a * away[axis] * away[axis]);
+// The part of its light at p in each of the three channels.
+vec3 lampColours(int i, LampNow lamp, vec3 p) {
+    if ((lamp.colour & LAMP_STAINED) != 0u) {
+        // from the three sides of its block that p can see, each as much as it faces p; a closed one gives nothing
+        vec3 away = p - vec3(lampBlock[i].xyz) - 0.5;
+        vec4 sum = vec4(0.0);
+        for (int axis = 0; axis < 3; axis++) {
+            vec4 side = unpackSide(lampSide[6 * i + 2 * axis + (away[axis] > 0.0 ? 1 : 0)]);
+            sum += vec4(side.rgb, 1.0) * (side.a * away[axis] * away[axis]);
+        }
+        if (sum.a > 0.0) return sum.rgb / sum.a;
     }
-    return sum.a > 0.0 ? sum.rgb / sum.a : own;
+    return unpackUnorm4x8(lamp.colour).rgb / LAMP_COLOURS;
 }
 
 // The colour of light given in those channels, and how strong it is.
@@ -82,12 +90,20 @@ float lampStrength(vec3 channels) {
     return glass_light == glass_light_off ? channels.r + channels.g + channels.b : dot(channels, LAMP_STRENGTH);
 }
 
-// How much of the game's block light at p comes from this lamp or one like it: that light loses a level per block, counted along the axes.
-float lampExplains(int i, vec4 lamp, vec3 p, float blockLight, vec3 camera) {
-    // every block of a portal shines in the game
-    vec3 d = max(abs(lamp.xyz - p) - max(lampHalf(i, lamp.w) - 0.5, vec3(0.0)), vec3(0.0));
-    float level = lampLevel(lamp.w) - (d.x + d.y + d.z) - 15.0 * blockLight;
-    return level > -3.5 ? lampFade(lamp.xyz, camera) * smoothstep(-3.5, -1.0, level) : 0.0;
+// How much of the game's block light at p comes from the lamps of that cell and the carried ones, or from lamps like them: that light loses
+// a level per block, counted along the axes.
+float lampsExplain(int near, vec3 p, float blockLight, vec3 camera) {
+    float known = 0.0;
+    uint left = lampsListed(near);
+    for (int k = -1, i; known < 1.0 && (i = nextLamp(near, left, k)) >= 0;) {
+        vec3 d = abs(lampNow[i].at.xyz - p);
+        uint colour = lampNow[i].colour;
+        // every block of a portal shines in the game
+        if ((colour & LAMP_IS_PORTAL) != 0u) d = max(d - max(lampHalf(i, lampAt[i].w) - 0.5, vec3(0.0)), vec3(0.0));
+        float level = float(colour >> 24 & 15u) - (d.x + d.y + d.z) - 15.0 * blockLight;
+        if (level > -3.5) known = max(known, lampFade(lampNow[i].at.xyz, camera) * smoothstep(-3.5, -1.0, level));
+    }
+    return known;
 }
 
 // What makes light of the sum of what the lamps give, in those channels.

@@ -5,7 +5,7 @@
 // a lamp moves, or shadows would trail behind. What this frame's rays around the pixel say limits it too, for a mob that walks and a
 // block that is placed. A pixel that has just come into view has no average yet and takes that of the 25 rays around it.
 layout(local_size_x = 8, local_size_y = 8) in;
-uniform sampler2D rays;       // lamp_rays: the answers, a: something moves
+uniform sampler2D rays;       // lamp_rays: the answers, a: how many to average, -1: did not ask in this frame
 uniform sampler2D guide;      // lamp_guide: normal, distance
 uniform sampler2D history;    // prev:lamp_history
 uniform sampler2D lastGuide;  // prev:lamp_guide
@@ -41,24 +41,25 @@ void main() {
         imageStore(lamp_history, cell, vec4(vec3(-1.0), 1.0));
         return;
     }
+    bool rests = ray[centre].a < 0.0;
     vec3 mean = vec3(0.0), square = vec3(0.0), n = vec3(0.0);
     vec3 soft = vec3(0.0), softly = vec3(0.0);  // the same from the nearest 9, the middle counting most
-    float moves = 0.0;
-    for (int y = -2; y <= 2; y++) {
+    float most = 48.0;
+    for (int y = rests ? 3 : -2; y <= 2; y++) {
         for (int x = -2; x <= 2; x++) {
             int i = centre + y * W + x;
-            if (abs(far[i] - dist) > 0.05 * dist + 0.1) continue;
+            if (ray[i].a < 0.0 || abs(far[i] - dist) > 0.05 * dist + 0.1) continue;
             vec3 says = vec3(greaterThan(ray[i].rgb, vec3(-4.0)));
             mean += ray[i].rgb * says;
             square += ray[i].rgb * ray[i].rgb * says;
-            moves = max(moves, ray[i].a);
+            most = min(most, ray[i].a);
             n += says;
             says *= float(max(2 - abs(x), 0) * max(2 - abs(y), 0));
             soft += ray[i].rgb * says;
             softly += says;
         }
     }
-    mean /= max(n, vec3(1.0));
+    mean = rests ? ray[centre].rgb : mean / max(n, vec3(1.0));
     soft /= max(softly, vec3(1.0));
     // how far the answers spread; that all of them agree does not mean the next one will
     vec3 spread = sqrt(max(square / max(n, vec3(1.0)) - mean * mean, vec3(0.01)));
@@ -97,11 +98,17 @@ void main() {
     if (weight > 0.01) {
         old = mix(mean, old / max(known, vec3(1e-6)), greaterThan(known, vec3(0.0)));
         frames /= weight;
+    }
+    if (weight > 0.01 && rests) {
+        // nothing new; the image rounds down, and a hair less than its number would lose a step in every frame
+        result = old * 1.00002;
+        count = frames;
+    } else if (weight > 0.01) {
         vec3 limited = clamp(old, mean - spread * 1.2 - 0.04, mean + spread * 1.2 + 0.04);
         // history that had to be pulled far is worth less
         vec3 pulled = abs(limited - old);
         frames *= 1.0 - 0.7 * smoothstep(0.1, 0.5, max(pulled.x, max(pulled.y, pulled.z)));
-        count = min(frames + 1.0, moves > 0.5 ? 24.0 : 48.0);
+        count = min(frames + 1.0, most);
         // where some lamps are hidden and others not, the neighbours' answers calm the noise; at the edge of a clear shadow only
         // the pixel's own count
         vec3 now = mix(ray[centre].rgb, soft, smoothstep(0.02, 0.1, limited * (1.0 - limited)));
