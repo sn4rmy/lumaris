@@ -289,7 +289,7 @@ void main() {
     // most of the picture is too near for the sky and the clouds to be seen in front of it, and often the air is clear
     float haze = hand == 0.0 ? hazeTransmittance(relative, smoothstep(0.0, 0.6, skyLight)) : 1.0;
     vec2 gameFog = fogAmounts(relative);
-    vec3 air = haze < 1.0 || gameFog.x > 0.0 ? hazeLight(dir) : vec3(0.0);
+    vec3 air = haze < 1.0 || gameFog.x > 0.0 ? hazeLight(dir, hand == 0.0 ? sunInAir(mist, uv, dir) : 1.0) : vec3(0.0);
     // the sky pass leaves out what near blocks hide; a wet surface still mirrors it
     vec3 clearSky = gameFog.y > 0.0 ? clearSkyAt(pixel) : wet > 0.0 ? skyLightAt(dir, max(dir.y, 0.0), 1.0) : vec3(0.0);
     if (hand == 0.0) {

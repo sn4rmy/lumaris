@@ -93,11 +93,11 @@ The short version: Amber Hour has a new look, from the sky to the Nether, with b
 - A light mist lies in the valleys and over water at dawn and lifts during the morning. It is the new value "At dawn only" of "Fog", and the default; "Off" brings the clear mornings back.
 - Torches, lanterns and lights in hands have a soft halo without the volumetric fog too, on every profile but Low. "Lamp halos" sets how strong it is.
 - Bloom is wider and softer. It spreads the light of bright places instead of adding to it, so the picture gets softer but not paler.
+- A hill in front of the rising or setting sun is no longer covered in an orange glow. The glow stays where the sun reaches the air.
 - Clouds no longer stay white in a black sky when you are blinded.
 - Every setting explains itself in one or two short sentences, and the expensive ones say so. The two settings of shadow cascades moved to the page "Advanced".
 - Faster, with the same picture: water seen from above, water and glass behind a wall, a day without lamps around, the Nether. With shadows turned off the shadow map is no longer drawn, which frees 192 MB of video memory in High and 432 MB in Ultra.
 - Shadows of lamps cost about half as much in houses, in Ultra well under half, and the picture stays the same. When you open a door or break a wall the light follows faster.
-- Shadows of the sun and moon cost about a quarter less, and up to two fifths less while you look around.
 - Shadows of lamps no longer get two or three times as expensive near a pen of animals, near somebody who walks about with a torch or where blocks change nearby, as on a server with friends. What is behind a wall costs nothing now.
 - Shadows of the sun and moon cost about a quarter less, and up to two fifths less while you look around.
 - Shadows of the sun and moon glide along with them. Until now they moved one step every other second.

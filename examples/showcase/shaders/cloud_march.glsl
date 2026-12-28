@@ -82,7 +82,7 @@ vec4 cirrusAlong(vec3 ray, vec3 eye, vec3 ambient, out float t) {
     float phase = 0.55 * hgPhase(cosine, 0.75) + 0.45;
     vec3 rgb = cloudLightColor(CIRRUS_Y) * (0.34 * phase) + ambient * 0.75;
     float haze = hazeTransmittance(ray * min(t, 6000.0), 1.0);
-    rgb = rgb * haze + hazeLight(ray) * (1.0 - haze);
+    rgb = rgb * haze + hazeLight(ray, 1.0) * (1.0 - haze);
     return vec4(rgb * alpha, alpha);
 }
 
@@ -179,7 +179,7 @@ void marchClouds(vec3 ray, float jitter, out vec4 cloud_light, out vec2 cloud_ra
             float glare = max(0.0, peak - 0.85);
             radiance *= (min(peak, 0.85) + glare / (1.0 + 2.0 * glare)) / max(peak, 1e-4);
             float haze = hazeTransmittance(ray * depth, 1.0);
-            radiance = radiance * haze + hazeLight(ray) * (1.0 - haze);
+            radiance = radiance * haze + hazeLight(ray, 1.0) * (1.0 - haze);
             float horizon = 1.0 - smoothstep(900.0, 1580.0, depth);
             layer = vec4(radiance * alpha, alpha) * horizon;
         } else {

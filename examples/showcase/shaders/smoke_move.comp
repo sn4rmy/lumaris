@@ -237,7 +237,7 @@ void main() {
     }
     vec2 st = clamp(clip.xy / max(clip.w, 0.05) * 0.5 + 0.5, vec2(0.0), vec2(1.0));
     ivec2 pixel = min(ivec2(st * frame.screenSize.xy), ivec2(frame.screenSize.xy) - 1);
-    look.air = airInFront(relative, smoothstep(0.0, 0.6, skyLight), packSky(texelFetch(skyColor, pixel, 0), normalize(relative)), cloudsAt(st), st);
+    look.air = airInFront(relative, smoothstep(0.0, 0.6, skyLight), packSky(texelFetch(skyColor, pixel, 0), normalize(relative)), cloudsAt(st), st, 1.0);
     looks[i] = look;
 
     // far ones first

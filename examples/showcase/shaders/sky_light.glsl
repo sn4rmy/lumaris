@@ -14,8 +14,8 @@
 flat in SkyNow now;  // sky passes have no storage: from sky.vert
 #endif
 
-// Along direction `dir` (unit), at height y of the sky (the sine of the elevation, below 0 as at the horizon); `dust` 0 leaves out the
-// glow around the sun and the moon.
+// Along direction `dir` (unit), at height y of the sky (the sine of the elevation, below 0 as at the horizon); `dust` (0..1): how much of
+// the glow around the sun and the moon there is.
 vec3 skyLightAt(vec3 dir, float y, float dust) {
     vec3 game = mix(now.gameTop.rgb, now.game.rgb, clamp(now.gameTop.a / max(y, 1e-4), 0.0, 1.0));
     if (now.gameLow.a > 0.0 && dir.y < 0.0) game = mix(game, now.gameLow.rgb, exp(now.gameLow.a / min(dir.y, -1e-3)));
@@ -56,8 +56,16 @@ vec3 fogLight(vec3 dir, vec3 sun, float sky) {
 
 // The light the air scatters towards the camera along direction `dir`: that of the sky behind it. With the fog grid the same light as in
 // the grid, with the sun unshadowed (far away the shadow map does not reach), so the haze beyond the grid continues the fog's colour.
-vec3 hazeLight(vec3 dir) {
-    return fogActive() ? fogLight(dir, vec3(1.0), 1.0) : skyLightAt(dir, max(dir.y, 0.0), 1.0);
+// sunlit: the part of the way on which the sun reaches the air. In front of a hill that hides the sun there is no glow around it.
+vec3 hazeLight(vec3 dir, float sunlit) {
+    return fogActive() ? fogLight(dir, vec3(1.0), 1.0) : skyLightAt(dir, max(dir.y, 0.0), sunlit);
+}
+
+// That part in front of a surface: `scattering` has it from the shadow map. Without it a guess: what is seen right beside the sun hides
+// it from the air in front.
+float sunInAir(sampler2D scattered, vec2 st, vec3 dir) {
+    if (shafts && shadows && fog != fog_volumetric) return textureLod(scattered, st, 0.0).g;
+    return 1.0 - smoothstep(0.6, 0.95, dot(dir, frame.sunDirection.xyz));
 }
 
 // A colour seen at `relative`, through the haze, with `air` the hazeLight() there. For premultiplied colour use hazeTransmittance and

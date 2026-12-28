@@ -158,7 +158,7 @@
 		"sun_rays": "r8",
 		"sun_history": { "format": "rgba16f", "history": true },
 		"sun_shadow": ["r8", "shadows * ray_shadows * feature.ray_query"],
-		"mist": ["r16f", 0.5],
+		"mist": ["rg16f", 0.5],
 		"lamp_halos": ["r11g11b10f", 0.5],
 		// volumetric fog (atmosphere.glsl): the grid's cells (light per density, density), averaged over frames, and the grid added up
 		// along each column (light gathered, what shows through); the ground under the voxel volume and the level mist rises from
@@ -517,6 +517,7 @@
 				"shadowMap": { "resource": "shadow_depth", "compare": true },
 				"skyColor": "sky",
 				"sunDisc": "sun_disc",
+				"mist": "mist",
 				"shadowMapTranslucent": { "resource": "shadow_depth_translucent", "compare": true },
 				"shadowColor": "shadow_color",
 				"fogVolume": "fog_volume"
@@ -542,6 +543,7 @@
 				"shadowMap": { "resource": "shadow_depth", "compare": true },
 				"skyColor": "sky",
 				"sunDisc": "sun_disc",
+				"mist": "mist",
 				"shadowMapTranslucent": { "resource": "shadow_depth_translucent", "compare": true },
 				"shadowColor": "shadow_color",
 				"fogVolume": "fog_volume"

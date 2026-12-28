@@ -9,6 +9,7 @@ uniform sampler2D litColor;    // the lit opaque world
 uniform sampler2D sceneDepth;  // depth of the opaque world
 uniform sampler2D skyColor;  // the sky pass's output
 uniform sampler2D sunDisc;   // the sun, the moon and the stars alone
+uniform sampler2D mist;      // scattering
 
 #include "shaders/common.glsl"
 #include "shaders/shading.glsl"
@@ -38,7 +39,7 @@ vec4 airHere(vec3 relative, float skyLight) {
     bool fades = fogAmounts(relative).y > 0.0;
     vec3 sky = fades ? clearSkyAt(ivec2(gl_FragCoord.xy)) : vec3(0.0);
     vec4 clouds = fades || max(relative.y, 0.0) + frame.cameraPosition.y > floorY ? cloudsAt(st) : vec4(0.0);
-    return airInFront(relative, smoothstep(0.0, 0.6, skyLight), sky, clouds, st);
+    return airInFront(relative, smoothstep(0.0, 0.6, skyLight), sky, clouds, st, sunInAir(mist, st, normalize(relative)));
 }
 
 // Glass, ice, slime, translucent mobs, particles and rain, blended over the world. Most of their colour is light passing through
@@ -175,7 +176,8 @@ vec3 reflectedHit(RayHit hit) {
     if (bounced_light) soft = softLight(hit.position + frame.cameraFract.xyz + 0.5 * n, n, skyOn(n, hit.light.y), hit.light.y, ao, bounceFade(hit.position)).rgb;
     vec3 c = albedo * (incomingLight(n, ndl, visibility, soft, hit.light.x, ao) + blockMaterial(hit.blockId).emission);
     if (hit.blockId == block_emissive || hit.blockId == block_azure || hit.entityId == entity_glowing) c += albedo * 1.5;
-    return applyHaze(c, hit.position, smoothstep(0.0, 0.6, hit.light.y), hazeLight(normalize(hit.position)));
+    vec3 way = normalize(hit.position);
+    return applyHaze(c, hit.position, smoothstep(0.0, 0.6, hit.light.y), hazeLight(way, sunInAir(mist, screenPoint(), way)));
 }
 #endif
 

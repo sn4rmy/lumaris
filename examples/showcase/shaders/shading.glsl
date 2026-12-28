@@ -224,12 +224,12 @@ vec3 applyFog(vec3 color, vec3 relative, vec3 air, vec3 sky, float glows) {
 }
 
 // Everything between the camera and a surface at `relative`: the haze (`open`: the surface's sky light, no haze in caves), the game's
-// fog towards `sky` (the clear sky behind), the clouds in front and, nearest to the camera, the fog grid. rgb: the light all this adds,
-// a: how much of the surface still shows.
-vec4 airInFront(vec3 relative, float open, vec3 sky, vec4 clouds, vec2 st) {
+// fog towards `sky` (the clear sky behind), the clouds in front and, nearest to the camera, the fog grid. sunlit: sunInAir(). rgb: the
+// light all this adds, a: how much of the surface still shows.
+vec4 airInFront(vec3 relative, float open, vec3 sky, vec4 clouds, vec2 st, float sunlit) {
     float t = hazeTransmittance(relative, open);
     vec2 fog = fogAmounts(relative);
-    vec3 light = t < 1.0 || fog.x > 0.0 ? hazeLight(relative / max(length(relative), 1e-3)) : vec3(0.0);
+    vec3 light = t < 1.0 || fog.x > 0.0 ? hazeLight(relative / max(length(relative), 1e-3), sunlit) : vec3(0.0);
     vec4 air = vec4(light * (1.0 - t), t);
     air = mix(air, vec4(light, 0.0), fog.x);
     air = mix(air, vec4(sky, 0.0), fog.y);
