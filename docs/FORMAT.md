@@ -389,7 +389,7 @@ leaves, vines and water follow the biome, spruce and birch leaves their fixed co
 their fluid's texture (water, lava) or the particle texture (chests, signs, beds). `a` is how opaque the block's faces are on
 average: 1 for stone, about 0.6–0.8 for leaves, low for glass. Air and voxels outside the volume give all zeros. Colours follow
 resource pack reloads. The colour doubles the volume's memory (the example above takes about 8 MiB) and adds the colour work to each
-section update on the CPU (about 40 µs a section on a desktop CPU, besides about 100 µs for the rest of the voxel; at most eight
+section update on the CPU (about 40 µs a section on a desktop CPU, besides about 80 µs for the rest of the voxel; at most eight
 sections a frame, and only while they change), so leave it off unless the pack reads it.
 
 #### Block shapes
