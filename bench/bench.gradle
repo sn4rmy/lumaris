@@ -363,7 +363,10 @@ tasks.register('benchCompare', BenchShots) {
 tasks.register('benchReference', Copy) {
 	group = 'benchmark'
 	description = 'Makes the pictures of the last bench and benchFull the new reference.'
-	from 'bench/shots'
+	from('bench/shots') {
+		// not the pictures of one-off trials
+		file('bench/scenarios').list().findAll { it.endsWith('.json') }.each { include "${it - '.json'}/**" }
+	}
 	into 'bench/reference'
 }
 

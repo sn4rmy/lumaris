@@ -94,7 +94,7 @@ in the TAA jitter sequence; particles are removed. Two runs of the same code the
 Pictures without a pack are the exception: the game's own clouds and torch flames are not held, and two runs of the same code can
 differ there in up to 2% of the pixels by up to 13 of 255. Run again before looking for a cause.
 Pictures with and without Sodium are not the same, also without a pack (it stores texture coordinates differently), so each has its own
-reference.
+reference. `benchReference` takes only the folders that have a scenario in `scenarios/`, not those of one-off trials.
 
 ## The code
 
