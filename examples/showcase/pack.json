@@ -384,6 +384,8 @@
 			// with shadows by rays the map is left with models, fog and what is far away: half the size does, but not below 1024
 			"resolution": "max(shadow_resolution / (1 + ray_shadows * feature.ray_query), min(shadow_resolution, 1024))",
 			"distance": "shadow_distance",
+			// shadows glide along with the sun: soft as they are, and with taa, nothing crawls at their edges
+			"light_step": 0,
 			"cascades": "shadow_cascades",
 			"cascade_fit": "shadow_cascade_fit",
 			"cascade_intervals": [1, 2, 2, 4],

@@ -99,6 +99,8 @@ The short version: Amber Hour has a new look, from the sky to the Nether, with b
 - Shadows of lamps cost about half as much in houses, in Ultra well under half, and the picture stays the same. When you open a door or break a wall the light follows faster.
 - Shadows of the sun and moon cost about a quarter less, and up to two fifths less while you look around.
 - Shadows of lamps no longer get two or three times as expensive near a pen of animals, near somebody who walks about with a torch or where blocks change nearby, as on a server with friends. What is behind a wall costs nothing now.
+- Shadows of the sun and moon cost about a quarter less, and up to two fifths less while you look around.
+- Shadows of the sun and moon glide along with them. Until now they moved one step every other second.
 - Lighting the picture costs up to a third less.
 - Water costs about a third less, and the sky, sun shafts and halos of lamps about half as much, most of all in houses and in towns.
 - Ultra is faster and takes 336 MB less video memory: its shadow map is a little smaller, but no longer spent on land out of sight. The old size is still there as "Resolution" on the page "Shadows".
@@ -107,7 +109,7 @@ The short version: Amber Hour has a new look, from the sky to the Nether, with b
 - Lamps near lakes of lava, so nearly everywhere in the Nether, keep their light and their shadows.
 - The waves no longer change all at once at some places in the world and once an hour.
 - Bounced light: the light of the sky, the sun, lamps and lava bounces off the blocks around you and takes their colour. A patch of sun or a lantern lights up a room and the shadows in it, a green wall gives a green glow, the shade under autumn trees is warm. What you hold, water, glass and smoke get it too. On in High and Ultra, off in Low and Medium; the switch is on the page "Light".
-- Ray traced shadows of the sun and the moon, for graphics cards with hardware ray tracing: sharp at the foot of a wall, soft under a tree, and they glide with the sun instead of moving in steps. Off by default; the switch is on the page "Shadows".
+- Ray traced shadows of the sun and the moon, for graphics cards with hardware ray tracing: sharp at the foot of a wall, soft under a tree. Off by default; the switch is on the page "Shadows".
 - Ray traced reflections in water and puddles, for the same graphics cards: what the screen does not show, like the hill beside you or the roof above, appears in the water with its textures and light, and so do mobs, chests and you yourself. They are faster than the reflections "Screen + world". Off by default: the value "Rays" of "Reflections" on the page "Water".
 - Volumetric fog: distant mountains keep their colours instead of fading to white, while the mist in the valleys and over water stays as it was.
 - Volumetric fog: torches, lanterns and campfires have a visible halo at night, in mist and in caves. "Lamp halos" still sets how strong it is.
