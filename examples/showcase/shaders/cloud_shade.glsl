@@ -7,7 +7,7 @@ float cloudSun(vec3 relative) {
     float y = frame.cameraPosition.y + relative.y;
     vec3 light = frame.shadowLightDirection.xyz;
     vec2 offset = (relative.xz + light.xz * ((96.0 - y) / max(light.y, 0.10))) / 1024.0;
-    float fade = (1.0 - smoothstep(0.39, 0.5, max(abs(offset.x), abs(offset.y)))) * (1.0 - smoothstep(192.0, 290.0, y));
+    float fade = (1.0 - smoothstep(0.39, 0.5, max(abs(offset.x), abs(offset.y)))) * (1.0 - smoothstep(236.0, 334.0, y));
     return mix(1.0, textureLod(cloudShadow, offset + 0.5, 0.0).r, 0.68 * fade);
 }
 #endif

@@ -14,17 +14,19 @@
 
 #include "shaders/view.glsl"
 
-const float floorY = 192.0;
-const float ceilingY = 344.0;
-const float CLOUD_REACH = 1600.0;            // the march ends this far from the camera
-const vec2 CLOUD_WIND = vec2(4096.0, 2048.0) / 3600.0;  // blocks per second
+const float floorY = 236.0;
+const float ceilingY = 600.0;
+const float CLOUD_REPEAT = 4096.0;           // the layer repeats every so many blocks
+const float CLOUD_REACH = 2800.0;            // the march ends this far from the camera
+const vec2 CLOUD_WIND = vec2(8192.0, 4096.0) / 3600.0;  // blocks per second
 const float CIRRUS_Y = 920.0;                // a thin high layer, far above the clouds (cloud_march.glsl)
 
-// The noise repeats every so many blocks: the body of the clouds, the billows and the smallest detail. Each fits 2048 blocks a whole
-// number of times, like the weather map, so the layer repeats every 2048 blocks and the wrap of cloud space does not show.
-const float BODY_SIZE = 2048.0 / 7.0;
-const float BILLOW_SIZE = 2048.0 / 13.0;
-const float DETAIL_SIZE = 2048.0 / 51.0;
+// The noise repeats every so many blocks: the body of the clouds, the billows and the smallest detail. Each fits CLOUD_REPEAT a whole number
+// of times, like the weather map, so the wrap of cloud space (every 4096 blocks) and of the time (every hour, the wind goes a whole number of
+// repeats in it) does not show.
+const float BODY_SIZE = CLOUD_REPEAT / 9.0;
+const float BILLOW_SIZE = CLOUD_REPEAT / 17.0;
+const float DETAIL_SIZE = CLOUD_REPEAT / 77.0;
 
 // The clouds change on their way: the two noises that eat into their edges rise through them, the small one faster and across the
 // wind, so lobes swell, curl and dissolve in place while the wind carries the cloud as a whole. The large shape stands still in cloud
@@ -121,9 +123,9 @@ float remapClamp(float v, float lo, float hi) {
 
 // The light volume (cloud_optics, made by cloud_optics.comp, read by the march): per cell of the layer, how much cloud lies towards
 // the light from OPTICS_NEAR blocks away to where the ray leaves the layer (x) and above the cell up to the top (y), as density times
-// blocks. The layer is static in cloud space and repeats every 2048 blocks, so the volume covers one repeat and is made again only
+// blocks. The layer is static in cloud space and repeats every 4096 blocks, so the volume covers one repeat and is made again only
 // when the light or the weather changes. The march covers the first OPTICS_NEAR blocks itself.
-const float OPTICS_NEAR = 16.0;
+const float OPTICS_NEAR = 32.0;
 
 // Density at a cloud-space point, 0 outside clouds. `detail` erodes the edges with small billows; `reach` (distance from the camera)
 // fades the smallest of them before they become smaller than a pixel. `depth`: how deep inside the cloud's large shape the point is,
@@ -132,8 +134,8 @@ float cloudAt(vec3 p, bool detail, float reach, out float depth) {
     depth = 0.0;
     float h = (p.y - floorY) / (ceilingY - floorY);
     if (h <= 0.0 || h >= 1.0) return 0.0;
-    p.xz += vec2(26.0, 10.0) * h * h;  // the tops lean with the wind
-    vec4 w = textureLod(weatherMap, p.xz / 2048.0, 0.0);
+    p.xz += vec2(52.0, 20.0) * h * h;  // the tops lean with the wind
+    vec4 w = textureLod(weatherMap, p.xz / CLOUD_REPEAT, 0.0);
     float cover = w.r;
     float type = w.g;
     float storm = w.b;
@@ -142,11 +144,11 @@ float cloudAt(vec3 p, bool detail, float reach, out float depth) {
     // the column's vertical profile: a base filled within a few blocks, uneven (rags of cloud hang lower here and there, more under
     // rain decks); stratus full up to a flat top, cumulus tapering into a dome from lower down; storm cells reach the top and spread
     // out over their whole cell there (the anvil)
-    float top = min(mix(0.24, 0.80, type) + 0.24 * storm, 1.0);
+    float top = min(mix(0.24, 0.95, type) + 0.24 * storm, 1.0);
     float hn = h / top;
     float anvilBand = storm * smoothstep(0.68, 0.84, h);
     if (hn >= 1.0 && anvilBand <= 0.0) return 0.0;  // above the tops, before the noise is read
-    float lift = (0.10 + 0.14 * w.a) * (n.a - 0.35);
+    float lift = (0.35 + 0.14 * w.a) * (n.a - 0.35);
     float anvil = anvilBand * (1.0 - smoothstep(0.93, 1.0, h));
     float profile = smoothstep(0.0, mix(0.26, 0.08, type), hn - lift) * (1.0 - smoothstep(mix(0.70, 0.22, type), 1.0, hn));
     profile = max(profile, 0.85 * anvil);
@@ -165,10 +167,10 @@ float cloudAt(vec3 p, bool detail, float reach, out float depth) {
         // wisps and lobes from different channels: a pattern blended with its own inverse would flatten out to grey in between
         float erosion = mix(1.0 - m.b, 0.7 * m.g + 0.3 * m.b, round);
         // the soft channel moves with the billows: where it is high the edge is eaten less, so whole lobes of 20-40 blocks grow and melt away
-        float strength = 0.62 * (1.0 - 0.3 * smoothstep(500.0, 1400.0, reach)) * (2.0 - 2.0 * m.a);
+        float strength = 0.62 * (1.0 - 0.3 * smoothstep(900.0, 2400.0, reach)) * (2.0 - 2.0 * m.a);
         if (cloud_quality != cloud_quality_low) {
             // small billows on the rim near the camera, down to a block on high
-            float nearDetail = 1.0 - smoothstep(cloud_quality == cloud_quality_high ? 300.0 : 180.0, 560.0, reach);
+            float nearDetail = 1.0 - smoothstep(cloud_quality == cloud_quality_high ? 500.0 : 320.0, 950.0, reach);
             if (nearDetail > 0.0) {
                 vec4 d = textureLod(field, (p / DETAIL_SIZE - DETAIL_DRIFT * frame.time).zxy + 0.25 * (m.gba - 0.5), 0.0);
                 float lobes = cloud_quality == cloud_quality_high ? 0.6 * d.g + 0.4 * d.b : d.g;

@@ -94,6 +94,7 @@ The short version: Amber Hour has a new look, from the sky to the Nether, with b
 - Torches, lanterns and lights in hands have a soft halo without the volumetric fog too, on every profile but Low. "Lamp halos" sets how strong it is.
 - Bloom is wider and softer. It spreads the light of bright places instead of adding to it, so the picture gets softer but not paler.
 - A hill in front of the rising or setting sun is no longer covered in an orange glow. The glow stays where the sun reaches the air.
+- Clouds are much bigger: separate heaps with bright tops and dark undersides, clear sky between them, and higher up, so mountains no longer stand in them. They cost a little less than before.
 - Clouds no longer stay white in a black sky when you are blinded.
 - Every setting explains itself in one or two short sentences, and the expensive ones say so. The two settings of shadow cascades moved to the page "Advanced".
 - Faster, with the same picture: water seen from above, water and glass behind a wall, a day without lamps around, the Nether. With shadows turned off the shadow map is no longer drawn, which frees 192 MB of video memory in High and 432 MB in Ultra.

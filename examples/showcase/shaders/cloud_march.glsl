@@ -16,14 +16,14 @@
 #include "shaders/cloud_field.glsl"
 #include "shaders/random.glsl"
 
-const float CLOUD_EXTINCTION = 0.115;
+const float CLOUD_EXTINCTION = 0.09;
 
 uniform sampler3D optics;  // cloud_optics
 
 vec2 opticsAt(vec3 p) {
     float slices = float(textureSize(optics, 0).z);
     float z = clamp((p.y - floorY) / (ceilingY - floorY), 0.5 / slices, 1.0 - 0.5 / slices);
-    return textureLod(optics, vec3(p.xz / 2048.0, z), 0.0).rg;
+    return textureLod(optics, vec3(p.xz / CLOUD_REPEAT, z), 0.0).rg;
 }
 
 // How far below the horizon (as the sine of the angle) the sun can be and still reach a point at height y: the curve of the Earth,
@@ -34,7 +34,7 @@ float cloudSunReach(float y) {
 
 // The light reaching the clouds at height y, before the clouds themselves take any of it away.
 vec3 cloudLightColor(float y) {
-    float strength = frame.options.sun_strength * 0.53 * (1.0 - 0.68 * cloudRain());
+    float strength = frame.options.sun_strength * 0.72 * (1.0 - 0.68 * cloudRain());
     if (cloudSunLit()) return sunThroughAir(frame.sunDirection.y + cloudSunReach(y), 0.85) * strength;
     float moonUp = smoothstep(-0.02, 0.1, frame.moonDirection.y + cloudSunReach(y));
     return vec3(0.095, 0.15, 0.29) * strength * moonUp * smoothstep(-0.24, -0.40, frame.sunDirection.y);
@@ -46,7 +46,7 @@ vec3 cloudAmbient() {
     float dusk = (1.0 - smoothstep(0.10, 0.54, abs(sunY))) * smoothstep(-0.22, 0.01, sunY);
     vec3 ambient = mix(vec3(0.026, 0.045, 0.088), vec3(0.43, 0.59, 0.81), frame.dayFactor);
     ambient = mix(ambient, vec3(0.40, 0.23, 0.24), dusk);
-    return ambient * (1.0 - 0.54 * cloudStorm()) * (1.0 - 0.25 * cloudRain());
+    return mix(0.8, 1.25, cloudRain()) * ambient * (1.0 - 0.54 * cloudStorm()) * (1.0 - 0.25 * cloudRain());
 }
 
 // Where along the ray the march samples, per pixel, different in every cycle.
@@ -62,7 +62,7 @@ vec4 cirrusAlong(vec3 ray, vec3 eye, vec3 ambient, out float t) {
     t = 0.0;
     if (ray.y < 0.02 || eye.y >= CIRRUS_Y) return vec4(0.0);
     t = (CIRRUS_Y - eye.y) / ray.y;
-    vec2 q = eye.xz + ray.xz * t - 2.0 * CLOUD_WIND * frame.time;
+    vec2 q = eye.xz + ray.xz * t - CLOUD_WIND * frame.time;
     float u = dot(q, vec2(2.0, 1.0)) / 2048.0;        // along the wind
     float v = dot(q, vec2(-1.0, 2.0)) / 2048.0 * 4.0;  // across it, four times finer
     float patches = textureLod(field, vec3(q / 2048.0, 0.71), 0.0).a;
@@ -119,11 +119,12 @@ void marchClouds(vec3 ray, float jitter, out vec4 cloud_light, out vec2 cloud_ra
 
         // how much the cloud beyond the close samples shades: under a low sun the way through the layer is long and light also gets
         // round the distant clouds, which at full strength would be dull grey
+        float deep = 0.17 + 0.14 * rain;  // how much of the sky's light the inside of a cloud gets
         float farShade = mix(0.4, 0.8, smoothstep(0.08, 0.38, light.y));
         bool low = cloud_quality == cloud_quality_low;
         bool high = cloud_quality == cloud_quality_high;
         // fewer steps looking up through the layer, more along the long rays towards the horizon
-        int steps = clamp(int(path / (low ? 9.0 : high ? 4.0 : 5.5)), low ? 14 : high ? 36 : 24, low ? 28 : high ? 96 : 60);
+        int steps = clamp(int(path / (low ? 14.4 : high ? 6.4 : 8.8)), low ? 14 : high ? 36 : 24, low ? 28 : high ? 96 : 60);
         float warp = smoothstep(150.0, 650.0, path) * 0.77;  // long rays: samples closer together near the camera
         vec3 color = vec3(0.0);
         float trans = 1.0;
@@ -131,7 +132,7 @@ void marchClouds(vec3 ray, float jitter, out vec4 cloud_light, out vec2 cloud_ra
         first = end;
         float sunE = frame.sunDirection.y;
         bool sunLit = cloudSunLit();
-        float strength = frame.options.sun_strength * 0.53 * (1.0 - 0.68 * rain);
+        float strength = frame.options.sun_strength * 0.72 * (1.0 - 0.68 * rain);
         vec3 moonLight = sunLit ? vec3(0.0) : cloudLightColor(0.5 * (floorY + ceilingY));
         for (int i = 0; i < steps; ++i) {
             float f = (float(i) + jitter) / float(steps);
@@ -144,23 +145,23 @@ void marchClouds(vec3 ray, float jitter, out vec4 cloud_light, out vec2 cloud_ra
             float alpha = 1.0 - exp(-CLOUD_EXTINCTION * density * ds);
             float mass = trans * alpha;
             first = min(first, t);
-            // optical depth towards the light: the first 16 blocks from close samples (2 on low, 4 on medium, 6 on high), the rest
-            // from the light volume. Its cells are 32 blocks wide, too coarse for the lit side of a cloud, so the close samples reach
+            // optical depth towards the light: the first 32 blocks from close samples (2 on low, 4 on medium, 6 on high), the rest
+            // from the light volume. Its cells are 64 blocks wide, too coarse for the lit side of a cloud, so the close samples reach
             // half a cell.
             vec2 o = opticsAt(p);
-            float optical = farShade * o.x + (low ? 6.0 * density + 10.0 * densityAt(p + light * 10.0, false, t)
-                : high ? 2.0 * densityAt(p + light * 1.0, true, t) + 2.0 * densityAt(p + light * 3.0, true, t)
-                       + 3.0 * densityAt(p + light * 5.5, true, t) + 3.0 * densityAt(p + light * 8.5, true, t)
-                       + 3.0 * densityAt(p + light * 11.5, false, t) + 3.0 * densityAt(p + light * 14.5, false, t)
-                : 3.0 * densityAt(p + light * 1.5, true, t) + 3.0 * densityAt(p + light * 4.5, true, t)
-                       + 5.0 * densityAt(p + light * 8.5, false, t) + 5.0 * densityAt(p + light * 13.5, false, t));
-            float tau = 0.125 * optical;
+            float optical = farShade * o.x + (low ? 12.0 * density + 20.0 * densityAt(p + light * 20.0, false, t)
+                : high ? 4.0 * densityAt(p + light * 2.0, true, t) + 4.0 * densityAt(p + light * 6.0, true, t)
+                       + 6.0 * densityAt(p + light * 11.0, true, t) + 6.0 * densityAt(p + light * 17.0, true, t)
+                       + 6.0 * densityAt(p + light * 23.0, false, t) + 6.0 * densityAt(p + light * 29.0, false, t)
+                : 6.0 * densityAt(p + light * 3.0, true, t) + 6.0 * densityAt(p + light * 9.0, true, t)
+                       + 10.0 * densityAt(p + light * 17.0, false, t) + 10.0 * densityAt(p + light * 27.0, false, t));
+            float tau = 0.085 * optical;
             float sunlight = phase0 * exp(-tau) + 0.55 * phase1 * exp(-0.3 * tau) + 0.24 * phase2 * exp(-0.07 * tau);
             float powder = mix(1.0 - 0.45 * exp(-5.0 * density), 1.0, forward);
             float top = smoothstep(floorY, ceilingY, p.y);
             // the sky lights the outside of a cloud where little cloud lies above it, and hardly the inside: tops bright, bases dim and
             // a little blue (the idea is from Nubis 2023). Thin wisps are open to it wherever they are
-            float open = 0.18 + 0.82 * sqrt(1.0 - inside * min(density, 1.0)) * exp(-0.045 * o.y);
+            float open = deep + (1.0 - deep) * sqrt(1.0 - inside * min(density, 1.0)) * exp(-0.015 * o.y);
             vec3 sky = ambient * open + ground * (1.0 - top);
             vec3 lightColor = sunLit ? sunThroughAir(sunE + cloudSunReach(p.y), 0.85) * strength : moonLight;
             color += mass * (sky + lightColor * (0.46 * sunlight * powder));
@@ -176,11 +177,11 @@ void marchClouds(vec3 ray, float jitter, out vec4 cloud_light, out vec2 cloud_ra
             // a soft limit only for the glare around the sun: the tone curve already bends the bright side of the clouds, and bending it
             // twice took their shading away
             float peak = max(radiance.r, max(radiance.g, radiance.b));
-            float glare = max(0.0, peak - 0.85);
-            radiance *= (min(peak, 0.85) + glare / (1.0 + 2.0 * glare)) / max(peak, 1e-4);
+            float glare = max(0.0, peak - 1.3);
+            radiance *= (min(peak, 1.3) + glare / (1.0 + 2.0 * glare)) / max(peak, 1e-4);
             float haze = hazeTransmittance(ray * depth, 1.0);
             radiance = radiance * haze + hazeLight(ray, 1.0) * (1.0 - haze);
-            float horizon = 1.0 - smoothstep(900.0, 1580.0, depth);
+            float horizon = 1.0 - smoothstep(0.55 * CLOUD_REACH, 0.985 * CLOUD_REACH, depth);
             layer = vec4(radiance * alpha, alpha) * horizon;
         } else {
             first = 0.0;
