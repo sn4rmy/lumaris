@@ -54,6 +54,7 @@ world back. Results from different worlds can't be compared: make a new baseline
 | scene `swing` | optional `[degrees, seconds]`, with `fly` or `path`: the camera looks that far to the left and right, once in so many seconds, also while it is measured |
 | scene `path` | optional list of `[x, y, z]`, with `speed` in blocks per tick (0.28 is a sprint): the camera runs through these points from the scene's place and back to it, looking where it goes. No still picture, only the one taken on the run |
 | scene `build` | optional name of a list of commands in `builds`, run like `commands`. The scenes after it with the same `build` find it standing |
+| scene `meanwhile` | optional `{"ticks": 20, "commands": [...]}`: one command of the list every so many ticks while warming up and measuring, for a world in which blocks change (crops that grow) |
 | scene `only` | optional pack names measured in this scene |
 | scene `third_person` | optional `true`: the camera behind the player (F5), who is then in the picture |
 

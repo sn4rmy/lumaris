@@ -76,6 +76,7 @@ public final class Bench implements ClientModInitializer {
 	/** The build that stands in the world as its commands made it. */
 	private @Nullable String built;
 	private int settledTicks;
+	private int meanwhileTicks;
 	private int burst;
 	private int lastSections;
 
@@ -140,6 +141,12 @@ public final class Bench implements ClientModInitializer {
 				return;
 			}
 			hold(mc);
+		}
+		if ((this.state == State.WARMUP || this.state == State.MEASURE) && scene().meanwhile() != null && !PREPARE) {
+			Scenario.Meanwhile meanwhile = scene().meanwhile();
+			if (this.meanwhileTicks++ % meanwhile.ticks() == 0) {
+				command(mc, meanwhile.commands().get(this.meanwhileTicks / meanwhile.ticks() % meanwhile.commands().size()));
+			}
 		}
 		switch (this.state) {
 			case TITLE -> {
@@ -292,6 +299,7 @@ public final class Bench implements ClientModInitializer {
 
 	private void warmUp(Minecraft mc) {
 		mc.gui.hud.getChat().clearMessages(false);
+		this.meanwhileTicks = 0;
 		profiler(true);
 		System.gc();
 		enter(State.WARMUP);

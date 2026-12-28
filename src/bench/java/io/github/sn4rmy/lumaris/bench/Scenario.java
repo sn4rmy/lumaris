@@ -29,11 +29,12 @@ record Scenario(double warmupSeconds, double measureSeconds, List<Integer> chunk
 	 * {@code turn}: degrees per second the camera turns in a scene with {@code fly}; it looks along {@code yaw} when the picture is taken.
 	 * {@code build}: a list of commands in {@code builds}, run before {@code commands}. {@code path}: points the camera runs through at
 	 * {@code speed} blocks per tick, from the scene's place and back to it, looking where it goes. {@code swing}: degrees and seconds,
-	 * the camera looks that far to the left and right, once in so many seconds, also while measuring.
+	 * the camera looks that far to the left and right, once in so many seconds, also while measuring. {@code meanwhile}: commands that go
+	 * on while warming up and measuring.
 	 */
 	record Scene(String name, double x, double y, double z, float yaw, float pitch, int time, @Nullable List<String> commands, @Nullable List<Double> fly,
 		@Nullable List<String> only, @Nullable Boolean thirdPerson, @Nullable Float turn, @Nullable String build, @Nullable List<List<Double>> path,
-		@Nullable Double speed, @Nullable List<Double> swing) {
+		@Nullable Double speed, @Nullable List<Double> swing, @Nullable Meanwhile meanwhile) {
 
 		/** False for a scene that only turns on the spot: it loads no chunks on the way. */
 		boolean travels() {
@@ -65,6 +66,9 @@ record Scenario(double warmupSeconds, double measureSeconds, List<Integer> chunk
 		}
 	}
 
+	/** One command every {@code ticks} ticks, from the first to the last and again. */
+	record Meanwhile(int ticks, List<String> commands) {}
+
 	/** {@code name}: how results and pictures call it. {@code upscaling}, {@code upscaler}: as in config/lumaris.json, null for off and FSR. */
 	record Pack(@Nullable String id, String name, @Nullable JsonObject options, @Nullable String upscaling, @Nullable String upscaler) {}
 
@@ -92,6 +96,9 @@ record Scenario(double warmupSeconds, double measureSeconds, List<Integer> chunk
 			}
 			if (scene.path != null && (scene.speed == null || scene.fly != null)) {
 				throw new IOException(file + ": scene " + scene.name + " needs a speed for its path, and no fly");
+			}
+			if (scene.meanwhile != null && (scene.meanwhile.ticks < 1 || scene.meanwhile.commands == null || scene.meanwhile.commands.isEmpty())) {
+				throw new IOException(file + ": scene " + scene.name + " needs ticks and commands in meanwhile");
 			}
 		}
 		return s;
