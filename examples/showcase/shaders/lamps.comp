@@ -8,6 +8,7 @@
 // outside the open sides of a full block. All blocks of a portal are one lamp. With glass_light it also looks for
 // stained glass around the lamp. One workgroup; runs when the world changes.
 layout(local_size_x = 128) in;
+const int LIGHTS = 2048;  // as many as world_voxels lists (pack.json)
 shared int count;
 
 // Where a lamp that does not fill its block shines from (xyz, 0..1 in the block) and half its size (w).
@@ -146,8 +147,8 @@ void main() {
     int id = int(gl_LocalInvocationIndex);
     if (id == 0) count = 0;
     barrier();
-    int lights = min(worldLightCount(), 1024);
-    for (int i = id; i < 1024; i += 128) {
+    int lights = min(worldLightCount(), LIGHTS);
+    for (int i = id; i < LIGHTS; i += 128) {
         if (i < lights) {
             ivec3 block = worldLightBlock(i);
             WorldVoxel v = worldVoxel(block);

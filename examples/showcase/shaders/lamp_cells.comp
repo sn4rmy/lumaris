@@ -4,8 +4,24 @@
 // Which lamps reach each 4-block cell of the voxel volume: the numbers of the 32 brightest there, brightest first, and which of them can
 // light a surface that faces this way or that. One invocation per cell; runs when the world changes.
 layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
+shared uint near[(LAMPS + 31) / 32];  // the lamps that reach some cell of this workgroup, a bit each
+
+// How much of lamp i arrives at the nearest point of a box.
+float reaches(int i, vec3 low, float size) {
+    vec4 lamp = lampAt[i];
+    vec3 h = lampHalf(i, lamp.w);
+    vec3 d = max(max(lamp.xyz - h - low - size, low - lamp.xyz - h), vec3(0.0));
+    return lampFalloff(lamp.w, dot(d, d));
+}
 
 void main() {
+    int id = int(gl_LocalInvocationIndex);
+    if (id < near.length()) near[id] = 0u;
+    barrier();
+    for (int i = id; i < lampCount; i += 64) {
+        if (reaches(i, vec3(4 * LAMP_CELL * ivec3(gl_WorkGroupID)), float(4 * LAMP_CELL)) > 0.0) atomicOr(near[i >> 5], 1u << (i & 31));
+    }
+    barrier();
     ivec3 size = worldVoxelSize() / LAMP_CELL;
     ivec3 cell = ivec3(gl_GlobalInvocationID);
     if (any(greaterThanEqual(cell, size))) return;
@@ -13,23 +29,23 @@ void main() {
     float best[CELL_LAMPS];
     uint number[CELL_LAMPS];
     int n = 0;
-    for (int i = 0; i < lampCount; i++) {
-        vec4 lamp = lampAt[i];
-        vec3 h = lampHalf(i, lamp.w);
-        vec3 d = max(max(lamp.xyz - h - low - float(LAMP_CELL), low - lamp.xyz - h), vec3(0.0));
-        float w = lampFalloff(lamp.w, dot(d, d));
-        if (w <= 0.0 || (n == CELL_LAMPS && w <= best[CELL_LAMPS - 1])) continue;
-        int k = n < CELL_LAMPS ? n++ : CELL_LAMPS - 1;
-        for (; k > 0 && best[k - 1] < w; k--) {
-            best[k] = best[k - 1];
-            number[k] = number[k - 1];
+    for (int word = 0; word < near.length(); word++) {
+        for (uint bits = near[word]; bits != 0u; bits &= bits - 1u) {
+            int i = 32 * word + findLSB(bits);
+            float w = reaches(i, low, float(LAMP_CELL));
+            if (w <= 0.0 || (n == CELL_LAMPS && w <= best[CELL_LAMPS - 1])) continue;
+            int k = n < CELL_LAMPS ? n++ : CELL_LAMPS - 1;
+            for (; k > 0 && best[k - 1] < w; k--) {
+                best[k] = best[k - 1];
+                number[k] = number[k - 1];
+            }
+            best[k] = w;
+            number[k] = uint(i);
         }
-        best[k] = w;
-        number[k] = uint(i);
     }
-    uint words[CELL_LAMPS / 4];
-    for (int i = 0; i < CELL_LAMPS / 4; i++) words[i] = 0u;
-    for (int k = 0; k < n; k++) words[k >> 2] = bitfieldInsert(words[k >> 2], number[k], 8 * (k & 3), 8);
+    uint words[CELL_LAMPS / 2];
+    for (int i = 0; i < CELL_LAMPS / 2; i++) words[i] = 0u;
+    for (int k = 0; k < n; k++) words[k >> 1] |= number[k] << (16 * (k & 1));
     uint facing[6] = uint[](0u, 0u, 0u, 0u, 0u, 0u);  // in the order of SIDE
     for (int k = 0; k < n; k++) {
         int i = int(number[k]);
@@ -40,9 +56,8 @@ void main() {
             facing[s] |= uint(ahead) << k;
         }
     }
-    int at = 4 * (cell.x + size.x * (cell.z + size.z * cell.y));
-    lampCell[at] = uvec4(words[0], words[1], words[2], words[3]);
-    lampCell[at + 1] = uvec4(words[4], words[5], words[6], words[7]);
-    lampCell[at + 2] = uvec4(facing[0], facing[1], facing[2], n == 0 ? 0u : 0xffffffffu >> (32 - n));
-    lampCell[at + 3] = uvec4(facing[3], facing[4], facing[5], 0u);
+    int at = 6 * (cell.x + size.x * (cell.z + size.z * cell.y));
+    for (int i = 0; i < 4; i++) lampCell[at + i] = uvec4(words[4 * i], words[4 * i + 1], words[4 * i + 2], words[4 * i + 3]);
+    lampCell[at + 4] = uvec4(facing[0], facing[1], facing[2], n == 0 ? 0u : 0xffffffffu >> (32 - n));
+    lampCell[at + 5] = uvec4(facing[3], facing[4], facing[5], 0u);
 }

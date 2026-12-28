@@ -133,10 +133,10 @@
 		"puff_order": { "buffer": 8192 },
 		"puff_look": { "buffer": 360448 },
 		"glow_age": { "buffer": 8192 },
-		// shadows of lamps (lamps.glsl): the lamps, 64 bytes for each 4-block cell of the voxel volume, carried lights and the bodies in the way
-		"lamps": { "buffer": 15352 },
-		"lamp_cells": { "buffer": 884736 },
-		"lamp_casters": { "buffer": 11792 },
+		// shadows of lamps (lamps.glsl): the lamps, 96 bytes for each 4-block cell of the voxel volume, carried lights and the bodies in the way
+		"lamps": { "buffer": 58360 },
+		"lamp_cells": { "buffer": 1327104 },
+		"lamp_casters": { "buffer": 39440 },
 		"lamp_rays": { "format": "rgba16f", "scale": "1 / lamp_shadow_step" },
 		// what the rays have learned: which lamps shine on which piece of a surface
 		"lamp_memory": { "buffer": "8650880 * local_light * lamp_shadows" },
@@ -621,7 +621,7 @@
 		"composite": { "inputs": { "sceneColor": "upscaled", "bloomTexture": "bloom_chain[0]" }, "outputs": ["composite"] }
 	},
 	"final": "composite",
-	"world_voxels": { "radius": [48, 48, 48], "lights": 1024, "color": "falling_leaves || bounced_light || water_reflections == world || water_reflections == rays || (local_light && glass_light != off)", "shape": "local_light || bounced_light || fog == volumetric || block_chips || hot_sparks || soft_smoke" },
+	"world_voxels": { "radius": [48, 48, 48], "lights": 2048, "color": "falling_leaves || bounced_light || water_reflections == world || water_reflections == rays || (local_light && glass_light != off)", "shape": "local_light || bounced_light || fog == volumetric || block_chips || hot_sparks || soft_smoke" },
 	"world_changes": 4096,
 	"world_particles": 1024,
 	"world_entities": 96,

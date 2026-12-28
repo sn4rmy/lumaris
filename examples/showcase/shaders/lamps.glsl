@@ -24,7 +24,7 @@
 const int LAMP_WHOLE = 0x8000;
 const int LAMP_PORTAL = 0x4000;
 const float PORTAL_EDGE = 1.2;  // blocks: its light counts as coming from the nearest point that is this far inside
-const int LAMPS = 255;        // placed lamps
+const int LAMPS = 1023;       // placed lamps: a base of players with its cellars has hundreds, and one that is left out loses its shadows
 const int CARRIED = 8;        // lamps carried by entities, numbers LAMPS and up
 const int CASTERS = 32;       // entities that cast shadows
 const int LAMP_CELL = 4;
@@ -54,8 +54,8 @@ layout(std430) buffer lamps {
     ivec4 lampBlock[LAMPS];
     uint lampSide[6 * LAMPS];
 };
-// Four for each cell: the numbers of its lamps, a byte each, in the first two; in the others a bit for each of them that can light a
-// surface facing -x +x -y | +y -z +z, and last (w of the third) one for each lamp there is.
+// Six for each cell: the numbers of its lamps, 16 bits each, in the first four; in the others a bit for each of them that can light a
+// surface facing -x +x -y | +y -z +z, and last (w of the fifth) one for each lamp there is.
 layout(std430) buffer lamp_cells { uvec4 lampCell[]; };
 // What the passes need of a lamp for every pixel, worked out once a frame.
 struct LampNow {

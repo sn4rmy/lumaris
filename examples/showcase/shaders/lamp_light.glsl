@@ -16,24 +16,24 @@ int lampsNear(vec3 p) {
     ivec3 size = worldVoxelSize() / LAMP_CELL;
     ivec3 cell = ivec3(floor(p / float(LAMP_CELL)));
     if (any(lessThan(cell, ivec3(0))) || any(greaterThanEqual(cell, size))) return -1;
-    return 4 * (cell.x + size.x * (cell.z + size.z * cell.y));
+    return 6 * (cell.x + size.x * (cell.z + size.z * cell.y));
 }
 
 // The lamps of that cell, a bit for each place in its list.
 uint lampsListed(int near) {
-    return near < 0 ? 0u : lampCell[near + 2].w;
+    return near < 0 ? 0u : lampCell[near + 4].w;
 }
 
 // Those of them that are not behind every surface with normal n in the cell.
 uint lampsFacing(int near, vec3 n) {
     if (near < 0) return 0u;
-    uvec3 a = lampCell[near + 2].xyz, b = lampCell[near + 3].xyz;
+    uvec3 a = lampCell[near + 4].xyz, b = lampCell[near + 5].xyz;
     return (n.x < 0.0 ? a.x : n.x > 0.0 ? a.y : 0u) | (n.y < 0.0 ? a.z : n.y > 0.0 ? b.x : 0u) | (n.z < 0.0 ? b.y : n.z > 0.0 ? b.z : 0u);
 }
 
 // The number of the lamp at place k of the list.
 int lampListed(int near, int k) {
-    return int(lampCell[near + (k >> 4)][(k >> 2) & 3] >> (8 * (k & 3)) & 255u);
+    return int(lampCell[near + (k >> 3)][(k >> 1) & 3] >> (16 * (k & 1)) & 0xffffu);
 }
 
 // Goes through the lamps of `left` (taken out one by one), then all the carried ones; -1 after the last. k: start with -1, then the place of
