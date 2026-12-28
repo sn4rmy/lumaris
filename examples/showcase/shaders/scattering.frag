@@ -6,9 +6,9 @@
 #include "shaders/random.glsl"
 #include "shaders/view.glsl"
 
-// Sun shafts: light the air scatters towards the camera, where the shadow map (and the clouds' shadow) lets the sun through. Eight
-// samples per half-resolution pixel along the first 84 blocks of the ray, placed differently in every pixel and frame: the taa
-// pass averages them.
+// Sun shafts: light the air scatters towards the camera, where the shadow map (and the clouds' shadow) lets the sun through. Up to
+// eight samples per half-resolution pixel along the first 84 blocks of the ray, placed differently in every pixel and frame: the taa
+// pass averages them. A near wall needs fewer, and so does the air away from the sun, which glows much less.
 
 uniform sampler2D depth;
 uniform sampler2DArrayShadow shadowMap;
@@ -29,9 +29,13 @@ void main() {
     float extent = min(reach, 84.0);
     float angle = max(dot(dir, frame.sunDirection.xyz), 0.0);
     float shift = fract(gradientNoise(gl_FragCoord.xy) + 0.618034 * float(frame.frameIndex & 31));
+    float glow = pow(angle, 6.0);
+    int steps = clamp(int(extent / 8.0) + 3, 3, 8);
+    if (glow < 0.04) steps = (steps + 1) / 2;
+    float stride = extent / float(steps);
     float sum = 0.0;
-    for (int i = 0; i < 8; i++) {
-        float d = (float(i) + shift) * extent / 8.0;
+    for (int i = 0; i < steps; i++) {
+        float d = (float(i) + shift) * stride;
         vec3 p = dir * d;
         int c = shadowCascadeFor(p, frame.shadowMapSize.z);
         if (c >= 0) {
@@ -41,5 +45,5 @@ void main() {
     }
     // the morning mist catches the low sun
     float air = 1.0 + 1.5 * morningMist();
-    radiance = sum * (extent / 8.0) * (0.00067 + 0.0043 * pow(angle, 6.0)) * air * frame.dayFactor * (1.0 - frame.rain);
+    radiance = sum * stride * (0.00067 + 0.0043 * glow) * air * frame.dayFactor * (1.0 - frame.rain);
 }

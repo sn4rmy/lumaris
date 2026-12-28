@@ -368,6 +368,7 @@
 		"lamp_halos": {
 			"enabled": "local_light",
 			"inputs": { "depth": "scene_depth", "handDepth": "hand_depth", "glow": "glow" },
+			"storage": [{ "resource": "glow_list", "access": "read" }],
 			"outputs": { "halo": "lamp_halos" }
 		},
 		"shadow": {
