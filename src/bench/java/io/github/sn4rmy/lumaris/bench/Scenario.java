@@ -30,11 +30,11 @@ record Scenario(double warmupSeconds, double measureSeconds, List<Integer> chunk
 	 * {@code build}: a list of commands in {@code builds}, run before {@code commands}. {@code path}: points the camera runs through at
 	 * {@code speed} blocks per tick, from the scene's place and back to it, looking where it goes. {@code swing}: degrees and seconds,
 	 * the camera looks that far to the left and right, once in so many seconds, also while measuring. {@code meanwhile}: commands that go
-	 * on while warming up and measuring.
+	 * on while warming up and measuring. {@code pause}: seconds a moving camera goes and seconds it then rests, in turns.
 	 */
 	record Scene(String name, double x, double y, double z, float yaw, float pitch, int time, @Nullable List<String> commands, @Nullable List<Double> fly,
 		@Nullable List<String> only, @Nullable Boolean thirdPerson, @Nullable Float turn, @Nullable String build, @Nullable List<List<Double>> path,
-		@Nullable Double speed, @Nullable List<Double> swing, @Nullable Meanwhile meanwhile) {
+		@Nullable Double speed, @Nullable List<Double> swing, @Nullable Meanwhile meanwhile, @Nullable List<Double> pause) {
 
 		/** False for a scene that only turns on the spot: it loads no chunks on the way. */
 		boolean travels() {

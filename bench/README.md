@@ -53,6 +53,7 @@ world back. Results from different worlds can't be compared: make a new baseline
 | scene `turn` | optional, with `fly`: the camera turns so many degrees per second on the way. `[0, 0, 0]` turns on the spot. It stops when the measurement begins: to measure a turning camera use `swing` |
 | scene `swing` | optional `[degrees, seconds]`, with `fly` or `path`: the camera looks that far to the left and right, once in so many seconds, also while it is measured |
 | scene `path` | optional list of `[x, y, z]`, with `speed` in blocks per tick (0.28 is a sprint): the camera runs through these points from the scene's place and back to it, looking where it goes. No still picture, only the one taken on the run |
+| scene `pause` | optional `[go, rest]` seconds, with `fly` or `path`: the camera goes and rests in turns, to see what only moving costs |
 | scene `build` | optional name of a list of commands in `builds`, run like `commands`. The scenes after it with the same `build` find it standing |
 | scene `meanwhile` | optional `{"ticks": 20, "commands": [...]}`: one command of the list every so many ticks while warming up and measuring, for a world in which blocks change (crops that grow) |
 | scene `only` | optional pack names measured in this scene |
@@ -87,6 +88,11 @@ Runs on one machine differ by about ±1% in the average and ±2% in the 1% low.
 Single passes can differ by much more. On an RTX 3060 the `lamp_rays` and `lighting` of Amber Hour jump between two costs, 1.61 and 1.92 ms or
 0.90 and 1.02 ms, with nothing changed, for a second or for a whole measurement. An average mixes the two. To tell whether a change to such a
 pass helps, run a `trial` with the old and the new pack in turns and compare the same levels in the half seconds of the log.
+
+Averages hide single slow frames. `runBenchPort -Pframes` writes every measured frame to `build/bench/<results>-frames.jsonl`: its time, where the
+camera was, garbage collection, the game's profiler zones on the render thread with their time and memory, and all passes on the GPU
+(`FrameTrace`). The first seconds after a pack was loaded can hold about ten slow frames, so give such a run a warm-up of 8 seconds. `-Pjfr` records
+Java's own profile beside it.
 
 ## Pictures
 

@@ -6,11 +6,11 @@ import org.objectweb.asm.tree.ClassNode;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 
-/** No benchmark mixin is applied without -Dlumaris.bench. */
+/** No benchmark mixin is applied without -Dlumaris.bench, and those for {@link FrameTrace} only with -Dlumaris.bench.frames. */
 public final class BenchMixinPlugin implements IMixinConfigPlugin {
 	@Override
 	public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
-		return System.getProperty("lumaris.bench") != null;
+		return System.getProperty("lumaris.bench") != null && (FrameTrace.active() || !mixinClassName.contains(".Trace"));
 	}
 
 	@Override

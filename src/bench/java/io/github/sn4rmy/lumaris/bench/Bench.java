@@ -26,6 +26,7 @@ import net.minecraft.client.gui.screens.TitleScreen;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ChunkTrackingView;
+import net.minecraft.util.profiling.Profiler;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
@@ -67,6 +68,8 @@ public final class Bench implements ClientModInitializer {
 	private final List<String> rows = new ArrayList<>();
 	private final DoubleArrayList frames = new DoubleArrayList();
 	private final Map<String, double[]> gpu = new LinkedHashMap<>();
+	/** The half seconds of a trial, logged after the measurement: writing to the console can take longer than ten frames. */
+	private final List<String> windows = new ArrayList<>();
 	private List<GpuProfiler.Timing> lastTimings = List.of();
 	private State state = State.TITLE;
 	private long stateStart = System.nanoTime();
@@ -108,7 +111,11 @@ public final class Bench implements ClientModInitializer {
 			throw new IllegalArgumentException("Cannot read the benchmark scenario " + SCENARIO, e);
 		}
 		LumarisClient.LOGGER.info("Benchmark '{}': {} steps", bench.name, bench.steps.size());
-		ClientTickEvents.END_CLIENT_TICK.register(bench::tick);
+		ClientTickEvents.END_CLIENT_TICK.register(mc -> {
+			try (var zone = Profiler.get().zone("bench")) {
+				bench.tick(mc);
+			}
+		});
 		// drawn once per frame
 		HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("lumaris-bench", "frame_times"), graphics -> bench.frame());
 	}
@@ -239,12 +246,14 @@ public final class Bench implements ClientModInitializer {
 					this.frames.clear();
 					this.gpu.clear();
 					this.lastTimings = GpuProfiler.timings();
+					FrameTrace.INSTANCE.step(scene().name() + " " + this.steps.get(this.step).pack().name());
 					enter(State.MEASURE);
 				}
 			}
 			case MEASURE -> {
 				addTimings();
 				if (seconds >= this.scenario.measureSeconds()) {
+					FrameTrace.INSTANCE.step(null);
 					if (record(mc)) {
 						if (trial()) {
 							profiler(false);
@@ -348,6 +357,9 @@ public final class Bench implements ClientModInitializer {
 				fail(mc, "cannot write " + OUT + ": " + e);
 				return;
 			}
+		}
+		if (FrameTrace.active()) {
+			FrameTrace.INSTANCE.write();
 		}
 		LumarisClient.LOGGER.info("Benchmark done");
 		enter(State.DONE);
@@ -463,9 +475,15 @@ public final class Bench implements ClientModInitializer {
 		return this.state == State.WARMUP || this.state == State.MEASURE || this.state == State.MOVING;
 	}
 
-	/** Seconds since the warm-up began. */
+	/** Seconds on the way since the warm-up began, without the pauses. */
 	private double moveSeconds() {
-		return (System.nanoTime() - this.moveStart) / 1.0e9;
+		double seconds = (System.nanoTime() - this.moveStart) / 1.0e9;
+		List<Double> pause = scene().pause();
+		if (pause == null) {
+			return seconds;
+		}
+		double turn = pause.get(0) + pause.get(1);
+		return Math.floor(seconds / turn) * pause.get(0) + Math.min(seconds % turn, pause.get(0));
 	}
 
 	private double travelled() {
@@ -522,8 +540,8 @@ public final class Bench implements ClientModInitializer {
 		this.lastTimings = timings;
 		if (trial()) {
 			// some passes jump between two costs with nothing changed: averages hide it
-			LumarisClient.LOGGER.info("Benchmark window: {} {} at {} {}: {}", scene().name(), this.steps.get(this.step).pack().name(),
-				Minecraft.getInstance().player.position(), Math.round(Minecraft.getInstance().player.getYRot()), timings);
+			this.windows.add(String.format(Locale.ROOT, "Benchmark window: %s %s at %s %d: %s", scene().name(), this.steps.get(this.step).pack().name(),
+				Minecraft.getInstance().player.position(), Math.round(Minecraft.getInstance().player.getYRot()), timings));
 		}
 		for (GpuProfiler.Timing t : timings) {
 			double[] sum = this.gpu.computeIfAbsent(t.name(), k -> new double[2]);
@@ -533,6 +551,8 @@ public final class Bench implements ClientModInitializer {
 	}
 
 	private boolean record(Minecraft mc) {
+		this.windows.forEach(LumarisClient.LOGGER::info);
+		this.windows.clear();
 		// an error while drawing unloads the pack
 		if (!packLoaded(mc)) {
 			return false;
