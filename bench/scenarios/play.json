@@ -27,6 +27,7 @@
 		{"name": "home", "x": -168.4, "y": 88.0, "z": 401.6, "yaw": -62, "pitch": 8, "time": 3000, "build": "village"},
 		{"name": "home-run", "x": -173.5, "y": 88.0, "z": 404.5, "yaw": 180, "pitch": 6, "time": 3000, "build": "village", "path": [[-173.5, 88.0, 396.5], [-165.5, 88.0, 396.5], [-157.5, 88.0, 396.5], [-157.5, 88.0, 404.5], [-165.5, 88.0, 404.5]], "speed": 0.22, "swing": [60, 3]},
 		{"name": "storage", "x": -175.5, "y": 81.0, "z": 395.5, "yaw": -84, "pitch": 4, "time": 3000, "build": "village"},
+		{"name": "lake", "x": -240, "y": 65, "z": 285, "yaw": -28, "pitch": 6, "time": 3000, "build": "village"},
 		{"name": "day", "x": 0.5, "y": 139, "z": 0.5, "yaw": 45, "pitch": 8, "time": 6000},
 		{"name": "low-sun", "x": 0.5, "y": 139, "z": 0.5, "yaw": 90, "pitch": 8, "time": 23800}
 	],
