@@ -13,26 +13,42 @@ shared int count;
 // Where a lamp that does not fill its block shines from (xyz, 0..1 in the block) and half its size (w).
 vec4 flame(uint shape) {
     // every second sixteenth is enough: the thinnest lamps are two wide
+    const uint ODD = 0xA0A0u;
     vec3 sum = vec3(0.0), tipSum = vec3(0.0);
     float n = 0.0, tipN = 0.0;
-    ivec3 high = ivec3(-1);
+    int top = -1;
     int width = 0;  // of its widest layer, so that a leaning torch is thin too
-    for (int y = 15; y >= 0; y--) {
-        ivec2 low = ivec2(16), layer = ivec2(-1);
-        for (int i = 0; i < 64; i++) {
-            ivec3 p = ivec3(1 + 2 * (i & 7), y, 1 + 2 * (i >> 3));
-            if (!voxelShapeSolid(shape, p)) continue;
-            low = min(low, p.xz);
-            layer = max(layer, p.xz);
-            high = max(high, p);
-            sum += vec3(p);
-            n += 1.0;
-            if (high.y - y < 3) {
-                tipSum += vec3(p);
-                tipN += 1.0;
-            }
+    // four layers at once, from the top down; 4 x 4 x 4 sixteenths take one read
+    for (int y = 12; y >= 0; y -= 4) {
+        ivec4 count = ivec4(0), sumX = ivec4(0), sumZ = ivec4(0);
+        ivec4 lowX = ivec4(16), lowZ = ivec4(16), highX = ivec4(-1), highZ = ivec4(-1);
+        for (int i = 0; i < 16; i++) {
+            ivec3 p = ivec3(4 * (i & 3), y, 4 * (i >> 2));
+            uvec2 bits = voxelShapeBits(shape, p);
+            uvec4 layer = uvec4(bits.x, bits.x >> 16, bits.y, bits.y >> 16) & ODD;
+            bvec4 any_ = notEqual(layer, uvec4(0u)), x3 = notEqual(layer & 0x8080u, uvec4(0u)), z3 = notEqual(layer & 0xA000u, uvec4(0u));
+            bvec4 x1 = notEqual(layer & 0x2020u, uvec4(0u)), z1 = notEqual(layer & 0x00A0u, uvec4(0u));
+            ivec4 c = bitCount(layer);
+            count += c;
+            sumX += (p.x + 1) * c + 2 * bitCount(layer & 0x8080u);
+            sumZ += (p.z + 1) * c + 2 * bitCount(layer & 0xA000u);
+            lowX = mix(lowX, min(lowX, p.x + mix(ivec4(3), ivec4(1), x1)), any_);
+            lowZ = mix(lowZ, min(lowZ, p.z + mix(ivec4(3), ivec4(1), z1)), any_);
+            highX = mix(highX, max(highX, p.x + mix(ivec4(1), ivec4(3), x3)), any_);
+            highZ = mix(highZ, max(highZ, p.z + mix(ivec4(1), ivec4(3), z3)), any_);
         }
-        width = max(width, max(layer.x - low.x, layer.y - low.y));
+        for (int l = 3; l >= 0; l--) {
+            if (count[l] == 0) continue;
+            top = max(top, y + l);
+            vec3 all = vec3(sumX[l], (y + l) * count[l], sumZ[l]);
+            sum += all;
+            n += float(count[l]);
+            if (top - y - l < 3) {
+                tipSum += all;
+                tipN += float(count[l]);
+            }
+            width = max(width, max(highX[l] - lowX[l], highZ[l] - lowZ[l]));
+        }
     }
     if (n == 0.0) return vec4(0.5, 0.5, 0.5, 0.1);
     if (width < 4) {
@@ -41,7 +57,7 @@ vec4 flame(uint shape) {
     }
     vec3 centre = (sum / n + 0.5) / 16.0;
     // a flame is above what burns, and flat things (glowing moss on a wall) shine from in front of them
-    centre = mix(centre, vec3(0.5, (float(high.y) + 0.5) / 16.0, 0.5), vec3(0.35, 0.5, 0.35));
+    centre = mix(centre, vec3(0.5, (float(top) + 0.5) / 16.0, 0.5), vec3(0.35, 0.5, 0.35));
     return vec4(centre, clamp(0.02 * float(width), 0.1, 0.3));
 }
 
