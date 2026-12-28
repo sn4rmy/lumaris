@@ -5,10 +5,10 @@
 #include "shaders/lamp_gain.glsl"
 // Lamps that cast shadows. `lamps` picks the lamps out of the light list of world_voxels and finds where in its block each one shines
 // from, `lamp_cells` notes for every 4-block cell of the volume which lamps reach it (both only when the world changes),
-// `lamp_casters` adds the lights entities carry and the bodies that stand in the light (every frame). `lamp_rays` then sends one ray
-// per pixel to a lamp picked by how much it gives there and notes in `lamp_memory` which lamps are seen from where, lamp_resolve and
-// lamp_filter average the answers, and lamp_filter multiplies the light the lamps would give without shadows (lamp_light.glsl) by the part
-// that arrives, for the lighting pass.
+// `lamp_casters` adds the lights entities carry and the bodies near lamps, `lamp_sight` finds out which of those are lit (both every
+// frame). `lamp_rays` then sends one ray per pixel to a lamp picked by how much it gives there and notes in `lamp_memory` which lamps are
+// seen from where, lamp_resolve and lamp_filter average the answers, and lamp_filter multiplies the light the lamps would give without
+// shadows (lamp_light.glsl) by the part that arrives, for the lighting pass.
 //
 // All of that has three channels. With glass_light they are the red, green and blue of the light, so between a lamp behind red glass and
 // one behind blue a post has a blue and a red shadow. With it off they are the warm lamps, the cool ones and the violet portals.
@@ -62,7 +62,7 @@ struct LampNow {
     vec4 at;      // the middle of its light; w: how bright it is, less near the edge of the volume
     float range;  // 1 / the squared distance its light reaches
     uint colour;  // how much it gives in each of the three channels (packUnorm4x8 of LAMP_COLOURS times that), from bit 24 on its level and the bits below
-    uint bodies;  // which bodies of lamp_casters its light can meet, a bit each
+    uint bodies;  // which bodies of lamp_casters its light meets, a bit each (lamp_sight)
     uint mark;    // its block, for lamp_memory
 };
 // has a size (lampPoint), glass beside it (lampColours), shines from more than the middle of its block
@@ -76,7 +76,7 @@ layout(std430) buffer lamp_casters {
     int idleFrames;
     uint carriedMoves;            // a bit for each carried lamp that is not where it was in the last frame
     uint movingBodies;            // a bit for each body that moves or turns
-    int steady;                   // frames since a lamp has come, gone or moved
+    int steady;                   // frames since a lamp has come or gone
     uint recentChanges;           // a bit for each place of changeBox where blocks have changed in the last AWAKE frames
     uint recentLamps;             // the same for lamps that came or went
     float openSky;                // how bright the light of the open sky is on the ground (skyOn)
@@ -85,6 +85,7 @@ layout(std430) buffer lamp_casters {
     vec4 casterBox[2 * CASTERS];  // lowest corner relative to the camera and what it is (BODY_), highest corner and where it looks
     vec4 casterSpace[2 * CASTERS];  // the same box with the way it came in the last half second and its arms, w: 1 when it moves or turns
     uint lampChanges[LAMPS + 1];  // for each placed lamp those of recentChanges its light can meet
+    uint bodiesNear[LAMPS + CARRIED + 1];  // for each lamp the bodies its light would meet if there were no walls, a bit each
     LampNow lampNow[];
 };
 

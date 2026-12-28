@@ -60,7 +60,7 @@ struct Lamplight {
     uint lit;        // the placed lamps that shine on it, by their place in the row
     uint bodied;     // those whose light can meet a body
     bool moves;      // one of the carried lamps moves
-    bool restless;   // the light of one can meet a body that moves
+    bool restless;   // the light of one meets a body that moves
 };
 
 // One lamp out of many, picked at random by its weight.
@@ -87,23 +87,6 @@ bool picks(inout Pick pick, float weight) {
     }
     pick.luck = (pick.luck - share) / max(1.0 - share, 1e-4);
     return false;
-}
-
-// Does the light of lamp i get past the blocks to p (in blocks from worldVoxelOrigin())? o: p relative to the camera.
-bool blocksLet(int i, vec3 p, vec3 o, vec3 d, float reach, bool thin) {
-    ivec4 block = lampPlace(i);
-    float open = beforeLamp(block, p, d, reach);
-    if (thin) {
-        // plants stand a little off the middle of their block, their shape does not: start where the ray leaves the block
-        vec3 f = fract(p);
-        vec3 out_ = (mix(vec3(0.0), vec3(1.0), greaterThan(d, vec3(0.0))) - f) / mix(d, vec3(1e-6), lessThan(abs(d), vec3(1e-6)));
-        float skip = min(out_.x, min(out_.y, out_.z)) + 0.001;
-        o += d * skip;
-        open -= skip;
-    }
-    if (open <= 0.0) return true;
-    WorldHit hit;
-    return !traceWorldShapes(o, d, open, VOXEL_BLOCK, hit) || all(equal(hit.block, block.xyz + worldVoxelOrigin()));
 }
 
 // Has a block changed in the way of the light of lamp i to p?
@@ -141,6 +124,13 @@ bool turnOf(float level) {
 // What lamp_sum said of this point in the last frame, if nothing has changed and it need not ask now: false when it has to be worked out.
 bool lastTime(ivec2 pixel, vec3 relative, vec3 n, ivec2 size, out vec4 sum) {
     if (frame.historyValid == 0 || steady < 1) return false;
+    // nor does it hold where the light of a carried lamp that moves can be
+    vec3 p = relative + cameraInVolume();
+    for (uint m = carriedMoves; m != 0u; m &= m - 1u) {
+        LampNow lamp = lampNow[LAMPS + findLSB(m)];
+        vec3 d = lamp.at.xyz - p;
+        if (dot(d, d) * lamp.range < 1.1) return false;
+    }
     vec2 back = (vec2(pixel) + 0.5) * frame.screenSize.zw + texelFetch(velocity, pixel, 0).xy;
     vec2 q = texelOfPixel(back * frame.screenSize.xy - 0.5);
     ivec2 b = ivec2(floor(q));

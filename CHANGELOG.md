@@ -98,6 +98,7 @@ The short version: Amber Hour has a new look, from the sky to the Nether, with b
 - Faster, with the same picture: water seen from above, water and glass behind a wall, a day without lamps around, the Nether. With shadows turned off the shadow map is no longer drawn, which frees 192 MB of video memory in High and 432 MB in Ultra.
 - Shadows of lamps cost about half as much in houses, in Ultra well under half, and the picture stays the same. When you open a door or break a wall the light follows faster.
 - Shadows of the sun and moon cost about a quarter less, and up to two fifths less while you look around.
+- Shadows of lamps no longer get two or three times as expensive near a pen of animals, near somebody who walks about with a torch or where blocks change nearby, as on a server with friends. What is behind a wall costs nothing now.
 - Lighting the picture costs up to a third less.
 - Water costs about a third less, and the sky, sun shafts and halos of lamps about half as much, most of all in houses and in towns.
 - Ultra is faster and takes 336 MB less video memory: its shadow map is a little smaller, but no longer spent on land out of sight. The old size is still there as "Resolution" on the page "Shadows".

@@ -135,7 +135,7 @@ void noteChanges() {
             WorldChange c = worldChange(i);
             if (c.kind == CHANGE_SECTION) {
                 if (settled || c.boxMin != ivec3(0) || c.boxMax != ivec3(15)) noteChange(16 * c.position + c.boxMin, 16 * c.position + c.boxMax, 0);
-            } else if (settled && c.kind != CHANGE_REMOVED && c.emission > 3u) {
+            } else if (settled && (c.kind == CHANGE_LIGHT_ADDED || c.kind == CHANGE_LIGHT_REMOVED) && c.emission > 3u) {
                 noteChange(c.position, c.position, 1);
             }
         }

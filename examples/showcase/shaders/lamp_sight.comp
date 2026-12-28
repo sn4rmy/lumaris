@@ -1,0 +1,19 @@
+#version 460
+#include <lumaris.glsl>
+#include "shaders/lamp_light.glsl"
+// Which bodies the light of a lamp gets to at all. lamp_casters goes by the distance alone: with a pen full of sheep behind the wall of a
+// house every pixel in the house would look for the shadows of all of them. One invocation, and one ray, for a body, a lamp and one of
+// nine points of the body's box; it is enough when one of them is lit. When a mob comes round a wall a corner of its box comes first.
+layout(local_size_x = 32, local_size_y = 4) in;
+
+void main() {
+    uvec3 id = gl_GlobalInvocationID;
+    int k = int(id.x), i = int(id.y);
+    if (i >= (i < LAMPS ? lampCount : LAMPS + carriedCount) || (bodiesNear[i] >> k & 1u) == 0u) return;
+    vec3 at = id.z == 8u ? vec3(0.5) : vec3(id.z & 1u, id.z >> 1 & 1u, id.z >> 2);
+    vec3 o = mix(casterBox[2 * k].xyz + 0.05, casterBox[2 * k + 1].xyz - 0.05, at);
+    vec3 p = o + cameraInVolume();
+    vec3 d = pointOn(i, p, fract(float(id.z) * vec2(0.618, 0.755) + 0.5)) - p;
+    float reach = max(length(d), 1e-4);
+    if (blocksLet(i, p, o, d / reach, reach, false)) atomicOr(lampNow[i].bodies, 1u << k);
+}

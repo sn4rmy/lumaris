@@ -153,4 +153,21 @@ float beforeLamp(ivec4 block, vec3 p, vec3 d, float reach) {
     vec3 nearest = min(a, a + inverse);
     return max(nearest.x, max(nearest.y, nearest.z)) - 0.002;
 }
+
+// Does the light of lamp i get past the blocks to p (in blocks from worldVoxelOrigin())? o: p relative to the camera.
+bool blocksLet(int i, vec3 p, vec3 o, vec3 d, float reach, bool thin) {
+    ivec4 block = lampPlace(i);
+    float open = beforeLamp(block, p, d, reach);
+    if (thin) {
+        // plants stand a little off the middle of their block, their shape does not: start where the ray leaves the block
+        vec3 f = fract(p);
+        vec3 out_ = (mix(vec3(0.0), vec3(1.0), greaterThan(d, vec3(0.0))) - f) / mix(d, vec3(1e-6), lessThan(abs(d), vec3(1e-6)));
+        float skip = min(out_.x, min(out_.y, out_.z)) + 0.001;
+        o += d * skip;
+        open -= skip;
+    }
+    if (open <= 0.0) return true;
+    WorldHit hit;
+    return !traceWorldShapes(o, d, open, VOXEL_BLOCK, hit) || all(equal(hit.block, block.xyz + worldVoxelOrigin()));
+}
 #endif
