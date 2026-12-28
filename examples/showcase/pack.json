@@ -386,7 +386,7 @@
 			"storage": [{ "resource": "leaf_list", "access": "read" }, { "resource": "chips", "access": "read" }, { "resource": "chip_list", "access": "read" }],
 			"generated": { "enabled": "falling_leaves || block_chips", "vertex": "shaders/litter_shadow.vert", "fragment": "shaders/litter_shadow.frag", "draw": { "buffer": "leaf_draw", "max": [6, 7168] } }
 		},
-		"sky": { "type": "sky", "inputs": { "milkyWay": { "resource": "milky_way", "wrap": "repeat" }, "endVeils": { "resource": "end_veils", "wrap": "repeat" } }, "outputs": { "outSky": "sky", "outSun": "sun_disc" } },
+		"sky": { "type": "sky", "inputs": { "gbufferMaterial": { "resource": "gbuffer_material", "filter": "nearest" }, "milkyWay": { "resource": "milky_way", "wrap": "repeat" }, "endVeils": { "resource": "end_veils", "wrap": "repeat" } }, "outputs": { "outSky": "sky", "outSun": "sun_disc" } },
 		"gbuffer": {
 			"type": "terrain",
 			"vertex": "shaders/gbuffer_terrain.vert",

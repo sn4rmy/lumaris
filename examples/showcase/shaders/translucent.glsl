@@ -74,8 +74,10 @@ vec3 skyReflection(vec3 r) {
         vec2 edge = smoothstep(vec2(0.0), vec2(0.1), suv) * smoothstep(vec2(0.0), vec2(0.1), 1.0 - suv);
         w = edge.x * edge.y;
     }
-    vec3 alone = w < 1.0 ? skyLightAt(r, r.y, 1.0) : vec3(0.0);
-    return w > 0.0 ? mix(alone, skyBehindClouds(packSky(textureLod(skyColor, suv, 0.0), r), textureLod(sunDisc, suv, 0.0).rgb, cloudsAt(suv)), w) : alone;
+    // where a near block is on the screen there is no picture of the sky either
+    vec4 seen = w > 0.0 ? textureLod(skyColor, suv, 0.0) : vec4(0.0);
+    vec3 alone = min(w, seen.a) < 1.0 ? skyLightAt(r, r.y, 1.0) : vec3(0.0);
+    return w > 0.0 ? mix(alone, skyBehindClouds(seen.rgb + alone * (1.0 - seen.a), textureLod(sunDisc, suv, 0.0).rgb, cloudsAt(suv)), w) : alone;
 }
 
 // Distance along the view axis of a depth of the opaque world (infinite for the sky).

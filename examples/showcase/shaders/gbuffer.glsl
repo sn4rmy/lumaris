@@ -3,7 +3,7 @@
 // What the terrain pass leaves for the others, in three images of 32 bits per pixel:
 // gbuffer_albedo    rgb: the colour (sRGB-encoded), a: 0 where nothing was drawn, else the block's group (surfaceId)
 // gbuffer_normal    rgb: the normal (packNormal), a: what it is, one of these four
-// gbuffer_material  r: block light, g: light of the sky, b: ambient occlusion
+// gbuffer_material  r: block light, g: light of the sky, b: ambient occlusion, a: 1 on blocks that hide the sky (hidesSky)
 const float SURFACE_TERRAIN = 0.0, SURFACE_FLYING = 1.0 / 3.0, SURFACE_ENTITY = 1.0;  // flying: chips that move on their own
 
 float packId(int blockId) {
@@ -13,6 +13,12 @@ float packId(int blockId) {
 // The id of the block's group, 0 for none; -1 where nothing was drawn.
 int surfaceId(float a) {
     return int(a * 255.0 + 0.5) - 1;
+}
+
+// The distance is as the game's fog measures it. Farther away blocks fade into the sky, which has to be there then; behind nearer ones the
+// sky pass leaves it out.
+float hidesSky(float distance_) {
+    return distance_ < frame.fogRange.x ? 1.0 : 0.0;
 }
 
 // Ten bits an axis. 0, 1 and -1 come back exactly: most faces look along an axis.

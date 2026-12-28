@@ -8,6 +8,7 @@ out vec3 tint;
 out vec3 normal;
 out vec2 light;
 out float ao;
+out float distance_;
 flat out int blockId;
 
 void main() {
@@ -19,4 +20,5 @@ void main() {
     light = v.light;
     ao = clamp(v.shade / gameFaceShade(v.normal), 0.0, 1.0);
     blockId = v.blockId;
+    distance_ = max(length(v.position.xz), abs(v.position.y));
 }

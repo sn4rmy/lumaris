@@ -8,6 +8,7 @@ in vec3 tint;
 in vec3 normal;
 in vec2 light;
 in float ao;
+in float distance_;
 flat in int blockId;
 
 out vec4 outAlbedo;
@@ -21,5 +22,5 @@ void main() {
     }
     outAlbedo = vec4(albedo.rgb * tint, packId(blockId));
     outNormal = vec4(packNormal(normal), SURFACE_TERRAIN);
-    outMaterial = vec4(light, ao, 0.0);
+    outMaterial = vec4(light, ao, hidesSky(distance_));
 }

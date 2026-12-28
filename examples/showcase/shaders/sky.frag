@@ -8,8 +8,9 @@
 #include "shaders/sky_light.glsl"
 
 // The pack's sky (linear colour) in place of the game's dome, its sun, moon and stars, and of the End's sky.
-// Alpha stays 0 where the game draws no sky.
+// Alpha stays 0 where the game draws no sky and where near blocks hide it.
 
+uniform sampler2D gbufferMaterial;
 uniform sampler2D milkyWay;
 uniform sampler2D endVeils;
 
@@ -127,6 +128,7 @@ vec3 endSky(vec3 dir) {
 }
 
 void main() {
+    if (texelFetch(gbufferMaterial, ivec2(gl_FragCoord.xy), 0).a > 0.0) discard;  // nobody sees it there
     vec3 dir = normalize(way);
     int element = gameElement();
     outSun = vec4(0.0);
