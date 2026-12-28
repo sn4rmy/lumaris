@@ -412,10 +412,6 @@ bool solidAt(vec3 position) {
 `voxelShapeSolid(shape, p)`, with `p` from 0 to 15 on each axis, from the block's lowest corner. Blocks of the same shape have the same
 number, but the numbers change from session to session. Air and voxels outside the volume are empty.
 
-To go over a whole shape, for example to find where the flame of a torch is, read it in cubes of 4 × 4 × 4 sixteenths:
-`uvec2 voxelShapeBits(shape, p)` gives the one that `p` lies in with a single read, as 64 bits. Bit `x + 4 * z + 16 * y` is set where it
-is solid, with `x`, `y` and `z` from 0 to 3 in the cube; bits 32 and up are in `.y`.
-
 The shape comes from the block's model, wherever the game draws it opaque, so it follows the resource pack:
 
 - Texels that are cut out are empty: the gaps in leaves, the window of a door, the space between blades of grass. With the game's
