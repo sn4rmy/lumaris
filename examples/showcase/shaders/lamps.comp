@@ -1,5 +1,6 @@
 #version 460
 #include <lumaris.glsl>
+#include <lumaris_changes.glsl>
 #include "shaders/lamps.glsl"
 #include "shaders/common.glsl"
 // The lamps around the camera, the nearest sections first: every source of the light list except lava, which lights without shadows
@@ -104,6 +105,43 @@ vec4 sideColour(ivec3 block, int s, vec3 own, inout bool stained) {
     return vec4(own, 1.0);
 }
 
+void noteChange(ivec3 low, ivec3 high, int lamp) {
+    int at = -1;
+    for (int i = 0; i < CHANGES && at < 0; i++) {
+        // the same place again, or one inside this one
+        if (changeBox[2 * i + 1].w == lamp && all(lessThanEqual(low, changeBox[2 * i].xyz)) && all(greaterThanEqual(high, changeBox[2 * i + 1].xyz))) at = i;
+    }
+    if (at < 0) {
+        at = int(changeNext++ % uint(CHANGES));
+        if (changeBox[2 * at].w != 0 && frame.frameIndex - changeBox[2 * at].w < AWAKE) {
+            // more places than fit: one box around two of them
+            low = min(low, changeBox[2 * at].xyz);
+            high = max(high, changeBox[2 * at + 1].xyz);
+            if (lamp != changeBox[2 * at + 1].w) allChanged = frame.frameIndex;
+        }
+    }
+    changeBox[2 * at] = ivec4(low, frame.frameIndex);
+    changeBox[2 * at + 1] = ivec4(high, lamp);
+}
+
+void noteChanges() {
+    // the sections the volume has come to are filled in over some frames, whole ones
+    bool settled = frame.frameIndex - volumeMoved > 60;
+    if (worldChangesLost(changesRead) || worldChangeHead - changesRead > 512u) {
+        if (settled) allChanged = frame.frameIndex;
+    } else {
+        for (uint i = changesRead; i != worldChangeHead; i++) {
+            WorldChange c = worldChange(i);
+            if (c.kind == CHANGE_SECTION) {
+                if (settled || c.boxMin != ivec3(0) || c.boxMax != ivec3(15)) noteChange(16 * c.position + c.boxMin, 16 * c.position + c.boxMax, 0);
+            } else if (settled && c.kind != CHANGE_REMOVED && c.emission > 3u) {
+                noteChange(c.position, c.position, 1);
+            }
+        }
+    }
+    changesRead = worldChangeHead;
+}
+
 void main() {
     int id = int(gl_LocalInvocationIndex);
     if (id == 0) count = 0;
@@ -169,7 +207,6 @@ void main() {
         ivec3 origin = worldVoxelOrigin();
         if (origin != lampsOrigin.xyz) volumeMoved = frame.frameIndex;
         lampsOrigin = ivec4(origin, 0);
-        // the sections the volume has come to are filled in over some frames
-        if (frame.frameIndex - volumeMoved > 60) blocksChanged = frame.frameIndex;
+        noteChanges();
     }
 }

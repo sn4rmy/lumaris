@@ -17,6 +17,8 @@ shared int casterTotal;
 shared int carriedTotal;
 shared uint carriedMoved;
 shared uint bodiesMoving;
+shared uint changedBlocks;
+shared uint changedLamps;
 
 // Mobs, players, boats, falling blocks; not items, arrows or sparks, nor the player while invisible.
 bool castsShadow(WorldEntity e) {
@@ -48,6 +50,13 @@ void main() {
         carriedTotal = 0;
         carriedMoved = 0u;
         bodiesMoving = 0u;
+        changedBlocks = 0u;
+        changedLamps = 0u;
+        for (int i = 0; i < CHANGES; i++) {
+            if (changeBox[2 * i].w == 0 || frame.frameIndex - changeBox[2 * i].w >= AWAKE) continue;
+            if (changeBox[2 * i + 1].w == 0) changedBlocks |= 1u << i;
+            else changedLamps |= 1u << i;
+        }
     }
     barrier();
     if (id < entities) {
@@ -96,6 +105,8 @@ void main() {
         carriedCount = carriedTotal;
         carriedMoves = carriedMoved;
         movingBodies = bodiesMoving;
+        recentChanges = changedBlocks;
+        recentLamps = changedLamps;
         openSky = luminance(skyOn(vec3(0.0, 1.0, 0.0), 1.0));
         uvec2 groups = (uvec2(frame.screenSize.xy) + uint(8 * lamp_shadow_step - 1)) / uint(8 * lamp_shadow_step);
         idleFrames = lampCount + carriedTotal > 0 ? 0 : min(idleFrames + 1, 3);
@@ -118,6 +129,16 @@ void main() {
             // a lamp inside the box shines out of it
             float r2 = dot(d, d);
             if ((r2 > 0.0 || lamp.w >= 64.0) && lampFalloff(lamp.w, r2) > 0.0) mask |= 1u << k;
+        }
+        if (!isCarried) {
+            uint changes = 0u;
+            for (uint m = changedBlocks; m != 0u; m &= m - 1u) {
+                int k = findLSB(m);
+                vec3 at = lamp.xyz + vec3(worldVoxelOrigin()), h = lampHalf(i, lamp.w);
+                vec3 d = max(max(at - h - vec3(changeBox[2 * k + 1].xyz + 1), vec3(changeBox[2 * k].xyz) - at - h), vec3(0.0));
+                if (lampFalloff(lamp.w, dot(d, d)) > 0.0) changes |= 1u << k;
+            }
+            lampChanges[i] = changes;
         }
         float level = lampLevel(lamp.w), power = level / 15.0;
         int kind = lampKind(lamp.w);

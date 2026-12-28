@@ -134,9 +134,9 @@
 		"puff_look": { "buffer": 360448 },
 		"glow_age": { "buffer": 8192 },
 		// shadows of lamps (lamps.glsl): the lamps, 64 bytes for each 4-block cell of the voxel volume, carried lights and the bodies in the way
-		"lamps": { "buffer": 14312 },
+		"lamps": { "buffer": 15352 },
 		"lamp_cells": { "buffer": 884736 },
-		"lamp_casters": { "buffer": 10768 },
+		"lamp_casters": { "buffer": 11792 },
 		"lamp_rays": { "format": "rgba16f", "scale": "1 / lamp_shadow_step" },
 		// what the rays have learned: which lamps shine on which piece of a surface
 		"lamp_memory": { "buffer": "8650880 * local_light * lamp_shadows" },
@@ -251,7 +251,7 @@
 		"lamps": {
 			"enabled": "local_light && lamp_shadows",
 			"workgroups": [1],
-			"storage": [{ "resource": "world_voxels", "access": "read" }, "lamps"],
+			"storage": [{ "resource": "world_voxels", "access": "read" }, "world_changes", "lamps"],
 			"update": { "world": true }
 		},
 		"lamp_cells": {

@@ -32,14 +32,27 @@ const int CELL_LAMPS = 32;    // lamps a cell remembers
 // what is tall and thin has shoulders and a head: players, zombies, villagers.
 const float BODY_BOX = 0.0, BODY_ROUND = 1.0, BODY_PERSON = 2.0;
 
-// lampsMade: the frame in which the lamps were last looked for, which happens when a block changes and when the volume moves on with the
-// camera; blocksChanged and volumeMoved: the frames of these two.
+// Where a block has changed, shadows of lamps may have: for this many frames the pixels whose light passes there ask every time, and the
+// memory learns faster.
+const int AWAKE = 90;
+const int CHANGES = 32;       // places it can keep apart
+const float LAMP_REACH = 13.0;  // blocks, of the brightest lamp
+
 // Lumaris makes them readonly in the passes that only read them ("access": "read" in pack.json).
-layout(std430) buffer lamps { int lampCount; int lampsMade; int blocksChanged; int volumeMoved; ivec4 lampsOrigin; vec4 lampAt[LAMPS]; ivec4 lampBlock[LAMPS]; uint lampSide[6 * LAMPS]; };
-// Frames since a block has changed near by.
-int sinceChange() {
-    return frame.frameIndex - blocksChanged;
-}
+layout(std430) buffer lamps {
+    int lampCount;
+    int lampsMade;      // the frame in which the lamps were last looked for: when a block changes and when the volume moves on with the camera
+    int volumeMoved;    // the frame of the latter
+    int allChanged;     // the frame in which anything may have changed
+    uint changesRead;   // how far world_changes has been read
+    uint changeNext;
+    int lampsPad[2];
+    ivec4 lampsOrigin;
+    ivec4 changeBox[2 * CHANGES];  // the lowest block that changed and the frame, the highest one and 1 when it is a lamp that came or went
+    vec4 lampAt[LAMPS];
+    ivec4 lampBlock[LAMPS];
+    uint lampSide[6 * LAMPS];
+};
 // Four for each cell: the numbers of its lamps, a byte each, in the first two; in the others a bit for each of them that can light a
 // surface facing -x +x -y | +y -z +z, and last (w of the third) one for each lamp there is.
 layout(std430) buffer lamp_cells { uvec4 lampCell[]; };
@@ -63,12 +76,14 @@ layout(std430) buffer lamp_casters {
     uint carriedMoves;            // a bit for each carried lamp that is not where it was in the last frame
     uint movingBodies;            // a bit for each body that moves or turns
     int steady;                   // frames since a lamp has come, gone or moved
-    int casterPad[2];
+    uint recentChanges;           // a bit for each place of changeBox where blocks have changed in the last AWAKE frames
+    uint recentLamps;             // the same for lamps that came or went
     float openSky;                // how bright the light of the open sky is on the ground (skyOn)
     vec4 carriedAt[CARRIED];
     ivec4 carriedBlock[CARRIED];
     vec4 casterBox[2 * CASTERS];  // lowest corner relative to the camera and what it is (BODY_), highest corner and where it looks
     vec4 casterSpace[2 * CASTERS];  // the same box with the way it came in the last half second and its arms, w: 1 when it moves or turns
+    uint lampChanges[LAMPS + 1];  // for each placed lamp those of recentChanges its light can meet
     LampNow lampNow[];
 };
 

@@ -41,7 +41,6 @@ layout(std430) buffer lamp_memory {
 const float LEAST_DOUBT = 0.1;  // even a lamp the memory is sure of gets a ray now and then
 const float RAYS = 8.0;         // a ray in every frame where a third of the light is in doubt
 const float SHARES = 4.0;       // a ray at least every so many frames
-const int AWAKE = 90;           // frames after a block has changed in which every pixel asks and the memory learns faster
 const uint REMEMBERED = 1000u;  // rays, then half of them are forgotten: blocks change
 
 uint markOf(int lamp, uint surface) {
@@ -188,6 +187,29 @@ bool blocksLet(int i, vec3 p, vec3 o, vec3 d, float reach, bool thin) {
     return !traceWorldShapes(o, d, open, VOXEL_BLOCK, hit) || all(equal(hit.block, block.xyz + worldVoxelOrigin()));
 }
 
+// Has a block changed in the way of the light of lamp i to p?
+bool wayChanged(int i, vec3 p) {
+    bool wide = (lampNow[i].colour & LAMP_WIDE) != 0u;
+    vec3 to = (wide ? lampPoint(i, lampAt[i], p) : lampNow[i].at.xyz) - p;
+    vec3 from = p + vec3(worldVoxelOrigin());
+    float room = wide ? PORTAL_EDGE : 0.35;  // the size of a flame
+    for (uint m = lampChanges[i]; m != 0u; m &= m - 1u) {
+        int k = findLSB(m);
+        if (boxHit(from, to, 1.0, vec3(changeBox[2 * k].xyz) - room, vec3(changeBox[2 * k + 1].xyz + 1) + room)) return true;
+    }
+    return false;
+}
+
+// Has a lamp come or gone that shines on p?
+bool lampChanged(vec3 p) {
+    vec3 at = p + vec3(worldVoxelOrigin());
+    for (uint m = recentLamps; m != 0u; m &= m - 1u) {
+        int k = findLSB(m);
+        if (all(greaterThan(at, vec3(changeBox[2 * k].xyz) - LAMP_REACH)) && all(lessThan(at, vec3(changeBox[2 * k + 1].xyz + 1) + LAMP_REACH))) return true;
+    }
+    return false;
+}
+
 // In how many frames of 8 a pixel asks, in twos: 1 to 4 (SHARES). 0 is as often as 1, where the memory is sure of every lamp: nothing is
 // left to filter there. The frames are spread so that no steady motion of the camera, which takes a point of the world from one 8x8 tile
 // to the next, keeps it from having its turn. Every 8 frames the tiles change turns: the jitter of taa repeats then, and a tile that
@@ -279,6 +301,7 @@ void main() {
         int asked = -1, column = 0;
         float doubt = 0.0, itsDoubt = 0.0, guess = 0.0, choice = u.z;
         vec3 askedLight = vec3(0.0);
+        uint lit = 0u;  // the placed lamps that shine on it, by their place in the row
         uint bodied = 0u;  // the lamps whose light can meet a body, by their place in the row
         bool restless = false;  // one that moves
         int shaded = -1;
@@ -295,6 +318,7 @@ void main() {
             weights += bright;
             // a carried lamp moves, nothing is known of it
             bool carried = i >= LAMPS;
+            if (!carried) lit |= 1u << k;
             if (carried && (carriedMoves >> (i - LAMPS) & 1u) != 0u) moves = true;
             float arrives = carried ? 1.0 : remembered(row + uint(k), markOf(i, surface));
             expected += light * arrives;
@@ -323,7 +347,15 @@ void main() {
             float unknown = doubt / weights * lamps_ / (lamps_ + openSky * gameLight.g * gameLight.g);
             level = clamp(ceil(unknown * unknown * RAYS * SHARES), moves ? 2.0 : 1.0, SHARES);
             if (level == 1.0 && unknown < 1.1 * LEAST_DOUBT) level = 0.0;
-            if (sinceChange() < AWAKE) level = SHARES;
+            // where something has changed the memory may be out of date
+            bool fresh = frame.frameIndex - allChanged < AWAKE || lampChanged(p);
+            if (recentChanges != 0u) {
+                for (; lit != 0u && !fresh; lit &= lit - 1u) {
+                    int i = lampListed(near, findLSB(lit));
+                    fresh = lampChanges[i] != 0u && wayChanged(i, p);
+                }
+            }
+            if (fresh) level = SHARES;
             bool asks = turnOf(level);
             news = -1.0;
             uint before = 0u;
@@ -370,7 +402,7 @@ void main() {
                     expected += askedLight * ((float(arrived) - guess) * doubt / itsDoubt);
                     // A surface near by has thousands of pixels: with all of them the memory would turn over within a frame, and say
                     // something else to its first pixels than to its last.
-                    float chance = sinceChange() < AWAKE ? 0.125 : min(1e-4 * float(lamp_shadow_step * lamp_shadow_step) * dist * dist, 0.125);
+                    float chance = fresh ? 0.125 : min(1e-4 * float(lamp_shadow_step * lamp_shadow_step) * dist * dist, 0.125);
                     uint luck = hash(uint(cell.x) + 8192u * uint(cell.y) + 40503u * uint(frame.frameIndex));
                     if (!carried) remember(row + uint(column), markOf(asked, surface), arrived, chance, luck);
                 }
