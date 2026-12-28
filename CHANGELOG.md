@@ -82,6 +82,10 @@ The short version: Amber Hour has a new look, from the sky to the Nether, with b
 - `cascade_intervals` (§4) saves time while the camera turns too: every cascade but the last keeps its map at up to about 7 degrees per frame. Until now 1.25 degrees, an ordinary look around, had all of them drawn in every frame.
 
 ### Amber Hour
+- The picture is calmer: days are less bright, lamps no longer turn walls and paths yellow and white, and shade keeps the colours of earth, grass and snow instead of turning turquoise. Nights and caves are about as bright as before.
+- The sun no longer stands straight above at noon, so there are shadows all day.
+- Corners, gaps and the ground under blocks and mobs get darker, so hills, stairs and chests stand out. The setting is "Ambient occlusion" on the page "Light", on in every profile but Low.
+- Trees are no longer almost black: the sun shines into their crowns and through the leaves.
 - The light on the land follows the sun: orange with violet shade in the morning and the evening, white at noon, and slopes that face a low sun are warm even in the shade. Snow is no longer yellow at noon. At sunset the light fades out before the moon takes over.
 - A sky of its own: it goes smoothly from deep blue to the horizon and turns golden and violet when the sun is low, and distant land melts into it. The sun is round, with a halo, and so is the moon, with its seas and all eight phases.
 - Nights are dark blue instead of nearly black. The stars differ in brightness and colour, twinkle and fade near the horizon, and there is a Milky Way.

@@ -3,11 +3,12 @@
 	"name": "Amber Hour",
 	"description": "Warm sun shafts, volumetric clouds, lantern light spreading through the blocks, water that reflects the world and mist in the valleys at dawn. A tour of what a Vulkan-native pack can do.",
 	"jitter": "taa",
+	"sun_tilt": -30,
 	// puddles take a minute or two to fill, and longer to dry up in the sun after the rain
 	"wetness_time": [40, 120],
 	"options": "options.json",
 	"profiles": {
-		"low": { "shadow_cascades": 1, "shadow_resolution": 1024, "shadow_distance": 96, "bloom": false, "shafts": false, "bounced_light": false, "local_light": false, "cloud_quality": "low", "cloud_cycle": 4, "water_reflections": "sky", "water_caustics": false, "wet_ground": "wet", "rain_splashes": false, "block_chips": false, "hot_sparks": false, "soft_smoke": false },
+		"low": { "shadow_cascades": 1, "shadow_resolution": 1024, "shadow_distance": 96, "bloom": false, "shafts": false, "ambient_occlusion": false, "bounced_light": false, "local_light": false, "cloud_quality": "low", "cloud_cycle": 4, "water_reflections": "sky", "water_caustics": false, "wet_ground": "wet", "rain_splashes": false, "block_chips": false, "hot_sparks": false, "soft_smoke": false },
 		"medium": { "shadow_cascades": 3, "shadow_resolution": 1024, "shadow_distance": 160, "bounced_light": false, "lamp_shadows": false, "cloud_quality": "low", "water_reflections": "screen" },
 		"high": {},
 		"ultra": { "inherits": "high", "shadow_resolution": 3072, "shadow_distance": 384, "cloud_quality": "high", "lamp_shadow_step": 1 }
@@ -15,7 +16,7 @@
 	// first what players change most, then a page per subject; what is only for tuning has a page of its own at the end
 	"pages": {
 		"main": "palette exposure [light] [shadows] [sky] [air] [water] [rain] [particles] [camera] [advanced]",
-		"light": "sun_strength ambient_strength bounced_light block_light_strength lantern_glow local_light glass_light",
+		"light": "sun_strength ambient_strength ambient_occlusion bounced_light block_light_strength lantern_glow local_light glass_light",
 		"shadows": "shadows ray_shadows shadow_softness shadow_resolution shadow_distance lamp_shadows lamp_shadow_step",
 		"sky": "cloud_quality cloud_weather cloud_cycle sky_sun_brightness",
 		"air": "fog shafts mist_strength ground_fog fog_glow",
@@ -100,7 +101,7 @@
 		"cloud_noise": { "format": "rgba8", "size": [64, 64, 64] },
 		"weather_map": { "format": "rgba8", "size": [512, 512] },
 		"cloud_shadow": { "format": "r16f", "size": [192, 192] },
-		// how much cloud lies towards the light and above, per 32 x 32 blocks of one repeat of the layer and 24 slices of its height
+		// how much cloud lies towards the light and above, per 64 x 64 blocks of one repeat of the layer and 24 slices of its height
 		"cloud_optics": { "format": "rg16f", "size": [64, 64, 24] },
 		// where lightning struck: the nearest bolt, for the clouds above it to glow
 		"bolt": { "buffer": 16 },
@@ -159,6 +160,9 @@
 		"sun_history": { "format": "rgba16f", "history": true },
 		"sun_shadow": ["r8", "shadows * ray_shadows * feature.ray_query"],
 		"mist": ["rg16f", 0.5],
+		// ambient occlusion (ao.glsl); "lighting" reads it as an image, so it shrinks while it is off
+		"ao_history": { "format": "rgba16f", "scale": 0.5, "history": true },
+		"ao": ["rg16f", "0.5 * ambient_occlusion"],
 		"lamp_halos": ["r11g11b10f", 0.5],
 		// volumetric fog (atmosphere.glsl): the grid's cells (light per density, density), averaged over frames, and the grid added up
 		// along each column (light gathered, what shows through); the ground under the voxel volume and the level mist rises from
@@ -428,6 +432,24 @@
 			"inputs": { "seen": "sun_history", "gbufferNormal": { "resource": "gbuffer_normal", "filter": "nearest" } },
 			"outputs": ["sun_shadow"]
 		},
+		// ambient occlusion: what stands near a pixel, one line through it per frame and the average over frames, then smoothed
+		"ao_trace": {
+			"enabled": "ambient_occlusion",
+			"inputs": {
+				"sceneDepth": "scene_depth",
+				"handDepth": "hand_depth",
+				"velocity": "motion_vectors",
+				"history": "prev:ao_history",
+				"gbufferAlbedo": { "resource": "gbuffer_albedo", "filter": "nearest" },
+				"gbufferNormal": { "resource": "gbuffer_normal", "filter": "nearest" }
+			},
+			"outputs": ["ao_history"]
+		},
+		"ao_filter": {
+			"enabled": "ambient_occlusion",
+			"inputs": { "traced": "ao_history", "gbufferNormal": { "resource": "gbuffer_normal", "filter": "nearest" } },
+			"outputs": ["ao"]
+		},
 		// bounced light: the blocks of air whose light the screen shows, some of the others in turns, and the rays from both
 		"bounce_ask": {
 			"enabled": "bounced_light",
@@ -472,7 +494,7 @@
 				{ "resource": "lamps", "access": "read" }, { "resource": "lamp_cells", "access": "read" }, { "resource": "lamp_casters", "access": "read" },
 				// as images, not as inputs: some GPUs (macOS) allow only 16 inputs, and these are read texel by texel anyway
 				{ "resource": "lamp_lit", "access": "read", "as": "lampLit" }, { "resource": "lamp_sum", "access": "read", "as": "lampSum" },
-				{ "resource": "lamp_guide", "access": "read", "as": "lampGuide" }, { "resource": "sky", "access": "read", "as": "skyImage" },
+				{ "resource": "lamp_guide", "access": "read", "as": "lampGuide" }, { "resource": "sky", "access": "read", "as": "skyImage" }, { "resource": "ao", "access": "read", "as": "aoImage" },
 				{ "resource": "rain_map", "access": "read", "as": "rainMap" }, { "resource": "rain_ground", "access": "read", "as": "rainGround" }
 			],
 			"inputs": {

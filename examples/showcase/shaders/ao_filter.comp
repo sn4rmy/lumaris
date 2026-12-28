@@ -1,0 +1,54 @@
+#version 460
+#include <lumaris.glsl>
+#include "shaders/gbuffer.glsl"
+#include "shaders/view.glsl"
+#include "shaders/ao.glsl"
+// What the average over frames has left of the noise, smoothed over the texels around that lie on the same surface.
+layout(local_size_x = 8, local_size_y = 8) in;
+uniform sampler2D traced;  // ao_history
+uniform sampler2D gbufferNormal;
+uniform writeonly image2D ao;  // r: how open it is, 0..1, g: depth
+
+const int W = 12;
+shared vec2 near[W * W];  // how open it is, and the depth
+
+void main() {
+    ivec2 size = imageSize(ao);
+    ivec2 corner = ivec2(gl_WorkGroupID.xy) * 8 - 2;
+    int block = int(gl_LocalInvocationIndex);
+    if (block < W * W / 4) {
+        ivec2 o = 2 * ivec2(block % (W / 2), block / (W / 2));
+        vec2 st = vec2(corner + o + 1) / vec2(size);
+        vec4 open = textureGather(traced, st, 0), depth = textureGather(traced, st, 3);
+        int at = o.y * W + o.x;
+        near[at + W] = vec2(open.x, depth.x);
+        near[at + W + 1] = vec2(open.y, depth.y);
+        near[at + 1] = vec2(open.z, depth.z);
+        near[at] = vec2(open.w, depth.w);
+    }
+    barrier();
+    ivec2 cell = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(cell, size))) return;
+    ivec2 local = ivec2(gl_LocalInvocationID.xy) + 2;
+    int centre = local.y * W + local.x;
+    vec2 here = near[centre];
+    if (here.y == 0.0) {
+        imageStore(ao, cell, vec4(1.0, 0.0, 0.0, 0.0));
+        return;
+    }
+    vec3 n = mat3(frame.viewMatrix) * unpackNormal(texelFetch(gbufferNormal, aoPixel(cell), 0).xyz);
+    vec3 p = aoPlace(aoPixel(cell), here.y);
+    AoPlane plane = aoPlane(cell, n);
+    float level = dot(p, n), limit = 0.02 + 0.004 * length(p);
+    float sum = 0.0, total = 0.0;
+    for (int y = -2; y <= 2; y++) {
+        for (int x = abs(y) - 2; x <= 2 - abs(y); x++) {
+            vec2 q = near[centre + y * W + x];
+            if (q.y == 0.0) continue;
+            float w = max(limit - abs(aoLevel(plane, vec2(x, y), q.y) - level), 0.0) * float(3 - abs(x) - abs(y));
+            sum += w * q.x;
+            total += w;
+        }
+    }
+    imageStore(ao, cell, vec4(total > 0.0 ? sum / total : here.x, here.y, 0.0, 0.0));
+}

@@ -12,10 +12,10 @@
 #include "shaders/now.glsl"
 
 // The light of the sky on open ground: by day, with a low sun, at dusk and at night.
-const vec3 SKY_NOON = vec3(0.28, 0.41, 0.56);
-const vec3 SKY_LOW = vec3(0.27, 0.23, 0.54);
+const vec3 SKY_NOON = vec3(0.36, 0.385, 0.43);
+const vec3 SKY_LOW = vec3(0.30, 0.27, 0.46);
 const vec3 SKY_DUSK = vec3(0.10, 0.08, 0.22);
-const vec3 SKY_NIGHT = vec3(0.03, 0.035, 0.05);
+const vec3 SKY_NIGHT = vec3(0.038, 0.045, 0.064);
 
 // How much air lies along a way with this sine of the elevation (0..1), 1 straight up and 38 along the horizon (Young 1994).
 float airMass(float s) {
@@ -43,7 +43,7 @@ vec3 sunColor() {
 #else
     if (inTheEnd()) return END_LIGHT * frame.options.sun_strength;
     float e = frame.sunDirection.y;
-    vec3 light = e > 0.0 ? 0.89 * sunThroughAir(e, 1.0) * smoothstep(0.0, 0.07, e) : vec3(0.10, 0.12, 0.20) * smoothstep(0.0, 0.14, -e);
+    vec3 light = e > 0.0 ? 0.89 * sunThroughAir(e, 1.0) * smoothstep(0.0, 0.07, e) : vec3(0.11, 0.13, 0.215) * smoothstep(0.0, 0.14, -e);
     return light * frame.options.sun_strength * (1.0 - 0.75 * frame.rain);
 #endif
 }
@@ -108,9 +108,25 @@ float noonFill(vec3 n, float skyLight) {
     return 1.0 + noonFillNow() * (1.0 - max(n.y, 0.0)) * skyLight;
 }
 
+// The eye is used to the brightest thing around: a lamp in the open by day looks weaker than the same lamp at night. How much less of it is
+// seen there, 0..1, once a frame (airNow.way.w)...
+float lampsLessByDay() {
+    if ((frame.dimensionFlags & DIMENSION_SUN) == 0) return 0.0;
+    return 0.6 * smoothstep(-0.05, 0.25, frame.sunDirection.y) * (1.0 - 0.4 * frame.rain);
+}
+
+// ...and what is left of the lamps in a place with this much light of the sky.
+float lampsBeside(float skyLight) {
+#ifdef READS_NOW
+    return 1.0 - airNow.way.w * skyLight * skyLight;
+#else
+    return 1.0;
+#endif
+}
+
 // The game's block light, which spreads around corners and casts no shadows.
 vec3 torchLight(float blockLight) {
-    return TORCH_COLOUR * pow(blockLight, 2.2) * frame.options.block_light_strength;
+    return (local_light ? 0.5 : 0.7) * TORCH_COLOUR * pow(blockLight, 2.2) * frame.options.block_light_strength;
 }
 
 // The sun or moon mirrored in water: rain clouds hide it, though some of its light still comes through them.

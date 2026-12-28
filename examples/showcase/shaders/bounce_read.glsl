@@ -82,7 +82,8 @@ vec3 farLight(vec3 n, float skyLight) {
 // reach, open ground at noon is the measure, so that a cave with a torch looks the same by day and by night.
 float dimLift(vec3 light, float skyLight) {
     float measure = airNow.dim.x + airNow.dim.y * skyLight;
-    return exp2(-0.4 * clamp(log2(max(luminance(light), 1e-12)) - measure, -7.966, 0.0));  // 0.004 to 1
+    float lift = mix(0.4, 0.25, skyLight * skyLight);  // less in the open, where shade should look like shade
+    return exp2(-lift * clamp(log2(max(luminance(light), 1e-12)) - measure, -7.966, 0.0));  // 0.004 to 1
 }
 
 // Near the edge of the voxels, which is at least 40 blocks away, the light of the sky as it is without all this takes over.

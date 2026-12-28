@@ -26,6 +26,8 @@
 	"option.block_light_strength.description": "Direct light of torches, lanterns and other light sources.",
 	"option.lantern_glow": "Lamp bounce",
 	"option.lantern_glow.description": "The coloured light that spreads from lamps through the rooms near the camera and lights up the fog.",
+	"option.ambient_occlusion": "Ambient occlusion",
+	"option.ambient_occlusion.description": "Corners, gaps and the ground under blocks and mobs get darker, so shapes stand out.",
 	"option.bounced_light": "Bounced light",
 	"option.bounced_light.description": "Light bounces off blocks and takes their colour: a patch of sun lights up the whole room, a red wall gives a red glow. Costs a little everywhere.",
 	"option.local_light": "Voxel lighting",
@@ -169,5 +171,6 @@
 	"value.debug_view.block_id": "Groups",
 	"value.debug_view.shadow": "Shadows",
 	"value.debug_view.cascades": "Cascades",
-	"value.debug_view.bounced": "Bounced light"
+	"value.debug_view.bounced": "Bounced light",
+	"value.debug_view.ao": "Ambient occlusion"
 }

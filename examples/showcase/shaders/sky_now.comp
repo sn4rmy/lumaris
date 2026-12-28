@@ -10,7 +10,7 @@ void main() {
     airNow.sun = vec4(sunColor(), noonFillNow());
     airNow.ambient = vec4(skyAmbient(), 0.0);
     airNow.glow = vec4(skyGlow(), 0.0);
-    airNow.way = vec4(skyGlowWay(), hazeActive() ? 1.0 : 0.0, 0.0);
+    airNow.way = vec4(skyGlowWay(), hazeActive() ? 1.0 : 0.0, lampsLessByDay());
     airNow.haze = vec4(hazeMedium(), 0.0, 0.0);
     airNow.sea = vec4(fogSea(), 0.0);
     float noon = luminance(SKY_NOON) * frame.options.ambient_strength + 1e-4;

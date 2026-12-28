@@ -1,0 +1,114 @@
+#version 460
+#include <lumaris.glsl>
+#include "shaders/common.glsl"
+#include "shaders/gbuffer.glsl"
+#include "shaders/random.glsl"
+#include "shaders/view.glsl"
+#include "shaders/ao.glsl"
+// How much of the sky above a surface what stands near it hides, from the depth of the picture. Each frame looks along one line through the
+// pixel, turned from pixel to pixel and from frame to frame, and the average over frames makes a full circle of it (after Jimenez and others,
+// "Practical Realtime Strategies for Accurate Indirect Occlusion", 2016). What is hidden along the line is kept as 32 sectors of the half
+// circle: a fence or a blade of grass hides only its own part of it, not all that lies behind (Therrien and others, 2023).
+layout(local_size_x = 8, local_size_y = 8) in;
+uniform sampler2D sceneDepth;
+uniform sampler2D handDepth;
+uniform sampler2D gbufferAlbedo;
+uniform sampler2D gbufferNormal;
+uniform sampler2D velocity;  // motion_vectors
+uniform sampler2D history;   // prev:ao_history
+uniform writeonly image2D ao_history;  // r: how open it is, 0..1, g: distance, 0 where there is nothing, b: frames in the average, a: depth
+
+const float REACH = 1.8;    // how far something can be and still count, in blocks
+const float THICK = 0.8;    // how deep things are taken to be
+const int STEPS = 3;        // to each side
+const float FRAMES = 20.0;
+
+// The sectors from a to b, 0..1.
+uint sectors(float a, float b) {
+    int first = int(a * 32.0 + 0.5), last = int(b * 32.0 + 0.5);
+    return last > first ? (0xffffffffu >> (32 - (last - first))) << first : 0u;
+}
+
+void main() {
+    ivec2 cell = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(ao_history);
+    if (any(greaterThanEqual(cell, size))) return;
+    ivec2 screen = ivec2(frame.screenSize.xy);
+    ivec2 pixel = aoPixel(cell);
+    float depth = texelFetch(sceneDepth, pixel, 0).r;
+    int group = surfaceId(texelFetch(gbufferAlbedo, pixel, 0).a);
+    if (group < 0 || depth == 0.0 || texelFetch(handDepth, pixel, 0).r > 0.0) {
+        imageStore(ao_history, cell, vec4(1.0, 0.0, 0.0, 0.0));
+        return;
+    }
+    vec3 p = aoPlace(pixel, depth);
+    float dist = length(p);
+    vec3 v = -p / dist;
+    // plants stand in the light of the ground they grow on
+    vec3 n = mat3(frame.viewMatrix) * (group == block_foliage ? vec3(0.0, 1.0, 0.0) : unpackNormal(texelFetch(gbufferNormal, pixel, 0).xyz));
+    p += n * (0.004 + 0.0015 * dist);
+
+    float shift = 5.588238 * float(frame.frameIndex & 63);
+    float angle = 3.14159265 * gradientNoise(vec2(cell) + shift);
+    float start = gradientNoise(vec2(cell.y, cell.x) + shift + 17.0);
+    vec2 way = vec2(cos(angle), sin(angle));
+    float radius = min(REACH * abs(frame.projectionMatrix[1][1]) * 0.5 * frame.screenSize.y / max(-p.z, 0.1), 0.25 * frame.screenSize.y);
+
+    // the plane of the line and the view, and how the surface leans in it
+    vec3 along = aoPlace(pixel + ivec2(round(way * 64.0)), depth) - aoPlace(pixel, depth);
+    along -= dot(along, v) * v;
+    vec3 axis = normalize(cross(along, v));
+    vec3 inPlane = n - axis * dot(n, axis);
+    float leanCos = clamp(dot(inPlane, v) / max(length(inPlane), 1e-4), -1.0, 1.0);
+    float leanSin = sign(dot(along, inPlane)) * sqrt(1.0 - leanCos * leanCos);
+
+    uint hidden = 0u;
+    for (int side = -1; side <= 1; side += 2) {
+        for (int i = 0; i < STEPS; i++) {
+            float s = (float(i) + start) / float(STEPS);
+            ivec2 at = pixel + ivec2(round(way * (float(side) * (1.5 + s * s * radius))));
+            if (any(lessThan(at, ivec2(0))) || any(greaterThanEqual(at, screen))) break;
+            float d = texelFetch(sceneDepth, at, 0).r;
+            if (d == 0.0 || dist < 4.0 && texelFetch(handDepth, at, 0).r > 0.0) continue;
+            vec3 to = aoPlace(at, d) - p;
+            float far = length(to);
+            // what is farther away counts in fewer frames
+            if (far > REACH * sqrt(fract(start * 7.13 + 0.618034 * float(i + STEPS * (side + 1) / 2)))) continue;
+            vec3 back = to - v * THICK;
+            // the angles of its near and its far end, from the surface's own up: only their sines are needed, since the light from
+            // straight above counts most
+            vec2 c = clamp(vec2(dot(to, v) / max(far, 1e-4), dot(back, v) / length(back)), -1.0, 1.0);
+            vec2 s1 = float(side) * sqrt(1.0 - c * c);
+            vec2 part = mix(s1 * leanCos - c * leanSin, vec2(side), lessThan(c * leanCos + s1 * leanSin, vec2(0.0)));
+            part = 0.5 + 0.5 * part;
+            hidden |= sectors(min(part.x, part.y), max(part.x, part.y));
+        }
+    }
+    float open = 1.0 - float(bitCount(hidden)) / 32.0;
+
+    float count = 1.0;
+    if (frame.historyValid != 0) {
+        vec3 relative = mat3(frame.viewMatrixInverse) * p;
+        float before = length(relative + frame.cameraMotion.xyz);
+        vec2 q = aoTexel(vec2(pixel) + texelFetch(velocity, pixel, 0).xy * frame.screenSize.xy);
+        ivec2 b = ivec2(floor(q));
+        vec2 f = q - vec2(b);
+        vec2 old = vec2(0.0);
+        float weight = 0.0;
+        for (int i = 0; i < 4; i++) {
+            ivec2 o = ivec2(i & 1, i >> 1), at = b + o;
+            if (any(lessThan(at, ivec2(0))) || any(greaterThanEqual(at, size))) continue;
+            vec4 h = texelFetch(history, at, 0);
+            if (h.g == 0.0 || abs(h.g - before) > 0.03 * before + 0.05) continue;
+            float w = (o.x == 1 ? f.x : 1.0 - f.x) * (o.y == 1 ? f.y : 1.0 - f.y) + 1e-4;
+            old += h.rb * w;
+            weight += w;
+        }
+        if (weight > 0.01) {
+            old /= weight;
+            count = min(old.y + 1.0, FRAMES);
+            open = mix(old.x, open, 1.0 / count);
+        }
+    }
+    imageStore(ao_history, cell, vec4(open, dist, count, depth));
+}

@@ -36,6 +36,23 @@ uniform readonly image2D lampLit;    // lamp_lit: the light of the lamps with th
 uniform readonly image2D lampSum;    // lamp_sum: the same without shadows
 uniform readonly image2D lampGuide;  // lamp_guide: normal and distance of the pixels these were made for
 
+uniform readonly image2D aoImage;    // ao: how open a surface is, and its depth
+#include "shaders/ao.glsl"
+
+// How open the place is, from the image of half the size: a pixel lies on a texel or halfway between two or four of them, and those that
+// lie on another surface do not count. They are told apart by depth alone, more of it on a surface seen from the side: by its plane it
+// takes 0.1 ms longer and looks the same.
+float openAt(ivec2 pixel, vec3 relative, vec3 n) {
+    ivec2 a = pixel - 1 >> 1, b = min(pixel >> 1, imageSize(aoImage) - 1);
+    vec4 up = vec4(imageLoad(aoImage, a).rg, imageLoad(aoImage, ivec2(b.x, a.y)).rg);
+    vec4 down = vec4(imageLoad(aoImage, ivec2(a.x, b.y)).rg, imageLoad(aoImage, b).rg);
+    float near = 0.01 + 0.003 * length(relative) / max(abs(dot(n, relative)), 0.02);
+    vec4 w = max(1.0 - abs(vec4(up.yw, down.yw) / texelFetch(sceneDepth, pixel, 0).r - 1.0) / near, 1e-3);
+    return dot(vec4(up.xz, down.xz), w) / dot(w, vec4(1.0));
+}
+
+const float CORNERS = 1.7, CORNERS_IN_LEAVES = 0.8;  // how dark corners get: the power of how open they are
+const vec3 LEAF_COLOUR = vec3(1.15, 1.25, 0.6);     // what a leaf makes of the light that falls through it
 const float LAMP_BOUNCE = 0.35;  // what the walls and the air pass on: the part of the old, shadowless lamplight that stays
 const float LAMP_KEPT = 0.3;     // the same where bounced light tells what the walls pass on; less where that is a lot
 
@@ -201,10 +218,23 @@ void main() {
         base = wetColour(base, wet, puddle, blockId == block_soil);
     }
 
+    // corners: the game knows of whole blocks around, also of those the picture does not show, the picture of everything in it, mobs too
+    vec3 aoTint = vec3(ao);
+    if (ambient_occlusion && hand == 0.0) {
+        bool plant = blockId == block_foliage;
+        ao = pow(min(ao, openAt(pixel, relative, plant ? vec3(0.0, 1.0, 0.0) : n)), blockId == block_leaves ? CORNERS_IN_LEAVES : CORNERS);
+        aoTint = aoOnColour(ao, base);
+    }
+    if (debug_view == debug_view_ao) { outColor = vec4(srgbToLinear(vec3(ao)), 1.0); return; }
+
     float ndl = max(dot(n, lightDir), 0.0);
+    float shine = 0.0;  // how much of the light comes through from behind
     if (blockId == block_foliage || blockId == block_leaves) {
-        // thin leaves and grass let light through: soften the falloff
-        ndl = mix(ndl, 0.5 + 0.5 * abs(dot(n, lightDir)), 0.7);
+        // thin leaves and grass let light through: soften the falloff, and glow against the sun
+        shine = smoothstep(0.3, -0.3, dot(n, lightDir));
+        float against = max(dot(normalize(relative), lightDir), 0.0);
+        against *= against;
+        ndl = mix(ndl, 0.5 + 0.5 * abs(dot(n, lightDir)), 0.7) + 0.7 * against * against;
     }
     // a face turned away from the light gets none of it: no shadow lookups there
     float seen = ndl > 0.0 || debug_view == debug_view_cascades ? 1.0 : 0.0;
@@ -216,7 +246,7 @@ void main() {
         traced = max(sunRayReach(relative), 0.1);
     }
 #endif
-    vec3 visibility = seen > 0.0 ? seen * sunVisibility(relative, n, skyLight, traced) : vec3(0.0);
+    vec3 visibility = seen > 0.0 ? seen * sunVisibility(relative + lightDir * throughLeaves(blockId), n, skyLight, traced) : vec3(0.0);
     if (debug_view == debug_view_shadow) {
         outColor = vec4(vec3(visibility * ndl), 1.0);
         return;
@@ -250,19 +280,22 @@ void main() {
             if (glass_light != glass_light_off) nearGlass = textureLod(glowGlass, p / 64.0 + 0.5, 0.0);
         }
     }
-    vec3 soft = skyOn(n, skyLight) * ao;
+    vec3 soft = skyOn(n, skyLight);
     float cells = 0.0;
     if (bounced_light) {
         // blades of grass and flowers stand in the light of the ground they grow on
         vec3 way = blockId == block_foliage && hand == 0.0 ? vec3(0.0, 1.0, 0.0) : n;
         vec3 at = frame.cameraFract.xyz + (hand == 0.0 ? relative + 0.5 * way : vec3(0.0));
-        vec4 bounced = softLight(at, way, skyOn(n, skyLight), skyLight, ao, hand == 0.0 ? bounceFade(relative) : 1.0);
+        vec4 bounced = softLight(at, way, skyOn(n, skyLight), skyLight, 1.0, hand == 0.0 ? bounceFade(relative) : 1.0);
         soft = bounced.rgb;
         cells = bounced.a;
         if (debug_view == debug_view_bounced) { outColor = vec4(soft, 1.0); return; }
     }
-    soft = soft * noonFill(n, skyLight) + endFlashOn(n, skyLight) * ao;
+    soft = (soft * noonFill(n, skyLight) + endFlashOn(n, skyLight)) * aoTint;
+    float beside = lampsBeside(skyLight);
+    if (blockId == block_leaves) soft *= 1.35;  // the light of the sky comes through them too
     vec3 lit = base * incomingLight(n, ndl, visibility, soft, blockLight, ao);
+    lit += base * sunColor() * visibility * (ndl * shine) * (LEAF_COLOUR - 1.0);
     vec3 torch = torchLight(blockLight);  // is in there already
     vec3 torchHere = glass_light == glass_light_off ? colouredTorchLight(blockLight, near, nearFade) : glassTorchLight(blockLight, nearGlass, nearFade);
     float spread = 1.0;  // how much of the shadowless lamplight stays
@@ -270,9 +303,9 @@ void main() {
         vec4 lamps_ = lampLight(pixel, relative, n, blockId == block_foliage || blockId == block_leaves, blockLight);
         // the lamps themselves stay as bright as they are
         spread = blockId == block_emissive || blockId == block_azure ? 1.0 : mix(1.0, mix(LAMP_BOUNCE, LAMP_KEPT / (1.0 + 3.0 * luminance(soft)), cells), lamps_.a);
-        lit += base * lamps_.rgb * mix(1.0, ao, 0.6);
+        lit += base * lamps_.rgb * mix(vec3(1.0), aoTint, 0.6) * beside;
     }
-    lit += base * ao * (torchHere * spread - torch);
+    lit += base * (aoTint * torchHere * spread * beside - ao * torch);
     LumarisMaterial surface = blockMaterial(blockId);
     lit += base * surface.emission;
     if (blockId == block_emissive || blockId == block_azure) {
@@ -293,7 +326,7 @@ void main() {
     // the sky pass leaves out what near blocks hide; a wet surface still mirrors it
     vec3 clearSky = gameFog.y > 0.0 ? clearSkyAt(pixel) : wet > 0.0 ? skyLightAt(dir, max(dir.y, 0.0), 1.0) : vec3(0.0);
     if (hand == 0.0) {
-        lit += near * (base + 0.07) * frame.options.lantern_glow * nearFade * spread;
+        lit += near * (base + 0.07) * frame.options.lantern_glow * 0.5 * nearFade * spread * beside;
         float glint = pow(max(0.0, dot(reflect(dir, n), lightDir)), 48.0);
         // a wet surface shines too: a film of water mirrors the horizon at a flat angle, and the sun when it is back
         float film = wet * (1.0 - puddle) * (blockId == block_soil ? 0.22 : 1.0) * mix(0.3, 1.0, max(n.y, 0.0));

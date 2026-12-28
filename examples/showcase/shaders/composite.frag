@@ -34,7 +34,7 @@ void main() {
         color += (around - brightPart(color)) * min(0.6 * frame.options.bloom_strength, 1.0);
     }
 
-    color = applyTonemap(nightSight(color * frame.options.exposure));
+    color = applyTonemap(nightSight(color * exposureNow()));
 
     if (frame.options.vignette) {
         vec2 d = uv - 0.5;
@@ -44,8 +44,11 @@ void main() {
 
     float luma = clamp(luminance(color), 0.0, 1.0);
     if (frame.options.palette == palette_amber) {
-        color *= mix(vec3(0.92, 1.03, 1.08), vec3(1.04, 1.01, 0.93), smoothstep(0.0,0.75,luma));
-        color = mix(vec3(luma), color, 1.055) + vec3(0.002,0.005,0.009) * (1.0-luma);
+        // warm lights; the shade is blue at night and keeps its own colours by day
+        float day = broadDay();
+        vec3 dark = mix(vec3(0.92, 1.03, 1.08), vec3(1.0), day), bright = mix(vec3(1.04, 1.01, 0.93), vec3(1.05, 1.0, 0.90), day);
+        color *= mix(dark, bright, smoothstep(0.0, 0.75, luma));
+        color = mix(vec3(luma), color, mix(1.055, 1.2, day)) + vec3(0.002, 0.005, 0.009) * ((1.0 - luma) * (1.0 - day));
     } else if (frame.options.palette == palette_coast) {
         color = mix(vec3(luma),color * vec3(0.92,1.04,1.10),0.89);
     }

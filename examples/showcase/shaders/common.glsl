@@ -15,7 +15,7 @@ const vec3 TORCH_COLOUR = vec3(1.0, 0.72, 0.45);  // of the game's block light
 // The kinds of light by their colour: fire, soul fire and what leads to the End, and portals to the Nether. The first two are as
 // strong as each other (LAMP_STRENGTH in lamp_gain.glsl), violet a little stronger: it looks darker than it is.
 const int LIGHT_WARM = 0, LIGHT_COOL = 1, LIGHT_VIOLET = 2;
-const vec3 LIGHT_COLOUR[3] = vec3[](vec3(1.0, 0.52, 0.22), vec3(0.16, 0.72, 1.0), vec3(0.75, 0.27, 1.15));
+const vec3 LIGHT_COLOUR[3] = vec3[](vec3(1.0, 0.54, 0.25), vec3(0.16, 0.72, 1.0), vec3(0.75, 0.27, 1.15));
 
 int lightKind(int group) {
     return group == block_azure || group == block_end_portal ? LIGHT_COOL : group == block_nether_portal ? LIGHT_VIOLET : LIGHT_WARM;
@@ -67,7 +67,7 @@ float reinhardCurveInverse(float m, float w) {
 const float ACES_SCALE = 0.6;
 const float REINHARD_SCALE = 1.5;
 
-const float KNEE = 0.60, WHITE = 5.0, PALE = 0.25, NOON_FILL = 0.35;
+const float KNEE = 0.60, WHITE = 5.0, PALE = 0.25, NOON_FILL = 0.1;
 const vec2 KNEE_ACES = vec2(0.4537, 1.1564), KNEE_REINHARD = vec2(0.5307, 0.9250);
 
 // The curves run into white at a scene colour of 1, and snow in the sun is twice that. From KNEE on, in light of the screen, a softer
@@ -97,6 +97,17 @@ vec3 applyTonemap(vec3 color) {
     return mix(min(c, 1.0), film, PALE * smoothstep(0.3, 1.2, max(color.r, max(color.g, color.b))));
 }
 
+// 1 in the open by day; 0 at night, in caves and where there is no sun.
+float broadDay() {
+    if ((frame.dimensionFlags & DIMENSION_SUN) == 0) return 0.0;
+    return smoothstep(-0.12, 0.12, frame.sunDirection.y) * smoothstep(0.0, 0.5, frame.cameraLight.w);
+}
+
+// The eye gets used to daylight, and the picture takes less of it than of a cave or of the night.
+float exposureNow() {
+    return frame.options.exposure * mix(1.0, 0.8, broadDay());
+}
+
 // The linear scene colour that the composite pass (frame.options.exposure and tonemap, without bloom and frame.options.vignette) shows as this display (sRGB)
 // colour. For colours the game means for the screen, such as the fog colour: through the tonemap's toe a dark fog would turn black.
 vec3 displayToScene(vec3 display) {
@@ -104,7 +115,7 @@ vec3 displayToScene(vec3 display) {
     float mapped = luminance(color);
     float lum = mapped;
     if (tonemap != tonemap_none) lum = toneCurveInverse(mapped);
-    return color * (lum / max(mapped, 1e-4)) / frame.options.exposure;
+    return color * (lum / max(mapped, 1e-4)) / exposureNow();
 }
 
 #endif

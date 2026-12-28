@@ -2,8 +2,8 @@
 #define AMBER_LAMP_GAIN_GLSL
 // What makes light of the three channels of the lamps (lamps.glsl).
 
-const float LAMP_POWER = 3.4;
-const float LAMP_LIMIT = 2.4;  // many lamps together come near this, so a hall full of torches does not burn out
+const float LAMP_POWER = 2.2;
+const float LAMP_LIMIT = 0.8;  // less than the sun gives by day; many lamps together come near this, so a hall full of torches does not burn out
 
 // How strong coloured lamplight is, as one number: 1 for LIGHT_COLOUR (violet a little more), and about 1 for that of a pane
 // made as bright as they are.

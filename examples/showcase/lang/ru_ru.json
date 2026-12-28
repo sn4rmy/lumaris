@@ -28,6 +28,8 @@
 	"option.block_light_strength.description": "Прямой свет факелов, фонарей и других источников.",
 	"option.lantern_glow": "Отсвет ламп",
 	"option.lantern_glow.description": "Цветной свет, который расходится от ламп по комнатам рядом с камерой и подсвечивает туман.",
+	"option.ambient_occlusion": "Затенение углов",
+	"option.ambient_occlusion.description": "Углы, щели и земля под блоками и мобами темнее, поэтому форма предметов лучше видна.",
 	"option.bounced_light": "Отражённый свет",
 	"option.bounced_light.description": "Свет отражается от блоков и берёт их цвет: солнечное пятно освещает всю комнату, красная стена бросает красный отсвет. Немного замедляет игру везде.",
 	"option.local_light": "Воксельный свет",
@@ -171,5 +173,6 @@
 	"value.debug_view.block_id": "Группы",
 	"value.debug_view.shadow": "Тени",
 	"value.debug_view.cascades": "Каскады",
-	"value.debug_view.bounced": "Отражённый свет"
+	"value.debug_view.bounced": "Отражённый свет",
+	"value.debug_view.ao": "Затенение углов"
 }

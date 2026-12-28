@@ -29,4 +29,9 @@ vec3 packNormal(vec3 n) {
 vec3 unpackNormal(vec3 c) {
     return normalize(round(c * 1023.0) - 512.0);
 }
+
+// How far the sun shines into a crown or a tuft, in blocks: the leaves in front cast no shadow so near. Otherwise trees are black inside.
+float throughLeaves(int id) {
+    return id == block_leaves ? 1.1 : id == block_foliage ? 0.35 : 0.0;
+}
 #endif

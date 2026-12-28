@@ -178,7 +178,7 @@ vec3 lightFrom(vec3 origin, vec3 way, float skyHere, bool inWater, bool gone, ve
     vec3 colour = pow(worldVoxelColor(hit.block).rgb, vec3(2.2));
     // Without shadows of lamps the lighting pass has all of their light from the game, and no part of it to make room for this one.
     // White walls would pass it on many times: a lamp made for dark caves would burn such a room out.
-    if (local_light && lamp_shadows) light += lampsOn(surface, n, float(air.blockLight) / 15.0, u) * (1.0 - 0.7 * luminance(colour));
+    if (local_light && lamp_shadows) light += lampsOn(surface, n, float(air.blockLight) / 15.0, u) * (1.0 - 0.7 * luminance(colour)) * lampsBeside(sky);
     if (!inWater && (hit.voxel.flags & VOXEL_FLUID) != 0u && hit.voxel.emission == 0u) {
         // water gives back little of what falls in, and mirrors some of the sky
         return light * (0.3 * colour + 0.04);
