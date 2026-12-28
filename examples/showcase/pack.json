@@ -134,7 +134,7 @@
 		"puff_look": { "buffer": 360448 },
 		"glow_age": { "buffer": 8192 },
 		// shadows of lamps (lamps.glsl): the lamps, 64 bytes for each 4-block cell of the voxel volume, carried lights and the bodies in the way
-		"lamps": { "buffer": 14296 },
+		"lamps": { "buffer": 14312 },
 		"lamp_cells": { "buffer": 884736 },
 		"lamp_casters": { "buffer": 10768 },
 		"lamp_rays": { "format": "rgba16f", "scale": "1 / lamp_shadow_step" },
@@ -289,7 +289,7 @@
 		},
 		"lamp_filter": {
 			"enabled": "local_light && lamp_shadows",
-			"inputs": { "seen": "lamp_history", "guide": "lamp_guide" },
+			"inputs": { "seen": "lamp_history", "guide": "lamp_guide", "light": "lamp_sum" },
 			"outputs": ["lamp_shadow"],
 			"workgroups": { "buffer": "lamp_casters", "max": [2048, 2048, 1] }
 		},

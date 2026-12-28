@@ -32,9 +32,14 @@ const int CELL_LAMPS = 32;    // lamps a cell remembers
 // what is tall and thin has shoulders and a head: players, zombies, villagers.
 const float BODY_BOX = 0.0, BODY_ROUND = 1.0, BODY_PERSON = 2.0;
 
-// lampsMade: the frame in which the lamps were last looked for.
+// lampsMade: the frame in which the lamps were last looked for, which happens when a block changes and when the volume moves on with the
+// camera; blocksChanged and volumeMoved: the frames of these two.
 // Lumaris makes them readonly in the passes that only read them ("access": "read" in pack.json).
-layout(std430) buffer lamps { int lampCount; int lampsMade; int lampPad[2]; vec4 lampAt[LAMPS]; ivec4 lampBlock[LAMPS]; uint lampSide[6 * LAMPS]; };
+layout(std430) buffer lamps { int lampCount; int lampsMade; int blocksChanged; int volumeMoved; ivec4 lampsOrigin; vec4 lampAt[LAMPS]; ivec4 lampBlock[LAMPS]; uint lampSide[6 * LAMPS]; };
+// Frames since a block has changed near by.
+int sinceChange() {
+    return frame.frameIndex - blocksChanged;
+}
 // Four for each cell: the numbers of its lamps, a byte each, in the first two; in the others a bit for each of them that can light a
 // surface facing -x +x -y | +y -z +z, and last (w of the third) one for each lamp there is.
 layout(std430) buffer lamp_cells { uvec4 lampCell[]; };

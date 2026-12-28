@@ -4,17 +4,20 @@
 #include "shaders/gbuffer.glsl"
 #include "shaders/random.glsl"
 #include "shaders/view.glsl"
-// Does the light of the lamps arrive? For every pixel (or one in 2x2) a lamp is picked at random for each channel (lamps.glsl), as often
-// as its share of that channel's light there, and a ray through the shapes of the blocks tells whether it is seen. The channels share
-// one random number, so mostly they pick the same lamp and one ray does for all. Averaged, the answers are the part of the lamplight
-// that arrives, -8 in a channel no lamp gives the surface any light in. The ray ends somewhere on the flame, so shadows get softer with
-// distance. The alpha of lamp_rays says how many
-// answers to average, fewer where something moves, or -1 in a frame in which this pixel asks nothing. lamp_guide keeps the normal and distance the filters compare.
+// Does the light of the lamps arrive? For every pixel (or one in 2x2) this says which part of the lamplight should arrive there, -8 in a
+// channel no lamp gives the surface any light in, and corrects it by one ray through the shapes of the blocks. The ray ends somewhere on
+// the flame, so shadows get softer with distance. The alpha of lamp_rays says how many answers to average, fewer where something moves,
+// or -1 in a frame in which this pixel asks nothing. lamp_guide keeps the normal and distance the filters compare.
 //
 // In a house most lamps are behind some wall. Guessing anew in every frame which ones is grainy wherever the average is young: at every
 // step and turn of the camera. Hence lamp_memory: how many rays of a lamp have arrived so far at each piece of a surface, 2 blocks wide.
 // The answer is what the memory expects of all lamps together, and the ray only corrects it by how far its own lamp differs (a control
 // variate): right on average whatever the memory says, and without noise where the memory is right.
+//
+// So rays go where there is doubt. The lamp is picked at random by its light and by how unsure the memory is of it, and a pixel asks the
+// less often the less is unknown there, or the less of it shows beside the light of the sky. When it is not its turn and nothing has
+// changed, it takes what the last frame worked out. The memory is of blocks only: bodies move, they are looked for apart, and only in
+// front of lamps that have one near their way.
 layout(local_size_x = 8, local_size_y = 8) in;
 uniform sampler2D sceneDepth;
 uniform sampler2D gbufferAlbedo;
@@ -26,7 +29,7 @@ uniform sampler2D lastGuide;  // prev:lamp_guide
 uniform sampler2D lastSum;    // prev:lamp_sum
 uniform writeonly image2D lamp_rays;
 uniform writeonly image2D lamp_guide;
-uniform writeonly image2D lamp_sum;  // rgb: what the lamps would give without shadows; a: how much of the game's light they explain (0..1), and twice level - 1 (turnOf)
+uniform writeonly image2D lamp_sum;  // rgb: what the lamps would give without shadows; a: how much of the game's light they explain (0..1), and twice the level (turnOf)
 
 // A row for each piece of a surface, in it one number for each lamp of the cell (lamp_cells): a mark of whose it is from bit 20 on, the
 // rays sent from bit 10 on, those that arrived below.
@@ -38,6 +41,7 @@ layout(std430) buffer lamp_memory {
 const float LEAST_DOUBT = 0.1;  // even a lamp the memory is sure of gets a ray now and then
 const float RAYS = 8.0;         // a ray in every frame where a third of the light is in doubt
 const float SHARES = 4.0;       // a ray at least every so many frames
+const int AWAKE = 90;           // frames after a block has changed in which every pixel asks and the memory learns faster
 const uint REMEMBERED = 1000u;  // rays, then half of them are forgotten: blocks change
 
 uint markOf(int lamp, uint surface) {
@@ -184,11 +188,13 @@ bool blocksLet(int i, vec3 p, vec3 o, vec3 d, float reach, bool thin) {
     return !traceWorldShapes(o, d, open, VOXEL_BLOCK, hit) || all(equal(hit.block, block.xyz + worldVoxelOrigin()));
 }
 
-// In how many frames of 8 a pixel asks, in twos: 1 to 4 (SHARES). The frames are spread so that no steady motion of the camera, which
-// takes a point of the world from one 8x8 tile to the next, keeps it from having its turn.
+// In how many frames of 8 a pixel asks, in twos: 1 to 4 (SHARES). 0 is as often as 1, where the memory is sure of every lamp: nothing is
+// left to filter there. The frames are spread so that no steady motion of the camera, which takes a point of the world from one 8x8 tile
+// to the next, keeps it from having its turn. Every 8 frames the tiles change turns: the jitter of taa repeats then, and a tile that
+// always asks at the same jitter sees only some of the leaves its pixels stand for.
 bool turnOf(float level) {
     uint f = uint(frame.frameIndex & 7);
-    return float((gl_WorkGroupID.x + 2u * gl_WorkGroupID.y + f * (f + 1u) / 2u) & 3u) < level;
+    return float((gl_WorkGroupID.x + 2u * gl_WorkGroupID.y + f * (f + 1u) / 2u + uint(frame.frameIndex >> 3)) & 3u) < max(level, 1.0);
 }
 
 // What lamp_sum said of this point in the last frame, if nothing has changed and it need not ask now: false when it has to be worked out.
@@ -201,7 +207,7 @@ bool lastTime(ivec2 pixel, vec3 relative, vec3 n, ivec2 size, out vec4 sum) {
     vec2 f = q - vec2(b);
     ivec2 middle = b + ivec2(round(f));
     sum = texelFetch(lastSum, middle, 0);
-    float level = floor(sum.a * 0.5) + 1.0;
+    float level = floor(sum.a * 0.5);
     if (turnOf(level)) return false;
     float before = length(relative + frame.cameraMotion.xyz);
     vec4 all_ = vec4(0.0);
@@ -212,7 +218,7 @@ bool lastTime(ivec2 pixel, vec3 relative, vec3 n, ivec2 size, out vec4 sum) {
         vec4 s = texelFetch(lastSum, b + o, 0);
         all_ += vec4(s.rgb, mod(s.a, 2.0)) * ((o.x == 1 ? f.x : 1.0 - f.x) * (o.y == 1 ? f.y : 1.0 - f.y));
     }
-    sum = vec4(all_.rgb, all_.a + 2.0 * (level - 1.0));
+    sum = vec4(all_.rgb, all_.a + 2.0 * level);
     return true;
 }
 
@@ -225,7 +231,7 @@ void main() {
     float news = 1.0;
     vec4 guide = vec4(0.0);
     vec3 sum = vec3(0.0);
-    float known = 0.0, level = 1.0;
+    float known = 0.0, level = 0.0;
     int id = surfaceId(texelFetch(gbufferAlbedo, pixel, 0).a);
     if (id >= 0 && texelFetch(handDepth, pixel, 0).r == 0.0) {
         vec2 st = (vec2(pixel) + 0.5 - frame.jitter.xy) * frame.screenSize.zw;
@@ -262,6 +268,13 @@ void main() {
         bool bothSides = thin || id == block_leaves;
         vec3 expected = vec3(0.0);  // the light that should arrive
         float strength = 0.0;
+        // How much a channel weighs in the choice. One weak soul lantern among many torches has a channel of its own: chosen by its light it
+        // would hardly ever get a ray, and what a rare ray corrects is cut off at 0 and 1. So no channel gets less than a fifth of the rays
+        // or so. The last frame knows the shares, about: where it is wrong there is a little more noise.
+        vec3 shares = texelFetch(lastSum, cell, 0).rgb * LAMP_STRENGTH;
+        float all_ = shares.x + shares.y + shares.z;
+        vec3 weight = LAMP_STRENGTH * (all_ > 0.0 ? clamp(0.25 * all_ / max(shares, vec3(1e-6)), 1.0, 8.0) : vec3(1.0));
+        float weights = 0.0;
         // the lamp to send a ray to: what the memory does not know of it, of all lamps and of this one; its place in the row; its light
         int asked = -1, column = 0;
         float doubt = 0.0, itsDoubt = 0.0, guess = 0.0, choice = u.z;
@@ -276,9 +289,10 @@ void main() {
             float w = lampOn(i, lampNow[i], p, n, bothSides);
             if (w <= 0.0) continue;
             vec3 light = w * lampColours(i, lampNow[i], p);
-            float bright = lampStrength(light);
+            float bright = dot(light, weight);
             sum += light;
-            strength += bright;
+            strength += lampStrength(light);
+            weights += bright;
             // a carried lamp moves, nothing is known of it
             bool carried = i >= LAMPS;
             if (carried && (carriedMoves >> (i - LAMPS) & 1u) != 0u) moves = true;
@@ -306,8 +320,10 @@ void main() {
         if (strength > 0.0005) {
             // how often to ask: less where little is unknown, or little of it shows by the light of the sky; in turns, 8x8 pixels at a time
             float lamps_ = strength * lampGain(sum) * frame.options.block_light_strength;
-            float unknown = doubt / strength * lamps_ / (lamps_ + openSky * gameLight.g * gameLight.g);
+            float unknown = doubt / weights * lamps_ / (lamps_ + openSky * gameLight.g * gameLight.g);
             level = clamp(ceil(unknown * unknown * RAYS * SHARES), moves ? 2.0 : 1.0, SHARES);
+            if (level == 1.0 && unknown < 1.1 * LEAST_DOUBT) level = 0.0;
+            if (sinceChange() < AWAKE) level = SHARES;
             bool asks = turnOf(level);
             news = -1.0;
             uint before = 0u;
@@ -320,7 +336,7 @@ void main() {
                     if (!bodyNear(lampNow[i], o, lampNow[i].at.xyz - p, onEntity, moves)) continue;
                     before |= 1u << k;
                     vec3 light = lampOn(i, lampNow[i], p, n, bothSides) * lampColours(i, lampNow[i], p) * remembered(row + uint(k), markOf(i, surface));
-                    float d = lampStrength(light);
+                    float d = dot(light, weight);
                     shadeable += d;
                     float share = d / shadeable;
                     if (shadedChoice < share) {
@@ -352,10 +368,9 @@ void main() {
                 if (!blocked || carried) {
                     bool arrived = !blocked && blocksLet(asked, p, o, d, reach, thin);
                     expected += askedLight * ((float(arrived) - guess) * doubt / itsDoubt);
-                    // the memory is of blocks only: bodies move
                     // A surface near by has thousands of pixels: with all of them the memory would turn over within a frame, and say
                     // something else to its first pixels than to its last.
-                    float chance = min(1e-4 * float(lamp_shadow_step * lamp_shadow_step) * dist * dist, 0.125);
+                    float chance = sinceChange() < AWAKE ? 0.125 : min(1e-4 * float(lamp_shadow_step * lamp_shadow_step) * dist * dist, 0.125);
                     uint luck = hash(uint(cell.x) + 8192u * uint(cell.y) + 40503u * uint(frame.frameIndex));
                     if (!carried) remember(row + uint(column), markOf(asked, surface), arrived, chance, luck);
                 }
@@ -365,5 +380,5 @@ void main() {
     }
     imageStore(lamp_rays, cell, vec4(seen, news));
     imageStore(lamp_guide, cell, guide);
-    imageStore(lamp_sum, cell, vec4(sum, known + 2.0 * (level - 1.0)));
+    imageStore(lamp_sum, cell, vec4(sum, known + 2.0 * level));
 }

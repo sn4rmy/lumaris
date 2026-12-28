@@ -166,5 +166,10 @@ void main() {
     if (id == 0) {
         lampCount = min(count, LAMPS);
         lampsMade = frame.frameIndex;
+        ivec3 origin = worldVoxelOrigin();
+        if (origin != lampsOrigin.xyz) volumeMoved = frame.frameIndex;
+        lampsOrigin = ivec4(origin, 0);
+        // the sections the volume has come to are filled in over some frames
+        if (frame.frameIndex - volumeMoved > 60) blocksChanged = frame.frameIndex;
     }
 }
