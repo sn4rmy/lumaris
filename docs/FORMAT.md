@@ -616,7 +616,7 @@ if (worldChangesLost(tail)) {
 } else {
     for (uint i = tail; i != worldChangeHead; i++) {
         WorldChange c = worldChange(i);
-        // c.kind is CHANGE_SECTION, CHANGE_REMOVED, CHANGE_LIGHT_ADDED or CHANGE_LIGHT_REMOVED
+        // c.kind is CHANGE_SECTION, CHANGE_REMOVED, CHANGE_RELIT, CHANGE_LIGHT_ADDED or CHANGE_LIGHT_REMOVED
     }
 }
 my_state.tail = worldChangeHead;
@@ -624,8 +624,9 @@ my_state.tail = worldChangeHead;
 
 | Kind | `position` | Meaning |
 |---|---|---|
-| `CHANGE_SECTION` | section (block / 16) | The section's voxels are new: it loaded, a chunk beside it did, it entered the volume, its blocks changed or its light changed. `boxMin` and `boxMax` (0–15, inclusive) bound the blocks that changed; for loads, light changes and sections entering the volume they cover the whole section. The voxels already hold the new contents when the record appears. |
+| `CHANGE_SECTION` | section (block / 16) | The section's voxels are new: it loaded, a chunk beside it did, it entered the volume or its blocks changed. `boxMin` and `boxMax` (0–15, inclusive) bound the blocks that changed; for loads and sections entering the volume they cover the whole section. The voxels already hold the new contents when the record appears. |
 | `CHANGE_REMOVED` | section | The section is gone: it unloaded or left the volume when the volume moved. Its voxels read as zeros. |
+| `CHANGE_RELIT` | section | `skyLight` or `blockLight` changed somewhere in the section, its blocks did not. Light spreads a few frames after the block that changed it, so a torch gives one `CHANGE_SECTION` and then this for every section it lights. A pack that only cares about blocks skips it. |
 | `CHANGE_LIGHT_ADDED` | block | A light source of the light list (§3.5) appeared, with `emission` and `groupId`. |
 | `CHANGE_LIGHT_REMOVED` | block | A light source disappeared, with the `emission` and `groupId` it had. A source whose emission or group changes (a lamp turned on, more candles) is removed and added again. |
 

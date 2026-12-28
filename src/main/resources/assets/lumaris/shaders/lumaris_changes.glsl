@@ -1,6 +1,6 @@
 #ifndef LUMARIS_WORLD_CHANGES
 #define LUMARIS_WORLD_CHANGES
-const uint CHANGE_SECTION = 1u, CHANGE_REMOVED = 2u, CHANGE_LIGHT_ADDED = 3u, CHANGE_LIGHT_REMOVED = 4u;
+const uint CHANGE_SECTION = 1u, CHANGE_REMOVED = 2u, CHANGE_LIGHT_ADDED = 3u, CHANGE_LIGHT_REMOVED = 4u, CHANGE_RELIT = 5u;
 layout(std430) readonly buffer world_changes {
     uint worldChangeHead;
     uint worldChangeFrameStart;

@@ -10,7 +10,7 @@ import org.lwjgl.vulkan.VkCommandBuffer;
  * to and finds out from the head whether the ring overwrote records it has not read.
  */
 final class WorldChanges {
-	static final int SECTION = 1, REMOVED = 2, LIGHT_ADDED = 3, LIGHT_REMOVED = 4;
+	static final int SECTION = 1, REMOVED = 2, LIGHT_ADDED = 3, LIGHT_REMOVED = 4, RELIT = 5;
 	static final int HEADER_BYTES = 32;
 	private final long buffer;
 	private final int capacity;

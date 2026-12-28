@@ -51,6 +51,8 @@ public final class WorldVoxels {
 	private @Nullable WorldChanges changes;
 	/** Blocks changed in each slot since its upload, 4 bits per coordinate (min x, y, z, max x, y, z), or -1. */
 	private final int[] box;
+	/** Its sky or block light changed. */
+	private final boolean[] relit;
 	/** The chunks each slot's upload looked into for its light list and the biomes of its colours, by {@link #chunkBit}. */
 	private final short[] asked;
 	/** Words per section: 4096 voxels, then with "color" 4096 colours, then with "shape" 4096 shapes of 16 bits. */
@@ -97,6 +99,7 @@ public final class WorldVoxels {
 		Arrays.fill(this.held, NONE);
 		this.box = new int[count];
 		Arrays.fill(this.box, -1);
+		this.relit = new boolean[count];
 		this.asked = new short[count];
 		this.lights = volume.lights() == 0 ? null : new Lights(count, volume.lights(), volume.lightMin(), volume.lightExclude());
 		this.table = ByteBuffer.allocateDirect(HEADER + 4 * (count + volume.lights())).order(ByteOrder.nativeOrder());
@@ -127,13 +130,21 @@ public final class WorldVoxels {
 		return Math.floorMod(sx, nx) + nx * (Math.floorMod(sz, nz) + nz * Math.floorMod(sy, ny));
 	}
 
-	/** Anything in the section may have changed: this chunk or one beside it loaded, it unloaded, or its light changed. */
+	/** Anything in the section may have changed: this chunk or one beside it loaded, or it unloaded. */
 	public void dirty(int sx, int sy, int sz) {
 		if (inside(sx, sy, sz)) {
 			int slot = slot(sx, sy, sz);
 			dirty[slot] = true;
 			box[slot] = FULL;
 			pending = true;
+		}
+	}
+
+	/** The light in the section changed, its blocks did not. */
+	public void relit(int sx, int sy, int sz) {
+		if (inside(sx, sy, sz)) {
+			relit[slot(sx, sy, sz)] = true;
+			touch(sx, sy, sz);
 		}
 	}
 
@@ -286,6 +297,8 @@ public final class WorldVoxels {
 					long old = held[slot];
 					int changed = box[slot];
 					box[slot] = -1;
+					boolean light = relit[slot];
+					relit[slot] = false;
 					held[slot] = NONE;
 					if (old != NONE && old != section) {
 						removed(slot, old);
@@ -316,6 +329,9 @@ public final class WorldVoxels {
 						if (changes != null) {
 							if (old != section || changed != -1) {
 								changes.section(WorldChanges.SECTION, sx, sy, sz, old != section ? FULL : changed);
+							}
+							if (light && old == section && changed != FULL) {
+								changes.section(WorldChanges.RELIT, sx, sy, sz, FULL);
 							}
 							if (lights != null) {
 								int[][] now = lights.listed(slot);

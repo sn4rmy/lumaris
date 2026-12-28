@@ -16,7 +16,7 @@ abstract class ClientChunkCacheMixin {
 	private void lumaris$light(LightLayer layer, SectionPos pos, CallbackInfo ci) {
 		WorldVoxels world = LumarisRenderer.voxels();
 		if (world != null) {
-			world.dirty(pos.x(), pos.y(), pos.z());
+			world.relit(pos.x(), pos.y(), pos.z());
 		}
 	}
 }
