@@ -748,7 +748,12 @@ final class FramePlan {
 			this.late.add(beforeComposite + (this.depths.contains(CENTER_DEPTH) ? 1 : 0), depthStep(DEPTH_ALL, this.drawsWorld ? PackDefinition.TRANSLUCENT_DEPTH : PackDefinition.SCENE_DEPTH, true));
 		}
 		if (this.depths.contains(DEPTH_SOLID)) {
-			this.late.add(beforeDeferred, depthStep(DEPTH_SOLID, PackDefinition.SCENE_DEPTH, true));
+			if (this.drawsWorld) {
+				// not the game's depth: by now that has the beams and names the game draws over the picture
+				this.depths.add(DEPTH_WORLD);
+				depth(DEPTH_WORLD, "sampler2D");
+			}
+			this.late.add(beforeDeferred, depthStep(DEPTH_SOLID, this.drawsWorld ? DEPTH_WORLD : PackDefinition.SCENE_DEPTH, true));
 		}
 		if (this.depths.contains(DEPTH_WORLD)) {
 			if (this.drawsWorld) {
@@ -807,10 +812,11 @@ final class FramePlan {
 			layout(location = 0) out float depth;
 			void main() {
 			    ivec2 at = ivec2(gl_FragCoord.xy);
-			    depth = 1.0 - texelFetch(world, at, 0).r;
+			    depth = texelFetch(world, at, 0).r;
+			    %s
 			    %s
 			}
-			""".formatted(hand ? "uniform sampler2D hand;" : "", hand ? """
+			""".formatted(hand ? "uniform sampler2D hand;" : "", from.equals(DEPTH_WORLD) ? "" : "depth = 1.0 - depth;", hand ? """
 			float near = texelFetch(hand, at, 0).r;
 			    if (near > 0.0) {
 			        depth = 0.5 + %s * (0.5 - near);
@@ -875,7 +881,7 @@ final class FramePlan {
 				}
 			});
 			String scale = property("scale." + program.name());
-			step.finish = () -> step.pass(translate(program, vertex, fragment, "", new Translator.Use(Translator.Kind.FULLSCREEN, locations, null, "0", 1.0, Translator.Models.ALL, names, opaque, scale),
+			step.finish = () -> step.pass(translate(program, vertex, fragment, "", new Translator.Use(Translator.Kind.FULLSCREEN, locations, null, "0", 1.0, Translator.Models.ALL, null, names, opaque, scale),
 				null, blend), null, null, false, null, null, null, null, Map.of(), null, null);
 			if (!step.outputs.isEmpty() || step.writesStorage()) {
 				steps.add(step);
@@ -963,7 +969,7 @@ final class FramePlan {
 			Map<String, String> names = new HashMap<>(bind(step, vertex, false, false));
 			names.putAll(bind(step, fragment, false, false));
 			step.outputs.add(SCREEN);
-			step.finish = () -> step.pass(translate(program, vertex, fragment, "", new Translator.Use(Translator.Kind.FULLSCREEN, Map.of(0, 0), null, "0", 1.0, Translator.Models.ALL, names,
+			step.finish = () -> step.pass(translate(program, vertex, fragment, "", new Translator.Use(Translator.Kind.FULLSCREEN, Map.of(0, 0), null, "0", 1.0, Translator.Models.ALL, null, names,
 				Set.of(0), property("scale.final")), null, Map.of()), null, null, false, null, null, null, null, Map.of(), null, null);
 			this.late.add(step);
 		} else {
@@ -1027,8 +1033,8 @@ final class FramePlan {
 		return new Blend(true, BlendOp.ADD, factors[0], factors[1], factors[2], factors[3]);
 	}
 
-	/** GLSL that is true for pixels to throw away. {@code usual}: for a pack that says nothing. */
-	private @Nullable String alphaTest(List<String> programs, @Nullable String usual) {
+	/** {@code usual}: for a pack that says nothing. */
+	private Translator.@Nullable AlphaTest alphaTest(List<String> programs, Translator.@Nullable AlphaTest usual) {
 		for (String program : programs) {
 			String value = property("alphaTest." + program);
 			if (value == null) {
@@ -1041,7 +1047,7 @@ final class FramePlan {
 			} catch (NumberFormatException e) {
 				return usual;
 			}
-			return switch (words[0]) {
+			String test = switch (words[0]) {
 				case "NEVER" -> "true";
 				case "LESS" -> "!(alpha() < " + reference + ")";
 				case "EQUAL" -> "alpha() != " + reference;
@@ -1051,6 +1057,7 @@ final class FramePlan {
 				case "GEQUAL" -> "!(alpha() >= " + reference + ")";
 				default -> null;
 			};
+			return test == null ? null : new Translator.AlphaTest(test, reference);
 		}
 		return usual;
 	}
@@ -1061,9 +1068,10 @@ final class FramePlan {
 	private static final Blend GLOW = new Blend(true, BlendOp.ADD, BlendFactor.SRC_ALPHA, BlendFactor.ONE, BlendFactor.ZERO, BlendFactor.ONE);
 
 	/** How one program draws a part of the world. */
-	private record Part(String wanted, Translator.Kind kind, String stage, @Nullable String alphaTest, @Nullable Blend blend, Translator.Models models) {
-		Part(String wanted, Translator.Kind kind, String stage, @Nullable String alphaTest, @Nullable Blend blend) {
-			this(wanted, kind, stage, alphaTest, blend, Translator.Models.ALL);
+	private record Part(String wanted, Translator.Kind kind, String stage, Translator.@Nullable AlphaTest alphaTest, @Nullable Blend blend, Translator.Models models,
+		@Nullable String hidden) {
+		Part(String wanted, Translator.Kind kind, String stage, Translator.@Nullable AlphaTest alphaTest, @Nullable Blend blend) {
+			this(wanted, kind, stage, alphaTest, blend, Translator.Models.ALL, null);
 		}
 	}
 
@@ -1127,7 +1135,7 @@ final class FramePlan {
 				opaque.add(number);
 			}
 		});
-		Translator.Use use = new Translator.Use(part.kind, locations, alphaTest(rules, part.alphaTest), part.stage, aoShare(), part.models, world.names, opaque, null);
+		Translator.Use use = new Translator.Use(part.kind, locations, alphaTest(rules, part.alphaTest), part.stage, aoShare(), part.models, part.hidden, world.names, opaque, null);
 		String what = " (" + part.wanted + (part.models == Translator.Models.BLOCK_ENTITIES ? ", block entities" : "") + ")";
 		String[] out = Translator.graphics(world.vertex, world.fragment, this.uniforms, use);
 		this.sources.put(world.vertex.path + what, out[0]);
@@ -1145,9 +1153,10 @@ final class FramePlan {
 		Step step = new Step("sky", PassType.SKY, "gbuffers", Phase.WORLD);
 		String stages = "gameElement() == GAME_SUNRISE ? " + stage("SUNSET") + " : gameElement() == GAME_STARS ? " + stage("STARS") + " : gameElement() == GAME_CELESTIAL ? "
 			+ stage("SUN") + " : " + stage("SKY");
-		String hidden = isOff("stars") ? "gameElement() == GAME_STARS" : null;
-		World basic = world(step, new Part("gbuffers_skybasic", Translator.Kind.GAME, stages, hidden, null), false);
-		World textured = world(step, new Part("gbuffers_skytextured", Translator.Kind.GAME, stages, isOff("sun") && isOff("moon") ? "gameElement() == GAME_CELESTIAL" : null, null), false);
+		String stars = isOff("stars") ? "gameElement() == GAME_STARS" : null;
+		String sunAndMoon = isOff("sun") && isOff("moon") ? "gameElement() == GAME_CELESTIAL" : null;
+		World basic = world(step, new Part("gbuffers_skybasic", Translator.Kind.GAME, stages, null, null, Translator.Models.ALL, stars), false);
+		World textured = world(step, new Part("gbuffers_skytextured", Translator.Kind.GAME, stages, null, null, Translator.Models.ALL, sunAndMoon), false);
 		step.finish = () -> {
 			Program texturedProgram = make(textured, Map.of());
 			return step.pass(make(basic, Map.of("celestial", texturedProgram, "end_sky", texturedProgram)), null, null, false, null, null, null, null, Map.of(), null, null);
@@ -1162,8 +1171,8 @@ final class FramePlan {
 	private ModelPrograms models(Step step, @Nullable String entities, @Nullable String blocks, Translator.Kind kind, Blend blend) throws PackError {
 		boolean all = entities != null && blocks != null && ProgramNames.find(this.programs, entities) == ProgramNames.find(this.programs, blocks);
 		World first = entities == null ? null
-			: world(step, new Part(entities, kind, stage("ENTITIES"), CUTOUT, blend, all ? Translator.Models.ALL : Translator.Models.ENTITIES), kind.shadow());
-		World second = blocks == null || all ? null : world(step, new Part(blocks, kind, stage("BLOCK_ENTITIES"), CUTOUT, blend, Translator.Models.BLOCK_ENTITIES), kind.shadow());
+			: world(step, new Part(entities, kind, stage("ENTITIES"), CUTOUT, blend, all ? Translator.Models.ALL : Translator.Models.ENTITIES, null), kind.shadow());
+		World second = blocks == null || all ? null : world(step, new Part(blocks, kind, stage("BLOCK_ENTITIES"), CUTOUT, blend, Translator.Models.BLOCK_ENTITIES, null), kind.shadow());
 		return new ModelPrograms(first, second);
 	}
 
@@ -1172,12 +1181,18 @@ final class FramePlan {
 		return models.entities == null ? blocks : make(models.entities, blocks == null ? Map.of() : Map.of(Program.BLOCK_ENTITIES, blocks));
 	}
 
-	private static final String CUTOUT = "entityAlphaCutout > 0.0 && alpha() < entityAlphaCutout";
+	private static final Translator.AlphaTest CUTOUT = cutout("entityAlphaCutout");
+	private static final Translator.AlphaTest TERRAIN_CUTOUT = cutout("terrainAlphaCutout");
+	private static final Translator.AlphaTest TENTH = new Translator.AlphaTest("alpha() < 0.1", "0.1");
+
+	private static Translator.AlphaTest cutout(String limit) {
+		return new Translator.AlphaTest(limit + " > 0.0 && alpha() < " + limit, limit);
+	}
 
 	private void terrainPass() throws PackError {
 		Step step = new Step("gbuffers", PassType.TERRAIN, "gbuffers", Phase.WORLD);
 		World terrain = world(step, new Part("gbuffers_terrain", Translator.Kind.TERRAIN, "terrainAlphaCutout > 0.0 ? " + stage("TERRAIN_CUTOUT") + " : " + stage("TERRAIN_SOLID"),
-			"terrainAlphaCutout > 0.0 && alpha() < terrainAlphaCutout", Blend.OFF), false);
+			TERRAIN_CUTOUT, Blend.OFF), false);
 		ModelPrograms models = models(step, "gbuffers_entities", "gbuffers_block", Translator.Kind.ENTITIES, Blend.OFF);
 		World hand = world(step, new Part("gbuffers_hand", Translator.Kind.HAND, stage("HAND_SOLID"), CUTOUT, Blend.OFF), false);
 		step.finish = () -> {
@@ -1194,12 +1209,12 @@ final class FramePlan {
 		ModelPrograms models = models(step, "gbuffers_entities_translucent", "gbuffers_block_translucent", Translator.Kind.ENTITIES, TRANSLUCENT);
 		World hand = world(step, new Part("gbuffers_hand_water", Translator.Kind.HAND, stage("HAND_TRANSLUCENT"), CUTOUT, TRANSLUCENT), false);
 		Map<GameCategory, World> game = new EnumMap<>(GameCategory.class);
-		game.put(GameCategory.PARTICLES, world(step, new Part("gbuffers_particles_translucent", Translator.Kind.GAME, stage("PARTICLES"), "alpha() < 0.1", TRANSLUCENT), false));
+		game.put(GameCategory.PARTICLES, world(step, new Part("gbuffers_particles_translucent", Translator.Kind.GAME, stage("PARTICLES"), TENTH, TRANSLUCENT), false));
 		if (!isOff("weather")) {
-			game.put(GameCategory.WEATHER, world(step, new Part("gbuffers_weather", Translator.Kind.GAME, stage("RAIN_SNOW"), "alpha() < 0.1", TRANSLUCENT), false));
+			game.put(GameCategory.WEATHER, world(step, new Part("gbuffers_weather", Translator.Kind.GAME, stage("RAIN_SNOW"), TENTH, TRANSLUCENT), false));
 		}
 		if (!isOff("clouds")) {
-			game.put(GameCategory.CLOUDS, world(step, new Part("gbuffers_clouds", Translator.Kind.GAME, stage("CLOUDS"), "alpha() < 0.1", TRANSLUCENT), false));
+			game.put(GameCategory.CLOUDS, world(step, new Part("gbuffers_clouds", Translator.Kind.GAME, stage("CLOUDS"), TENTH, TRANSLUCENT), false));
 		}
 		step.finish = () -> {
 			Map<GameCategory, Program> programs = new EnumMap<>(GameCategory.class);
@@ -1227,7 +1242,7 @@ final class FramePlan {
 
 	private void shadowPass() throws PackError {
 		Step step = new Step("shadow", PassType.SHADOW, "gbuffers", Phase.WORLD);
-		World terrain = world(step, new Part("shadow_cutout", Translator.Kind.SHADOW_TERRAIN, stage("TERRAIN_SOLID"), "terrainAlphaCutout > 0.0 && alpha() < terrainAlphaCutout", Blend.OFF), true);
+		World terrain = world(step, new Part("shadow_cutout", Translator.Kind.SHADOW_TERRAIN, stage("TERRAIN_SOLID"), TERRAIN_CUTOUT, Blend.OFF), true);
 		World water = this.shadowLayer
 			? world(step, new Part("shadow_water", Translator.Kind.SHADOW_TERRAIN, stage("TERRAIN_TRANSLUCENT"), null, Blend.OFF), true) : null;
 		ModelPrograms models = models(step, isOff("shadowEntities") ? null : "shadow_entities", isOff("shadowBlockEntities") ? null : "shadow_block",

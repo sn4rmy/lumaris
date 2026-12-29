@@ -129,19 +129,24 @@ public final class VkBridge {
 		}
 	}
 
-	/** A copy of one of the game's samplers (VulkanGpuSampler) that filters linearly and adds {@code mipBias} to the mip level. */
-	static long createSampler(VkDevice device, GpuSampler game, float mipBias) {
+	/**
+	 * A copy of one of the game's samplers (VulkanGpuSampler) that filters linearly and adds {@code mipBias} to the mip level.
+	 *
+	 * @param sharp texels stay squares near the camera; only the mip levels blend
+	 */
+	static long createSampler(VkDevice device, GpuSampler game, float mipBias, boolean sharp) {
 		try (MemoryStack stack = MemoryStack.stackPush()) {
+			int filter = sharp ? VK_FILTER_NEAREST : VK_FILTER_LINEAR;
 			float maxLod = (float) game.getMaxLod().orElse(VK_LOD_CLAMP_NONE);
 			var info = VkSamplerCreateInfo.calloc(stack).sType$Default()
-				.magFilter(VK_FILTER_LINEAR)
-				.minFilter(VK_FILTER_LINEAR)
+				.magFilter(filter)
+				.minFilter(filter)
 				.mipmapMode(maxLod > 0.25F ? VK_SAMPLER_MIPMAP_MODE_LINEAR : VK_SAMPLER_MIPMAP_MODE_NEAREST)
 				.addressModeU(VulkanConst.toVk(game.getAddressModeU()))
 				.addressModeV(VulkanConst.toVk(game.getAddressModeV()))
 				.mipLodBias(mipBias)
 				.maxLod(Math.max(0.25F, maxLod))
-				.anisotropyEnable(game.getMaxAnisotropy() > 1)
+				.anisotropyEnable(!sharp && game.getMaxAnisotropy() > 1)
 				.maxAnisotropy(game.getMaxAnisotropy());
 			LongBuffer out = stack.mallocLong(1);
 			check(vkCreateSampler(device, info, null, out), "vkCreateSampler");

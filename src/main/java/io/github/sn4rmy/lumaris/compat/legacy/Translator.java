@@ -45,15 +45,22 @@ final class Translator {
 
 	/**
 	 * @param locations where the numbers of a fragment shader's outputs go in the pass; the others are not written
-	 * @param alphaTest GLSL that is true for a pixel to throw away, with {@code alpha} for its alpha; null for none
+	 * @param alphaTest which pixels are thrown away for their alpha; null for none
 	 * @param renderStage GLSL for {@code renderStage}
 	 * @param occlusion how much of the darkness in corners counts; negative: it goes into the alpha of the colour
+	 * @param hidden GLSL that is true for what the pack does not want at all, null if it takes everything
 	 * @param names other names for samplers, where another program of the pass uses the same name for something else
 	 * @param noAlpha outputs that go to a buffer without alpha, which has to read as 1
 	 * @param viewport "scale x y": the part of the target that is drawn, null for all of it
 	 */
-	record Use(Kind kind, Map<Integer, Integer> locations, @Nullable String alphaTest, String renderStage, double occlusion, Models models, Map<String, String> names,
-		Set<Integer> noAlpha, @Nullable String viewport) {}
+	record Use(Kind kind, Map<Integer, Integer> locations, @Nullable AlphaTest alphaTest, String renderStage, double occlusion, Models models, @Nullable String hidden,
+		Map<String, String> names, Set<Integer> noAlpha, @Nullable String viewport) {}
+
+	/**
+	 * @param test GLSL that is true for a pixel to throw away, with {@code alpha()} for its alpha
+	 * @param reference GLSL for {@code alphaTestRef}. A shader that reads it does the test itself: its first output may hold anything
+	 */
+	record AlphaTest(@Nullable String test, String reference) {}
 
 	/** Which models a program for models draws; it gets those of all kinds and leaves the others out. */
 	enum Models { ALL, ENTITIES, BLOCK_ENTITIES }
@@ -111,7 +118,7 @@ final class Translator {
 	}
 
 	static String compute(ShaderText shader, UniformLayout uniforms, Map<String, String> names) {
-		return new Translator(uniforms, new Use(Kind.COMPUTE, Map.of(), null, "0", 1.0, Models.ALL, names, Set.of(), null), null, null).compute(shader);
+		return new Translator(uniforms, new Use(Kind.COMPUTE, Map.of(), null, "0", 1.0, Models.ALL, null, names, Set.of(), null), null, null).compute(shader);
 	}
 
 	/** The vertex and the fragment shader of a program. */
@@ -355,9 +362,12 @@ final class Translator {
 			main.append("    ").append(P).append("FragDepth = ").append(turned ? "1.0 - gl_FragCoord.z" : "gl_FragCoord.z").append(";\n");
 			after.append("    gl_FragDepth = ").append(turned ? "1.0 - " : "").append(P).append("FragDepth;\n");
 		}
+		if (this.use.hidden != null) {
+			main.append("    if (").append(this.use.hidden).append(") {\n        discard;\n    }\n");
+		}
 		main.append("    ").append(P).append("main();\n");
-		if (this.use.alphaTest != null && first != null) {
-			main.append("    if (").append(this.use.alphaTest.replace("alpha()", first + ".a")).append(") {\n        discard;\n    }\n");
+		if (this.use.alphaTest != null && this.use.alphaTest.test != null && first != null && !f.uses("alphaTestRef")) {
+			main.append("    if (").append(this.use.alphaTest.test.replace("alpha()", first + ".a")).append(") {\n        discard;\n    }\n");
 		}
 		return assemble(f, before.toString(), declared.toString(), "void main() {\n", main.append(after).append("}\n").toString());
 	}
@@ -542,7 +552,7 @@ final class Translator {
 			case "renderStage" -> this.use.renderStage;
 			case "atlasSize" -> this.use.kind.terrain() ? "textureSize(terrainAtlas, 0)" : "ivec2(0)";
 			case "blendFunc" -> "ivec4(770, 771, 1, 771)";
-			case "alphaTestRef" -> this.use.kind.terrain() ? "terrainAlphaCutout" : entities ? "entityAlphaCutout" : "0.1";
+			case "alphaTestRef" -> this.use.alphaTest != null ? this.use.alphaTest.reference : "0.0";
 			case "modelViewMatrix" -> P + "ModelViewMatrix";
 			case "modelViewMatrixInverse" -> P + "ModelViewMatrixInverse";
 			case "projectionMatrix" -> P + "ProjectionMatrix";

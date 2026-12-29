@@ -113,6 +113,8 @@ final class TerrainDraw {
 	private boolean loggedShadowSections;
 	/** Added to the mip level of the block atlas while the world is drawn smaller than the window; 0 for shadows. */
 	float mipBias;
+	/** The block atlas is read without a linear filter, as in OptiFine. */
+	private final boolean sharpAtlas;
 	/** The copy of the game's sampler ({@link #atlasSampler}), and what it was made from. */
 	private long copiedSampler;
 	private @Nullable GpuSampler copiedFrom;
@@ -130,11 +132,12 @@ final class TerrainDraw {
 	}
 
 	/** {@code shadowTranslucent}: the shadow pass has a translucent program, so it also draws the translucent layer. */
-	TerrainDraw(VulkanDevice device, List<Runnable> destroyers, Mode mode, boolean shadowTranslucent) {
+	TerrainDraw(VulkanDevice device, List<Runnable> destroyers, Mode mode, boolean shadowTranslucent, boolean sharpAtlas) {
 		this.device = device;
 		this.vk = device.vkDevice();
 		this.mode = mode;
 		this.shadow = mode == Mode.SHADOW;
+		this.sharpAtlas = sharpAtlas;
 		this.layers = mode.layers(shadowTranslucent);
 		this.pipelines = new long[this.layers.length];
 		this.uniformBytes = MemoryUtil.memCalloc(UNIFORM_SIZE);
@@ -660,10 +663,10 @@ final class TerrainDraw {
 		return type == IndexType.INT ? VK_INDEX_TYPE_UINT32 : VK_INDEX_TYPE_UINT16;
 	}
 
-	/** The game's terrain sampler, or a copy of it with {@link #mipBias} and the linear filter: Sodium's is nearest unless the player changes it. */
+	/** The game's terrain sampler, or a copy of it with {@link #mipBias} and the filter packs expect: Sodium's is nearest unless the player changes it. */
 	private long atlasSampler(TerrainCapture.Frame captured) {
 		GpuSampler game = captured.atlasSampler();
-		if (this.mipBias == 0.0F && game.getMagFilter() == FilterMode.LINEAR && game.getMinFilter() == FilterMode.LINEAR) {
+		if (!this.sharpAtlas && this.mipBias == 0.0F && game.getMagFilter() == FilterMode.LINEAR && game.getMinFilter() == FilterMode.LINEAR) {
 			return VkBridge.vkSampler(game);
 		}
 		if (this.copiedFrom != game || this.copiedBias != this.mipBias) {
@@ -671,7 +674,7 @@ final class TerrainDraw {
 			if (old != 0L) {
 				VkBridge.encoder(this.device).queueForDestroy(() -> vkDestroySampler(this.vk, old, null));
 			}
-			this.copiedSampler = VkBridge.createSampler(this.vk, game, this.mipBias);
+			this.copiedSampler = VkBridge.createSampler(this.vk, game, this.mipBias, this.sharpAtlas);
 			this.copiedFrom = game;
 			this.copiedBias = this.mipBias;
 		}

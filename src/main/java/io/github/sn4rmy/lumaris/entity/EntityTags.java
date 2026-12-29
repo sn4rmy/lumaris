@@ -2,13 +2,16 @@ package io.github.sn4rmy.lumaris.entity;
 
 import io.github.sn4rmy.lumaris.entity.EntityPipelines.Takes;
 import io.github.sn4rmy.lumaris.LumarisClient;
+import io.github.sn4rmy.lumaris.mixin.BlockEntityRenderStateAccessor;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.EntityGroup;
+import io.github.sn4rmy.lumaris.terrain.BlockIds;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import net.minecraft.client.renderer.blockentity.state.BlockEntityRenderState;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
@@ -16,6 +19,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.level.block.entity.BlockEntityType;
+import net.minecraft.world.level.block.state.BlockState;
 
 /**
  * Entity ids of the active pack (docs/FORMAT.md, entity_groups). While the game submits an entity or block entity, its id is
@@ -26,11 +30,11 @@ public final class EntityTags {
 	private record Group(Set<EntityType<?>> entities, Set<BlockEntityType<?>> blockEntities, List<TagKey<EntityType<?>>> tags,
 		List<TagKey<BlockEntityType<?>>> blockEntityTags, int id) {}
 
-	/** In the id of block entities, for a pack that draws them with a program of their own. */
+	/** In the id of block entities for a pack that knows them by its block groups; the rest is the {@link BlockIds id of the block}. */
 	public static final int BLOCK_ENTITY = 1 << 17;
 
 	private static List<Group> groups = List.of();
-	private static int blockEntityBit;
+	private static boolean blockIds;
 	private static final Map<EntityType<?>, Integer> ENTITY_IDS = new IdentityHashMap<>();
 	private static final Map<BlockEntityType<?>, Integer> BLOCK_ENTITY_IDS = new IdentityHashMap<>();
 	private static boolean active;
@@ -44,10 +48,10 @@ public final class EntityTags {
 
 	/**
 	 * Installs the groups of a pack that draws models ({@code world}: what it takes from the level's; {@code hand}: whether it draws
-	 * hand models at all), or turns tagging off. {@code tellBlocks}: block entities carry {@link #BLOCK_ENTITY}.
+	 * hand models at all), or turns tagging off. {@code byBlock}: block entities carry {@link #BLOCK_ENTITY} and the id of their block.
 	 */
-	public static void install(List<EntityGroup> definition, Takes world, boolean hand, boolean tellBlocks) {
-		blockEntityBit = tellBlocks ? BLOCK_ENTITY : 0;
+	public static void install(List<EntityGroup> definition, Takes world, boolean hand, boolean byBlock) {
+		blockIds = byBlock;
 		active = world.any() || hand;
 		worldTakes = world;
 		takes = world;
@@ -105,12 +109,12 @@ public final class EntityTags {
 		current = EntityMotion.track(state, current);
 	}
 
-	public static int groupId(BlockEntityType<?> type) {
-		return BLOCK_ENTITY_IDS.computeIfAbsent(type, EntityTags::idOf) | blockEntityBit;
+	public static int groupId(BlockEntityType<?> type, BlockState block) {
+		return blockIds ? BLOCK_ENTITY | BlockIds.idOf(block) : BLOCK_ENTITY_IDS.computeIfAbsent(type, EntityTags::idOf);
 	}
 
-	public static void beginBlockEntity(BlockEntityType<?> type) {
-		current = groupId(type);
+	public static void beginBlockEntity(BlockEntityRenderState state) {
+		current = groupId(state.blockEntityType, ((BlockEntityRenderStateAccessor) state).lumaris$blockState());
 	}
 
 	/**
@@ -122,8 +126,8 @@ public final class EntityTags {
 		takes = what;
 	}
 
-	public static void beginBlockEntity(BlockEntityType<?> type, Takes what) {
-		beginBlockEntity(type);
+	public static void beginBlockEntity(BlockEntityRenderState state, Takes what) {
+		beginBlockEntity(state);
 		takes = what;
 	}
 

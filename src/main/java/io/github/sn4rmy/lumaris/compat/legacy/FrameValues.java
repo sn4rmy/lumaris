@@ -205,6 +205,11 @@ final class FrameValues implements FrameData.Extra {
 		matrix(ShaderText.PREFIX + "handProjectionInverse", this.handProjectionInverse);
 	}
 
+	/** Packs know one fog, the game has two: the one of the place, and the one that hides the edge of the world. Whichever ends first counts. */
+	private boolean nearFog() {
+		return this.frame.fogRange.w < this.frame.fogRange.y;
+	}
+
 	private void sky() {
 		number("sunAngle", () -> this.sunAngle);
 		number("shadowAngle", this::shadowAngle);
@@ -214,8 +219,8 @@ final class FrameValues implements FrameData.Extra {
 		vector("upPosition", () -> this.up);
 		color("skyColor", () -> this.frame.skyColor);
 		color("fogColor", () -> this.frame.fogColor);
-		number("fogStart", () -> Math.min(this.frame.fogRange.x, this.frame.fogRange.z));
-		number("fogEnd", () -> Math.min(this.frame.fogRange.y, this.frame.fogRange.w));
+		number("fogStart", () -> nearFog() ? this.frame.fogRange.z : this.frame.fogRange.x);
+		number("fogEnd", () -> nearFog() ? this.frame.fogRange.w : this.frame.fogRange.y);
 		number("fogMode", () -> GL_LINEAR);
 		number("fogShape", () -> 1.0);
 		number("fogDensity", () -> Math.clamp(1.0 / Math.max(1.0, Math.min(this.frame.fogRange.y, this.frame.fogRange.w)), 0.0, 1.0));
@@ -315,13 +320,13 @@ final class FrameValues implements FrameData.Extra {
 		return formula != null ? formula.parse() : this.known.get(name);
 	}
 
-	/** {@code x}, {@code r}, or row and column of a matrix: {@code 2.0}. */
+	/** {@code x}, {@code r}, or an element of a matrix, {@code 2.0}: the column comes first, whatever OptiFine's documentation says. */
 	private static int part(String text) {
 		if (text.length() == 1) {
 			int at = "xyzw".indexOf(text.charAt(0));
 			return at >= 0 ? at : "rgba".indexOf(text.charAt(0)) >= 0 ? "rgba".indexOf(text.charAt(0)) : "0123".indexOf(text.charAt(0));
 		}
-		return text.matches("[0-3]\\.[0-3]") ? (text.charAt(2) - '0') * 4 + text.charAt(0) - '0' : -1;
+		return text.matches("[0-3]\\.[0-3]") ? (text.charAt(0) - '0') * 4 + text.charAt(2) - '0' : -1;
 	}
 
 	// ---------------------------------------------------------------- every frame

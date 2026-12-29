@@ -341,7 +341,8 @@ public final class PackRuntime {
 				}
 				compiler.storageFormats(Map.of());
 			}
-			if (this.terrainObjects != null && this.translucentEntities != null) {
+			// old packs move their vertices on their own, and take what is translucent out of the depth
+			if (this.terrainObjects != null && this.translucentEntities != null && this.pack.foreign() == null) {
 				PassObjects objects = this.terrainObjects;
 				this.modelDepth = new EntityDraw(device, this.staticDestroyers, EntityDraw.Mode.DEPTH, this.frameSet.layout, objects.inputSetLayout, 0L);
 				this.modelDepth.createDepthPipelines(objects.renderPass, objects.def.outputs().size(), this.staticDestroyers);
@@ -894,7 +895,8 @@ public final class PackRuntime {
 	/** The terrain of a pass that draws the world, with the layout and render pass that the pass's other programs share. */
 	private TerrainDraw createTerrain(PassObjects objects, TerrainDraw.Mode mode, int depthFormat, ShaderCompiler compiler, PipelineBuilds builds) throws PackError {
 		Pass pass = objects.def;
-		TerrainDraw draw = new TerrainDraw(this.device, this.staticDestroyers, mode, pass.shadow() != null && pass.shadow().translucent() != null);
+		TerrainDraw draw = new TerrainDraw(this.device, this.staticDestroyers, mode, pass.shadow() != null && pass.shadow().translucent() != null,
+			this.pack.foreign() != null);
 		objects.pipelineLayout = createPipelineLayout(objects, this.frameSet.layout, objects.inputSetLayout, draw.setLayout);
 		// the terrain pass clears the game's depth (to 0, reverse-Z), the shadow pass its own (to 1), the translucent pass loads a copy of the scene's
 		objects.renderPass = RenderPasses.create(this.vk, this.staticDestroyers, colorFormats(pass, VK_FORMAT_UNDEFINED), cleared(pass), depthFormat,
@@ -1445,7 +1447,9 @@ public final class PackRuntime {
 		}
 		boolean translucentPass = p.def.type() == PassType.TRANSLUCENT;
 		if (translucentPass) {
-			copySceneDepth(cmd, stack, this.images.get(PackDefinition.TRANSLUCENT_DEPTH, parity));
+			if (!depthFromWorld()) {
+				copySceneDepth(cmd, stack, this.images.get(PackDefinition.TRANSLUCENT_DEPTH, parity));
+			}
 			if (coversHand()) {
 				this.barriers.read(this.handDepthSync, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
 			}
@@ -1487,6 +1491,9 @@ public final class PackRuntime {
 		}
 		PassObjects.Bindings b = p.bindings(iteration);
 		recordPass(cmd, stack, p, b, parity, frame);
+		if (p.def.type() == PassType.TERRAIN && this.translucentObjects != null && depthFromWorld()) {
+			copySceneDepth(cmd, stack, this.images.get(PackDefinition.TRANSLUCENT_DEPTH, parity));
+		}
 		if (translucentPass && this.translucentHand != null && !this.models.translucentHand.isEmpty()) {
 			this.barriers.read(this.handDepthSync, VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
 				VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT);
@@ -1502,6 +1509,11 @@ public final class PackRuntime {
 
 	private boolean coversHand() {
 		return this.handCover != null && this.handDrawn;
+	}
+
+	/** Old packs know only the depth of what they draw, so translucent_depth starts as the depth right after the terrain pass, before the game draws the rest. */
+	private boolean depthFromWorld() {
+		return this.pack.foreign() != null && this.terrain != null;
 	}
 
 	/** translucent_depth starts each frame as a copy of scene_depth (the opaque world, the game's overlay geometry and the hand). */

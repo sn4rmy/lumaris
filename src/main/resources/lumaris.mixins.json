@@ -5,6 +5,7 @@
 	"compatibilityLevel": "JAVA_25",
 	"client": [
 		"BlockEntityRenderDispatcherMixin",
+		"BlockEntityRenderStateAccessor",
 		"ChunkSectionsToRenderMixin",
 		"ClientChunkCacheMixin",
 		"ClientLevelAccessor",

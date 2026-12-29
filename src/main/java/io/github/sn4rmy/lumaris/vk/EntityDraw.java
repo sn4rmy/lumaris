@@ -14,6 +14,7 @@ import io.github.sn4rmy.lumaris.shader.ShaderCompiler;
 import io.github.sn4rmy.lumaris.shader.ShaderInterface;
 import java.nio.ByteBuffer;
 import java.util.List;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BlockEntityTypes;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
@@ -241,8 +242,8 @@ final class EntityDraw {
 	/** The vertices of end portals have no room for the id of their entity group: it goes along as the number of the instance. */
 	private static int endPortalId(Kind kind) {
 		return switch (kind) {
-			case END_PORTAL -> EntityTags.groupId(BlockEntityTypes.END_PORTAL);
-			case END_GATEWAY -> EntityTags.groupId(BlockEntityTypes.END_GATEWAY);
+			case END_PORTAL -> EntityTags.groupId(BlockEntityTypes.END_PORTAL, Blocks.END_PORTAL.defaultBlockState());
+			case END_GATEWAY -> EntityTags.groupId(BlockEntityTypes.END_GATEWAY, Blocks.END_GATEWAY.defaultBlockState());
 			default -> 0;
 		};
 	}

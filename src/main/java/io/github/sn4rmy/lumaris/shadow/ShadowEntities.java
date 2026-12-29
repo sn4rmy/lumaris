@@ -224,7 +224,7 @@ public final class ShadowEntities {
 					}
 					poseStack.pushPose();
 					poseStack.translate(pos.getX() - cameraPos.x, pos.getY() - cameraPos.y, pos.getZ() - cameraPos.z);
-					EntityTags.beginBlockEntity(blockState.blockEntityType, takes);
+					EntityTags.beginBlockEntity(blockState, takes);
 					try {
 						dispatcher.submit(blockState, poseStack, STORAGES[group], state.cameraRenderState);
 					} finally {
