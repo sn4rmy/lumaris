@@ -10,7 +10,7 @@
   put the mod in, pick the pack in the video settings and go watch a sunset.
 </p>
 
-![Sunrise over a valley full of fog, seen from a cliff with cherry trees](docs/images/sunrise.jpg)
+![Sunrise over a misty valley, seen from a cliff with cherry trees](docs/images/sunrise.jpg)
 
 > **This is an alpha.** It works, but it has only been tested on one PC so far (RTX 3060, Windows 11). If you have an AMD or Intel card, or play on Linux, please [say how it went](https://github.com/sn4rmy/lumaris/issues/new/choose). A plain "works for me" helps too.
 
@@ -18,22 +18,25 @@
 
 | | |
 |---|---|
-| ![Autumn trees standing in the morning mist](docs/images/autumn.jpg) | ![The sun coming up between two hills behind a foggy lake](docs/images/lake.jpg) |
-| ![A village on a cliff in the first light, snowy mountains behind it](docs/images/village.jpg) | ![Cherry trees below a snowy peak](docs/images/cherry.jpg) |
-| ![A cabin on a lake at night, its lanterns reflected in the water](docs/images/cabin.jpg) | ![A campfire at night, everyone around it casts a shadow](docs/images/camp.jpg) |
+| ![A village by a lake on a sunny day, big clouds over the hills](docs/images/village-day.jpg) | ![The same village at dusk, lit by torches and lanterns](docs/images/village.jpg) |
+| ![Autumn trees standing in the morning mist](docs/images/autumn.jpg) | ![The sun coming up between two hills behind a misty lake](docs/images/lake.jpg) |
+| ![A room with bookshelves and a fireplace, the sun rises behind its window](docs/images/room.jpg) | ![A campfire at night, everyone around it casts a shadow](docs/images/camp.jpg) |
+| ![Cherry trees below a snowy peak](docs/images/cherry.jpg) | ![A cabin on a lake at night, its lanterns reflected in the water](docs/images/cabin.jpg) |
 
-- Volumetric clouds that follow the weather and throw shadows on the ground
+- Big volumetric clouds that follow the weather and throw shadows on the ground
 - Light that changes with the height of the sun, with soft shadows and sun shafts, and nights that are blue instead of black
 - Torches, lanterns, campfires and the light in your hand cast real shadows: fences, mobs, you
 - Light bounces: a patch of sun or a single lantern lights up the whole room, in the colour of its walls
+- Gold, copper, ice and polished stone shine and mirror the room around them
 - Water that reflects the sky, the shore and even blocks that are off the screen
 - Rain leaves wet ground and puddles behind, splashes, and drips from roofs and leaves
 - Broken blocks fall apart into little pieces, lava and fireworks throw sparks, and smoke finds its way out through the chimney
 - The Nether and the End have a mood of their own, and portals light up the room they stand in
+- Your eyes get used to the dark: a cave slowly gets brighter, and on the way out the sun dazzles you for a moment
 - Mist in the valleys at dawn, leaves falling in the colour of their tree, embers around fires
 - Off by default, try them: volumetric fog, stained glass that tints lamp light and, with a graphics card that can do it (GeForce RTX, Radeon RX 6000, Arc or newer), ray traced shadows and reflections
 
-There are four profiles, from Low to Ultra, and nearly everything can be changed in the game. Some effects are only on in the higher profiles. The pictures here were taken on Ultra with a render distance of 32 chunks and the volumetric fog turned on, with its sliders moved a little.
+There are four profiles, from Low to Ultra, and nearly everything can be changed in the game. Some effects are only on in the higher profiles. The pictures here were taken in the game on Ultra, with no other setting of the pack changed and a render distance of up to 32 chunks.
 
 ### How fast is it?
 
@@ -41,11 +44,11 @@ On an RTX 3060 at 1080p, with Sodium and 12 chunks, looking over open land at no
 
 | Low | Medium | High (default) | Ultra |
 |---|---|---|---|
-| 500 FPS | 400 FPS | 285 FPS | 235 FPS |
+| 500 FPS | 395 FPS | 270 FPS | 220 FPS |
 
-Low sun, water, houses full of lamps and a long render distance cost more. If the game feels slow, go down to Medium first. It looks a lot like High.
+Low sun, water, houses full of lamps and a long render distance cost more. If the game feels slow, go down to Medium first: it is about one and a half times as fast and looks a lot like High.
 
-After that try **Upscaling** on the same screen: the world is drawn smaller than the window and enlarged, by AMD FSR 3.1 or a plain stretch. It works on graphics cards of any brand and helps most on big screens. The same view on High at 2560×1440 goes from 190 FPS to 220 with the mode Quality and to 270 with Performance.
+After that try **Upscaling** on the same screen: the world is drawn smaller than the window and enlarged, by AMD FSR 3.1 or a plain stretch. It works on graphics cards of any brand and helps most on big screens. The same view on High at 2560×1440 goes from 180 FPS to 205 with the mode Quality and to 255 with Performance.
 
 ## Installing
 

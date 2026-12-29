@@ -5,7 +5,7 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 
 ## [Unreleased]
 
-The short version: Amber Hour has a new look, from the sky to the Nether, with bounced light, wet ground and puddles, pieces of broken blocks, smoke and glowing portals. There is upscaling with FSR 3.1 for more frames per second, and ray traced shadows and reflections for graphics cards that can do it. Packs load about three times faster.
+The short version: Amber Hour has a new look, from the sky to the Nether, with bigger clouds, bounced light, metal and polished stone that shine, wet ground and puddles, pieces of broken blocks, smoke and glowing portals, and shadows of lamps cost about half as much. There is upscaling with FSR 3.1 for more frames per second, and ray traced shadows and reflections for graphics cards that can do it. Packs load about three times faster.
 
 ### For players
 - Upscaling, on the pack's options screen: the world is drawn smaller than the window and enlarged, for more frames per second. There are two upscalers to choose from: AMD FSR 3.1, sharper, and a simple stretch, faster and softer. The interface and outlines stay sharp. Off by default, and only for packs that support it; Amber Hour does. Works on graphics cards of any brand.
