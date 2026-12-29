@@ -6,6 +6,8 @@
 uniform sampler2D sceneColor; // linear colour from the taa pass
 uniform sampler2D bloomTexture;
 
+layout(std430) readonly buffer eye { float eyeStops; };
+
 in vec2 uv;
 out vec4 outColor;
 
@@ -34,7 +36,7 @@ void main() {
         color += (around - brightPart(color)) * min(0.6 * frame.options.bloom_strength, 1.0);
     }
 
-    color = applyTonemap(nightSight(color * exposureNow()));
+    color = applyTonemap(nightSight(color * exposureNow()) * exp2(eyeStops));  // 0 stops while eye_adaptation is off
 
     if (frame.options.vignette) {
         vec2 d = uv - 0.5;

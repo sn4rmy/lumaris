@@ -137,6 +137,8 @@
 
 	"page.camera": "Camera and image",
 	"page.camera.description": "Tone curve, anti-aliasing, bloom, vignette.",
+	"option.eye_adaptation": "Eye adaptation",
+	"option.eye_adaptation.description": "In a dark cave the picture slowly brightens, and after it the sun dazzles for a moment. Nights stay dark.",
 	"option.tonemap": "Tone curve",
 	"option.tonemap.description": "How bright light is fitted to the screen. ACES has more contrast, Reinhard is softer.",
 	"value.tonemap.aces": "ACES",

@@ -139,6 +139,8 @@
 
 	"page.camera": "Камера и картинка",
 	"page.camera.description": "Тональная кривая, сглаживание, свечение, виньетка.",
+	"option.eye_adaptation": "Привыкание глаз",
+	"option.eye_adaptation.description": "В тёмной пещере картинка понемногу светлеет, а после неё солнце на миг слепит. Ночь остаётся ночью.",
 	"option.tonemap": "Тональная кривая",
 	"option.tonemap.description": "Как яркий свет укладывается в яркость экрана. ACES контрастнее, Reinhard мягче.",
 	"value.tonemap.aces": "ACES",

@@ -23,7 +23,7 @@
 		"water": "water_reflections water_caustics",
 		"rain": "wet_ground puddle_amount rain_splashes",
 		"particles": "soft_smoke block_chips hot_sparks embers falling_leaves",
-		"camera": "tonemap taa bloom bloom_strength vignette vignette_strength",
+		"camera": "eye_adaptation tonemap taa bloom bloom_strength vignette vignette_strength",
 		"advanced": "shadow_cascades shadow_cascade_fit ray_distance bloom_threshold taa_blend taa_clamp debug_view"
 	},
 	"world_rays": { "distance": "ray_distance", "entities": { "distance": 64, "enabled": "water_reflections == rays" }, "enabled": "(shadows && ray_shadows) || water_reflections == rays" },
@@ -133,6 +133,8 @@
 		"reactive": "r8",
 		"motion": "rg16f",
 		"upscaled": "rgba16f",
+		// how much brighter the eye makes the picture, in stops (eye.comp)
+		"eye": { "buffer": 4 },
 		"composite": "rgba8",
 		"shadow_color": { "format": "rgba8", "size": "shadow" },
 		"glow": { "format": "r11g11b10f", "size": [64, 64, 64], "history": true },
@@ -732,7 +734,13 @@
 		"bloom_prefilter": { "inputs": { "sceneColor": "upscaled" }, "outputs": ["bloom_chain"], "enabled": "bloom" },
 		"bloom_down": { "repeat": 5, "inputs": { "src": "bloom_chain[i]" }, "outputs": { "dst": "bloom_chain[i+1]" }, "enabled": "bloom" },
 		"bloom_up": { "repeat": 5, "inputs": { "lower": "bloom_chain[r+1]" }, "outputs": ["bloom_chain[r]"], "blend": "add", "enabled": "bloom" },
-		"composite": { "inputs": { "sceneColor": "upscaled", "bloomTexture": "bloom_chain[0]" }, "outputs": ["composite"] }
+		"eye": {
+			"enabled": "eye_adaptation && debug_view == off",
+			"workgroups": [1],
+			"inputs": { "litColor": "lit", "gbufferAlbedo": { "resource": "gbuffer_albedo", "filter": "nearest" }, "sceneDepth": "scene_depth", "handDepth": "hand_depth" },
+			"storage": ["eye"]
+		},
+		"composite": { "storage": [{ "resource": "eye", "access": "read" }], "inputs": { "sceneColor": "upscaled", "bloomTexture": "bloom_chain[0]" }, "outputs": ["composite"] }
 	},
 	"final": "composite",
 	"world_voxels": { "radius": [48, 48, 48], "lights": 2048, "color": "falling_leaves || bounced_light || water_reflections == world || water_reflections == rays || (local_light && glass_light != off)", "shape": "local_light || bounced_light || (block_reflections && (water_reflections == world || water_reflections == rays)) || fog == volumetric || block_chips || hot_sparks || soft_smoke" },

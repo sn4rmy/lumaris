@@ -1,0 +1,75 @@
+#version 460
+#include <lumaris.glsl>
+#include "shaders/common.glsl"
+#include "shaders/gbuffer.glsl"
+#include "shaders/view.glsl"
+// How bright the eye makes the picture: it gets used to the light of a place. What counts is the light that falls on the blocks around, not
+// how bright they look, so dark wood stays dark, and looking up at the sky changes nothing. Only what dazzles, such as a field of snow in the
+// sun, counts by its looks (the idea is from "Ghost of Tsushima", Patry, SIGGRAPH 2021). A night in the open stays a night. One workgroup
+// looks at 64 x 32 points of the screen.
+layout(local_size_x = 128) in;
+const int ROUNDS = 16;
+
+uniform sampler2D litColor;
+uniform sampler2D gbufferAlbedo;
+uniform sampler2D sceneDepth;
+uniform sampler2D handDepth;
+layout(std430) buffer eye { float eyeStops; };  // how much brighter, as a power of 2
+
+const float FAR = 48.0;                       // blocks: beyond, there is as much air in the picture as ground
+const float DARKEST = -12.0, PER_STOP = 4.0;  // of the histogram: its first bin, and how many make a stop
+const float LIFT = 0.8, DIM = 0.5;            // stops: the most it brightens a dim place, and darkens one that dazzles
+const float DAZZLING = 0.8;                   // light of the picture: from here on the tone curve leaves little of a texture
+const float QUICK = 0.5, SLOW = 2.0;          // seconds to get used to most of it: to the sun, and to anything else
+
+shared uint bins[64];
+shared uint count, dazzling;
+
+// What the eye does in the end in light of 2^light. Open ground is about 2^0 in the sun and 2^-1.5 in rain, a room with lamps 2^-1.5 to
+// 2^-2, a cave with its lamp far off 2^-3.5, one without any light 2^-7: that one stays dark.
+float stopsIn(float light, float dazzled) {
+    float lift = LIFT * smoothstep(-1.7, -3.8, light) * mix(1.0, 0.5, smoothstep(-5.0, -7.0, light));
+    float evening = smoothstep(0.15, -0.1, frame.sunDirection.y) * smoothstep(0.0, 0.3, frame.cameraLight.w);
+    return lift * (1.0 - evening) - DIM * smoothstep(0.1, 0.6, dazzled);
+}
+
+void main() {
+    uint me = gl_LocalInvocationIndex;
+    if (me < 64u) bins[me] = 0u;
+    if (me == 0u) count = dazzling = 0u;
+    barrier();
+    for (int i = 0; i < ROUNDS; i++) {
+        int k = int(me) + 128 * i;
+        vec2 st = (vec2(k & 63, k >> 6) + 0.5) / vec2(64, 2 * ROUNDS);
+        ivec2 pixel = ivec2(st * frame.screenSize.xy);
+        // all four before the first question: the GPU waits for them once, not four times
+        vec4 albedo = texelFetch(gbufferAlbedo, pixel, 0);
+        float seen = luminance(texelFetch(litColor, pixel, 0).rgb), depth = texelFetch(sceneDepth, pixel, 0).r, hand = texelFetch(handDepth, pixel, 0).r;
+        int id = surfaceId(albedo.a);
+        bool shines = id == block_emissive || id == block_azure || id == block_end_portal || id == block_nether_portal;
+        if (id < 0 || shines || hand > 0.0 || length(viewSpaceAt(st, depth)) > FAR) continue;
+        float light = seen / (luminance(srgbToLinear(albedo.rgb)) + 0.01);
+        atomicAdd(bins[int(clamp((log2(max(light, 1e-6)) - DARKEST) * PER_STOP, 0.0, 63.0))], 1u);
+        atomicAdd(count, 1u);
+        if (seen * exposureNow() > DAZZLING) atomicAdd(dazzling, 1u);
+    }
+    barrier();
+    if (me != 0u) return;
+
+    // the mean without the darkest corners and without windows and patches of light
+    float low = 0.3 * float(count), high = 0.9 * float(count), seen = 0.0, sum = 0.0;
+    for (int i = 0; i < 64; i++) {
+        float next = seen + float(bins[i]);
+        sum += max(min(next, high) - max(seen, low), 0.0) * (float(i) + 0.5);
+        seen = next;
+    }
+    float light = sum / max(high - low, 1.0) / PER_STOP + DARKEST;
+
+    // nothing to get used to: hardly a block near, under water, no sun in this dimension, effects that change what is seen
+    float used = (frame.dimensionFlags & DIMENSION_SUN) != 0 && frame.cameraFluid == FLUID_NONE ? smoothstep(0.02, 0.12, float(count) / float(128 * ROUNDS)) : 0.0;
+    used *= 1.0 - max(frame.effects.x, max(frame.effects.y, frame.effects.z));
+    float goal = used * stopsIn(light, float(dazzling) / float(max(count, 1u)));
+    // slow with lamps, or the picture would pump on the way past the torches of a mine
+    float time = goal < eyeStops ? mix(SLOW, QUICK, smoothstep(-1.0, 0.0, light)) : SLOW;
+    eyeStops = frame.historyValid == 0 ? goal : mix(goal, eyeStops, exp(-frame.deltaTime / time));
+}
