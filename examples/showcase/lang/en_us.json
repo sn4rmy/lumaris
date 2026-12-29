@@ -2,7 +2,7 @@
 	"profile.low": "Low",
 	"profile.low.description": "For slow GPUs: simple clouds, one shadow map, no voxel light and no bloom.",
 	"profile.medium": "Medium",
-	"profile.medium.description": "Much faster than High and close to it: simpler clouds, softer sun shadows, lamps cast no shadows, water reflects only what the screen shows.",
+	"profile.medium.description": "Much faster than High and close to it: simpler clouds, softer sun shadows, no ambient occlusion, lamps cast no shadows, water reflects only what the screen shows.",
 	"profile.high": "High",
 	"profile.high.description": "The defaults.",
 	"profile.ultra": "Ultra",
