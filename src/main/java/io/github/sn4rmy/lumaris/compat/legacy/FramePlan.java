@@ -326,6 +326,12 @@ final class FramePlan {
 			if (world && type.equals("sampler2D") && (Translator.BASE_TEXTURE.contains(variable.name()) || variable.name().equals("lightmap"))) {
 				continue;
 			}
+			// the first four buffers cannot be read while the world is drawn: their names mean the texture of what is drawn there
+			int number = Directives.buffer(variable.name());
+			if (world && type.equals("sampler2D") && number >= 0 && number < 4 && customTexture(step.group, variable.name(), type) == null) {
+				renamed.put(variable.name(), Translator.DRAWN);
+				continue;
+			}
 			addInput(step, variable.name(), sampler(step, shader, variable, terrain), renamed);
 		}
 		for (ShaderText.Block block : shader.buffers) {
@@ -537,7 +543,7 @@ final class FramePlan {
 		return input(nothing(type), true, Wrap.CLAMP, false);
 	}
 
-	/** {@code texture.<group>.<name>} and {@code customTexture.<name>}. */
+	/** {@code texture.<group>.<name>} and {@code customTexture.<name>}. The first kind hides a buffer only until a program of the chain writes the buffer. */
 	private @Nullable Input customTexture(String group, String name, String type) throws PackError {
 		Set<String> names = new LinkedHashSet<>(List.of(name));
 		int buffer = Directives.buffer(name);
@@ -549,6 +555,9 @@ final class FramePlan {
 		for (Properties.Entry entry : this.properties.entries()) {
 			String key = entry.after("texture." + group + ".");
 			String own = entry.after("customTexture.");
+			if (key != null && !group.equals("gbuffers") && this.written.contains(buffer)) {
+				continue;
+			}
 			if (key == null && own == null || !names.contains((key != null ? key : own).replaceFirst("\\.\\d+$", ""))) {
 				continue;
 			}
@@ -835,12 +844,16 @@ final class FramePlan {
 
 	// ---------------------------------------------------------------- chains
 
+	/** Buffers the chain at hand has written so far. */
+	private final Set<Integer> written = new HashSet<>();
+
 	private void fullscreen(String chain, List<Step> steps, Phase phase) throws PackError {
 		boolean shadow = chain.equals("shadowcomp");
+		this.written.clear();
 		for (LegacyPack.Program program : chain(chain)) {
 			computes(program, steps, phase, false);
 			if (!program.draws()) {
-				turned(program, shadow).forEach(buffer -> buffer.turned = !buffer.turned);
+				turn(program, shadow);
 				continue;
 			}
 			ShaderText vertex = text(Stage.VERTEX, program.vertex());
@@ -862,12 +875,21 @@ final class FramePlan {
 				}
 			});
 			String scale = property("scale." + program.name());
-			step.finish = () -> step.pass(translate(program, vertex, fragment, "", new Translator.Use(Translator.Kind.FULLSCREEN, locations, null, "0", 1.0, false, names, opaque, scale),
+			step.finish = () -> step.pass(translate(program, vertex, fragment, "", new Translator.Use(Translator.Kind.FULLSCREEN, locations, null, "0", 1.0, Translator.Models.ALL, names, opaque, scale),
 				null, blend), null, null, false, null, null, null, null, Map.of(), null, null);
 			if (!step.outputs.isEmpty() || step.writesStorage()) {
 				steps.add(step);
 			}
-			turned(program, shadow).forEach(buffer -> buffer.turned = !buffer.turned);
+			turn(program, shadow);
+		}
+	}
+
+	private void turn(LegacyPack.Program program, boolean shadow) throws PackError {
+		for (Buffer buffer : turned(program, shadow)) {
+			buffer.turned = !buffer.turned;
+			if (!shadow) {
+				this.written.add(buffer.number);
+			}
 		}
 	}
 
@@ -941,7 +963,7 @@ final class FramePlan {
 			Map<String, String> names = new HashMap<>(bind(step, vertex, false, false));
 			names.putAll(bind(step, fragment, false, false));
 			step.outputs.add(SCREEN);
-			step.finish = () -> step.pass(translate(program, vertex, fragment, "", new Translator.Use(Translator.Kind.FULLSCREEN, Map.of(0, 0), null, "0", 1.0, false, names,
+			step.finish = () -> step.pass(translate(program, vertex, fragment, "", new Translator.Use(Translator.Kind.FULLSCREEN, Map.of(0, 0), null, "0", 1.0, Translator.Models.ALL, names,
 				Set.of(0), property("scale.final")), null, Map.of()), null, null, false, null, null, null, null, Map.of(), null, null);
 			this.late.add(step);
 		} else {
@@ -1039,7 +1061,11 @@ final class FramePlan {
 	private static final Blend GLOW = new Blend(true, BlendOp.ADD, BlendFactor.SRC_ALPHA, BlendFactor.ONE, BlendFactor.ZERO, BlendFactor.ONE);
 
 	/** How one program draws a part of the world. */
-	private record Part(String wanted, Translator.Kind kind, String stage, @Nullable String alphaTest, @Nullable Blend blend, boolean blockEntities) {}
+	private record Part(String wanted, Translator.Kind kind, String stage, @Nullable String alphaTest, @Nullable Blend blend, Translator.Models models) {
+		Part(String wanted, Translator.Kind kind, String stage, @Nullable String alphaTest, @Nullable Blend blend) {
+			this(wanted, kind, stage, alphaTest, blend, Translator.Models.ALL);
+		}
+	}
 
 	private static String stage(String name) {
 		return Integer.toString(Macros.STAGES.indexOf(name));
@@ -1066,11 +1092,14 @@ final class FramePlan {
 				step.outputs.add(buffer.now());
 			}
 		});
-		return new World(step, part, program, vertex, fragment, names, targets);
+		Map<Buffer, String> sides = new HashMap<>();
+		targets.values().forEach(buffer -> sides.put(buffer, buffer.now()));
+		return new World(step, part, program, vertex, fragment, names, targets, sides);
 	}
 
+	/** @param sides the side of each target at this point of the frame: when the shaders are written, all buffers have made their turns */
 	private record World(Step step, Part part, LegacyPack.@Nullable Program program, ShaderText vertex, ShaderText fragment, Map<String, String> names,
-		Map<Integer, Buffer> targets) {}
+		Map<Integer, Buffer> targets, Map<Buffer, String> sides) {}
 
 	private Program make(World world, Map<String, Program> others) {
 		Part part = world.part;
@@ -1080,26 +1109,26 @@ final class FramePlan {
 		Set<Integer> opaque = new HashSet<>();
 		List<String> writes = new ArrayList<>();
 		world.targets.forEach((number, buffer) -> {
-			int at = world.step.outputs.indexOf(buffer.now());
+			String name = world.sides.get(buffer);
+			int at = world.step.outputs.indexOf(name);
 			if (at < 0) {
 				return;
 			}
-			String name = buffer.now();
 			locations.put(number, at);
 			writes.add(name);
 			Blend rule = blend(rules, buffer);
 			if (rule == null) {
 				rule = part.blend;
 			}
-			if (rule != null) {
+			if (rule != null || buffer.format.integer()) {
 				blend.put(name, buffer.format.integer() ? Blend.OFF : rule);
 			}
 			if (buffer.noAlpha && (rule == null || !rule.enabled())) {
 				opaque.add(number);
 			}
 		});
-		Translator.Use use = new Translator.Use(part.kind, locations, alphaTest(rules, part.alphaTest), part.stage, aoShare(), part.blockEntities, world.names, opaque, null);
-		String what = " (" + part.wanted + (part.blockEntities ? ", block entities" : "") + ")";
+		Translator.Use use = new Translator.Use(part.kind, locations, alphaTest(rules, part.alphaTest), part.stage, aoShare(), part.models, world.names, opaque, null);
+		String what = " (" + part.wanted + (part.models == Translator.Models.BLOCK_ENTITIES ? ", block entities" : "") + ")";
 		String[] out = Translator.graphics(world.vertex, world.fragment, this.uniforms, use);
 		this.sources.put(world.vertex.path + what, out[0]);
 		this.sources.put(world.fragment.path + what, out[1]);
@@ -1117,8 +1146,8 @@ final class FramePlan {
 		String stages = "gameElement() == GAME_SUNRISE ? " + stage("SUNSET") + " : gameElement() == GAME_STARS ? " + stage("STARS") + " : gameElement() == GAME_CELESTIAL ? "
 			+ stage("SUN") + " : " + stage("SKY");
 		String hidden = isOff("stars") ? "gameElement() == GAME_STARS" : null;
-		World basic = world(step, new Part("gbuffers_skybasic", Translator.Kind.GAME, stages, hidden, null, false), false);
-		World textured = world(step, new Part("gbuffers_skytextured", Translator.Kind.GAME, stages, isOff("sun") && isOff("moon") ? "gameElement() == GAME_CELESTIAL" : null, null, false), false);
+		World basic = world(step, new Part("gbuffers_skybasic", Translator.Kind.GAME, stages, hidden, null), false);
+		World textured = world(step, new Part("gbuffers_skytextured", Translator.Kind.GAME, stages, isOff("sun") && isOff("moon") ? "gameElement() == GAME_CELESTIAL" : null, null), false);
 		step.finish = () -> {
 			Program texturedProgram = make(textured, Map.of());
 			return step.pass(make(basic, Map.of("celestial", texturedProgram, "end_sky", texturedProgram)), null, null, false, null, null, null, null, Map.of(), null, null);
@@ -1126,31 +1155,51 @@ final class FramePlan {
 		this.early.add(step);
 	}
 
+	/** What draws models: one program for all, or one for entities and one for block entities. */
+	private record ModelPrograms(@Nullable World entities, @Nullable World blockEntities) {}
+
+	/** @param entities the name of the program for entities, null if they are not drawn; {@code blocks}: the same for block entities */
+	private ModelPrograms models(Step step, @Nullable String entities, @Nullable String blocks, Translator.Kind kind, Blend blend) throws PackError {
+		boolean all = entities != null && blocks != null && ProgramNames.find(this.programs, entities) == ProgramNames.find(this.programs, blocks);
+		World first = entities == null ? null
+			: world(step, new Part(entities, kind, stage("ENTITIES"), CUTOUT, blend, all ? Translator.Models.ALL : Translator.Models.ENTITIES), kind.shadow());
+		World second = blocks == null || all ? null : world(step, new Part(blocks, kind, stage("BLOCK_ENTITIES"), CUTOUT, blend, Translator.Models.BLOCK_ENTITIES), kind.shadow());
+		return new ModelPrograms(first, second);
+	}
+
+	private @Nullable Program make(ModelPrograms models) {
+		Program blocks = models.blockEntities == null ? null : make(models.blockEntities, Map.of());
+		return models.entities == null ? blocks : make(models.entities, blocks == null ? Map.of() : Map.of(Program.BLOCK_ENTITIES, blocks));
+	}
+
 	private static final String CUTOUT = "entityAlphaCutout > 0.0 && alpha() < entityAlphaCutout";
 
 	private void terrainPass() throws PackError {
 		Step step = new Step("gbuffers", PassType.TERRAIN, "gbuffers", Phase.WORLD);
 		World terrain = world(step, new Part("gbuffers_terrain", Translator.Kind.TERRAIN, "terrainAlphaCutout > 0.0 ? " + stage("TERRAIN_CUTOUT") + " : " + stage("TERRAIN_SOLID"),
-			"terrainAlphaCutout > 0.0 && alpha() < terrainAlphaCutout", Blend.OFF, false), false);
-		World entities = world(step, new Part("gbuffers_entities", Translator.Kind.ENTITIES, stage("ENTITIES"), CUTOUT, Blend.OFF, false), false);
-		World blocks = world(step, new Part("gbuffers_block", Translator.Kind.ENTITIES, stage("BLOCK_ENTITIES"), CUTOUT, Blend.OFF, true), false);
-		World hand = world(step, new Part("gbuffers_hand", Translator.Kind.HAND, stage("HAND_SOLID"), CUTOUT, Blend.OFF, false), false);
-		step.finish = () -> step.pass(make(terrain, Map.of()), null, null, false, null, make(entities, Map.of()), make(hand, Map.of()), make(blocks, Map.of()), Map.of(), null, null);
+			"terrainAlphaCutout > 0.0 && alpha() < terrainAlphaCutout", Blend.OFF), false);
+		ModelPrograms models = models(step, "gbuffers_entities", "gbuffers_block", Translator.Kind.ENTITIES, Blend.OFF);
+		World hand = world(step, new Part("gbuffers_hand", Translator.Kind.HAND, stage("HAND_SOLID"), CUTOUT, Blend.OFF), false);
+		step.finish = () -> {
+			Program entities = make(models);
+			Program portals = entities.others().getOrDefault(Program.BLOCK_ENTITIES, entities);
+			return step.pass(make(terrain, Map.of()), null, null, false, null, entities, make(hand, Map.of()), portals, Map.of(), null, null);
+		};
 		this.early.add(step);
 	}
 
 	private void translucentPass() throws PackError {
 		Step step = new Step("gbuffers_translucent", PassType.TRANSLUCENT, "gbuffers", Phase.TRANSLUCENT);
-		World water = world(step, new Part("gbuffers_water", Translator.Kind.TERRAIN, stage("TERRAIN_TRANSLUCENT"), null, TRANSLUCENT, false), false);
-		World entities = world(step, new Part("gbuffers_entities_translucent", Translator.Kind.ENTITIES, stage("ENTITIES"), CUTOUT, TRANSLUCENT, false), false);
-		World hand = world(step, new Part("gbuffers_hand_water", Translator.Kind.HAND, stage("HAND_TRANSLUCENT"), CUTOUT, TRANSLUCENT, false), false);
+		World water = world(step, new Part("gbuffers_water", Translator.Kind.TERRAIN, stage("TERRAIN_TRANSLUCENT"), null, TRANSLUCENT), false);
+		ModelPrograms models = models(step, "gbuffers_entities_translucent", "gbuffers_block_translucent", Translator.Kind.ENTITIES, TRANSLUCENT);
+		World hand = world(step, new Part("gbuffers_hand_water", Translator.Kind.HAND, stage("HAND_TRANSLUCENT"), CUTOUT, TRANSLUCENT), false);
 		Map<GameCategory, World> game = new EnumMap<>(GameCategory.class);
-		game.put(GameCategory.PARTICLES, world(step, new Part("gbuffers_particles_translucent", Translator.Kind.GAME, stage("PARTICLES"), "alpha() < 0.1", TRANSLUCENT, false), false));
+		game.put(GameCategory.PARTICLES, world(step, new Part("gbuffers_particles_translucent", Translator.Kind.GAME, stage("PARTICLES"), "alpha() < 0.1", TRANSLUCENT), false));
 		if (!isOff("weather")) {
-			game.put(GameCategory.WEATHER, world(step, new Part("gbuffers_weather", Translator.Kind.GAME, stage("RAIN_SNOW"), "alpha() < 0.1", TRANSLUCENT, false), false));
+			game.put(GameCategory.WEATHER, world(step, new Part("gbuffers_weather", Translator.Kind.GAME, stage("RAIN_SNOW"), "alpha() < 0.1", TRANSLUCENT), false));
 		}
 		if (!isOff("clouds")) {
-			game.put(GameCategory.CLOUDS, world(step, new Part("gbuffers_clouds", Translator.Kind.GAME, stage("CLOUDS"), "alpha() < 0.1", TRANSLUCENT, false), false));
+			game.put(GameCategory.CLOUDS, world(step, new Part("gbuffers_clouds", Translator.Kind.GAME, stage("CLOUDS"), "alpha() < 0.1", TRANSLUCENT), false));
 		}
 		step.finish = () -> {
 			Map<GameCategory, Program> programs = new EnumMap<>(GameCategory.class);
@@ -1159,38 +1208,39 @@ final class FramePlan {
 			}
 			// the depth is no colour: the programs do not list it
 			step.outputs.add(PackDefinition.TRANSLUCENT_DEPTH);
-			return step.pass(make(water, Map.of()), null, null, false, null, make(entities, Map.of()), make(hand, Map.of()), null, programs, null, null);
+			return step.pass(make(water, Map.of()), null, null, false, null, make(models), make(hand, Map.of()), null, programs, null, null);
 		};
 		this.late.add(step);
 	}
 
 	/** A square map around the camera. */
-	private PackDefinition.ShadowSettings shadowSettings(@Nullable Program water) {
+	private PackDefinition.ShadowSettings shadowSettings(@Nullable Program water, boolean onlySeen) {
 		double resolution = Math.clamp(this.directives.number("shadowMapResolution", 1024.0), PackParser.MIN_SHADOW_RESOLUTION, PackParser.MAX_SHADOW_RESOLUTION);
 		return new PackDefinition.ShadowSettings(new Setting(resolution, null), new Setting(shadowReach(), null), new Setting(0.0, null), null,
-			new PackDefinition.Choice(PackDefinition.CASCADE_FIT_CAMERA, null), List.of(), new Setting(0.0, null), List.of(), null, water);
+			new PackDefinition.Choice(PackDefinition.CASCADE_FIT_CAMERA, null), List.of(), new Setting(0.0, null), List.of(), null, water, true, onlySeen);
 	}
 
 	/** Leaves an empty map behind for shaders that look at it in a dimension without shadows. */
 	private Pass noShadows() {
-		return new Step("shadow", PassType.SHADOW, "gbuffers", Phase.WORLD).pass(null, null, null, false, shadowSettings(null), null, null, null, Map.of(), null, null);
+		return new Step("shadow", PassType.SHADOW, "gbuffers", Phase.WORLD).pass(null, null, null, false, shadowSettings(null, false), null, null, null, Map.of(), null, null);
 	}
 
 	private void shadowPass() throws PackError {
 		Step step = new Step("shadow", PassType.SHADOW, "gbuffers", Phase.WORLD);
-		World terrain = world(step, new Part("shadow_cutout", Translator.Kind.SHADOW_TERRAIN, stage("TERRAIN_SOLID"), "terrainAlphaCutout > 0.0 && alpha() < terrainAlphaCutout", Blend.OFF,
-			false), true);
+		World terrain = world(step, new Part("shadow_cutout", Translator.Kind.SHADOW_TERRAIN, stage("TERRAIN_SOLID"), "terrainAlphaCutout > 0.0 && alpha() < terrainAlphaCutout", Blend.OFF), true);
 		World water = this.shadowLayer
-			? world(step, new Part("shadow_water", Translator.Kind.SHADOW_TERRAIN, stage("TERRAIN_TRANSLUCENT"), null, Blend.OFF, false), true) : null;
-		World entities = isOff("shadowEntities") ? null
-			: world(step, new Part("shadow_entities", Translator.Kind.SHADOW_ENTITIES, stage("ENTITIES"), CUTOUT, Blend.OFF, false), true);
+			? world(step, new Part("shadow_water", Translator.Kind.SHADOW_TERRAIN, stage("TERRAIN_TRANSLUCENT"), null, Blend.OFF), true) : null;
+		ModelPrograms models = models(step, isOff("shadowEntities") ? null : "shadow_entities", isOff("shadowBlockEntities") ? null : "shadow_block",
+			Translator.Kind.SHADOW_ENTITIES, Blend.OFF);
+		// a pack that notes down the world while it draws the map wants all of it
+		boolean onlySeen = !isOff("shadow.culling") && !step.writesStorage();
 		step.finish = () -> {
 			step.outputs.add(PackDefinition.SHADOW_DEPTH);
 			if (water != null) {
 				step.outputs.add(PackDefinition.SHADOW_DEPTH_TRANSLUCENT);
 			}
-			PackDefinition.ShadowSettings settings = shadowSettings(water != null ? make(water, Map.of()) : null);
-			return step.pass(make(terrain, Map.of()), null, null, false, settings, entities != null ? make(entities, Map.of()) : null, null, null, Map.of(), null, null);
+			PackDefinition.ShadowSettings settings = shadowSettings(water != null ? make(water, Map.of()) : null, onlySeen);
+			return step.pass(make(terrain, Map.of()), null, null, false, settings, make(models), null, null, Map.of(), null, null);
 		};
 		this.early.add(step);
 	}
@@ -1247,7 +1297,7 @@ final class FramePlan {
 		return new PackDefinition(id, name, "", List.of(), List.of(), List.copyOf(this.resources.values()), List.copyOf(passes), List.copyOf(passes), List.of(), SCREEN, null, blocks,
 			entities, List.of(), Set.copyOf(hide), Set.copyOf(worldSlot), List.of(), List.copyOf(this.buffers.values()), null, null, false, "true".equals(property("oldLighting")), false,
 			PackDefinition.DEFAULT_WETNESS_TIME, List.of(), new Setting(tilt(), null),
-			dimensions, dimension, this.shadowMap ? List.of() : List.of(noShadows()), Set.copyOf(this.unwritten), List.of(), false, null, Set.of(), foreign.get());
+			dimensions, dimension, passes.stream().anyMatch(pass -> pass.type() == PassType.SHADOW) ? List.of() : List.of(noShadows()), Set.copyOf(this.unwritten), List.of(), false, null, Set.of(), foreign.get());
 	}
 
 	private static String base(String name) {
@@ -1263,7 +1313,9 @@ final class FramePlan {
 		while (more) {
 			more = false;
 			for (Step step : steps) {
-				if (!out.contains(step) && (step.writesStorage() || step.type == PassType.TERRAIN || step.outputs.stream().anyMatch(output -> read.contains(base(output))))) {
+				// the depth is no colour, so the shadow step does not list it yet
+				boolean shadows = step.type == PassType.SHADOW && (read.contains(PackDefinition.SHADOW_DEPTH) || read.contains(PackDefinition.SHADOW_DEPTH_TRANSLUCENT));
+				if (!out.contains(step) && (shadows || step.writesStorage() || step.type == PassType.TERRAIN || step.outputs.stream().anyMatch(output -> read.contains(base(output))))) {
 					out.add(step);
 					step.inputs.forEach(input -> read.add(base(input.baseName())));
 					step.storage.forEach(storage -> read.add(base(storage.resource())));

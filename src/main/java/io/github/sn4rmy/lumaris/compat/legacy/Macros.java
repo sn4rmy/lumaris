@@ -14,7 +14,7 @@ final class Macros {
 
 	/** What a pack may ask for with {@code iris.features.*} and gets. */
 	static final List<String> FEATURES = List.of("SEPARATE_HARDWARE_SAMPLERS", "HIGHER_SHADOWCOLOR", "CUSTOM_IMAGES", "PER_BUFFER_BLENDING", "COMPUTE_SHADERS",
-		"ENTITY_TRANSLUCENT", "BLOCK_EMISSION_ATTRIBUTE", "SSBO", "REVERSED_CULLING", "CAN_DISABLE_WEATHER");
+		"ENTITY_TRANSLUCENT", "BLOCK_EMISSION_ATTRIBUTE", "SSBO", "REVERSED_CULLING", "CAN_DISABLE_WEATHER", "FADE_VARIABLE");
 
 	private static final List<String> VENDORS = List.of("NVIDIA", "AMD", "INTEL", "MESA");
 

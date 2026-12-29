@@ -142,6 +142,10 @@ public final class ShadowVolume {
 		}
 		// the clip box (x, y in [-1, 1], z in [0, 1]) of an affine transform
 		Matrix4f m = this.viewProjection;
+		if (m.m03() != 0.0F || m.m13() != 0.0F || m.m23() != 0.0F) {
+			// a light with a perspective: the box says nothing
+			return true;
+		}
 		float px = m.m00() * cx + m.m10() * cy + m.m20() * cz + m.m30();
 		float py = m.m01() * cx + m.m11() * cy + m.m21() * cz + m.m31();
 		float pz = m.m02() * cx + m.m12() * cy + m.m22() * cz + m.m32();

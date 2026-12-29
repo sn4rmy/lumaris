@@ -169,6 +169,32 @@ public final class ShadowFrustum {
 		frame.shadowDistance = layout.distance();
 	}
 
+	/**
+	 * One map with a view and a projection from elsewhere, which are in {@code frame} already. {@code onlySeen}: things that cannot shade
+	 * anything the camera sees within {@code distance} are left out.
+	 */
+	public static void given(FrameData frame, int resolution, float distance, boolean onlySeen) {
+		Matrix4f view = frame.shadowCascadeView[0];
+		Matrix4f projection = frame.shadowCascadeProjection[0];
+		disable(frame);
+		projection.mul(view, frame.shadowCascadeViewProjection[0]);
+		ShadowVolume volume = frame.shadowVolumes[0];
+		volume.set(frame.shadowCascadeViewProjection[0]);
+		if (onlySeen) {
+			Vector3f forward = new Matrix4f(frame.view).invert().transformDirection(new Vector3f(0.0F, 0.0F, -1.0F)).normalize();
+			Vector3f light = new Matrix4f(view).invert().transformDirection(new Vector3f(0.0F, 0.0F, 1.0F)).normalize();
+			// the corners of the map are farther away than its sides
+			volume.limitToView(viewRays(frame), forward, light, distance * 1.75F, Math.max(CULL_MARGIN_BLOCKS, 2.0F * distance / resolution * CULL_MARGIN_TEXELS));
+		}
+		frame.shadowView.set(view);
+		frame.shadowProjection.set(projection);
+		frame.shadowCascadeCount = 1;
+		frame.shadowCascadeSize[0] = distance;
+		frame.shadowCascadeSplit[0] = distance;
+		frame.shadowResolution = resolution;
+		frame.shadowDistance = distance;
+	}
+
 	/** The smallest sphere around a slice of the view: its centre's depth along the view and its radius. */
 	private record Slice(double along, double radius) {}
 

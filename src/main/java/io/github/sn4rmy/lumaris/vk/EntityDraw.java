@@ -94,6 +94,7 @@ final class EntityDraw {
 	/** The lightmap coordinate of light 15. */
 	private static final short FULL_LIGHT = 240;
 	private final long[] pipelines = new long[Kind.values().length];
+	private final long[] blockEntityPipelines = new long[Kind.values().length];
 
 	/** Set 3 of the pass in this frame, its storage; 0 without storage. */
 	long storageSet;
@@ -122,13 +123,20 @@ final class EntityDraw {
 		PipelineBuilds builds) throws PackError {
 		shaders.texture(2, 0, "the entity texture").texture(2, 1, "the overlay texture").texture(2, 2, "the lightmap")
 			.uniforms(2, 3, "the entity pass uniforms", TerrainDraw.UNIFORM_SIZE).uniforms(2, 4, "the entity draw uniforms", 64);
-		ProgramStages stages = builds.stages(program, compiler, attributes(shaders));
+		createPipelines(pass, program, builds.stages(program, compiler, attributes(shaders)), renderPass, options, builds, this.pipelines);
+		Program blockEntities = program.others().get(Program.BLOCK_ENTITIES);
+		if (blockEntities != null) {
+			createPipelines(pass, blockEntities, builds.stages(blockEntities, compiler, shaders), renderPass, options, builds, this.blockEntityPipelines);
+		}
+	}
+
+	private void createPipelines(Pass pass, Program program, ProgramStages stages, long renderPass, OptionConstants options, PipelineBuilds builds, long[] into) {
 		for (Kind kind : Kind.values()) {
 			if (kind.onlyForRays() || kind.endPortal() != (this.mode == Mode.END_PORTALS) || kind == Kind.PATTERN && !this.mode.blended()) {
 				continue;
 			}
 			builds.add(() -> createPipeline(pass, program, kind, stages, renderPass, options),
-				pipeline -> this.pipelines[kind.ordinal()] = pipeline);
+				pipeline -> into[kind.ordinal()] = pipeline);
 		}
 	}
 
@@ -271,7 +279,8 @@ final class EntityDraw {
 				continue;
 			}
 			try (MemoryStack frame = stack.push()) {
-				if (draw.kind().ordinal() != boundKind) {
+				long blockEntities = this.blockEntityPipelines[draw.kind().ordinal()];
+				if (draw.kind().ordinal() != boundKind || blockEntities != 0L) {
 					boundKind = draw.kind().ordinal();
 					vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, this.pipelines[boundKind]);
 				}
@@ -292,6 +301,10 @@ final class EntityDraw {
 				} else {
 					vkCmdBindVertexBuffers(cmd, 0, frame.longs(draw.vertexBuffer(), this.constantBuffer), frame.longs(0L, 0L));
 					vkCmdDrawIndexed(cmd, draw.indexCount(), 1, draw.firstIndex(), draw.baseVertex(), endPortalId(draw.kind()));
+					if (blockEntities != 0L) {
+						vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, blockEntities);
+						vkCmdDrawIndexed(cmd, draw.indexCount(), 1, draw.firstIndex(), draw.baseVertex(), 0);
+					}
 				}
 			}
 		}

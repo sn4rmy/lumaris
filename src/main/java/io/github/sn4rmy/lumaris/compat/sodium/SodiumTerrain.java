@@ -331,6 +331,33 @@ public final class SodiumTerrain implements ExternalTerrain {
 			    vertex.visibility = 1.0;
 			    return vertex;
 			}
+
+			int terrainBlockLight() {
+			    return int(lumaris_lightAndData.z >> 4u);
+			}
+
+			vec3 lumaris_across(vec3 n) {
+			    return normalize(abs(n.y) > 0.5 ? vec3(n.y, -n.x, 0.0) : vec3(n.z, 0.0, -n.x));
+			}
+
+			vec4 terrainTangent() {
+			    uint tangent = lumaris_position.x >> 30u | (lumaris_position.y >> 30u) << 2u;
+			    vec3 n = terrainVertex().normal;
+			    vec3 across = lumaris_across(n);
+			    float angle = float(tangent & 7u) * 0.78539816;
+			    return vec4(across * cos(angle) + cross(n, across) * sin(angle), (tangent & 8u) != 0u ? -1.0 : 1.0);
+			}
+
+			vec3 terrainBlockCenter() {
+			    TerrainVertex v = terrainVertex();
+			    vec4 tangent = terrainTangent();
+			    // plants may stand off the middle of their block, so go to the middle of their quad; elsewhere a small step is enough
+			    bool crossed = abs(v.normal.y) < 0.1 && abs(abs(v.normal.x) - abs(v.normal.z)) < 0.1;
+			    vec2 inward = sign(v.midUv - v.uv) * (crossed ? 0.6 : 0.02);
+			    vec3 inside = v.position + tangent.xyz * inward.x + cross(tangent.xyz, v.normal) * tangent.w * inward.y - v.normal * 0.01;
+			    vec3 section = vec3(lumaris_sectionOrigin.xyz) + terrain.cameraOffset.xyz;
+			    return floor(inside - section) + 0.5 + section;
+			}
 			""");
 	}
 }

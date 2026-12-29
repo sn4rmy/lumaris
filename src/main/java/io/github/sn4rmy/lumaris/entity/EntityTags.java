@@ -26,7 +26,11 @@ public final class EntityTags {
 	private record Group(Set<EntityType<?>> entities, Set<BlockEntityType<?>> blockEntities, List<TagKey<EntityType<?>>> tags,
 		List<TagKey<BlockEntityType<?>>> blockEntityTags, int id) {}
 
+	/** In the id of block entities, for a pack that draws them with a program of their own. */
+	public static final int BLOCK_ENTITY = 1 << 17;
+
 	private static List<Group> groups = List.of();
+	private static int blockEntityBit;
 	private static final Map<EntityType<?>, Integer> ENTITY_IDS = new IdentityHashMap<>();
 	private static final Map<BlockEntityType<?>, Integer> BLOCK_ENTITY_IDS = new IdentityHashMap<>();
 	private static boolean active;
@@ -40,9 +44,10 @@ public final class EntityTags {
 
 	/**
 	 * Installs the groups of a pack that draws models ({@code world}: what it takes from the level's; {@code hand}: whether it draws
-	 * hand models at all), or turns tagging off.
+	 * hand models at all), or turns tagging off. {@code tellBlocks}: block entities carry {@link #BLOCK_ENTITY}.
 	 */
-	public static void install(List<EntityGroup> definition, Takes world, boolean hand) {
+	public static void install(List<EntityGroup> definition, Takes world, boolean hand, boolean tellBlocks) {
+		blockEntityBit = tellBlocks ? BLOCK_ENTITY : 0;
 		active = world.any() || hand;
 		worldTakes = world;
 		takes = world;
@@ -101,7 +106,7 @@ public final class EntityTags {
 	}
 
 	public static int groupId(BlockEntityType<?> type) {
-		return BLOCK_ENTITY_IDS.computeIfAbsent(type, EntityTags::idOf);
+		return BLOCK_ENTITY_IDS.computeIfAbsent(type, EntityTags::idOf) | blockEntityBit;
 	}
 
 	public static void beginBlockEntity(BlockEntityType<?> type) {

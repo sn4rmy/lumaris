@@ -196,7 +196,7 @@ final class TerrainDraw {
 		PackDefinition.Program main = pass.program();
 		PackDefinition.Program translucent = this.shadow && pass.shadow() != null ? pass.shadow().translucent() : null;
 		// a blending translucent layer tints without hiding what lies further from the light; its depth comes from a second draw
-		boolean tints = translucent != null && pass.colorOutputs().stream().anyMatch(out -> translucent.writes(out) && translucent.blend(out, Blend.OFF).enabled());
+		boolean tints = translucent != null && !pass.shadow().together() && pass.colorOutputs().stream().anyMatch(out -> translucent.writes(out) && translucent.blend(out, Blend.OFF).enabled());
 		shaders.texelBuffer(2, 0, "the terrain data", "usamplerBuffer", true).texture(2, 1, "the block atlas")
 			.texture(2, 2, "the lightmap").uniforms(2, 3, "the terrain uniforms", UNIFORM_SIZE);
 		try (MemoryStack stack = MemoryStack.stackPush()) {

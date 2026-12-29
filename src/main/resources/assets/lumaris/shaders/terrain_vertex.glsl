@@ -41,9 +41,14 @@ TerrainVertex terrainVertex() {
     uint lightPair = corner < 2 ? word0.w : word1.x;
     uint light = (lightPair >> (16u * uint(corner & 1))) & 0xFFFFu;
     vertex.light = clamp(vec2(light & 0xFFu, light >> 8) / 240.0, 0.0, 1.0);
-    vertex.blockId = int(word1.z);
+    vertex.blockId = int(word1.z & 0xFFFFu);
     vertex.visibility = lumaris_chunkVisibility;
     return vertex;
+}
+
+// the light the block itself gives off, 0 to 15
+int terrainBlockLight() {
+    return int(texelFetch(lumaris_terrainData, lumaris_bufferOffsets.x + (gl_VertexIndex >> 2) * LUMARIS_FACE_TEXELS + 1).z >> 16);
 }
 
 // xyz: where the texture's u grows on this face, w: 1 or -1, so that cross(tangent.xyz, normal) * tangent.w is where v grows

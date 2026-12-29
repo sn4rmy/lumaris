@@ -1,5 +1,6 @@
 package io.github.sn4rmy.lumaris.compat.legacy;
 
+import io.github.sn4rmy.lumaris.entity.EntityTags;
 import io.github.sn4rmy.lumaris.shader.ShaderCompiler.Stage;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -51,13 +52,18 @@ final class Translator {
 	 * @param noAlpha outputs that go to a buffer without alpha, which has to read as 1
 	 * @param viewport "scale x y": the part of the target that is drawn, null for all of it
 	 */
-	record Use(Kind kind, Map<Integer, Integer> locations, @Nullable String alphaTest, String renderStage, double occlusion, boolean blockEntities, Map<String, String> names,
+	record Use(Kind kind, Map<Integer, Integer> locations, @Nullable String alphaTest, String renderStage, double occlusion, Models models, Map<String, String> names,
 		Set<Integer> noAlpha, @Nullable String viewport) {}
+
+	/** Which models a program for models draws; it gets those of all kinds and leaves the others out. */
+	enum Models { ALL, ENTITIES, BLOCK_ENTITIES }
 
 	private static final String P = ShaderText.PREFIX;
 	private static final Pattern EXTENSION = Pattern.compile("GL_(KHR_shader_subgroup\\w*|EXT_shader_explicit_arithmetic_types\\w*|EXT_control_flow_attributes|EXT_shader_16bit_storage)");
 	/** Names of the texture of what is drawn. */
 	static final Set<String> BASE_TEXTURE = Set.of(P + "texture", "tex", "gtexture");
+	/** What {@link Use#names} says of other samplers that read it. */
+	static final String DRAWN = "";
 	/** Uniforms that change from draw to draw, with their type. */
 	private static final Map<String, String> PER_DRAW = Map.ofEntries(Map.entry("entityId", "int"), Map.entry("blockEntityId", "int"), Map.entry("currentRenderedItemId", "int"),
 		Map.entry("entityColor", "vec4"), Map.entry("renderStage", "int"), Map.entry("atlasSize", "ivec2"), Map.entry("blendFunc", "ivec4"), Map.entry("alphaTestRef", "float"),
@@ -71,9 +77,9 @@ final class Translator {
 		Map.entry("vaUV2", new String[] {"vec4", P + "MultiTexCoord1"}), Map.entry("vaNormal", new String[] {"vec3", P + "Normal"}),
 		Map.entry("mc_Entity", new String[] {"vec4", P + "entity"}), Map.entry("mc_midTexCoord", new String[] {"vec4", P + "MultiTexCoord3"}),
 		Map.entry("at_tangent", new String[] {"vec4", P + "tangent"}), Map.entry("at_midBlock", new String[] {"vec4", P + "midBlock"}),
-		Map.entry("at_velocity", new String[] {"vec3", "vec3(0.0)"}));
+		Map.entry("at_velocity", new String[] {"vec3", "vec3(0.0)"}), Map.entry("mc_chunkFade", new String[] {"float", P + "fade"}));
 	/** Those a pack may use without declaring them, with the type they have in the game. */
-	private static final Map<String, String> ASSUMED = Map.of("vaPosition", "vec3", "vaNormal", "vec3", "vaColor", "vec4", "vaUV0", "vec2", "vaUV1", "ivec2", "vaUV2", "ivec2");
+	private static final Map<String, String> ASSUMED = Map.of("vaPosition", "vec3", "vaNormal", "vec3", "vaColor", "vec4", "vaUV0", "vec2", "vaUV1", "ivec2", "vaUV2", "ivec2", "mc_chunkFade", "float");
 	/** What our code fills before the pack's runs, with its type. */
 	private static final Map<String, String> FILLED = new LinkedHashMap<>();
 
@@ -89,6 +95,7 @@ final class Translator {
 		FILLED.put("entity", "vec4");
 		FILLED.put("tangent", "vec4");
 		FILLED.put("midBlock", "vec4");
+		FILLED.put("fade", "float");
 	}
 
 	private final UniformLayout uniforms;
@@ -104,7 +111,7 @@ final class Translator {
 	}
 
 	static String compute(ShaderText shader, UniformLayout uniforms, Map<String, String> names) {
-		return new Translator(uniforms, new Use(Kind.COMPUTE, Map.of(), null, "0", 1.0, false, names, Set.of(), null), null, null).compute(shader);
+		return new Translator(uniforms, new Use(Kind.COMPUTE, Map.of(), null, "0", 1.0, Models.ALL, names, Set.of(), null), null, null).compute(shader);
 	}
 
 	/** The vertex and the fragment shader of a program. */
@@ -167,7 +174,7 @@ final class Translator {
 			}
 		}
 		if (this.use.kind.entities() && drawData(this.fragment)) {
-			before.append("flat out int ").append(P).append("outId;\nflat out vec4 ").append(P).append("outColor;\n");
+			before.append("flat out ivec2 ").append(P).append("outId;\nflat out vec4 ").append(P).append("outColor;\n");
 			after.append("    ").append(P).append("outId = ").append(P).append("drawId;\n    ").append(P).append("outColor = ").append(P).append("drawColor;\n");
 		}
 		before.append(fill(v));
@@ -181,6 +188,9 @@ final class Translator {
 			main.append("    gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;\n");
 		} else if (this.use.kind.world()) {
 			main.append("    gl_Position.z = (gl_Position.w - gl_Position.z) * 0.5;\n");
+		}
+		if (this.use.models != Models.ALL) {
+			main.append("    if (").append(P).append("leftOut) {\n        gl_Position = vec4(0.0, 0.0, -1.0, 1.0);\n    }\n");
 		}
 		return assemble(v, before.toString(), declared.toString(), "void main() {\n    " + P + "fill();\n", main.append("}\n").toString());
 	}
@@ -223,20 +233,26 @@ final class Translator {
 				String shade = "mix(1.0, v.shade, " + Math.abs(this.use.occlusion) + ")";
 				body.append(this.use.occlusion < 0.0 ? "    glold_Color = vec4(v.tint, " + shade + ");\n" : "    glold_Color = vec4(v.tint * " + shade + ", 1.0);\n");
 				body.append("    glold_MultiTexCoord0 = vec4(v.uv, 0.0, 1.0);\n    glold_MultiTexCoord1 = ").append(lamp).append(";\n");
-				body.append("    glold_MultiTexCoord3 = vec4(v.midUv, 0.0, 1.0);\n    glold_entity = vec4(v.blockId - 1, 0.0, 0.0, 0.0);\n");
+				body.append("    glold_MultiTexCoord3 = vec4(v.midUv, 0.0, 1.0);\n    glold_entity = vec4(v.blockId - 1, 0.0, 0.0, 0.0);\n    glold_fade = v.visibility;\n");
 				if (v.uses("at_tangent")) {
 					body.append("    glold_tangent = terrainTangent();\n");
 				}
 				if (v.uses("at_midBlock")) {
-					body.append("    glold_midBlock = vec4((terrainBlockCenter() - v.position) * 64.0, 0.0);\n");
+					body.append("    glold_midBlock = vec4((terrainBlockCenter() - v.position) * 64.0, terrainBlockLight());\n");
 				}
 			}
 			case ENTITIES, HAND, SHADOW_ENTITIES -> {
-				globals.append("int ").append(P).append("drawId = 0;\nvec4 ").append(P).append("drawColor = vec4(0.0);\n");
+				globals.append("ivec2 ").append(P).append("drawId = ivec2(-1);\nvec4 ").append(P).append("drawColor = vec4(0.0);\n");
 				body.append("    EntityVertex v = entityVertex();\n    glold_Vertex = vec4(v.position, 1.0);\n    glold_Normal = v.normal;\n    glold_Color = v.color;\n");
 				body.append("    glold_MultiTexCoord0 = vec4(v.uv, 0.0, 1.0);\n    glold_MultiTexCoord1 = ").append(lamp).append(";\n");
 				body.append("    glold_MultiTexCoord3 = glold_MultiTexCoord0;\n    glold_overlay = v.overlay;\n    glold_entity = vec4(-1.0);\n");
-				body.append("    glold_drawId = v.entityId - 1;\n    glold_drawColor = entityOverlayColor(v.overlay);\n    glold_drawColor.a = 1.0 - glold_drawColor.a;\n");
+				String block = "v.entityId >= " + EntityTags.BLOCK_ENTITY;
+				body.append("    glold_drawId[").append(block).append(" ? 1 : 0] = v.entityId % ").append(EntityTags.BLOCK_ENTITY).append(" - 1;\n");
+				if (this.use.models != Models.ALL) {
+					globals.append("bool ").append(P).append("leftOut = false;\n");
+					body.append("    glold_leftOut = ").append(this.use.models == Models.ENTITIES ? block : "!(" + block + ")").append(";\n");
+				}
+				body.append("    glold_drawColor = entityOverlayColor(v.overlay);\n    glold_drawColor.a = 1.0 - glold_drawColor.a;\n");
 				body.append(tangentFromNormal());
 			}
 			case GAME -> {
@@ -300,7 +316,7 @@ final class Translator {
 			}
 		}
 		if (this.use.kind.entities() && drawData(f)) {
-			before.append("flat in int ").append(P).append("outId;\nflat in vec4 ").append(P).append("outColor;\n");
+			before.append("flat in ivec2 ").append(P).append("outId;\nflat in vec4 ").append(P).append("outColor;\n");
 		}
 
 		String first = null;
@@ -404,7 +420,7 @@ final class Translator {
 		}
 		if (this.use.kind.world() && o.type().equals("sampler2D")) {
 			String base = this.use.kind.terrain() ? "terrain" : this.use.kind.entities() ? "entity" : "game";
-			String ours = BASE_TEXTURE.contains(o.name()) ? base + (this.use.kind.terrain() ? "Atlas" : "Texture") : o.name().equals("lightmap") ? base + "Lightmap" : null;
+			String ours = BASE_TEXTURE.contains(o.name()) || DRAWN.equals(this.use.names.get(o.name())) ? base + (this.use.kind.terrain() ? "Atlas" : "Texture") : o.name().equals("lightmap") ? base + "Lightmap" : null;
 			if (ours != null) {
 				this.out.append("#define ").append(o.name()).append(' ').append(ours).append('\n');
 				return;
@@ -519,8 +535,8 @@ final class Translator {
 		String side = shader.stage == Stage.VERTEX ? "draw" : "out";
 		boolean entities = this.use.kind.entities();
 		return switch (uniform) {
-			case "entityId" -> entities && !this.use.blockEntities ? P + side + "Id" : "-1";
-			case "blockEntityId" -> entities && this.use.blockEntities ? P + side + "Id" : "-1";
+			case "entityId" -> entities ? P + side + "Id.x" : "-1";
+			case "blockEntityId" -> entities ? P + side + "Id.y" : "-1";
 			case "currentRenderedItemId" -> "-1";
 			case "entityColor" -> entities ? P + side + "Color" : "vec4(0.0)";
 			case "renderStage" -> this.use.renderStage;

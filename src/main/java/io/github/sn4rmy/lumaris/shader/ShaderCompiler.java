@@ -96,6 +96,8 @@ public final class ShaderCompiler {
 	private final @Nullable PackSource source;
 	private final String preamble;
 	private final String terrainHeader;
+	/** Variables start at zero, as the shaders of another format expect. */
+	private final boolean zeroes;
 	private Map<Integer, Integer> storageFormats = Map.of();
 
 	/** The pack's files; null only for the built-in shaders. */
@@ -109,6 +111,7 @@ public final class ShaderCompiler {
 	 */
 	public ShaderCompiler(PackSource source, PackDefinition pack, String terrainHeader, Collection<String> features, List<Object> optionValues) {
 		this.source = source;
+		this.zeroes = pack.foreign() != null;
 		this.preamble = Preamble.of(pack, features, optionValues);
 		if (pack.reads(PackDefinition.MOTION)) {
 			MotionShaders.install(this);
@@ -169,7 +172,7 @@ public final class ShaderCompiler {
 		if (!this.storageFormats.isEmpty()) {
 			SpirvInfo.patchStorageFormats(spirv, this.storageFormats);
 		}
-		return spirv;
+		return this.zeroes ? ZeroedVariables.apply(spirv) : spirv;
 	}
 
 	/** What {@link #compile} gives to the compiler: macros and includes expanded, declarations by name with their numbers. */
@@ -247,6 +250,7 @@ public final class ShaderCompiler {
 	}
 
 	private ShaderCompiler(@Nullable PackSource source, String preamble, String terrainHeader) {
+		this.zeroes = false;
 		this.source = source;
 		this.preamble = preamble;
 		this.terrainHeader = terrainHeader;

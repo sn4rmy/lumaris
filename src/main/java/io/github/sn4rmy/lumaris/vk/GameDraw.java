@@ -20,6 +20,7 @@ import io.github.sn4rmy.lumaris.shader.ShaderCompiler;
 import io.github.sn4rmy.lumaris.shader.ShaderInterface;
 import java.nio.ByteBuffer;
 import java.nio.LongBuffer;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -63,7 +64,8 @@ final class GameDraw {
 	private final ByteBuffer uniformBytes;
 	private final List<Runnable> destroyers;
 	private final Map<RenderPipeline, Long> pipelines = new IdentityHashMap<>();
-	private ProgramStages stages;
+	/** The compiled programs by the kind of draw they are for, "" for all others. */
+	private final Map<String, ProgramStages> stages = new HashMap<>();
 	private long renderPass;
 	private Pass pass;
 	private Program program;
@@ -96,12 +98,17 @@ final class GameDraw {
 	/** Compiles the program and makes the pipelines for {@code known}, for {@code renderPass}. */
 	void prepare(Pass pass, Program program, ShaderCompiler compiler, ShaderInterface shaders, long renderPass, OptionConstants options,
 		List<RenderPipeline> known, PipelineBuilds builds) throws PackError {
-		ProgramStages stages = ProgramStages.compile(this.vk, program, compiler, shaders.texture(2, 0, "the game's texture")
+		shaders.texture(2, 0, "the game's texture")
 			.texture(2, 1, "the lightmap").uniforms(2, 2, "the game pass uniforms", UNIFORM_SIZE).uniforms(2, 3, "the game draw uniforms", 160)
 			.uniforms(2, 4, "the cloud uniforms", 48).texelBuffer(2, 5, "the cloud faces", "isamplerBuffer", false).pushConstants(16)
-			.attribute(0, VK_FORMAT_R32G32B32_SFLOAT).attribute(1, VK_FORMAT_R8G8B8A8_UNORM).attribute(2, VK_FORMAT_R32G32_SFLOAT).attribute(3, VK_FORMAT_R16G16_SINT));
-		this.destroyers.add(stages::close);
-		this.stages = stages;
+			.attribute(0, VK_FORMAT_R32G32B32_SFLOAT).attribute(1, VK_FORMAT_R8G8B8A8_UNORM).attribute(2, VK_FORMAT_R32G32_SFLOAT).attribute(3, VK_FORMAT_R16G16_SINT);
+		Map<String, Program> programs = new HashMap<>(program.others());
+		programs.put("", program);
+		for (Map.Entry<String, Program> entry : programs.entrySet()) {
+			ProgramStages stages = ProgramStages.compile(this.vk, entry.getValue(), compiler, shaders);
+			this.destroyers.add(stages::close);
+			this.stages.put(entry.getKey(), stages);
+		}
 		this.renderPass = renderPass;
 		this.pass = pass;
 		this.program = program;
@@ -134,7 +141,7 @@ final class GameDraw {
 		try {
 			return createPipeline(source);
 		} catch (RuntimeException e) {
-			throw new PackError(this.program.fragment(), "pass '" + this.pass.name() + "', " + this.what + ": cannot draw the game's "
+			throw new PackError(this.program.of(kind(source)).fragment(), "pass '" + this.pass.name() + "', " + this.what + ": cannot draw the game's "
 				+ source.getLocation() + ": " + e.getMessage());
 		}
 	}
@@ -162,6 +169,12 @@ final class GameDraw {
 		};
 	}
 
+	/** What {@link Program#others} calls the draws of a game pipeline: {@code stars}, {@code celestial}... */
+	private static String kind(RenderPipeline source) {
+		String path = source.getLocation().getPath();
+		return path.substring(path.lastIndexOf('/') + 1);
+	}
+
 	private static int flags(RenderPipeline source) {
 		VertexFormat format = GameCapture.format(source);
 		if (format == null) {
@@ -172,7 +185,8 @@ final class GameDraw {
 
 	private long createPipeline(RenderPipeline source) {
 		int topology = VulkanConst.toVk(source.getPrimitiveTopology());
-		if (this.program.geometry() != null && topology != VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST && topology != VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP
+		Program program = this.program.of(kind(source));
+		if (program.geometry() != null && topology != VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST && topology != VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP
 			&& topology != VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN) {
 			throw new IllegalStateException("it draws no triangles, the geometry shader reads them");
 		}
@@ -190,13 +204,13 @@ final class GameDraw {
 			VkPipelineVertexInputStateCreateInfo vertexInput = VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default()
 				.pVertexBindingDescriptions(bindings)
 				.pVertexAttributeDescriptions(attributes);
-			VkPipelineColorBlendAttachmentState.Buffer blendAttachments = Blending.states(stack, this.pass, this.program, Blend.OVER);
+			VkPipelineColorBlendAttachmentState.Buffer blendAttachments = Blending.states(stack, this.pass, program, Blend.OVER);
 			if (this.mode == Mode.SKY) {
 				// the game's own blending, where the pack does not say otherwise
 				List<String> outputs = this.pass.colorOutputs();
 				ColorTargetState target = source.getColorTargetStates().isEmpty() ? null : source.getColorTargetStates().getFirst();
 				for (int i = 0; i < outputs.size(); i++) {
-					if (this.program.writes(outputs.get(i)) && !this.program.blend().containsKey(outputs.get(i))) {
+					if (program.writes(outputs.get(i)) && !program.blend().containsKey(outputs.get(i))) {
 						gameBlend(blendAttachments.get(i), target);
 					}
 				}
@@ -207,7 +221,7 @@ final class GameDraw {
 				DepthStencilState depth = source.getDepthStencilState();
 				info.pDepthStencilState(Pipelines.depth(stack, depth != null, depth != null && depth.writeDepth(), VK_COMPARE_OP_GREATER_OR_EQUAL));
 			}
-			this.stages.apply(info.get(0), stack, this.options.info(stack), topology);
+			this.stages.getOrDefault(kind(source), this.stages.get("")).apply(info.get(0), stack, this.options.info(stack), topology);
 			return Pipelines.graphics(this.vk, stack, info);
 		}
 	}

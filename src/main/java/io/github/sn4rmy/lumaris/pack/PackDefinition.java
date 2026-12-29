@@ -490,6 +490,9 @@ public record PackDefinition(
 	 */
 	public record Program(@Nullable String vertex, @Nullable String tessControl, @Nullable String tessEvaluation, @Nullable String geometry, String fragment,
 		@Nullable List<String> writes, Map<String, Blend> blend, Map<String, Program> others) {
+		/** In {@link #others}: block entities. Both programs get all models, each leaves out those of the other. */
+		public static final String BLOCK_ENTITIES = "block_entities";
+
 		public Program(@Nullable String vertex, @Nullable String tessControl, @Nullable String tessEvaluation, @Nullable String geometry, String fragment,
 			@Nullable List<String> writes, Map<String, Blend> blend) {
 			this(vertex, tessControl, tessEvaluation, geometry, fragment, writes, blend, Map.of());
@@ -674,9 +677,17 @@ public record PackDefinition(
 	 * 2D image, otherwise a 2D array with one layer per cascade (docs/FORMAT.md §4, `shadow`, Cascades). {@code entityDistance}: how far entities outside
 	 * the camera's view are added; null is as far as the map reaches.
 	 * {@code cascadeIntervals}: every how many frames each cascade is drawn, 1 for cascades it does not list.
+	 * {@code together}: shadow_depth_translucent holds the opaque world as well, and the translucent program draws over that, colour and depth
+	 * in one go. {@code onlySeen}: a map around the camera leaves out what cannot shade anything the camera sees.
 	 */
 	public record ShadowSettings(Setting resolution, Setting distance, Setting lightStep, @Nullable Setting cascades, Choice cascadeFit,
-		List<Setting> cascadeDistances, Setting cascadeSplit, List<Setting> cascadeIntervals, @Nullable Setting entityDistance, @Nullable Program translucent) {
+		List<Setting> cascadeDistances, Setting cascadeSplit, List<Setting> cascadeIntervals, @Nullable Setting entityDistance, @Nullable Program translucent,
+		boolean together, boolean onlySeen) {
+		public ShadowSettings(Setting resolution, Setting distance, Setting lightStep, @Nullable Setting cascades, Choice cascadeFit, List<Setting> cascadeDistances,
+			Setting cascadeSplit, List<Setting> cascadeIntervals, @Nullable Setting entityDistance, @Nullable Program translucent) {
+			this(resolution, distance, lightStep, cascades, cascadeFit, cascadeDistances, cascadeSplit, cascadeIntervals, entityDistance, translucent, false, false);
+		}
+
 		public boolean layered() {
 			return this.cascades != null;
 		}

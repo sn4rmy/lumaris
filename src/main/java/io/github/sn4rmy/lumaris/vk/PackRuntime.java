@@ -1233,6 +1233,13 @@ public final class PackRuntime {
 		}
 	}
 
+	/** Once per frame, before anything else here: the camera and the world of {@code frame} are known. */
+	public void prepare(FrameData frame) {
+		if (this.pack.foreign() != null) {
+			this.pack.foreign().frame().begin(frame);
+		}
+	}
+
 	/** Fills the shadow matrices of {@code frame} from its camera and light. */
 	public void updateShadowFrustum(FrameData frame) {
 		this.shadow.updateFrustum(frame);
@@ -1570,7 +1577,8 @@ public final class PackRuntime {
 		}
 		if (p.def.type() == PassType.SHADOW) {
 			this.shadow.record(cmd, stack, p, parity, frame, this.models,
-				new ShadowMap.Shared(this.frameSet.handle(), this.samplerLinear, this.samplerNearest, indirectBuffer()));
+				new ShadowMap.Shared(this.frameSet.handle(), this.samplerLinear, this.samplerNearest, indirectBuffer()), this.images.get(PackDefinition.SHADOW_DEPTH, parity),
+				this.images.has(PackDefinition.SHADOW_DEPTH_TRANSLUCENT) ? this.images.get(PackDefinition.SHADOW_DEPTH_TRANSLUCENT, parity) : null);
 			return;
 		}
 		boolean terrainPass = p.def.type() == PassType.TERRAIN;

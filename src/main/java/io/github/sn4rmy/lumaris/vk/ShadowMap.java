@@ -38,6 +38,9 @@ final class ShadowMap {
 	/** The same for a world that is seen {@link #visible} blocks far, see {@link #updateFrustum}. */
 	private ShadowFrustum.@Nullable Layout layout;
 	private float visible;
+	/** shadow_depth_translucent is the whole map with the translucent layer in it. */
+	private final boolean together;
+	private final boolean onlySeen;
 	/** Null when every cascade is drawn in every frame. */
 	private final @Nullable ShadowCascades kept;
 
@@ -66,9 +69,13 @@ final class ShadowMap {
 			this.layered = false;
 			this.settings = null;
 			this.kept = null;
+			this.together = false;
+			this.onlySeen = false;
 			return;
 		}
 		PackDefinition.ShadowSettings asked = pass.shadow();
+		this.together = asked.together();
+		this.onlySeen = asked.onlySeen();
 		int resolution = (int) Math.clamp(Math.round(values.applyAsDouble(asked.resolution())), PackParser.MIN_SHADOW_RESOLUTION,
 			Math.min(PackParser.MAX_SHADOW_RESOLUTION, maxImageSize));
 		// what reads the map of a pass that is turned off gets a texel per cascade that shadows nothing
@@ -182,6 +189,12 @@ final class ShadowMap {
 			ShadowFrustum.disable(frame);
 			return;
 		}
+		PackDefinition.Foreign foreign = this.pack.foreign();
+		if (foreign != null) {
+			foreign.frame().shadow(frame, frame.shadowCascadeView[0], frame.shadowCascadeProjection[0]);
+			ShadowFrustum.given(frame, this.resolution, this.distance, this.onlySeen);
+			return;
+		}
 		float visible = ShadowFrustum.visibleDistance(mc.options.getEffectiveRenderDistance(), frame.cameraY - mc.level.getSeaLevel());
 		// in steps, and down only by more than one: another scale of the maps moves the edges of all shadows a little
 		if (this.layout == null || visible > this.visible || visible < this.visible - 32.0F) {
@@ -206,7 +219,8 @@ final class ShadowMap {
 	 * The shadow pass: per cascade, the sections inside its box are collected first (outside any render pass), then each cascade is
 	 * drawn into its own layer of shadow_depth (cleared to 1) with its own matrices. Cascades that keep their map are left out.
 	 */
-	void record(VkCommandBuffer cmd, MemoryStack stack, PassObjects p, int parity, FrameData frame, FrameModels models, Shared shared) {
+	void record(VkCommandBuffer cmd, MemoryStack stack, PassObjects p, int parity, FrameData frame, FrameModels models, Shared shared, GpuImage depth,
+		@Nullable GpuImage translucentImage) {
 		int cascades = cascades();
 		if (this.terrain == null || cascades == 0) {
 			return;
@@ -249,6 +263,13 @@ final class ShadowMap {
 			}
 			this.terrain.drawGenerated(cmd, stack, p, shared.frameSet, inputSet, shared.samplerLinear, c, shared.indirectBuffer);
 			vkCmdEndRenderPass(cmd);
+			if (translucent && this.together) {
+				copyDepth(cmd, stack, depth, translucentImage);
+				begin(cmd, stack, p, this.loadRenderPass, this.translucentFramebuffers[parity][c], null, shared.frameSet, inputSet);
+				drawTerrain(cmd, stack, p, prepared[c], external[c], c, TerrainDraw.Phase.TRANSLUCENT, shared);
+				vkCmdEndRenderPass(cmd);
+				continue;
+			}
 			if (translucent && tints) {
 				// colours behind something opaque stay out: tested against shadow_depth, which is not written
 				afterDraws(cmd, stack);
@@ -281,6 +302,25 @@ final class ShadowMap {
 		} else if (prepared != null) {
 			this.terrain.drawShadow(cmd, stack, p.pipelineLayout, shared.samplerLinear, prepared, cascade, phase);
 		}
+	}
+
+	/** The opaque world as the start of the map with the translucent layer. */
+	private void copyDepth(VkCommandBuffer cmd, MemoryStack stack, GpuImage from, GpuImage to) {
+		VkMemoryBarrier.Buffer before = VkMemoryBarrier.calloc(1, stack).sType$Default()
+			.srcAccessMask(VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT)
+			.dstAccessMask(VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT);
+		vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
+			VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT, 0, before, null, null);
+		VkImageCopy.Buffer region = VkImageCopy.calloc(1, stack);
+		region.srcSubresource().aspectMask(VK_IMAGE_ASPECT_DEPTH_BIT).layerCount(1);
+		region.dstSubresource().aspectMask(VK_IMAGE_ASPECT_DEPTH_BIT).layerCount(1);
+		region.extent().set(this.resolution, this.resolution, 1);
+		vkCmdCopyImage(cmd, from.image, VK_IMAGE_LAYOUT_GENERAL, to.image, VK_IMAGE_LAYOUT_GENERAL, region);
+		VkMemoryBarrier.Buffer after = VkMemoryBarrier.calloc(1, stack).sType$Default()
+			.srcAccessMask(VK_ACCESS_TRANSFER_WRITE_BIT)
+			.dstAccessMask(VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
+		vkCmdPipelineBarrier(cmd, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
+			0, after, null, null);
 	}
 
 	/** Between two render passes of a cascade: the next one loads what the last one wrote into the same layers. */

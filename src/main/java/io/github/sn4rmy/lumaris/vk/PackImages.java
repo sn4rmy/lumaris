@@ -336,7 +336,7 @@ final class PackImages {
 			this.hasHistory |= r.history();
 		}
 		boolean readsTranslucentShadow = this.used.contains(PackDefinition.SHADOW_DEPTH_TRANSLUCENT);
-		int depthUsage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+		int depthUsage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
 		if (shadow.terrain != null || this.used.contains(PackDefinition.SHADOW_DEPTH) || readsTranslucentShadow) {
 			putDepth(PackDefinition.SHADOW_DEPTH, destroyers,
 				GpuImage.create(this.device, shadow.resolution, shadow.resolution, VK_FORMAT_D32_SFLOAT, depthUsage, shadow.layers()));

@@ -160,9 +160,10 @@ public final class BlockIds {
 	}
 
 	public static void begin(BlockState state) {
-		CURRENT.get()[0] = idOf(state);
+		CURRENT.get()[0] = idOf(state) | state.getLightEmission() << 16;
 	}
 
+	/** The id of the block at hand, and in the bits above 16 the light it gives off. */
 	public static int current() {
 		return CURRENT.get()[0];
 	}
@@ -172,7 +173,7 @@ public final class BlockIds {
 		CURRENT.get()[0] = id;
 	}
 
-	/** Bytes 24..27 of a 32-byte terrain face: the id of the block being meshed. Returns {@code face}. */
+	/** Bytes 24..27 of a 32-byte terrain face: the {@link #current} block. Returns {@code face}. */
 	public static long writeInto(long face, int faceSize) {
 		if (faceSize >= FACE_ID_OFFSET + 4) {
 			MemoryUtil.memPutInt(face + FACE_ID_OFFSET, current());
