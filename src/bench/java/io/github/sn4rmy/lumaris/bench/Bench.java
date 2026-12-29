@@ -337,7 +337,7 @@ public final class Bench implements ClientModInitializer {
 			return;
 		}
 		command(mc, "time set " + s.scene().time());
-		command(mc, String.format(Locale.ROOT, "tp @a %.2f %.2f %.2f %.1f %.1f", s.scene().x(), s.scene().y(), s.scene().z(), s.scene().yaw(), s.scene().pitch()));
+		command(mc, String.format(Locale.ROOT, "execute in %s run tp @a %.2f %.2f %.2f %.1f %.1f", s.scene().in(), s.scene().x(), s.scene().y(), s.scene().z(), s.scene().yaw(), s.scene().pitch()));
 		enter(State.LOAD);
 	}
 
@@ -509,7 +509,7 @@ public final class Bench implements ClientModInitializer {
 	}
 
 	private static boolean atScene(Minecraft mc, Scenario.Scene scene) {
-		return mc.player.position().distanceToSqr(scene.x(), scene.y(), scene.z()) < 1.0;
+		return mc.level.dimension().identifier().toString().equals(scene.in()) && mc.player.position().distanceToSqr(scene.x(), scene.y(), scene.z()) < 1.0;
 	}
 
 	/** Everything in view is built and the number of drawn sections has stopped changing. */
