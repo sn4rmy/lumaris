@@ -35,6 +35,9 @@ final class Macros {
 		out.put("MC_SHADOW_QUALITY", "1.0");
 		out.put("MC_HAND_DEPTH", "0.125");
 		out.put("MC_MIPMAP_LEVEL", "4");
+		// always, as in Iris: without such textures in the resource pack they are flat and dull
+		out.put("MC_NORMAL_MAP", "");
+		out.put("MC_SPECULAR_MAP", "");
 		out.put("IS_IRIS", "");
 		out.put("IRIS_VERSION", "11205");
 		out.put("IRIS_TAG_SUPPORT", "2");

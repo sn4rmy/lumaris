@@ -1,0 +1,570 @@
+package io.github.sn4rmy.lumaris.compat.legacy;
+
+import io.github.sn4rmy.lumaris.shader.ShaderCompiler.Stage;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * Writes the shaders of an old program as GLSL 460 for a pass of the runtime. The code of the pack stays as it is, its {@code main} is called
+ * by ours: that one fills what used to be vertex attributes, and turns the depth of OpenGL into the game's.
+ */
+final class Translator {
+	/** What a program draws, and so where its vertices come from. */
+	enum Kind {
+		FULLSCREEN(null), COMPUTE(null), TERRAIN("lumaris_terrain.glsl"), ENTITIES("lumaris_entity.glsl"), HAND("lumaris_entity.glsl"), GAME("lumaris_game.glsl"),
+		SHADOW_TERRAIN("lumaris_terrain.glsl"), SHADOW_ENTITIES("lumaris_entity.glsl");
+
+		final @Nullable String header;
+
+		Kind(@Nullable String header) {
+			this.header = header;
+		}
+
+		boolean shadow() {
+			return this == SHADOW_TERRAIN || this == SHADOW_ENTITIES;
+		}
+
+		boolean world() {
+			return this.header != null;
+		}
+
+		boolean terrain() {
+			return this == TERRAIN || this == SHADOW_TERRAIN;
+		}
+
+		boolean entities() {
+			return this == ENTITIES || this == HAND || this == SHADOW_ENTITIES;
+		}
+	}
+
+	/**
+	 * @param locations where the numbers of a fragment shader's outputs go in the pass; the others are not written
+	 * @param alphaTest GLSL that is true for a pixel to throw away, with {@code alpha} for its alpha; null for none
+	 * @param renderStage GLSL for {@code renderStage}
+	 */
+	record Use(Kind kind, Map<Integer, Integer> locations, @Nullable String alphaTest, String renderStage, boolean separateAo, boolean blockEntities) {}
+
+	private static final String P = ShaderText.PREFIX;
+	private static final Pattern EXTENSION = Pattern.compile("GL_(KHR_shader_subgroup\\w*|EXT_shader_explicit_arithmetic_types\\w*|EXT_control_flow_attributes|EXT_shader_16bit_storage)");
+	/** Names of the texture of what is drawn. */
+	static final Set<String> BASE_TEXTURE = Set.of(P + "texture", "tex", "gtexture");
+	/** Uniforms that change from draw to draw, with their type. */
+	private static final Map<String, String> PER_DRAW = Map.ofEntries(Map.entry("entityId", "int"), Map.entry("blockEntityId", "int"), Map.entry("currentRenderedItemId", "int"),
+		Map.entry("entityColor", "vec4"), Map.entry("renderStage", "int"), Map.entry("atlasSize", "ivec2"), Map.entry("blendFunc", "ivec4"), Map.entry("alphaTestRef", "float"),
+		Map.entry("chunkOffset", "vec3"), Map.entry("modelOffset", "vec3"), Map.entry("modelViewMatrix", "mat4"), Map.entry("modelViewMatrixInverse", "mat4"),
+		Map.entry("projectionMatrix", "mat4"), Map.entry("projectionMatrixInverse", "mat4"), Map.entry("normalMatrix", "mat3"), Map.entry("textureMatrix", "mat4"),
+		Map.entry("colorModulator", "vec4"), Map.entry("instanceId", "int"));
+	/** Vertex attributes a pack declares itself: type and value from the ones our code fills. */
+	private static final Map<String, String[]> ATTRIBUTES = Map.ofEntries(
+		Map.entry("vaPosition", new String[] {"vec4", P + "Vertex"}), Map.entry("vaColor", new String[] {"vec4", P + "Color"}),
+		Map.entry("vaUV0", new String[] {"vec4", P + "MultiTexCoord0"}), Map.entry("vaUV1", new String[] {"ivec2", P + "overlay"}),
+		Map.entry("vaUV2", new String[] {"vec4", P + "MultiTexCoord1"}), Map.entry("vaNormal", new String[] {"vec3", P + "Normal"}),
+		Map.entry("mc_Entity", new String[] {"vec4", P + "entity"}), Map.entry("mc_midTexCoord", new String[] {"vec4", P + "MultiTexCoord3"}),
+		Map.entry("at_tangent", new String[] {"vec4", P + "tangent"}), Map.entry("at_midBlock", new String[] {"vec4", P + "midBlock"}),
+		Map.entry("at_velocity", new String[] {"vec3", "vec3(0.0)"}));
+	/** Those a pack may use without declaring them, with the type they have in the game. */
+	private static final Map<String, String> ASSUMED = Map.of("vaPosition", "vec3", "vaNormal", "vec3", "vaColor", "vec4", "vaUV0", "vec2", "vaUV1", "ivec2", "vaUV2", "ivec2");
+	/** What our code fills before the pack's runs, with its type. */
+	private static final Map<String, String> FILLED = new LinkedHashMap<>();
+
+	static {
+		FILLED.put("Vertex", "vec4");
+		FILLED.put("Normal", "vec3");
+		FILLED.put("Color", "vec4");
+		FILLED.put("SecondaryColor", "vec4");
+		for (int i = 0; i < 8; i++) {
+			FILLED.put("MultiTexCoord" + i, "vec4");
+		}
+		FILLED.put("overlay", "ivec2");
+		FILLED.put("entity", "vec4");
+		FILLED.put("tangent", "vec4");
+		FILLED.put("midBlock", "vec4");
+	}
+
+	private final UniformLayout uniforms;
+	private final Use use;
+	private final @Nullable ShaderText vertex;
+	private final @Nullable ShaderText fragment;
+
+	private Translator(UniformLayout uniforms, Use use, @Nullable ShaderText vertex, @Nullable ShaderText fragment) {
+		this.uniforms = uniforms;
+		this.use = use;
+		this.vertex = vertex;
+		this.fragment = fragment;
+	}
+
+	static String compute(ShaderText shader, UniformLayout uniforms) {
+		return new Translator(uniforms, new Use(Kind.COMPUTE, Map.of(), null, "0", false, false), null, null).compute(shader);
+	}
+
+	/** The vertex and the fragment shader of a program. */
+	static String[] graphics(ShaderText vertex, ShaderText fragment, UniformLayout uniforms, Use use) {
+		Translator translator = new Translator(uniforms, use, vertex, fragment);
+		return new String[] {translator.vertex(), translator.fragment()};
+	}
+
+	private final StringBuilder out = new StringBuilder(1 << 16);
+	/** What stands in the code in place of the declarations the pack had there, by name. */
+	private final Map<String, String> places = new LinkedHashMap<>();
+	/** Uniforms of ours, needed by what this file adds. */
+	private final Map<String, String> needed = new LinkedHashMap<>();
+
+	private String compute(ShaderText shader) {
+		this.places.clear();
+		return assemble(shader, "", "", "void main() {\n", "    " + P + "main();\n}\n");
+	}
+
+	// ---------------------------------------------------------------- vertex
+
+	private String vertex() {
+		ShaderText v = this.vertex;
+		this.places.clear();
+		StringBuilder before = new StringBuilder();
+		StringBuilder declared = new StringBuilder();
+		StringBuilder main = new StringBuilder();
+		StringBuilder after = new StringBuilder();
+
+		for (ShaderText.Variable in : v.inputs.values()) {
+			String[] attribute = ATTRIBUTES.getOrDefault(in.name(), new String[] {"float", "0.0"});
+			this.places.put(in.name(), in.type() + " " + in.name() + in.dimensions() + ";");
+			if (in.dimensions().isEmpty()) {
+				main.append("    ").append(in.name()).append(" = ").append(convert(attribute[1], attribute[0], in.type())).append(";\n");
+			}
+		}
+		for (ShaderText.Variable o : v.outputs.values()) {
+			this.places.put(o.name(), interpolation(o) + "out " + o.type() + " " + o.name() + o.dimensions() + ";");
+			if (o.dimensions().isEmpty() && components(o.type()) > 0) {
+				main.append("    ").append(o.name()).append(" = ").append(o.type()).append("(0);\n");
+			}
+		}
+		for (String varying : List.of("FrontColor", "BackColor", "FrontSecondaryColor", "BackSecondaryColor")) {
+			if (v.uses(P + varying)) {
+				declared.append("out vec4 ").append(P).append(varying).append(";\n");
+			}
+		}
+		if (v.uses(P + "TexCoord")) {
+			declared.append("out vec4 ").append(P).append("TexCoord[8];\n");
+		}
+		if (v.uses(P + "FogFragCoord")) {
+			declared.append("out float ").append(P).append("FogFragCoord;\n");
+		}
+		// what the fragment shader reads under another type than the one written here
+		for (ShaderText.Variable in : this.fragment.inputs.values()) {
+			ShaderText.Variable o = v.outputs.get(in.name());
+			if (o != null && !fits(o, in) && in.dimensions().isEmpty()) {
+				declared.append(integer(in.type()) ? "flat " : "").append("out ").append(in.type()).append(' ').append(P).append("as_").append(in.name()).append(";\n");
+				after.append("    ").append(P).append("as_").append(in.name()).append(" = ").append(convert(o.name(), o.type(), in.type())).append(";\n");
+			}
+		}
+		if (this.use.kind.entities() && drawData(this.fragment)) {
+			before.append("flat out int ").append(P).append("outId;\nflat out vec4 ").append(P).append("outColor;\n");
+			after.append("    ").append(P).append("outId = ").append(P).append("drawId;\n    ").append(P).append("outColor = ").append(P).append("drawColor;\n");
+		}
+		before.append(fill(v));
+		main.append("    ").append(P).append("main();\n").append(after);
+		if (this.use.kind.shadow()) {
+			main.append("    gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;\n");
+		} else if (this.use.kind.world()) {
+			main.append("    gl_Position.z = (gl_Position.w - gl_Position.z) * 0.5;\n");
+		}
+		return assemble(v, before.toString(), declared.toString(), "void main() {\n    " + P + "fill();\n", main.append("}\n").toString());
+	}
+
+	private static boolean drawData(ShaderText shader) {
+		return shader.uses("entityId") || shader.uses("entityColor") || shader.uses("blockEntityId") || shader.uses("currentRenderedItemId");
+	}
+
+	/** The function that fills what the pack calls attributes. */
+	private String fill(ShaderText v) {
+		StringBuilder globals = new StringBuilder();
+		FILLED.forEach((name, type) -> globals.append(type).append(' ').append(P).append(name).append(" = ").append(type).append("(0);\n"));
+		StringBuilder body = new StringBuilder("void " + P + "fill() {\n");
+		String lamp = "vec4(v.light * 240.0, 0.0, 1.0)";
+		switch (this.use.kind) {
+			case FULLSCREEN -> body.append("""
+				    const vec2 corners[6] = vec2[](vec2(0, 0), vec2(1, 0), vec2(1, 1), vec2(1, 1), vec2(0, 1), vec2(0, 0));
+				    vec4 corner = vec4(corners[gl_VertexIndex % 6], 0.0, 1.0);
+				    glold_Vertex = corner;
+				    glold_MultiTexCoord0 = corner;
+				    glold_MultiTexCoord1 = corner;
+				    glold_Normal = vec3(0.0, 0.0, 1.0);
+				    glold_Color = vec4(1.0);
+				""");
+			case TERRAIN, SHADOW_TERRAIN -> {
+				body.append("    TerrainVertex v = terrainVertex();\n    glold_Vertex = vec4(v.position, 1.0);\n    glold_Normal = v.normal;\n");
+				body.append(this.use.separateAo ? "    glold_Color = vec4(v.tint, v.shade);\n" : "    glold_Color = vec4(v.tint * v.shade, 1.0);\n");
+				body.append("    glold_MultiTexCoord0 = vec4(v.uv, 0.0, 1.0);\n    glold_MultiTexCoord1 = ").append(lamp).append(";\n");
+				body.append("    glold_MultiTexCoord3 = vec4(v.midUv, 0.0, 1.0);\n    glold_entity = vec4(v.blockId - 1, 0.0, 0.0, 0.0);\n");
+				if (v.uses("at_tangent")) {
+					body.append("    glold_tangent = terrainTangent();\n");
+				}
+				if (v.uses("at_midBlock")) {
+					body.append("    glold_midBlock = vec4((terrainBlockCenter() - v.position) * 64.0, 0.0);\n");
+				}
+			}
+			case ENTITIES, HAND, SHADOW_ENTITIES -> {
+				globals.append("int ").append(P).append("drawId = 0;\nvec4 ").append(P).append("drawColor = vec4(0.0);\n");
+				body.append("    EntityVertex v = entityVertex();\n    glold_Vertex = vec4(v.position, 1.0);\n    glold_Normal = v.normal;\n    glold_Color = v.color;\n");
+				body.append("    glold_MultiTexCoord0 = vec4(v.uv, 0.0, 1.0);\n    glold_MultiTexCoord1 = ").append(lamp).append(";\n");
+				body.append("    glold_MultiTexCoord3 = glold_MultiTexCoord0;\n    glold_overlay = v.overlay;\n    glold_entity = vec4(-1.0);\n");
+				body.append("    glold_drawId = v.entityId - 1;\n    glold_drawColor = entityOverlayColor(v.overlay);\n    glold_drawColor.a = 1.0 - glold_drawColor.a;\n");
+				body.append(tangentFromNormal());
+			}
+			case GAME -> {
+				body.append("    GameVertex v = gameVertex();\n    glold_Vertex = vec4(v.position, 1.0);\n    glold_Normal = v.normal;\n");
+				body.append("    glold_Color = v.color * gameDraw.colorModulator;\n    glold_MultiTexCoord0 = gameDraw.textureMatrix * vec4(v.uv, 0.0, 1.0);\n");
+				body.append("    glold_MultiTexCoord1 = ").append(lamp).append(";\n    glold_MultiTexCoord3 = glold_MultiTexCoord0;\n    glold_entity = vec4(-1.0);\n");
+				body.append(tangentFromNormal());
+			}
+			default -> {
+			}
+		}
+		body.append("    glold_MultiTexCoord2 = glold_MultiTexCoord1;\n}\n");
+		return globals.append(body).toString();
+	}
+
+	private static String tangentFromNormal() {
+		return "    glold_tangent = vec4(normalize(cross(abs(v.normal.y) > 0.9 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0), v.normal + vec3(1e-6))), 1.0);\n";
+	}
+
+	// ---------------------------------------------------------------- fragment
+
+	private String fragment() {
+		ShaderText f = this.fragment;
+		this.places.clear();
+		StringBuilder before = new StringBuilder();
+		StringBuilder declared = new StringBuilder();
+		StringBuilder main = new StringBuilder();
+		StringBuilder after = new StringBuilder();
+
+		for (ShaderText.Variable in : f.inputs.values()) {
+			ShaderText.Variable o = this.vertex.outputs.get(in.name());
+			String flat = integer(in.type()) ? "flat " : interpolation(in);
+			if (o != null && fits(o, in)) {
+				this.places.put(in.name(), flat + "in " + in.type() + " " + in.name() + in.dimensions() + ";");
+				continue;
+			}
+			this.places.put(in.name(), in.type() + " " + in.name() + in.dimensions() + ";");
+			if (in.dimensions().isEmpty()) {
+				if (o != null) {
+					declared.append(flat).append("in ").append(in.type()).append(' ').append(P).append("as_").append(in.name()).append(";\n");
+				}
+				main.append("    ").append(in.name()).append(" = ").append(o != null ? P + "as_" + in.name() : in.type() + "(0)").append(";\n");
+			}
+		}
+		if (f.uses(P + "Color")) {
+			declared.append(this.vertex.uses(P + "FrontColor") ? "in vec4 " + P + "FrontColor;\n#define " + P + "Color " + P + "FrontColor\n" : "const vec4 " + P + "Color = vec4(1.0);\n");
+		}
+		if (f.uses(P + "TexCoord")) {
+			declared.append(this.vertex.uses(P + "TexCoord") ? "in " : "").append("vec4 ").append(P).append("TexCoord[8];\n");
+		}
+		if (f.uses(P + "FogFragCoord")) {
+			declared.append(this.vertex.uses(P + "FogFragCoord") ? "in " : "").append("float ").append(P).append("FogFragCoord;\n");
+		}
+		if (f.uses(P + "FragCoord")) {
+			if (this.use.kind.world()) {
+				declared.append("vec4 ").append(P).append("FragCoord;\n");
+				main.append("    ").append(P).append("FragCoord = vec4(gl_FragCoord.xy, ").append(this.use.kind.shadow() ? "gl_FragCoord.z" : "1.0 - gl_FragCoord.z")
+					.append(", gl_FragCoord.w);\n");
+			} else {
+				declared.append("#define ").append(P).append("FragCoord gl_FragCoord\n");
+			}
+		}
+		if (this.use.kind.entities() && drawData(f)) {
+			before.append("flat in int ").append(P).append("outId;\nflat in vec4 ").append(P).append("outColor;\n");
+		}
+
+		String first = null;
+		for (Map.Entry<Integer, ShaderText.Variable> color : f.colors.entrySet()) {
+			ShaderText.Variable o = color.getValue();
+			Integer location = this.use.locations.get(color.getKey());
+			this.places.put(o.name(), (location != null && f.uses(o.name()) ? "layout(location = " + location + ") out " : "") + o.type() + " " + o.name() + o.dimensions() + ";");
+			if (o.dimensions().isEmpty()) {
+				main.append("    ").append(o.name()).append(" = ").append(o.type()).append("(0);\n");
+			}
+			if (color.getKey() == 0 && o.type().equals("vec4") && f.uses(o.name())) {
+				first = o.name();
+			}
+		}
+		if (!f.fragData.isEmpty()) {
+			declared.append("vec4 ").append(P).append("FragData[8];\n#define ").append(P).append("FragColor ").append(P).append("FragData[0]\n");
+			main.append("    for (int i = 0; i < 8; i++) {\n        ").append(P).append("FragData[i] = vec4(0.0);\n    }\n");
+			for (int i : f.fragData) {
+				Integer location = this.use.locations.get(i);
+				if (location != null && !f.colors.containsKey(i)) {
+					declared.append("layout(location = ").append(location).append(") out vec4 ").append(P).append("out").append(i).append(";\n");
+					after.append("    ").append(P).append("out").append(i).append(" = ").append(P).append("FragData[").append(i).append("];\n");
+				}
+			}
+			first = first == null && f.fragData.contains(0) ? P + "FragData[0]" : first;
+		}
+		if (f.uses(P + "FragDepth")) {
+			declared.append("float ").append(P).append("FragDepth;\n");
+			boolean turned = this.use.kind.world() && !this.use.kind.shadow();
+			main.append("    ").append(P).append("FragDepth = ").append(turned ? "1.0 - gl_FragCoord.z" : "gl_FragCoord.z").append(";\n");
+			after.append("    gl_FragDepth = ").append(turned ? "1.0 - " : "").append(P).append("FragDepth;\n");
+		}
+		main.append("    ").append(P).append("main();\n");
+		if (this.use.alphaTest != null && first != null) {
+			main.append("    if (").append(this.use.alphaTest.replace("alpha()", first + ".a")).append(") {\n        discard;\n    }\n");
+		}
+		return assemble(f, before.toString(), declared.toString(), "void main() {\n", main.append(after).append("}\n").toString());
+	}
+
+	// ---------------------------------------------------------------- both
+
+	private String assemble(ShaderText shader, String before, String declared, String start, String main) {
+		StringBuilder out = this.out;
+		out.setLength(0);
+		this.needed.clear();
+		StringBuilder values = new StringBuilder();
+		String macros = macros(shader) + perDraw(shader, values) + shader.forwards();
+		out.append("#version 460\n");
+		shader.source.extensions().stream().distinct().filter(e -> EXTENSION.matcher(e).matches()).forEach(e -> out.append("#extension ").append(e).append(" : enable\n"));
+		if (this.use.kind.header != null) {
+			out.append("#include <").append(this.use.kind.header).append(">\n");
+		}
+		uniforms(shader);
+		out.append(before).append(macros);
+		for (ShaderText.Variable o : shader.opaque.values()) {
+			opaque(shader, o);
+		}
+		for (ShaderText.Block block : shader.buffers) {
+			this.places.put(block.name(), "layout(std430) " + String.join(" ", block.qualifiers().stream().sorted().toList()) + " " + block.name() + " {"
+				+ ShaderText.text(block.body()) + "} " + (block.instance() != null ? block.instance() : "") + ShaderText.text(block.dimensions()) + ";");
+		}
+		out.append(declared);
+		code(shader.code);
+		out.append("\n#line 1 \"<lumaris>\"\n").append(start).append(values).append(main);
+		return out.toString();
+	}
+
+	private void uniforms(ShaderText shader) {
+		StringBuilder block = new StringBuilder();
+		for (ShaderText.Variable uniform : shader.uniforms.values()) {
+			if (!PER_DRAW.containsKey(uniform.name()) && shader.uses(uniform.name())) {
+				this.needed.remove(uniform.name());
+				member(block, uniform.name(), uniform.type(), uniform.dimensions());
+			}
+		}
+		this.needed.forEach((name, type) -> member(block, name, type, ""));
+		if (!block.isEmpty()) {
+			this.out.append("layout(set = 0, binding = 0, std140) uniform LumarisOldUniforms {\n").append(block).append("};\n");
+		}
+	}
+
+	private void member(StringBuilder block, String name, String type, String dimensions) {
+		int count = dimensions.isEmpty() ? 0 : Integer.parseInt(dimensions.replaceAll("\\D", "").isEmpty() ? "1" : dimensions.replaceAll("\\D", ""));
+		UniformLayout.Entry entry = this.uniforms.place(name, type, count);
+		if (entry != null) {
+			block.append("    layout(offset = ").append(entry.offset()).append(") ").append(type).append(' ').append(name).append(dimensions).append(";\n");
+		}
+	}
+
+	private void opaque(ShaderText shader, ShaderText.Variable o) {
+		if (!shader.uses(o.name())) {
+			return;
+		}
+		if (this.use.kind.world() && o.type().equals("sampler2D")) {
+			String base = this.use.kind.terrain() ? "terrain" : this.use.kind.entities() ? "entity" : "game";
+			String ours = BASE_TEXTURE.contains(o.name()) ? base + (this.use.kind.terrain() ? "Atlas" : "Texture") : o.name().equals("lightmap") ? base + "Lightmap" : null;
+			if (ours != null) {
+				this.out.append("#define ").append(o.name()).append(' ').append(ours).append('\n');
+				return;
+			}
+		}
+		this.out.append("uniform ");
+		for (String memory : List.of("coherent", "volatile", "restrict", "readonly", "writeonly")) {
+			this.out.append(o.qualifiers().contains(memory) ? memory + " " : "");
+		}
+		this.out.append(o.type()).append(' ').append(o.name()).append(o.dimensions()).append(";\n");
+	}
+
+	private String need(String name, String type) {
+		this.needed.put(name, type);
+		return name;
+	}
+
+	/** The matrices and other state OpenGL had for every shader. */
+	private String macros(ShaderText shader) {
+		StringBuilder out = new StringBuilder();
+		boolean flat = !this.use.kind.world();
+		String[] names = switch (this.use.kind) {
+			case SHADOW_TERRAIN, SHADOW_ENTITIES -> new String[] {"shadowModelView", "shadowProjection"};
+			case HAND -> new String[] {P + "handModelView", P + "handProjection"};
+			default -> new String[] {"gbufferModelView", "gbufferProjection"};
+		};
+		String screen = "mat4(2, 0, 0, 0, 0, 2, 0, 0, 0, 0, -1, 0, -1, -1, 0, 1)";
+		String screenInverse = "mat4(0.5, 0, 0, 0, 0, 0.5, 0, 0, 0, 0, -1, 0, 0.5, 0.5, 0, 1)";
+		boolean transform = shader.uses(P + "ftransform");
+		boolean both = shader.uses(P + "ModelViewProjectionMatrix") || shader.uses(P + "ModelViewProjectionMatrixInverse") || transform;
+		if (both || shader.uses(P + "ModelViewMatrix") || shader.uses(P + "NormalMatrix") || shader.uses("modelViewMatrix") || shader.uses("normalMatrix")) {
+			define(out, "ModelViewMatrix", flat ? "mat4(1.0)" : need(names[0], "mat4"));
+			define(out, "NormalMatrix", "mat3(" + P + "ModelViewMatrix)");
+		}
+		if (both || shader.uses(P + "ProjectionMatrix") || shader.uses("projectionMatrix")) {
+			define(out, "ProjectionMatrix", flat ? screen : need(names[1], "mat4"));
+		}
+		if (both || shader.uses(P + "ModelViewMatrixInverse") || shader.uses("modelViewMatrixInverse")) {
+			define(out, "ModelViewMatrixInverse", flat ? "mat4(1.0)" : need(names[0] + "Inverse", "mat4"));
+		}
+		if (both || shader.uses(P + "ProjectionMatrixInverse") || shader.uses("projectionMatrixInverse")) {
+			define(out, "ProjectionMatrixInverse", flat ? screenInverse : need(names[1] + "Inverse", "mat4"));
+		}
+		if (both) {
+			define(out, "ModelViewProjectionMatrix", "(" + P + "ProjectionMatrix * " + P + "ModelViewMatrix)");
+			define(out, "ModelViewProjectionMatrixInverse", "(" + P + "ModelViewMatrixInverse * " + P + "ProjectionMatrixInverse)");
+		}
+		if (transform) {
+			out.append("vec4 ").append(P).append("ftransform() {\n    return ").append(P).append("ProjectionMatrix * (").append(P).append("ModelViewMatrix * ").append(P).append("Vertex);\n}\n");
+		}
+		if (shader.uses(P + "TextureMatrix")) {
+			// the second one takes light from 0..240 to the middles of the texels
+			out.append("mat4 ").append(P).append("TextureMatrix(int i) {\n    return ")
+				.append(flat ? "mat4(1.0)" : "i == 1 || i == 2 ? mat4(0.00390625, 0, 0, 0, 0, 0.00390625, 0, 0, 0, 0, 0.00390625, 0, 0.03125, 0.03125, 0.03125, 1) : mat4(1.0)").append(";\n}\n");
+		}
+		if (shader.uses(P + "Fog")) {
+			out.append("struct LumarisFog {\n    vec4 color;\n    float density;\n    float start;\n    float end;\n    float scale;\n};\n");
+			define(out, "Fog", "LumarisFog(vec4(" + need("fogColor", "vec3") + ", 1.0), " + need("fogDensity", "float") + ", " + need("fogStart", "float") + ", " + need("fogEnd", "float")
+				+ ", 1.0 / max(fogEnd - fogStart, 1e-4))");
+		}
+		if (shader.uses(P + "shadow2D")) {
+			out.append("vec4 ").append(P).append("shadow2D(sampler2DShadow map, vec3 at) {\n    return vec4(texture(map, at));\n}\n");
+		}
+		if (shader.uses(P + "shadow2DLod")) {
+			out.append("vec4 ").append(P).append("shadow2DLod(sampler2DShadow map, vec3 at, float level) {\n    return vec4(textureLod(map, at, level));\n}\n");
+		}
+		if (shader.uses(P + "shadow2DProj")) {
+			out.append("vec4 ").append(P).append("shadow2DProj(sampler2DShadow map, vec4 at) {\n    return vec4(textureProj(map, at));\n}\n");
+		}
+		define(out, "VertexID", "gl_VertexIndex");
+		define(out, "InstanceID", "0");
+		return out.toString();
+	}
+
+	private static void define(StringBuilder out, String name, String text) {
+		out.append("#define ").append(P).append(name).append(' ').append(text).append('\n');
+	}
+
+	/** Uniforms that change within a pass become globals that get their value from the draw. A macro would also change locals of that name. */
+	private String perDraw(ShaderText shader, StringBuilder values) {
+		StringBuilder out = new StringBuilder();
+		for (ShaderText.Variable uniform : shader.uniforms.values()) {
+			String type = PER_DRAW.get(uniform.name());
+			if (type != null && shader.uses(uniform.name())) {
+				out.append(uniform.type()).append(' ').append(uniform.name()).append(";\n");
+				values.append("    ").append(uniform.name()).append(" = ").append(convert(value(shader, uniform.name()), type, uniform.type())).append(";\n");
+			}
+		}
+		for (String name : List.of("modelViewMatrix", "projectionMatrix", "modelViewMatrixInverse", "projectionMatrixInverse", "normalMatrix")) {
+			if (shader.assumes(name)) {
+				out.append(PER_DRAW.get(name)).append(' ').append(name).append(";\n");
+				values.append("    ").append(name).append(" = ").append(value(shader, name)).append(";\n");
+			}
+		}
+		if (shader.stage == Stage.VERTEX) {
+			ASSUMED.forEach((name, type) -> {
+				if (shader.assumes(name)) {
+					String[] attribute = ATTRIBUTES.get(name);
+					out.append(type).append(' ').append(name).append(";\n");
+					values.append("    ").append(name).append(" = ").append(convert(attribute[1], attribute[0], type)).append(";\n");
+				}
+			});
+		}
+		return out.toString();
+	}
+
+	private String value(ShaderText shader, String uniform) {
+		String side = shader.stage == Stage.VERTEX ? "draw" : "out";
+		boolean entities = this.use.kind.entities();
+		return switch (uniform) {
+			case "entityId" -> entities && !this.use.blockEntities ? P + side + "Id" : "-1";
+			case "blockEntityId" -> entities && this.use.blockEntities ? P + side + "Id" : "-1";
+			case "currentRenderedItemId" -> "-1";
+			case "entityColor" -> entities ? P + side + "Color" : "vec4(0.0)";
+			case "renderStage" -> this.use.renderStage;
+			case "atlasSize" -> this.use.kind.terrain() ? "textureSize(terrainAtlas, 0)" : "ivec2(0)";
+			case "blendFunc" -> "ivec4(770, 771, 1, 771)";
+			case "alphaTestRef" -> this.use.kind.terrain() ? "terrainAlphaCutout" : entities ? "entityAlphaCutout" : "0.1";
+			case "modelViewMatrix" -> P + "ModelViewMatrix";
+			case "modelViewMatrixInverse" -> P + "ModelViewMatrixInverse";
+			case "projectionMatrix" -> P + "ProjectionMatrix";
+			case "projectionMatrixInverse" -> P + "ProjectionMatrixInverse";
+			case "normalMatrix" -> P + "NormalMatrix";
+			case "textureMatrix" -> "mat4(1.0)";
+			case "colorModulator" -> "vec4(1.0)";
+			case "instanceId" -> "0";
+			default -> "vec3(0.0)";
+		};
+	}
+
+	/** The code with its line breaks, and a note for the compiler wherever it jumps to another file or place. */
+	private void code(List<Token> tokens) {
+		String file = null;
+		int line = 0;
+		Token last = null;
+		for (Token token : tokens) {
+			if (!token.file().equals(file) || token.line() < line || token.line() > line + 8) {
+				file = token.file();
+				line = token.line();
+				this.out.append("\n#line ").append(line).append(" \"").append(file).append("\"\n");
+			} else if (token.line() > line) {
+				while (line < token.line()) {
+					this.out.append('\n');
+					line++;
+				}
+			} else if (last != null && (token.space() || last.kind() != Token.Kind.SIGN && token.kind() != Token.Kind.SIGN || last.kind() == Token.Kind.SIGN && token.kind() == Token.Kind.SIGN)) {
+				this.out.append(' ');
+			}
+			if (token.text().charAt(0) == ShaderText.MARK) {
+				this.out.append(this.places.getOrDefault(token.text().substring(1), "")).append(' ');
+			} else {
+				this.out.append(token.text());
+			}
+			last = token;
+		}
+	}
+
+	// ---------------------------------------------------------------- types
+
+	private static String interpolation(ShaderText.Variable variable) {
+		return variable.qualifiers().contains("flat") || integer(variable.type()) ? "flat " : variable.qualifiers().contains("noperspective") ? "noperspective " : "";
+	}
+
+	private static boolean integer(String type) {
+		return type.startsWith("i") || type.startsWith("u") || type.equals("bool") || type.startsWith("bvec");
+	}
+
+	private static boolean fits(ShaderText.Variable out, ShaderText.Variable in) {
+		return out.type().equals(in.type()) && out.dimensions().replace(" ", "").equals(in.dimensions().replace(" ", ""));
+	}
+
+	/** 0 for anything but numbers and vectors. */
+	private static int components(String type) {
+		return switch (type) {
+			case "float", "int", "uint", "bool" -> 1;
+			case "vec2", "ivec2", "uvec2", "bvec2" -> 2;
+			case "vec3", "ivec3", "uvec3", "bvec3" -> 3;
+			case "vec4", "ivec4", "uvec4", "bvec4" -> 4;
+			default -> 0;
+		};
+	}
+
+	static String convert(String value, String from, String to) {
+		int have = components(from);
+		int want = components(to);
+		if (from.equals(to) || have == 0 || want == 0) {
+			return from.equals(to) || have == want ? value : to + "(0)";
+		}
+		List<String> parts = new ArrayList<>(List.of(value));
+		for (int i = have; i < want && have > 1; i++) {
+			parts.add(i == 3 ? "1" : "0");
+		}
+		return to + "(" + String.join(", ", parts) + ")";
+	}
+}

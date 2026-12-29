@@ -45,3 +45,37 @@ TerrainVertex terrainVertex() {
     vertex.visibility = lumaris_chunkVisibility;
     return vertex;
 }
+
+// xyz: where the texture's u grows on this face, w: 1 or -1, so that cross(tangent.xyz, normal) * tangent.w is where v grows
+vec4 terrainTangent() {
+    int face = lumaris_bufferOffsets.y
+        + int(texelFetch(lumaris_terrainData, lumaris_bufferOffsets.x + (gl_VertexIndex >> 2) * LUMARIS_FACE_TEXELS + 1).y) * LUMARIS_BAKED_FACE_TEXELS;
+    vec3 first = lumaris_cornerPosition(face, 0);
+    vec3 a = lumaris_cornerPosition(face, 1) - first;
+    vec3 b = lumaris_cornerPosition(face, 2) - first;
+    vec2 firstUv = lumaris_cornerUv(face, 0);
+    vec2 aUv = lumaris_cornerUv(face, 1) - firstUv;
+    vec2 bUv = lumaris_cornerUv(face, 2) - firstUv;
+    float turn = aUv.x * bUv.y - bUv.x * aUv.y < 0.0 ? -1.0 : 1.0;
+    vec3 u = (a * bUv.y - b * aUv.y) * turn;
+    vec3 v = (b * aUv.x - a * bUv.x) * turn;
+    if (dot(u, u) == 0.0) {
+        return vec4(1.0, 0.0, 0.0, 1.0);
+    }
+    return vec4(normalize(u), dot(cross(u, cross(a, b)), v) < 0.0 ? -1.0 : 1.0);
+}
+
+// the middle of the block this face belongs to, relative to the camera like TerrainVertex.position
+vec3 terrainBlockCenter() {
+    int faceStart = lumaris_bufferOffsets.x + (gl_VertexIndex >> 2) * LUMARIS_FACE_TEXELS;
+    uint cell = texelFetch(lumaris_terrainData, faceStart).x;
+    int face = lumaris_bufferOffsets.y + int(texelFetch(lumaris_terrainData, faceStart + 1).y) * LUMARIS_BAKED_FACE_TEXELS;
+    vec3 a = lumaris_cornerPosition(face, 0);
+    vec3 b = lumaris_cornerPosition(face, 1);
+    vec3 c = lumaris_cornerPosition(face, 2);
+    vec3 d = lumaris_cornerPosition(face, 3);
+    vec3 n = cross(c - a, d - b);
+    vec3 middle = (a + b + c + d) * 0.25 - (dot(n, n) > 0.0 ? normalize(n) : vec3(0.0)) * 0.01;
+    vec3 local = vec3(ivec3(cell & 0xFFu, (cell >> 8) & 0xFFu, (cell >> 16) & 0xFFu) - 7) / 15.0 + middle;
+    return floor(local) + 0.5 + vec3(lumaris_chunkPosition - terrain.cameraBlockPosition.xyz) + terrain.cameraOffset.xyz;
+}
