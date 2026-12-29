@@ -126,6 +126,18 @@ public final class FrameData {
 	public double cameraY;
 	public double cameraZ;
 
+	/** Data behind the frame uniforms for a pack that brings its own ({@link io.github.sn4rmy.lumaris.pack.PackDefinition.Foreign}). */
+	public interface Extra {
+		/** Called once per frame before anything else, when the camera and the world are known. */
+		void begin(FrameData frame);
+
+		/** {@code offset}: where its part of the block starts. */
+		void write(FrameData frame, ByteBuffer block, int offset);
+
+		/** Fills the view and projection of the shadow map. */
+		void shadow(FrameData frame, Matrix4f view, Matrix4f projection);
+	}
+
 	private final Matrix4f scratch = new Matrix4f();
 
 	public void write(ByteBuffer buffer) {

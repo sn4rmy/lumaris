@@ -174,7 +174,7 @@ public final class PackRuntime {
 		this.pack = pack;
 		this.optionValues = List.copyOf(optionValues);
 		this.constants = new OptionConstants(MemoryUtil.memCalloc(Math.max(4, optionValues.size() * 4)), optionValues.size());
-		this.dynamicOffset = FrameData.SIZE + (pack.reads(PackDefinition.MOTION) && pack.drawsEntities() ? EntityMotion.BYTES : 0);
+		this.dynamicOffset = FrameData.SIZE + (pack.foreign() != null ? pack.foreign().frameBytes() : 0) + (pack.reads(PackDefinition.MOTION) && pack.drawsEntities() ? EntityMotion.BYTES : 0);
 		int dynamicCount = (int) pack.options().stream().filter(PackDefinition.Option::dynamic).count();
 		int agesOffset = this.dynamicOffset + (dynamicCount + 3) / 4 * 16;
 		List<String> aged = pack.agedPasses();
@@ -875,7 +875,7 @@ public final class PackRuntime {
 	private boolean[] cleared(Pass pass) {
 		List<String> outputs = pass.colorOutputs();
 		boolean[] clear = new boolean[outputs.size()];
-		for (int i = 0; i < clear.length; i++) {
+		for (int i = 0; i < clear.length && this.pack.foreign() == null; i++) {
 			clear[i] = this.pack.firstWriter(pass, outputs.get(i));
 		}
 		return clear;
@@ -1204,6 +1204,9 @@ public final class PackRuntime {
 			if (this.motionEntities != null) {
 				EntityMotion.write(this.frameBytes, FrameData.SIZE);
 			}
+			if (this.pack.foreign() != null) {
+				this.pack.foreign().frame().write(frame, this.frameBytes, FrameData.SIZE);
+			}
 			this.frameSet.upload(cmd, this.frameBytes);
 			if (this.terrain != null) {
 				this.terrain.updateUniforms(cmd, frame.drawProjection, frame.view, frame);
@@ -1417,7 +1420,7 @@ public final class PackRuntime {
 		}
 		for (String out : p.def.writes()) {
 			Resource r = this.pack.resource(out);
-			if (r != null && r.mipmaps() == Mipmaps.AUTO && this.pack.readAfter(p.def, out)) {
+			if (r != null && r.mipmaps() == Mipmaps.AUTO && this.pack.levelsReadAfter(p.def, out)) {
 				PackImages.generateMipmaps(cmd, stack, this.barriers, this.images.get(out, this.parity));
 			}
 		}

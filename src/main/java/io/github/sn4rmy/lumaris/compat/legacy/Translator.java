@@ -46,8 +46,13 @@ final class Translator {
 	 * @param locations where the numbers of a fragment shader's outputs go in the pass; the others are not written
 	 * @param alphaTest GLSL that is true for a pixel to throw away, with {@code alpha} for its alpha; null for none
 	 * @param renderStage GLSL for {@code renderStage}
+	 * @param occlusion how much of the darkness in corners counts; negative: it goes into the alpha of the colour
+	 * @param names other names for samplers, where another program of the pass uses the same name for something else
+	 * @param noAlpha outputs that go to a buffer without alpha, which has to read as 1
+	 * @param viewport "scale x y": the part of the target that is drawn, null for all of it
 	 */
-	record Use(Kind kind, Map<Integer, Integer> locations, @Nullable String alphaTest, String renderStage, boolean separateAo, boolean blockEntities) {}
+	record Use(Kind kind, Map<Integer, Integer> locations, @Nullable String alphaTest, String renderStage, double occlusion, boolean blockEntities, Map<String, String> names,
+		Set<Integer> noAlpha, @Nullable String viewport) {}
 
 	private static final String P = ShaderText.PREFIX;
 	private static final Pattern EXTENSION = Pattern.compile("GL_(KHR_shader_subgroup\\w*|EXT_shader_explicit_arithmetic_types\\w*|EXT_control_flow_attributes|EXT_shader_16bit_storage)");
@@ -98,8 +103,8 @@ final class Translator {
 		this.fragment = fragment;
 	}
 
-	static String compute(ShaderText shader, UniformLayout uniforms) {
-		return new Translator(uniforms, new Use(Kind.COMPUTE, Map.of(), null, "0", false, false), null, null).compute(shader);
+	static String compute(ShaderText shader, UniformLayout uniforms, Map<String, String> names) {
+		return new Translator(uniforms, new Use(Kind.COMPUTE, Map.of(), null, "0", 1.0, false, names, Set.of(), null), null, null).compute(shader);
 	}
 
 	/** The vertex and the fragment shader of a program. */
@@ -167,12 +172,30 @@ final class Translator {
 		}
 		before.append(fill(v));
 		main.append("    ").append(P).append("main();\n").append(after);
+		if (this.use.viewport != null) {
+			double[] part = part(this.use.viewport);
+			main.append("    gl_Position.xy = ((gl_Position.xy + gl_Position.w) * ").append(part[0]).append(" + 2.0 * gl_Position.w * vec2(").append(part[1]).append(", ").append(part[2])
+				.append(")) - gl_Position.w;\n");
+		}
 		if (this.use.kind.shadow()) {
 			main.append("    gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;\n");
 		} else if (this.use.kind.world()) {
 			main.append("    gl_Position.z = (gl_Position.w - gl_Position.z) * 0.5;\n");
 		}
 		return assemble(v, before.toString(), declared.toString(), "void main() {\n    " + P + "fill();\n", main.append("}\n").toString());
+	}
+
+	private static double[] part(String viewport) {
+		double[] out = {1.0, 0.0, 0.0};
+		String[] words = viewport.strip().split("\\s+");
+		for (int i = 0; i < Math.min(3, words.length); i++) {
+			try {
+				out[i] = Double.parseDouble(words[i]);
+			} catch (NumberFormatException e) {
+				return new double[] {1.0, 0.0, 0.0};
+			}
+		}
+		return out;
 	}
 
 	private static boolean drawData(ShaderText shader) {
@@ -197,7 +220,8 @@ final class Translator {
 				""");
 			case TERRAIN, SHADOW_TERRAIN -> {
 				body.append("    TerrainVertex v = terrainVertex();\n    glold_Vertex = vec4(v.position, 1.0);\n    glold_Normal = v.normal;\n");
-				body.append(this.use.separateAo ? "    glold_Color = vec4(v.tint, v.shade);\n" : "    glold_Color = vec4(v.tint * v.shade, 1.0);\n");
+				String shade = "mix(1.0, v.shade, " + Math.abs(this.use.occlusion) + ")";
+				body.append(this.use.occlusion < 0.0 ? "    glold_Color = vec4(v.tint, " + shade + ");\n" : "    glold_Color = vec4(v.tint * " + shade + ", 1.0);\n");
 				body.append("    glold_MultiTexCoord0 = vec4(v.uv, 0.0, 1.0);\n    glold_MultiTexCoord1 = ").append(lamp).append(";\n");
 				body.append("    glold_MultiTexCoord3 = vec4(v.midUv, 0.0, 1.0);\n    glold_entity = vec4(v.blockId - 1, 0.0, 0.0, 0.0);\n");
 				if (v.uses("at_tangent")) {
@@ -287,6 +311,9 @@ final class Translator {
 			if (o.dimensions().isEmpty()) {
 				main.append("    ").append(o.name()).append(" = ").append(o.type()).append("(0);\n");
 			}
+			if (location != null && o.type().equals("vec4") && o.dimensions().isEmpty() && f.uses(o.name()) && this.use.noAlpha.contains(color.getKey())) {
+				after.append("    ").append(o.name()).append(".a = 1.0;\n");
+			}
 			if (color.getKey() == 0 && o.type().equals("vec4") && f.uses(o.name())) {
 				first = o.name();
 			}
@@ -299,6 +326,9 @@ final class Translator {
 				if (location != null && !f.colors.containsKey(i)) {
 					declared.append("layout(location = ").append(location).append(") out vec4 ").append(P).append("out").append(i).append(";\n");
 					after.append("    ").append(P).append("out").append(i).append(" = ").append(P).append("FragData[").append(i).append("];\n");
+					if (this.use.noAlpha.contains(i)) {
+						after.append("    ").append(P).append("out").append(i).append(".a = 1.0;\n");
+					}
 				}
 			}
 			first = first == null && f.fragData.contains(0) ? P + "FragData[0]" : first;
@@ -335,7 +365,7 @@ final class Translator {
 			opaque(shader, o);
 		}
 		for (ShaderText.Block block : shader.buffers) {
-			this.places.put(block.name(), "layout(std430) " + String.join(" ", block.qualifiers().stream().sorted().toList()) + " " + block.name() + " {"
+			this.places.put(block.name(), "layout(std430) " + String.join(" ", block.qualifiers().stream().sorted().toList()) + " " + P + "buffer_" + block.binding() + " {"
 				+ ShaderText.text(block.body()) + "} " + (block.instance() != null ? block.instance() : "") + ShaderText.text(block.dimensions()) + ";");
 		}
 		out.append(declared);
@@ -347,7 +377,9 @@ final class Translator {
 	private void uniforms(ShaderText shader) {
 		StringBuilder block = new StringBuilder();
 		for (ShaderText.Variable uniform : shader.uniforms.values()) {
-			if (!PER_DRAW.containsKey(uniform.name()) && shader.uses(uniform.name())) {
+			if (uniform.name().equals("centerDepthSmooth") && shader.uses(uniform.name())) {
+				this.out.append("uniform sampler2D ").append(P).append("centerDepth;\n#define centerDepthSmooth texelFetch(").append(P).append("centerDepth, ivec2(0), 0).r\n");
+			} else if (!PER_DRAW.containsKey(uniform.name()) && shader.uses(uniform.name())) {
 				this.needed.remove(uniform.name());
 				member(block, uniform.name(), uniform.type(), uniform.dimensions());
 			}
@@ -382,7 +414,11 @@ final class Translator {
 		for (String memory : List.of("coherent", "volatile", "restrict", "readonly", "writeonly")) {
 			this.out.append(o.qualifiers().contains(memory) ? memory + " " : "");
 		}
-		this.out.append(o.type()).append(' ').append(o.name()).append(o.dimensions()).append(";\n");
+		String name = this.use.names.getOrDefault(o.name(), o.name());
+		this.out.append(o.type()).append(' ').append(name).append(o.dimensions()).append(";\n");
+		if (!name.equals(o.name())) {
+			this.out.append("#define ").append(o.name()).append(' ').append(name).append('\n');
+		}
 	}
 
 	private String need(String name, String type) {

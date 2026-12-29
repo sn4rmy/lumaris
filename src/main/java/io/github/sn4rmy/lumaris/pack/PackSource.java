@@ -9,6 +9,7 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -96,6 +97,33 @@ public abstract class PackSource {
 
 	/** At most {@code limit} bytes of a file that {@link #contains} found; null if it is gone since. */
 	protected abstract byte @Nullable [] readBytes(String normalizedPath, int limit) throws IOException;
+
+	/** The same pack with more files, which win over its own. */
+	public PackSource with(Map<String, byte[]> files) {
+		PackSource pack = this;
+		return new PackSource(this.id) {
+			@Override
+			protected boolean contains(String path) {
+				return files.containsKey(path) || pack.contains(path);
+			}
+
+			@Override
+			protected byte @Nullable [] readBytes(String path, int limit) throws IOException {
+				byte[] made = files.get(path);
+				return made == null ? pack.readBytes(path, limit) : made.length > limit ? Arrays.copyOf(made, limit) : made;
+			}
+
+			@Override
+			String hint(String path) {
+				return pack.hint(path);
+			}
+
+			@Override
+			boolean isForOptiFine() {
+				return pack.isForOptiFine();
+			}
+		};
+	}
 
 	/** Rejects absolute paths, paths that leave the pack and names that do not work on every system, so that a pack behaves the same everywhere. */
 	public static String normalize(String path) throws PackError {

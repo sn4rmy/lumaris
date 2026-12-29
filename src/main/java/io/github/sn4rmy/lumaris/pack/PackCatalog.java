@@ -151,7 +151,7 @@ public final class PackCatalog {
 			Path location = pack.getValue();
 			boolean bundled = location.getParent().equals(bundledDir);
 			try {
-				entries.add(new Entry(pack.getKey(), location, bundled, PackParser.parse(PackSource.open(location)), null));
+				entries.add(new Entry(pack.getKey(), location, bundled, LoadedPack.describe(PackSource.open(location)), null));
 			} catch (PackError e) {
 				entries.add(new Entry(pack.getKey(), location, bundled, null, e));
 			} catch (RuntimeException | Error e) {

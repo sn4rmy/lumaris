@@ -41,7 +41,7 @@ import org.joml.Vector3f;
 import org.joml.Vector4f;
 
 /** The part of the frame uniforms that describes the world around the camera and the player (docs/FORMAT.md §7). Render thread only. */
-final class WorldFrame {
+public final class WorldFrame {
 	/** Seconds after which about two thirds of a change in the climate have arrived. */
 	private static final float CLIMATE_SECONDS = 5.0F;
 	private static final float LIGHT_SECONDS = 1.0F;
@@ -198,7 +198,7 @@ final class WorldFrame {
 	}
 
 	/** The game keeps a biome's downfall to itself and only writes it into its data format. */
-	private static float downfall(Biome biome) {
+	public static float downfall(Biome biome) {
 		return DOWNFALL.computeIfAbsent(biome, b -> {
 			try {
 				Field settings = Biome.class.getDeclaredField("climateSettings");

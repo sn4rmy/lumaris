@@ -24,7 +24,7 @@ import net.minecraft.world.level.block.entity.BlockEntityType;
  */
 public final class EntityTags {
 	private record Group(Set<EntityType<?>> entities, Set<BlockEntityType<?>> blockEntities, List<TagKey<EntityType<?>>> tags,
-		List<TagKey<BlockEntityType<?>>> blockEntityTags) {}
+		List<TagKey<BlockEntityType<?>>> blockEntityTags, int id) {}
 
 	private static List<Group> groups = List.of();
 	private static final Map<EntityType<?>, Integer> ENTITY_IDS = new IdentityHashMap<>();
@@ -66,11 +66,12 @@ public final class EntityTags {
 				var blockEntity = BuiltInRegistries.BLOCK_ENTITY_TYPE.getOptional(id);
 				entity.ifPresent(entities::add);
 				blockEntity.ifPresent(blockEntities::add);
-				if (entity.isEmpty() && blockEntity.isEmpty()) {
+				if (entity.isEmpty() && blockEntity.isEmpty() && group.number() == 0) {
 					LumarisClient.LOGGER.warn("[Lumaris] Entity group '{}': unknown entity or block entity type '{}' (ignored)", group.name(), entry);
 				}
 			}
-			resolved.add(new Group(Set.copyOf(entities), Set.copyOf(blockEntities), List.copyOf(tags), List.copyOf(blockEntityTags)));
+			resolved.add(new Group(Set.copyOf(entities), Set.copyOf(blockEntities), List.copyOf(tags), List.copyOf(blockEntityTags),
+				group.number() != 0 ? group.number() : resolved.size() + 1));
 		}
 		groups = List.copyOf(resolved);
 	}
@@ -136,14 +137,13 @@ public final class EntityTags {
 	}
 
 	private static int idOf(EntityType<?> type) {
-		for (int i = 0; i < groups.size(); i++) {
-			Group group = groups.get(i);
+		for (Group group : groups) {
 			if (group.entities.contains(type)) {
-				return i + 1;
+				return group.id;
 			}
 			for (TagKey<EntityType<?>> tag : group.tags) {
 				if (type.builtInRegistryHolder().is(tag)) {
-					return i + 1;
+					return group.id;
 				}
 			}
 		}
@@ -151,14 +151,13 @@ public final class EntityTags {
 	}
 
 	private static int idOf(BlockEntityType<?> type) {
-		for (int i = 0; i < groups.size(); i++) {
-			Group group = groups.get(i);
+		for (Group group : groups) {
 			if (group.blockEntities.contains(type)) {
-				return i + 1;
+				return group.id;
 			}
 			for (TagKey<BlockEntityType<?>> tag : group.blockEntityTags) {
 				if (type.builtInRegistryHolder().is(tag)) {
-					return i + 1;
+					return group.id;
 				}
 			}
 		}

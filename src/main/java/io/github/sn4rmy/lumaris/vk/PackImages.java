@@ -76,10 +76,10 @@ final class PackImages {
 			if (pass.type() == PassType.COMPUTE || pass.type() == PassType.UPSCALE) {
 				this.storage.addAll(pass.outputs());
 			} else {
-				this.attachments.addAll(pass.colorOutputs());
 				for (String out : pass.colorOutputs()) {
+					this.attachments.add(base(out));
 					if (Blending.blendsInto(pass, out)) {
-						this.blended.add(out);
+						this.blended.add(base(out));
 					}
 				}
 			}
@@ -88,12 +88,12 @@ final class PackImages {
 				requireLevel(pass, input.baseName(), input.mip());
 			}
 			pass.outputMips().forEach((name, mip) -> requireLevel(pass, name, mip));
-			this.used.addAll(pass.outputs());
+			pass.outputs().forEach(out -> this.used.add(base(out)));
 			for (PackDefinition.Storage storage : pass.storage()) {
 				requireLevel(pass, storage.resource(), storage.mip());
-				this.used.add(storage.resource());
+				this.used.add(base(storage.resource()));
 				if (pack.resource(storage.resource()) != null) {
-					this.storage.add(storage.resource());
+					this.storage.add(base(storage.resource()));
 				}
 			}
 		}
@@ -170,6 +170,11 @@ final class PackImages {
 		}
 	}
 
+	/** The resource behind {@code prev:x}. */
+	private static String base(String name) {
+		return name.startsWith(PackDefinition.PREV_PREFIX) ? name.substring(PackDefinition.PREV_PREFIX.length()) : name;
+	}
+
 	private String formatUses(String name) {
 		List<String> uses = new ArrayList<>(List.of("sampling"));
 		if (this.attachments.contains(name)) {
@@ -189,13 +194,13 @@ final class PackImages {
 
 	/** The format of a pack resource on this GPU. */
 	TextureFormat format(String name) {
-		TextureFormat format = this.formats.get(name);
+		TextureFormat format = this.formats.get(base(name));
 		return format != null ? format : this.pack.resource(name).format();
 	}
 
 	/** This GPU cannot filter the resource linearly. */
 	boolean nearestOnly(String name) {
-		return this.nearestOnly.contains(name);
+		return this.nearestOnly.contains(base(name));
 	}
 
 	/** A shader reads the resource by texel or asks for its size. */

@@ -89,9 +89,6 @@ public final class PackParser {
 	private PackParser(PackSource source, Environment environment) throws PackError {
 		this.source = source;
 		this.environment = environment;
-		if (!source.exists(PACK_JSON) && source.isForOptiFine()) {
-			throw new PackError(null, "this is a shader pack for OptiFine or Iris, and Lumaris cannot run those: it takes packs made for Lumaris");
-		}
 		if (!source.exists(PACK_JSON)) {
 			throw new PackError(PACK_JSON, "missing pack.json at the root of pack '" + source.id() + "'" + source.hint(PACK_JSON));
 		}
@@ -185,7 +182,7 @@ public final class PackParser {
 			List.copyOf(resources.images.values()), List.copyOf(all), graph.schedule(), graph.unused(), finalResource, jitter, List.copyOf(blockGroups),
 			List.copyOf(entityGroups), List.copyOf(particleGroups), hide, graph.worldSlot(), requires, List.copyOf(resources.buffers.values()), voxels, world.rays(),
 			modMaterials, bool(this.root, "directional_shade", true), bool(this.root, "fog_culling", false), wetnessTime(this.root.get("wetness_time")),
-			List.copyOf(biomeGroups), sunTilt, List.copyOf(dimensions), dimension, List.copyOf(passes.disabled), unwritten, pages, upscales, upscaler, displaySized);
+			List.copyOf(biomeGroups), sunTilt, List.copyOf(dimensions), dimension, List.copyOf(passes.disabled), unwritten, pages, upscales, upscaler, displaySized, null);
 	}
 
 	private interface Section<T> {

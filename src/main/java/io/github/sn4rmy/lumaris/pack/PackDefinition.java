@@ -4,6 +4,7 @@ import io.github.sn4rmy.lumaris.Upscaler;
 import io.github.sn4rmy.lumaris.api.LumarisMaterials.Material;
 import io.github.sn4rmy.lumaris.shader.OwnShaders;
 import io.github.sn4rmy.lumaris.shader.ShaderCompiler;
+import io.github.sn4rmy.lumaris.vk.FrameData;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -36,6 +37,7 @@ import org.jspecify.annotations.Nullable;
  * @param upscaler what the upscale pass enlarges the picture with, null if it does not run
  * @param rays the scene for ray tracing (docs/FORMAT.md §3.9), null without one: the pack has none, turned it off, or the GPU cannot trace rays
  * @param displaySized resources written after the upscale pass, that pass's output included: their scale is relative to the display
+ * @param foreign what a pack of another format brings along, null for one of our own
  */
 public record PackDefinition(
 	String id,
@@ -71,7 +73,8 @@ public record PackDefinition(
 	List<Page> pages,
 	boolean upscales,
 	@Nullable Upscaler upscaler,
-	Set<String> displaySized
+	Set<String> displaySized,
+	@Nullable Foreign foreign
 ) {
 	/** Attach a diagnostic pass after the normal schedule, keeping every existing writer and history update. */
 	public PackDefinition preview(Pass pass, Resource output) {
@@ -83,8 +86,24 @@ public record PackDefinition(
 		display.add(output.name);
 		return new PackDefinition(id, name, description, options, profiles, List.copyOf(images), passes, List.copyOf(steps), unusedPasses,
 			output.name, jitter, blockGroups, entityGroups, particleGroups, hide, worldSlot, requires, buffers, voxels, rays, modMaterials, directionalShade, fogCulling, wetnessTime,
-			biomeGroups, sunTilt, dimensions, dimension, disabled, unwritten, pages, upscales, upscaler, Set.copyOf(display));
+			biomeGroups, sunTilt, dimensions, dimension, disabled, unwritten, pages, upscales, upscaler, Set.copyOf(display), foreign);
 	}
+
+	/** Only what the list of packs and the options screen need. */
+	public static PackDefinition settings(String id, String name, List<Option> options, List<Profile> profiles, List<Page> pages) {
+		return new PackDefinition(id, name, "", List.copyOf(options), List.copyOf(profiles), List.of(), List.of(), List.of(), List.of(), SCENE_COLOR, null, List.of(), List.of(), List.of(),
+			Set.of(), Set.of(), List.of(), List.of(), null, null, false, true, true, DEFAULT_WETNESS_TIME, List.of(), null, List.of(), DEFAULT_DIMENSION, List.of(), Set.of(),
+			List.copyOf(pages), false, null, Set.of(), null);
+	}
+
+	/**
+	 * For a pack that was translated from another format. The passes that draw the world leave what is in their targets: when a buffer is
+	 * cleared is written down for each of them ({@link Resource#clear}).
+	 *
+	 * @param frameBytes room for data of its own behind the frame uniforms
+	 * @param frame fills it, and decides from where the shadow map looks
+	 */
+	public record Foreign(int frameBytes, FrameData.Extra frame) {}
 
 	public static final float[] DEFAULT_WETNESS_TIME = {60.0F, 30.0F};
 
@@ -436,16 +455,26 @@ public record PackDefinition(
 	}
 
 	/**
-	 * A named set of blocks; terrain shaders see {@code index + 1} as the block id of these blocks (0 for all others).
+	 * A named set of blocks; terrain shaders see {@code index + 1} as the block id of these blocks (0 for all others), or {@code number}
+	 * unless that is 0.
 	 * Entries are block ids ({@code minecraft:stone}) or block tags ({@code #minecraft:leaves}).
 	 */
-	public record BlockGroup(String name, List<String> blocks, @Nullable Material material) {}
+	public record BlockGroup(String name, List<String> blocks, @Nullable Material material, int number) {
+		public BlockGroup(String name, List<String> blocks, @Nullable Material material) {
+			this(name, blocks, material, 0);
+		}
+	}
 
 	/**
-	 * A named set of entity types and block entity types; entity shaders see {@code index + 1} as the entity id (0 for all others).
+	 * A named set of entity types and block entity types; entity shaders see {@code index + 1} as the entity id (0 for all others), or
+	 * {@code number} unless that is 0.
 	 * Entries are type ids ({@code minecraft:zombie}, {@code minecraft:chest}) or entity type tags ({@code #minecraft:skeletons}).
 	 */
-	public record EntityGroup(String name, List<String> types, @Nullable Material material) {}
+	public record EntityGroup(String name, List<String> types, @Nullable Material material, int number) {
+		public EntityGroup(String name, List<String> types, @Nullable Material material) {
+			this(name, types, material, 0);
+		}
+	}
 
 	/** A named set of kinds of particles, by their ids ({@code minecraft:flame}); shaders see {@code index + 1} (0 for all others). */
 	public record ParticleGroup(String name, List<String> particles) {}
@@ -457,9 +486,20 @@ public record PackDefinition(
 	 * @param geometry optional; {@code tessControl} and {@code tessEvaluation} too, both or none (docs/FORMAT.md §4.13)
 	 * @param writes the colour outputs of the pass it writes, null for all of them
 	 * @param blend how it blends into them by output, where the pack says so; the others follow the pass
+	 * @param others programs that take its place for some of the draws, by what is drawn ({@code eyes}, {@code celestial}...)
 	 */
 	public record Program(@Nullable String vertex, @Nullable String tessControl, @Nullable String tessEvaluation, @Nullable String geometry, String fragment,
-		@Nullable List<String> writes, Map<String, Blend> blend) {
+		@Nullable List<String> writes, Map<String, Blend> blend, Map<String, Program> others) {
+		public Program(@Nullable String vertex, @Nullable String tessControl, @Nullable String tessEvaluation, @Nullable String geometry, String fragment,
+			@Nullable List<String> writes, Map<String, Blend> blend) {
+			this(vertex, tessControl, tessEvaluation, geometry, fragment, writes, blend, Map.of());
+		}
+
+		/** The program for draws of this kind. */
+		public Program of(String kind) {
+			return this.others.getOrDefault(kind, this);
+		}
+
 		/** The path of the program's shader for a stage, null if it has none. */
 		public @Nullable String shader(ShaderCompiler.Stage stage) {
 			return switch (stage) {
@@ -536,7 +576,7 @@ public record PackDefinition(
 		}
 
 		/** An input whose texels are read as they are. */
-		static Input unfiltered(String resource) {
+		public static Input unfiltered(String resource) {
 			return new Input(resource, true, false, Wrap.CLAMP);
 		}
 
@@ -787,6 +827,9 @@ public record PackDefinition(
 			if (this.generated != null) {
 				out.add(new PassProgram("generated", this.generated.program(), blends));
 			}
+			for (PassProgram program : List.copyOf(out)) {
+				program.program().others().forEach((kind, other) -> out.add(new PassProgram((program.what() + " " + kind).strip(), other, blends)));
+			}
 			return out;
 		}
 
@@ -912,16 +955,25 @@ public record PackDefinition(
 	 * ({@code prev:}) if no pass writes it after this one.
 	 */
 	public boolean readAfter(Pass pass, String name) {
+		return readAfter(pass, name, input -> true);
+	}
+
+	private boolean readAfter(Pass pass, String name, Predicate<Input> counts) {
 		for (int i = this.schedule.indexOf(pass) + 1; i < this.schedule.size(); i++) {
 			Pass later = this.schedule.get(i);
-			if (later.reads().stream().anyMatch(input -> input.resource().equals(name))) {
+			if (later.reads().stream().anyMatch(input -> input.resource().equals(name) && counts.test(input))) {
 				return true;
 			}
 			if (later.writes().contains(name)) {
 				return false;
 			}
 		}
-		return this.schedule.stream().anyMatch(later -> later.reads().stream().anyMatch(input -> input.resource().equals(PREV_PREFIX + name)));
+		return this.schedule.stream().anyMatch(later -> later.reads().stream().anyMatch(input -> input.resource().equals(PREV_PREFIX + name) && counts.test(input)));
+	}
+
+	/** The same for its smaller levels alone. */
+	public boolean levelsReadAfter(Pass pass, String name) {
+		return readAfter(pass, name, input -> !input.mip().equals(Mip.BASE));
 	}
 
 	/** True if some scheduled pass reads {@code name} (also as {@code prev:name}). */
@@ -972,7 +1024,11 @@ public record PackDefinition(
 		return null;
 	}
 
+	/** Also by its name as {@code prev:x}. */
 	public @Nullable Resource resource(String name) {
+		if (name.startsWith(PREV_PREFIX)) {
+			return resource(name.substring(PREV_PREFIX.length()));
+		}
 		for (Resource resource : this.resources) {
 			if (resource.name.equals(name)) {
 				return resource;

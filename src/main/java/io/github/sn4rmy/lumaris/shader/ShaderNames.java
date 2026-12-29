@@ -33,6 +33,7 @@ public final class ShaderNames {
 	private static final Set<String> STORAGE = Set.of("uniform", "buffer", "in", "out", "const", "shared");
 	private static final Pattern TOKEN = Pattern.compile("\\G\\s*(?:layout\\s*\\(((?:[^()]|\\([^()]*\\))*)\\)|([A-Za-z_]\\w*))");
 	private static final Pattern OPAQUE = Pattern.compile("[iu]?(sampler|image)\\w+");
+	private static final Pattern IMAGE_PARAMETER = Pattern.compile("[(,]\\s*(?:(?:in|const|coherent|volatile|restrict|writeonly|highp|mediump|lowp)\\s+)*([iu]?image\\w+)\\s+\\w+\\s*[,)]");
 	private static final Pattern DECLARATOR = Pattern.compile("\\s*([A-Za-z_]\\w*)\\s*((?:\\[[^]]*]\\s*)*)(?:=.*)?", Pattern.DOTALL);
 	private static final Pattern DIMENSION = Pattern.compile("\\[([^]]*)]");
 	private static final Pattern VECTOR = Pattern.compile("(?:float|int|uint|bool|double|[iubd]?vec([234]))");
@@ -68,6 +69,9 @@ public final class ShaderNames {
 	private final List<String> outputs = new ArrayList<>();
 	private final List<String> outputResources;
 	private final Map<Long, String> unknown = new HashMap<>();
+
+	/** Types of images that functions of the shader being resolved take. */
+	private final Set<String> imageParameters = new HashSet<>();
 
 	private @Nullable List<String> written;
 	/** What the stage before wrote. */
@@ -141,6 +145,8 @@ public final class ShaderNames {
 
 	/** {@code text} with numbers for every global declaration that has none, or {@code text} itself if there is nothing to add. */
 	String resolve(ShaderCompiler.Stage stage, String path, String text) throws PackError {
+		this.imageParameters.clear();
+		IMAGE_PARAMETER.matcher(text).results().forEach(parameter -> this.imageParameters.add(parameter.group(1)));
 		Map<String, Integer> structs = new HashMap<>();
 		List<Declaration> declarations = new ArrayList<>();
 		for (int[] statement : statements(text)) {
@@ -195,7 +201,9 @@ public final class ShaderNames {
 			return layout(bound, 1, name, null, d);
 		}
 		Bound bound = find(this.images, name);
-		boolean hasFormat = d.layout.stream().anyMatch(item -> !item.isBlank() && !item.contains("="));
+		// a parameter has no format, and an image with one is of another type for the compiler
+		boolean hasFormat = d.layout.stream().anyMatch(item -> !item.isBlank() && !item.contains("="))
+			|| bound != null && d.qualifiers.contains("writeonly") && this.imageParameters.contains(d.type);
 		return layout(bound, 3, name, hasFormat || bound == null ? null : bound.format, d);
 	}
 

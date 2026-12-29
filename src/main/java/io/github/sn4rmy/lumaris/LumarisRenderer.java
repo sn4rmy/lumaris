@@ -16,6 +16,7 @@ import io.github.sn4rmy.lumaris.entity.EntityTags;
 import io.github.sn4rmy.lumaris.game.GameCapture;
 import io.github.sn4rmy.lumaris.mixin.GameRendererAccessor;
 import io.github.sn4rmy.lumaris.mixin.LevelRendererAccessor;
+import io.github.sn4rmy.lumaris.pack.LoadedPack;
 import io.github.sn4rmy.lumaris.pack.PackCatalog;
 import io.github.sn4rmy.lumaris.pack.PackDefinition;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.GameCategory;
@@ -496,23 +497,17 @@ public final class LumarisRenderer {
 			PackSource source = PackSource.open(location);
 			List<String> features = features();
 			Upscaler chosen = chosenUpscaler(config);
-			// read once, so that a wrong value in the config is reported once
-			List<Object> optionValues = new ArrayList<>();
-			PackDefinition pack = PackParser.parse(source, new PackParser.Environment((options, profiles) -> {
-				if (optionValues.isEmpty()) {
-					optionValues.addAll(config.optionValues(id, options, profiles));
-				}
-				return optionValues;
-			}, dimensionId(), features, chosen));
+			LoadedPack read = LoadedPack.load(source, new PackParser.Environment((options, profiles) -> config.optionValues(id, options, profiles), dimensionId(), features, chosen));
+			PackDefinition pack = read.definition();
 			String terrainProblem = TerrainSupport.problem();
 			if (terrainProblem != null && (pack.hasTerrain() || pack.translucentPass() != null || pack.scheduled(PackDefinition.PassType.SHADOW) != null)) {
 				throw new PackError(null, terrainProblem + ". This pack draws the world itself (terrain, translucent or shadow passes) and "
 					+ "cannot run; packs that only work on the finished picture still do.");
 			}
-			ShaderCompiler compiler = new ShaderCompiler(source, pack, PackRuntime.terrainHeader(), features, optionValues);
+			ShaderCompiler compiler = read.compiler(PackRuntime.terrainHeader(), features);
 			pack = view.apply(pack, compiler);
 			long start = System.nanoTime();
-			loaded = new PackRuntime(device, pack, compiler, optionValues, Minecraft.getInstance().gameRenderer.mainRenderTarget(),
+			loaded = new PackRuntime(device, pack, compiler, read.options(), Minecraft.getInstance().gameRenderer.mainRenderTarget(),
 				((GameRendererAccessor) Minecraft.getInstance().gameRenderer).lumaris$hud3DTarget());
 			startNanos = System.nanoTime();
 			lastNanos = startNanos;

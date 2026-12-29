@@ -14,6 +14,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.Property;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.event.Level;
 import org.lwjgl.system.MemoryUtil;
 
 /**
@@ -42,8 +43,11 @@ public final class BlockIds {
 		}
 	}
 
+	/** Which block states a group has and the id they get. */
+	private record Matcher(List<Rule> rules, int id) {}
+
 	/** The rules of every group, and 1 + the id of each block state looked up so far (0: not yet), by the state's registry id. */
-	private record Mapping(List<List<Rule>> groups, int[] ids) {}
+	private record Mapping(List<Matcher> groups, int[] ids) {}
 
 	private static final Mapping EMPTY = new Mapping(List.of(), new int[0]);
 
@@ -59,23 +63,28 @@ public final class BlockIds {
 		if (newDefinition.equals(definition)) {
 			return false;
 		}
-		List<List<Rule>> resolved = new ArrayList<>();
+		List<Matcher> resolved = new ArrayList<>();
 		for (BlockGroup group : newDefinition) {
 			List<Rule> rules = new ArrayList<>();
 			for (String entry : group.blocks()) {
-				Rule rule = rule(group.name(), entry);
+				Rule rule = rule(group, entry);
 				if (rule != null) {
 					rules.add(rule);
 				}
 			}
-			resolved.add(List.copyOf(rules));
+			resolved.add(new Matcher(List.copyOf(rules), group.number() != 0 ? group.number() : resolved.size() + 1));
 		}
 		mapping = resolved.isEmpty() ? EMPTY : new Mapping(List.copyOf(resolved), new int[Block.BLOCK_STATE_REGISTRY.size()]);
 		definition = List.copyOf(newDefinition);
 		return true;
 	}
 
-	private static @Nullable Rule rule(String group, String entry) {
+	/** Old packs name the blocks of every version and many mods: that some are missing is no news. */
+	private static Level level(BlockGroup group) {
+		return group.number() != 0 ? Level.DEBUG : Level.WARN;
+	}
+
+	private static @Nullable Rule rule(BlockGroup group, String entry) {
 		int bracket = entry.indexOf('[');
 		String id = bracket < 0 ? entry : entry.substring(0, bracket);
 		Map<String, String> properties = new LinkedHashMap<>();
@@ -90,13 +99,13 @@ public final class BlockIds {
 		}
 		Block block = BuiltInRegistries.BLOCK.getOptional(Identifier.parse(id)).orElse(null);
 		if (block == null) {
-			LumarisClient.LOGGER.warn("[Lumaris] Block group '{}': unknown block '{}' (ignored)", group, id);
+			LumarisClient.LOGGER.atLevel(level(group)).log("[Lumaris] Block group '{}': unknown block '{}' (ignored)", group.name(), id);
 			return null;
 		}
 		for (Map.Entry<String, String> wanted : properties.entrySet()) {
 			Property<?> property = block.getStateDefinition().getProperty(wanted.getKey());
 			if (property == null || property.getValue(wanted.getValue()).isEmpty()) {
-				LumarisClient.LOGGER.warn("[Lumaris] Block group '{}': '{}' has no state {}={} (ignored)", group, id, wanted.getKey(), wanted.getValue());
+				LumarisClient.LOGGER.atLevel(level(group)).log("[Lumaris] Block group '{}': '{}' has no state {}={} (ignored)", group.name(), id, wanted.getKey(), wanted.getValue());
 				return null;
 			}
 		}
@@ -109,7 +118,7 @@ public final class BlockIds {
 	 */
 	public static boolean tagsChanged() {
 		Mapping current = mapping;
-		if (current.groups.stream().noneMatch(rules -> rules.stream().anyMatch(rule -> rule.tag != null))) {
+		if (current.groups.stream().noneMatch(group -> group.rules.stream().anyMatch(rule -> rule.tag != null))) {
 			return false;
 		}
 		mapping = new Mapping(current.groups, new int[current.ids.length]);
@@ -121,7 +130,7 @@ public final class BlockIds {
 		return false;
 	}
 
-	/** 1 + the index of the first group containing the block state, 0 if none. */
+	/** The id of the first group containing the block state (1 + its index, or its own number), 0 if none. */
 	public static int idOf(BlockState state) {
 		Mapping current = mapping;
 		if (current == EMPTY) {
@@ -139,11 +148,11 @@ public final class BlockIds {
 		return id;
 	}
 
-	private static int find(List<List<Rule>> groups, BlockState state) {
-		for (int i = 0; i < groups.size(); i++) {
-			for (Rule rule : groups.get(i)) {
+	private static int find(List<Matcher> groups, BlockState state) {
+		for (Matcher group : groups) {
+			for (Rule rule : group.rules) {
 				if (rule.matches(state)) {
-					return i + 1;
+					return group.id;
 				}
 			}
 		}

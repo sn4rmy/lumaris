@@ -85,13 +85,42 @@ final class PackScreens {
 
 	static List<Profile> profiles(Properties settings, PackOptions options) {
 		Map<String, String> texts = texts(settings);
-		List<Profile> out = new ArrayList<>();
+		Map<String, Map<String, Object>> all = new LinkedHashMap<>();
+		Set<String> named = new HashSet<>();
 		for (String name : texts.keySet()) {
 			Map<String, Object> values = new HashMap<>();
 			read(name, texts, options, values, new HashSet<>(), new HashSet<>());
-			out.add(new Profile(name, name, null, Map.copyOf(values)));
+			all.put(name, values);
+			values.keySet().forEach(named::add);
 		}
+		// what one of them leaves out is the default in it
+		Map<String, Object> defaults = new HashMap<>();
+		for (Option option : options(options)) {
+			if (named.contains(option.id())) {
+				defaults.put(option.id(), option.defaultValue());
+			}
+		}
+		List<Profile> out = new ArrayList<>();
+		all.forEach((name, values) -> {
+			defaults.forEach(values::putIfAbsent);
+			out.add(new Profile(name, name, null, Map.copyOf(values)));
+		});
 		return out;
+	}
+
+	/** The programs that the profile with exactly these values switches off; none if the player has values of their own. */
+	static Set<String> switchedOff(Properties settings, PackOptions options, List<Option> shown, List<Object> values) {
+		for (Profile profile : profiles(settings, options)) {
+			boolean same = true;
+			for (int i = 0; i < shown.size(); i++) {
+				Object wanted = profile.values().get(shown.get(i).id());
+				same &= wanted == null || wanted.equals(values.get(i));
+			}
+			if (same) {
+				return switchedOff(settings, options, profile.id());
+			}
+		}
+		return Set.of();
 	}
 
 	/** The programs a profile switches off. */

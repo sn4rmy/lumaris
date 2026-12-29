@@ -16,6 +16,10 @@ final class Preamble {
 
 	/** {@code features}: ids of the optional GPU features that are on; {@code optionValues}: the configured value of each option. */
 	static String of(PackDefinition pack, Collection<String> features, List<Object> optionValues) {
+		if (pack.foreign() != null) {
+			// its shaders were written for something else and bring along what they need
+			return "";
+		}
 		return (pack.rays() != null ? RayShaders.preamble(pack.rays()) : "")
 			+ features(features)
 			+ options(pack.options(), optionValues)
