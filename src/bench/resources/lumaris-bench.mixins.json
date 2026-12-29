@@ -6,6 +6,8 @@
 	"client": [
 		"AnimationStateAccessor",
 		"ClientLevelMixin",
+		"LabelPassMixin",
+		"LabelRuntimeMixin",
 		"LumarisRendererMixin",
 		"SkyRendererMixin",
 		"TextureAtlasAccessor",
