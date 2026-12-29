@@ -105,6 +105,8 @@
 	"value.water_reflections.world": "Screen + world",
 	"value.water_reflections.screen": "Screen",
 	"value.water_reflections.sky": "Sky",
+	"option.block_reflections": "Shiny blocks",
+	"option.block_reflections.description": "Gold, iron, copper, ice and polished stone mirror the world around them. Costs next to nothing while there are none on the screen.",
 	"option.water_caustics": "Caustics",
 	"option.water_caustics.description": "Sunlight that the waves focus onto the ground under water.",
 

@@ -8,15 +8,15 @@
 	"wetness_time": [40, 120],
 	"options": "options.json",
 	"profiles": {
-		"low": { "shadow_cascades": 1, "shadow_resolution": 1024, "shadow_distance": 96, "bloom": false, "shafts": false, "ambient_occlusion": false, "bounced_light": false, "local_light": false, "cloud_quality": "low", "cloud_cycle": 4, "water_reflections": "sky", "water_caustics": false, "wet_ground": "wet", "rain_splashes": false, "block_chips": false, "hot_sparks": false, "soft_smoke": false },
-		"medium": { "shadow_cascades": 3, "shadow_resolution": 1024, "shadow_distance": 160, "ambient_occlusion": false, "bounced_light": false, "lamp_shadows": false, "cloud_quality": "low", "water_reflections": "screen" },
+		"low": { "shadow_cascades": 1, "shadow_resolution": 1024, "shadow_distance": 96, "bloom": false, "shafts": false, "ambient_occlusion": false, "bounced_light": false, "local_light": false, "cloud_quality": "low", "cloud_cycle": 4, "water_reflections": "sky", "water_caustics": false, "wet_ground": "wet", "block_reflections": false, "rain_splashes": false, "block_chips": false, "hot_sparks": false, "soft_smoke": false },
+		"medium": { "shadow_cascades": 3, "shadow_resolution": 1024, "shadow_distance": 160, "ambient_occlusion": false, "bounced_light": false, "lamp_shadows": false, "cloud_quality": "low", "water_reflections": "screen", "block_reflections": false },
 		"high": {},
 		"ultra": { "inherits": "high", "shadow_resolution": 3072, "shadow_distance": 384, "cloud_quality": "high", "lamp_shadow_step": 1 }
 	},
 	// first what players change most, then a page per subject; what is only for tuning has a page of its own at the end
 	"pages": {
 		"main": "palette exposure [light] [shadows] [sky] [air] [water] [rain] [particles] [camera] [advanced]",
-		"light": "sun_strength ambient_strength ambient_occlusion bounced_light block_light_strength lantern_glow local_light glass_light",
+		"light": "sun_strength ambient_strength ambient_occlusion bounced_light block_light_strength lantern_glow local_light glass_light block_reflections",
 		"shadows": "shadows ray_shadows shadow_softness shadow_resolution shadow_distance lamp_shadows lamp_shadow_step",
 		"sky": "cloud_quality cloud_weather cloud_cycle sky_sun_brightness",
 		"air": "fog shafts mist_strength ground_fog fog_glow",
@@ -42,6 +42,24 @@
 		// blue light like that of soul fire, and violet light
 		"end_portal": "end_portal end_gateway",
 		"nether_portal": "nether_portal",
+		// blocks that shine (gloss.glsl), from gold to polished without a gap
+		"gold": "gold_block light_weighted_pressure_plate",
+		"iron": "iron_block iron_trapdoor heavy_weighted_pressure_plate netherite_block anvil chipped_anvil damaged_anvil",
+		"copper": [
+			"copper_block exposed_copper weathered_copper oxidized_copper waxed_copper_block waxed_exposed_copper waxed_weathered_copper waxed_oxidized_copper",
+			"chiseled_copper exposed_chiseled_copper weathered_chiseled_copper oxidized_chiseled_copper waxed_chiseled_copper waxed_exposed_chiseled_copper waxed_weathered_chiseled_copper waxed_oxidized_chiseled_copper",
+			"cut_copper exposed_cut_copper weathered_cut_copper oxidized_cut_copper waxed_cut_copper waxed_exposed_cut_copper waxed_weathered_cut_copper waxed_oxidized_cut_copper",
+			"cut_copper_stairs exposed_cut_copper_stairs weathered_cut_copper_stairs oxidized_cut_copper_stairs waxed_cut_copper_stairs waxed_exposed_cut_copper_stairs waxed_weathered_cut_copper_stairs waxed_oxidized_cut_copper_stairs",
+			"cut_copper_slab exposed_cut_copper_slab weathered_cut_copper_slab oxidized_cut_copper_slab waxed_cut_copper_slab waxed_exposed_cut_copper_slab waxed_weathered_cut_copper_slab waxed_oxidized_cut_copper_slab"
+		],
+		"ice": "ice frosted_ice packed_ice chiseled_packed_ice blue_ice",
+		"gems": "diamond_block emerald_block obsidian crying_obsidian",
+		"polished": [
+			"polished_granite polished_diorite polished_andesite polished_deepslate polished_blackstone polished_tuff polished_calcite polished_cinnabar polished_sulfur polished_basalt",
+			"polished_granite_stairs polished_diorite_stairs polished_andesite_stairs polished_deepslate_stairs polished_blackstone_stairs polished_tuff_stairs polished_calcite_stairs polished_cinnabar_stairs polished_sulfur_stairs",
+			"polished_granite_slab polished_diorite_slab polished_andesite_slab polished_deepslate_slab polished_blackstone_slab polished_tuff_slab polished_calcite_slab polished_cinnabar_slab polished_sulfur_slab",
+			"smooth_stone smooth_stone_slab quartz_block quartz_pillar quartz_stairs quartz_slab chiseled_quartz_block smooth_quartz smooth_quartz_stairs smooth_quartz_slab"
+		],
 		// colours the light of lamps (glass_light)
 		"stained_glass": [
 			"white_stained_glass light_gray_stained_glass gray_stained_glass black_stained_glass brown_stained_glass red_stained_glass",
@@ -160,6 +178,9 @@
 		"sun_history": { "format": "rgba16f", "history": true },
 		"sun_shadow": ["r8", "shadows * ray_shadows * feature.ray_query"],
 		"mist": ["rg16f", 0.5],
+		// the squares of the screen with blocks that shine (gloss.glsl): how many vertices and squares to draw, and where they are
+		"gloss_tiles": { "buffer": "8 + 4 * ceil(screen_width / 16) * ceil(screen_height / 16)", "clear": true },
+		"gloss_rays": { "format": "rgba16f", "scale": "0.5 * block_reflections", "clear": true },
 		// ambient occlusion (ao.glsl); "lighting" reads it as an image, so it shrinks while it is off
 		"ao_history": { "format": "rgba16f", "scale": 0.5, "history": true },
 		"ao": ["rg16f", "0.5 * ambient_occlusion"],
@@ -573,6 +594,68 @@
 			"outputs": { "outColor": "translucent", "outMask": "translucent_mask" },
 			"blend": ["one_minus_dst_alpha", "one", "one_minus_dst_alpha", "one"]
 		},
+		// what metals, ice, gems and polished stone mirror, under all of that; only in the squares of the screen that have such blocks
+		"gloss_tiles": {
+			"enabled": "block_reflections",
+			"invocations": ["ceil(screen_width / 2)", "ceil(screen_height / 2)"],
+			"inputs": { "gbufferAlbedo": { "resource": "gbuffer_albedo", "filter": "nearest" } },
+			"storage": ["gloss_tiles"]
+		},
+		"gloss_rays": {
+			"enabled": "block_reflections",
+			"vertex": "shaders/gloss.vert",
+			"fragment": "shaders/gloss_rays.frag",
+			"draw": { "buffer": "gloss_tiles", "max": [6, "ceil(screen_width / 16) * ceil(screen_height / 16)"] },
+			"storage": [
+				"world_rays", { "resource": "gloss_tiles", "access": "read" },
+				{ "resource": "world_voxels", "access": "read" }, { "resource": "bolt", "access": "read" }, { "resource": "bounce", "access": "read" }, { "resource": "sky_now", "access": "read" },
+				{ "resource": "rain_map", "access": "read", "as": "rainMap" }, { "resource": "rain_ground", "access": "read", "as": "rainGround" }
+			],
+			"inputs": {
+				"gbufferAlbedo": { "resource": "gbuffer_albedo", "filter": "nearest" },
+				"gbufferNormal": { "resource": "gbuffer_normal", "filter": "nearest" },
+				"gbufferMaterial": { "resource": "gbuffer_material", "filter": "nearest" },
+				"cloudLayer": "cloud_light",
+				"cloudRange": "cloud_range",
+				"cloudShadow": "cloud_shadow",
+				"litColor": "lit",
+				"sceneDepth": "scene_depth",
+				"shadowMap": { "resource": "shadow_depth", "compare": true },
+				"skyColor": "sky",
+				"sunDisc": "sun_disc",
+				"mist": "mist",
+				"shadowMapTranslucent": { "resource": "shadow_depth_translucent", "compare": true },
+				"shadowColor": "shadow_color",
+				"fogVolume": "fog_volume"
+			},
+			"outputs": { "ray": "gloss_rays" }
+		},
+		"gloss": {
+			"enabled": "block_reflections",
+			"draw": { "buffer": "gloss_tiles", "max": [6, "ceil(screen_width / 16) * ceil(screen_height / 16)"] },
+			"storage": [
+				{ "resource": "gloss_tiles", "access": "read" },
+				{ "resource": "world_voxels", "access": "read" }, { "resource": "bolt", "access": "read" }, { "resource": "bounce", "access": "read" }, { "resource": "sky_now", "access": "read" }
+			],
+			"inputs": {
+				"gbufferAlbedo": { "resource": "gbuffer_albedo", "filter": "nearest" },
+				"gbufferNormal": { "resource": "gbuffer_normal", "filter": "nearest" },
+				"gbufferMaterial": { "resource": "gbuffer_material", "filter": "nearest" },
+				"glossRays": { "resource": "gloss_rays", "filter": "nearest" },
+				"cloudLayer": "cloud_light",
+				"cloudRange": "cloud_range",
+				"cloudShadow": "cloud_shadow",
+				"sceneDepth": "scene_depth",
+				"shadowMap": { "resource": "shadow_depth", "compare": true },
+				"skyColor": "sky",
+				"mist": "mist",
+				"shadowMapTranslucent": { "resource": "shadow_depth_translucent", "compare": true },
+				"shadowColor": "shadow_color",
+				"fogVolume": "fog_volume"
+			},
+			"outputs": { "outColor": "translucent", "outMask": "translucent_mask" },
+			"blend": ["one_minus_dst_alpha", "one", "one_minus_dst_alpha", "one"]
+		},
 		// smoke: compute starts puffs from the particles the game has just made, moves them through the open blocks, lights them and sorts
 		// what is in view; then they are drawn from back to front, over the translucent layer
 		"smoke_start": {
@@ -652,7 +735,7 @@
 		"composite": { "inputs": { "sceneColor": "upscaled", "bloomTexture": "bloom_chain[0]" }, "outputs": ["composite"] }
 	},
 	"final": "composite",
-	"world_voxels": { "radius": [48, 48, 48], "lights": 2048, "color": "falling_leaves || bounced_light || water_reflections == world || water_reflections == rays || (local_light && glass_light != off)", "shape": "local_light || bounced_light || fog == volumetric || block_chips || hot_sparks || soft_smoke" },
+	"world_voxels": { "radius": [48, 48, 48], "lights": 2048, "color": "falling_leaves || bounced_light || water_reflections == world || water_reflections == rays || (local_light && glass_light != off)", "shape": "local_light || bounced_light || (block_reflections && (water_reflections == world || water_reflections == rays)) || fog == volumetric || block_chips || hot_sparks || soft_smoke" },
 	"world_changes": 4096,
 	"world_particles": 1024,
 	"world_entities": 96,

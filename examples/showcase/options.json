@@ -22,6 +22,7 @@
 	"cloud_weather": { "values": ["auto", "fair", "front", "storm"], "needs": "cloud_quality != off" },
 	"water_reflections": { "values": ["rays", "world", "screen", "sky"], "default": "world" },
 	"water_caustics": true,
+	"block_reflections": true,
 	"wet_ground": { "values": ["off", "wet", "puddles"], "default": "puddles" },
 	"puddle_amount": { "min": 0.0, "max": 2.0, "default": 1.0, "dynamic": true, "needs": "wet_ground == puddles" },
 	"rain_splashes": true,

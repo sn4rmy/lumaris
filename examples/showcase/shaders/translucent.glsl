@@ -15,12 +15,17 @@ uniform sampler2D mist;      // scattering
 #include "shaders/shading.glsl"
 #include "shaders/bounce_read.glsl"
 
+#ifndef AMBER_OWN_OUTPUTS
 out vec4 outColor;
 // r: 1 on translucent parts of the hand (TAA takes no history there); g: how much of the pixel moves on its own, for the upscaler
 out vec4 outMask;
+#endif
 
+#ifndef AMBER_PIXEL
+#define AMBER_PIXEL gl_FragCoord.xy  // the pixel of the screen that is drawn, for a pass of another size
+#endif
 vec2 screenPoint() {
-    return gl_FragCoord.xy * frame.screenSize.zw;
+    return (AMBER_PIXEL) * frame.screenSize.zw;
 }
 
 // Behind the opaque world? The GPU finds that out only after a shader that can discard, so without asking, a lake behind a wall is
@@ -96,11 +101,12 @@ vec4 onScreen(vec4 p) {
 
 // The lit world reflected along r from `origin`, found on the screen: the ray goes out in steps that grow with distance until it
 // passes behind the opaque depth, then the crossing is narrowed down. Four steps at a time, so that the GPU waits for the memory once
-// instead of four times. a: how far to trust it (0 when nothing was found; fades out at the edges of the screen).
-vec4 screenReflection(vec3 origin, vec3 r, float noise, int fours) {
+// instead of four times. a: how far to trust it (0 when nothing was found; fades out at the edges of the screen). away: how far it is.
+vec4 screenReflection(vec3 origin, vec3 r, float noise, int fours, out float away) {
     vec4 from = onScreen(vec4(origin, 1.0)), way = onScreen(vec4(r, 0.0));
     float stride = 0.4 + 0.5 * noise;
     float lo = 0.0, hi = 0.0;
+    away = 0.0;
     for (int i = 0; i < fours; i++) {
         vec4 t = lo + stride * vec4(1.0, 2.3, 3.99, 6.187);  // each step 1.3 times as long as the one before
         vec4 w = from.w + way.w * t;
@@ -127,6 +133,7 @@ vec4 screenReflection(vec3 origin, vec3 r, float noise, int fours) {
         p = from + way * mid;
         if (p.z < textureLod(sceneDepth, p.xy / p.w, 0.0).r * p.w) hi = mid; else lo = mid;
     }
+    away = hi;
     p = from + way * hi;
     q = p.xy / p.w;
     vec2 edge = smoothstep(vec2(0.0), vec2(0.08), q) * smoothstep(vec2(0.0), vec2(0.08), 1.0 - q);
@@ -225,7 +232,8 @@ vec4 blockReflection(vec3 relative, vec3 r, float skyLight, float lift, float re
 // `lift`: how far above the water the voxel ray starts, to leave the block the water is in; `reach`: how far it goes (0: not at all; below 48 for
 // puddles, which ask the rain map for trees and hills then).
 vec4 waterReflection(vec3 relative, vec3 r, float skyLight, float lift, float reach) {
-    vec4 found = water_reflections != water_reflections_sky ? screenReflection(relative, r, pixelNoise(), reach < 48.0 ? 3 : 5) : vec4(0.0);
+    float away;
+    vec4 found = water_reflections != water_reflections_sky ? screenReflection(relative, r, pixelNoise(), reach < 48.0 ? 3 : 5, away) : vec4(0.0);
     if (found.a >= 1.0) return vec4(found.rgb, 0.0);
     vec4 other;
 #ifdef LUMARIS_RAYS
@@ -308,6 +316,24 @@ vec4 shadeWater(vec3 waterColor, vec3 n, vec3 relative, vec2 light, bool fromBel
     vec4 air = airHere(relative, light.y);
     background = transmittance * max(background - air.rgb, vec3(0.0)) + through * air.rgb;
     return vec4((1.0 - fresnel) * background + throughAir(own, coverage, air), (1.0 - fresnel) * through);
+}
+
+// Ice: like glass, and it mirrors the picture and the sky like the packed ice next to it (gloss.glsl), but always sharp and without the
+// blocks that the picture does not show: this shader has the search for the water already.
+vec4 shadeIce(vec3 base, float alpha, vec3 n, vec3 relative, vec2 light) {
+    vec4 plain = shadeTranslucent(base, alpha, n, relative, light);
+    vec3 v = normalize(relative), r = reflect(v, n);
+    float grazing = 1.0 - clamp(dot(-v, n), 0.0, 1.0);
+    float share = 0.09 + 0.8 * grazing * grazing * grazing * grazing * grazing;
+    float away;
+    vec4 found = water_reflections != water_reflections_sky ? screenReflection(relative + 0.01 * n, r, pixelNoise(), 3, away) : vec4(0.0);
+    float open = light.y * light.y * smoothstep(-0.1, 0.1, r.y) * (1.0 - found.a);
+    vec3 mirrored = found.rgb * found.a;
+    if (open > 0.0) mirrored += open * skyReflection(r);
+    share *= found.a + open;
+    vec3 glint = sunGlint(r);
+    if (dot(glint, glint) > 1e-6) glint *= sunVisibility(relative, n, light.y);
+    return vec4(plain.rgb * (1.0 - share) + share * mirrored / max(found.a + open, 1e-3) + glint, plain.a + share * (1.0 - plain.a));
 }
 
 // The water's colour is computed over the lit world alone, but translucent things behind it (glass under water, a slime behind

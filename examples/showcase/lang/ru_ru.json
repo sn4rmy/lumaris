@@ -107,6 +107,8 @@
 	"value.water_reflections.world": "Экран + мир",
 	"value.water_reflections.screen": "Экран",
 	"value.water_reflections.sky": "Небо",
+	"option.block_reflections": "Блеск блоков",
+	"option.block_reflections.description": "Золото, железо, медь, лёд и полированный камень отражают мир вокруг. Почти ничего не стоит, пока таких блоков нет на экране.",
 	"option.water_caustics": "Каустика",
 	"option.water_caustics.description": "Блики солнца, которые волны собирают на дне.",
 

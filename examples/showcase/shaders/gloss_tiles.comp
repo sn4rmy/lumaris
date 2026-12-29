@@ -1,0 +1,19 @@
+#version 460
+#include <lumaris.glsl>
+#include "shaders/gloss.glsl"
+// Which squares of the screen have a block that shines. One workgroup looks at a square, each invocation at 2x2 pixels of it at once.
+layout(local_size_x = 8, local_size_y = 8) in;
+uniform sampler2D gbufferAlbedo;
+layout(std430) buffer gloss_tiles { uint vertexCount; uint tileCount; uint tiles[]; };
+shared uint found;
+
+void main() {
+    if (gl_LocalInvocationIndex == 0u) found = 0u;
+    barrier();
+    vec4 ids = textureGather(gbufferAlbedo, (vec2(2u * gl_GlobalInvocationID.xy) + 1.0) * frame.screenSize.zw, 3);
+    if (shines(surfaceId(ids.x)) || shines(surfaceId(ids.y)) || shines(surfaceId(ids.z)) || shines(surfaceId(ids.w))) atomicOr(found, 1u);
+    barrier();
+    if (gl_LocalInvocationIndex != 0u) return;
+    if (gl_WorkGroupID.xy == uvec2(0)) vertexCount = 6u;
+    if (found != 0u) tiles[atomicAdd(tileCount, 1u)] = gl_WorkGroupID.x | gl_WorkGroupID.y << 16;
+}
