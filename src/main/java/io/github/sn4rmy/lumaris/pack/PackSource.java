@@ -26,6 +26,7 @@ public abstract class PackSource {
 	/** Far more than a shader needs; keeps a file that unpacks to gigabytes from filling the memory. */
 	private static final int MAX_FILE_BYTES = 4 << 20;
 	private static final int MAX_ZIP_ENTRIES = 10_000;
+	private static final String SHADERS = "shaders";
 	/** What packs for OptiFine and Iris have in {@code shaders}, and packs for Lumaris do not. */
 	private static final Pattern OPTIFINE = Pattern.compile("([^/]+/)?shaders/([^/]+\\.(properties|[vfgc]sh)|world-?\\d+/.*)");
 
@@ -169,14 +170,18 @@ public abstract class PackSource {
 	}
 
 	/**
-	 * Where the pack.json of a pack folder is: in the folder, or in the only folder directly inside that has one. "Download ZIP" on GitHub
-	 * puts everything into such a folder, and unpacking a zip often adds one.
+	 * Where the pack.json (or the {@code shaders} of an OptiFine pack) of a pack folder is: in the folder, or in the only folder directly
+	 * inside that has one. "Download ZIP" on GitHub puts everything into such a folder, and unpacking a zip often adds one.
 	 */
 	private static Path packRoot(Path folder) {
 		if (Files.isRegularFile(folder.resolve(PackParser.PACK_JSON))) {
 			return folder;
 		}
-		List<Path> inner = children(folder).stream().filter(child -> Files.isRegularFile(child.resolve(PackParser.PACK_JSON))).toList();
+		List<Path> children = children(folder);
+		List<Path> inner = children.stream().filter(child -> !isShaders(child.getFileName().toString()) && Files.isRegularFile(child.resolve(PackParser.PACK_JSON))).toList();
+		if (inner.isEmpty() && children.stream().noneMatch(child -> isShaders(child.getFileName().toString()))) {
+			inner = children.stream().filter(child -> Files.isDirectory(child.resolve(SHADERS))).toList();
+		}
 		return inner.size() == 1 ? inner.getFirst() : folder;
 	}
 
@@ -185,11 +190,14 @@ public abstract class PackSource {
 		if (names.containsKey(PackParser.PACK_JSON)) {
 			return names;
 		}
-		List<String> inner = names.keySet().stream().filter(name -> name.indexOf('/') > 0 && name.substring(name.indexOf('/') + 1).equals(PackParser.PACK_JSON)).toList();
+		Set<String> inner = topFolders(names, PackParser.PACK_JSON, true);
+		if (inner.isEmpty() && names.keySet().stream().noneMatch(name -> name.startsWith(SHADERS + "/"))) {
+			inner = topFolders(names, SHADERS + "/", false);
+		}
 		if (inner.size() != 1) {
 			return names;
 		}
-		String prefix = inner.getFirst().substring(0, inner.getFirst().indexOf('/') + 1);
+		String prefix = inner.iterator().next() + "/";
 		Map<String, String> inside = new HashMap<>();
 		names.forEach((name, entry) -> {
 			if (name.startsWith(prefix)) {
@@ -197,6 +205,23 @@ public abstract class PackSource {
 			}
 		});
 		return inside;
+	}
+
+	/** The folders at the top of a zip in which this file is, or something whose path starts like this. */
+	private static Set<String> topFolders(Map<String, String> names, String wanted, boolean exact) {
+		Set<String> out = new HashSet<>();
+		for (String name : names.keySet()) {
+			int slash = name.indexOf('/');
+			if (slash > 0 && !isShaders(name.substring(0, slash)) && (exact ? name.substring(slash + 1).equals(wanted) : name.startsWith(wanted, slash + 1))) {
+				out.add(name.substring(0, slash));
+			}
+		}
+		return out;
+	}
+
+	/** The folder of an OptiFine pack: a pack.json in it belongs to something else. */
+	private static boolean isShaders(String name) {
+		return name.equals(SHADERS);
 	}
 
 	private static final class Folder extends PackSource {
