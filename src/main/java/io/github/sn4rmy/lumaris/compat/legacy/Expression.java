@@ -267,16 +267,20 @@ interface Expression {
 				case "acos" -> of(name, args, Math::acos);
 				case "atan" -> args.size() == 2 ? binary(args.get(0), args.get(1), Math::atan2) : of(name, args, Math::atan);
 				case "atan2" -> of2(name, args, Math::atan2);
-				case "torad" -> of(name, args, Math::toRadians);
-				case "todeg" -> of(name, args, Math::toDegrees);
+				case "torad", "radians" -> of(name, args, Math::toRadians);
+				case "todeg", "degrees" -> of(name, args, Math::toDegrees);
 				case "abs" -> of(name, args, Math::abs);
 				case "floor" -> of(name, args, Math::floor);
 				case "ceil" -> of(name, args, Math::ceil);
 				case "round" -> of(name, args, Math::rint);
 				case "exp" -> of(name, args, Math::exp);
-				case "log" -> of(name, args, Math::log);
+				case "exp2" -> of(name, args, v -> Math.pow(2.0, v));
+				case "exp10" -> of(name, args, v -> Math.pow(10.0, v));
+				case "log" -> args.size() == 2 ? binary(args.get(0), args.get(1), (base, v) -> Math.log(v) / Math.log(base)) : of(name, args, Math::log);
+				case "log2" -> of(name, args, v -> Math.log(v) / Math.log(2.0));
+				case "log10" -> of(name, args, Math::log10);
 				case "sqrt" -> of(name, args, Math::sqrt);
-				case "signum" -> of(name, args, Math::signum);
+				case "signum", "sign" -> of(name, args, Math::signum);
 				case "frac" -> of(name, args, v -> v - Math.floor(v));
 				case "pow" -> of2(name, args, Math::pow);
 				case "fmod" -> of2(name, args, (a, b) -> a - b * Math.floor(a / b));
@@ -286,6 +290,11 @@ interface Expression {
 					need(name, args, 3, 3);
 					yield c -> Math.max(args.get(1).at(c), Math.min(args.get(2).at(c), args.get(0).at(c)));
 				}
+				case "mix" -> {
+					need(name, args, 3, 3);
+					yield c -> args.get(0).at(c) + (args.get(1).at(c) - args.get(0).at(c)) * args.get(2).at(c);
+				}
+				case "edge" -> of2(name, args, (edge, v) -> bool(v >= edge));
 				case "lerp" -> {
 					need(name, args, 3, 3);
 					yield c -> args.get(1).at(c) + (args.get(2).at(c) - args.get(1).at(c)) * args.get(0).at(c);
@@ -331,6 +340,12 @@ interface Expression {
 					yield new Smooth(rest.get(0), up, rest.size() > 2 ? rest.get(2) : up, this.seconds);
 				}
 				case "random" -> c -> Math.random();
+				case "randomInt" -> {
+					need(name, args, 0, 2);
+					double from = args.size() == 2 ? args.get(0).at(0) : 0.0;
+					Expression to = args.isEmpty() ? new Constant(Integer.MAX_VALUE) : args.getLast();
+					yield c -> Math.floor(from + Math.random() * (to.at(0) - from));
+				}
 				case "print" -> {
 					need(name, args, 3, 3);
 					yield args.get(2);

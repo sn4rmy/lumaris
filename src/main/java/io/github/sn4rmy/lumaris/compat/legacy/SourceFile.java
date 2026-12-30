@@ -89,8 +89,10 @@ record SourceFile(String path, List<Line> lines) {
 				}
 				if (c == '/' && peek(1) == '/') {
 					int from = this.at;
-					while (this.at < this.text.length() && peek(0) != '\n' && continuation() == 0) {
-						this.at++;
+					while (this.at < this.text.length() && peek(0) != '\n') {
+						int more = continuation();
+						this.line += more > 0 ? 1 : 0;
+						this.at += Math.max(1, more);
 					}
 					comments.add(this.text.substring(from + 2, this.at));
 					space = true;

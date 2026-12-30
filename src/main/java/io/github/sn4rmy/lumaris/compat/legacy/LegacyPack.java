@@ -234,7 +234,7 @@ final class LegacyPack {
 				throw new PackError(from, line, "#include: there is no file '" + name + "'");
 			}
 			return file(target);
-		}, macros).run(file(path), false);
+		}, macros).run(file(path));
 	}
 
 	/** Which folder of programs each dimension uses, "*" for all others; "" is the folder {@code shaders} itself. */

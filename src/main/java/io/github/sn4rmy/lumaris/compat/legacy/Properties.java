@@ -41,7 +41,7 @@ record Properties(String file, List<Entry> entries) {
 		Preprocessor preprocessor = new Preprocessor((name, from, line) -> {
 			throw new PackError(from, line, "#include does not work here");
 		}, macros);
-		Preprocessor.Result result = preprocessor.run(SourceFile.parse(file, directives.toString()), true);
+		Preprocessor.Result result = preprocessor.run(SourceFile.parse(file, directives.toString()));
 		// packs forget an #endif at the end of these files, and get away with it
 		boolean[] active = new boolean[lines.size()];
 		for (int i = 0; i + 1 < result.tokens().size(); i++) {

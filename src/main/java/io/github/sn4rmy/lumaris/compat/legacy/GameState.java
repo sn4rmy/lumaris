@@ -1,5 +1,7 @@
 package io.github.sn4rmy.lumaris.compat.legacy;
 
+import io.github.sn4rmy.lumaris.entity.EntityTags;
+import io.github.sn4rmy.lumaris.terrain.BlockIds;
 import io.github.sn4rmy.lumaris.vk.FrameData;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
@@ -15,6 +17,7 @@ import java.util.function.Supplier;
 import java.util.function.ToDoubleFunction;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.client.renderer.state.level.LevelRenderState;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -44,6 +47,9 @@ final class GameState {
 		Map.entry(BiomeTags.IS_MOUNTAIN, "EXTREME_HILLS"));
 	/** Numbers of biomes, given out as names come up: only that they differ counts. */
 	private static final Map<String, Integer> BIOMES = new HashMap<>();
+
+	/** In ticks: when the clouds, as wide as their texture, are where they were. */
+	private static final long CLOUD_ROUND = 256 * 400;
 
 	private final Map<Item, Integer> items = new IdentityHashMap<>();
 
@@ -111,6 +117,33 @@ final class GameState {
 		};
 	}
 
+	/** What only a player in survival or adventure has: -1 for all others. */
+	private static DoubleSupplier survival(ToDoubleFunction<LocalPlayer> value) {
+		return of(player -> Minecraft.getInstance().gameMode.getPlayerMode().isSurvival() ? value.applyAsDouble(player) : -1.0);
+	}
+
+	private static DoubleSupplier vehicle(ToDoubleFunction<Entity> value) {
+		return of(player -> player.getVehicle() == null ? 0.0 : value.applyAsDouble(player.getVehicle()));
+	}
+
+	private static LevelRenderState level() {
+		return Minecraft.getInstance().gameRenderer.gameRenderState().levelRenderState;
+	}
+
+	private static Vec3 cameraPosition() {
+		return level().cameraRenderState.pos;
+	}
+
+	/** The block the player looks at, as long as the game shows an outline around it. */
+	private static @Nullable BlockPos selected() {
+		return level().blockOutlineRenderState == null ? null : level().blockOutlineRenderState.pos();
+	}
+
+	private static double selectedId() {
+		BlockPos at = selected();
+		return at == null || Minecraft.getInstance().level == null ? 0.0 : Math.max(0, BlockIds.idOf(Minecraft.getInstance().level.getBlockState(at)) - 1);
+	}
+
 	/** Every number and vector about the player. */
 	void player(BiConsumer<String, DoubleSupplier> number, BiConsumer<String, Supplier<Vector3fc>> vector) {
 		Map<String, Predicate<LocalPlayer>> truths = Map.ofEntries(Map.entry("is_alive", LocalPlayer::isAlive), Map.entry("is_burning", LocalPlayer::isOnFire),
@@ -118,22 +151,30 @@ final class GameState {
 			Map.entry("is_in_lava", LocalPlayer::isInLava), Map.entry("is_in_water", LocalPlayer::isInWater), Map.entry("is_invisible", LocalPlayer::isInvisible),
 			Map.entry("is_on_ground", LocalPlayer::onGround), Map.entry("is_ridden", LocalPlayer::isVehicle), Map.entry("is_riding", LocalPlayer::isPassenger),
 			Map.entry("is_sneaking", LocalPlayer::isCrouching), Map.entry("is_sprinting", LocalPlayer::isSprinting), Map.entry("is_wet", LocalPlayer::isInWaterOrRain),
+			Map.entry("isRiding", LocalPlayer::isPassenger), Map.entry("feetInWater", LocalPlayer::isInShallowWater), Map.entry("inSwimmingAnimation", LocalPlayer::isSwimming),
 			Map.entry("isElytraFlying", LocalPlayer::isFallFlying), Map.entry("isSpectator", LocalPlayer::isSpectator),
 			Map.entry("isRightHanded", player -> player.getMainArm() == HumanoidArm.RIGHT));
 		truths.forEach((name, value) -> number.accept(name, of(player -> value.test(player) ? 1.0 : 0.0)));
-		number.accept("currentPlayerHealth", of(player -> player.getHealth() / player.getMaxHealth()));
-		number.accept("maxPlayerHealth", of(LocalPlayer::getMaxHealth));
-		number.accept("currentPlayerHunger", of(player -> player.getFoodData().getFoodLevel() / 20.0));
+		number.accept("currentPlayerHealth", survival(player -> player.getHealth() / player.getMaxHealth()));
+		number.accept("maxPlayerHealth", survival(LocalPlayer::getMaxHealth));
+		number.accept("currentPlayerHunger", survival(player -> player.getFoodData().getFoodLevel() / 20.0));
 		number.accept("maxPlayerHunger", () -> 20.0);
-		number.accept("currentPlayerAir", of(player -> (double) player.getAirSupply() / player.getMaxAirSupply()));
-		number.accept("maxPlayerAir", of(LocalPlayer::getMaxAirSupply));
-		number.accept("currentPlayerArmor", of(player -> player.getArmorValue() / 50.0));
+		number.accept("currentPlayerAir", survival(player -> (double) player.getAirSupply() / player.getMaxAirSupply()));
+		number.accept("maxPlayerAir", survival(LocalPlayer::getMaxAirSupply));
+		number.accept("currentPlayerArmor", survival(player -> player.getArmorValue() / 50.0));
 		number.accept("maxPlayerArmor", () -> 50.0);
 		number.accept("playerMood", of(player -> Math.clamp(player.getCurrentMood(), 0.0F, 1.0F)));
 		number.accept("constantMood", of(player -> Math.clamp(player.getCurrentMood(), 0.0F, 1.0F)));
 		number.accept("hideGUI", () -> Minecraft.getInstance().gui.hud.isHidden() ? 1.0 : 0.0);
 		vector.accept("playerLookVector", look(player -> player.getViewVector(1.0F)));
-		vector.accept("playerBodyVector", look(player -> Vec3.directionFromRotation(0.0F, player.yBodyRot)));
+		vector.accept("playerBodyVector", look(LocalPlayer::getForward));
+		number.accept("vehicleInWater", vehicle(vehicle -> vehicle.isInShallowWater() ? 1.0 : 0.0));
+		number.accept("vehicleId", vehicle(vehicle -> EntityTags.groupId(vehicle.getType()) - 1.0));
+		vector.accept("vehicleLookVector", look(player -> player.getVehicle() == null ? Vec3.ZERO : player.getVehicle().getForward()));
+		vector.accept("relativeVehiclePosition", look(player -> player.getVehicle() == null ? Vec3.ZERO
+			: player.getVehicle().getPosition(level().worldPartialTicks).subtract(cameraPosition())));
+		number.accept("currentSelectedBlockId", GameState::selectedId);
+		vector.accept("currentSelectedBlockPos", look(player -> selected() == null ? new Vec3(-256.0, -256.0, -256.0) : Vec3.atCenterOf(selected()).subtract(cameraPosition())));
 	}
 
 	private static Supplier<Vector3fc> look(Function<LocalPlayer, Vec3> vector) {
@@ -151,7 +192,7 @@ final class GameState {
 	}
 
 	private static BlockPos position() {
-		return BlockPos.containing(Minecraft.getInstance().gameRenderer.gameRenderState().levelRenderState.cameraRenderState.pos);
+		return BlockPos.containing(cameraPosition());
 	}
 
 	/** Every number about the place. */
@@ -163,6 +204,11 @@ final class GameState {
 		number.accept("rainfall", biome(biome -> io.github.sn4rmy.lumaris.WorldFrame.downfall(biome.value())));
 		BooleanSupplier level = () -> Minecraft.getInstance().level != null;
 		number.accept("logicalHeightLimit", () -> level.getAsBoolean() ? Minecraft.getInstance().level.dimensionType().logicalHeight() : 0.0);
+		number.accept("cloudTime", () -> (level().gameTime % CLOUD_ROUND + level().worldPartialTicks) * 0.03);
+		number.accept("heavyFog", () -> Minecraft.getInstance().gui.hud.getBossOverlay().shouldCreateWorldFog() ? 1.0 : 0.0);
+		number.accept("glintAlpha", () -> Minecraft.getInstance().options.glintStrength().get());
+		number.accept("textureFilteringMode", () -> Minecraft.getInstance().options.textureFiltering().get().ordinal());
+		number.accept("chunkFadeTimeInv", () -> 0.001 / Minecraft.getInstance().options.chunkSectionFadeInTime().get());
 		number.accept("ambientLight", () -> level.getAsBoolean() ? Minecraft.getInstance().level.dimensionType().ambientLight() : 0.0);
 	}
 

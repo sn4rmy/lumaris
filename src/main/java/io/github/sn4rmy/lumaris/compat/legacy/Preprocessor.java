@@ -1,5 +1,6 @@
 package io.github.sn4rmy.lumaris.compat.legacy;
 
+import io.github.sn4rmy.lumaris.LumarisClient;
 import io.github.sn4rmy.lumaris.compat.legacy.SourceFile.Line;
 import io.github.sn4rmy.lumaris.pack.PackError;
 import java.util.ArrayDeque;
@@ -38,15 +39,11 @@ final class Preprocessor {
 		boolean active;
 		boolean taken;
 		final boolean outer;
-		final String file;
-		final int line;
 
-		Branch(boolean outer, boolean active, String file, int line) {
+		Branch(boolean outer, boolean active) {
 			this.outer = outer;
 			this.active = active;
 			this.taken = active;
-			this.file = file;
-			this.line = line;
 		}
 	}
 
@@ -60,14 +57,10 @@ final class Preprocessor {
 	/** What is left of a program: its code, the comments that count, the version it asked for. */
 	record Result(List<Token> tokens, List<String> comments, int version, List<String> extensions) {}
 
-	/** @param open whether an {@code #if} may stay without {@code #endif} */
-	Result run(SourceFile file, boolean open) throws PackError {
+	/** An {@code #if} may stay without {@code #endif}: what it leaves out by mistake the compiler will miss. */
+	Result run(SourceFile file) throws PackError {
 		file(file, 0);
 		flush();
-		if (!open && !this.branches.isEmpty()) {
-			Branch branch = this.branches.peek();
-			throw new PackError(branch.file, branch.line, "#if without #endif");
-		}
 		return new Result(this.out, this.comments, this.version, this.extensions);
 	}
 
@@ -102,9 +95,9 @@ final class Preprocessor {
 				continue;
 			}
 			switch (line.directive()) {
-				case "if" -> this.branches.push(new Branch(active, active && condition(file, line), file.path(), line.number()));
-				case "ifdef" -> this.branches.push(new Branch(active, active && defined(file, line), file.path(), line.number()));
-				case "ifndef" -> this.branches.push(new Branch(active, active && !defined(file, line), file.path(), line.number()));
+				case "if" -> this.branches.push(new Branch(active, active && condition(file, line)));
+				case "ifdef" -> this.branches.push(new Branch(active, active && defined(file, line)));
+				case "ifndef" -> this.branches.push(new Branch(active, active && !defined(file, line)));
 				case "elif" -> {
 					Branch branch = branch(file, line);
 					branch.active = branch.outer && !branch.taken && condition(file, line);
@@ -115,10 +108,8 @@ final class Preprocessor {
 					branch.active = branch.outer && !branch.taken;
 					branch.taken = true;
 				}
-				case "endif" -> {
-					branch(file, line);
-					this.branches.pop();
-				}
+				// one too many is a slip that harms nobody
+				case "endif" -> this.branches.poll();
 				default -> {
 					if (active) {
 						this.comments.addAll(line.comments());
@@ -342,7 +333,9 @@ final class Preprocessor {
 		try {
 			return new Condition(expanded).value() != 0.0;
 		} catch (IllegalArgumentException e) {
-			throw new PackError(file.path(), line.number(), "#" + line.directive() + ": " + e.getMessage());
+			// no player can mend it, and Iris takes it for false as well
+			LumarisClient.LOGGER.info("[Lumaris] {}:{}: #{}: {}", file.path(), line.number(), line.directive(), e.getMessage());
+			return false;
 		}
 	}
 

@@ -205,11 +205,6 @@ final class FrameValues implements FrameData.Extra {
 		matrix(ShaderText.PREFIX + "handProjectionInverse", this.handProjectionInverse);
 	}
 
-	/** Packs know one fog, the game has two: the one of the place, and the one that hides the edge of the world. Whichever ends first counts. */
-	private boolean nearFog() {
-		return this.frame.fogRange.w < this.frame.fogRange.y;
-	}
-
 	private void sky() {
 		number("sunAngle", () -> this.sunAngle);
 		number("shadowAngle", this::shadowAngle);
@@ -219,11 +214,12 @@ final class FrameValues implements FrameData.Extra {
 		vector("upPosition", () -> this.up);
 		color("skyColor", () -> this.frame.skyColor);
 		color("fogColor", () -> this.frame.fogColor);
-		number("fogStart", () -> nearFog() ? this.frame.fogRange.z : this.frame.fogRange.x);
-		number("fogEnd", () -> nearFog() ? this.frame.fogRange.w : this.frame.fogRange.y);
+		// packs know one fog, the game has two: this is the one of the place, the edge of the world they hide by "far"
+		number("fogStart", () -> this.frame.fogRange.z);
+		number("fogEnd", () -> this.frame.fogRange.w);
 		number("fogMode", () -> GL_LINEAR);
 		number("fogShape", () -> 1.0);
-		number("fogDensity", () -> Math.clamp(1.0 / Math.max(1.0, Math.min(this.frame.fogRange.y, this.frame.fogRange.w)), 0.0, 1.0));
+		number("fogDensity", () -> 0.0);
 		number("rainStrength", () -> this.frame.rain);
 		number("wetness", () -> this.wetness);
 		number("thunderStrength", () -> this.frame.thunder);
@@ -320,13 +316,15 @@ final class FrameValues implements FrameData.Extra {
 		return formula != null ? formula.parse() : this.known.get(name);
 	}
 
-	/** {@code x}, {@code r}, or an element of a matrix, {@code 2.0}: the column comes first, whatever OptiFine's documentation says. */
+	/** {@code x}, {@code r} or {@code 0}, or an element of a matrix, {@code 2.0} or {@code 2.x}: the column comes first, whatever OptiFine's documentation says. */
 	private static int part(String text) {
-		if (text.length() == 1) {
-			int at = "xyzw".indexOf(text.charAt(0));
-			return at >= 0 ? at : "rgba".indexOf(text.charAt(0)) >= 0 ? "rgba".indexOf(text.charAt(0)) : "0123".indexOf(text.charAt(0));
+		if (text.length() == 3 && text.charAt(1) == '.') {
+			int column = "0123".indexOf(text.charAt(0));
+			int row = part(text.substring(2));
+			return column < 0 || row < 0 ? -1 : column * 4 + row;
 		}
-		return text.matches("[0-3]\\.[0-3]") ? (text.charAt(0) - '0') * 4 + text.charAt(2) - '0' : -1;
+		int at = text.length() == 1 ? "xyzwrgba0123".indexOf(text.charAt(0)) : -1;
+		return at < 0 ? -1 : at % 4;
 	}
 
 	// ---------------------------------------------------------------- every frame

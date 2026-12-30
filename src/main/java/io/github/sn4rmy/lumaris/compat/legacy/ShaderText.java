@@ -44,11 +44,11 @@ final class ShaderText {
 		Map.entry("texture2DProjLod", "textureProjLod"), Map.entry("texelFetch2D", "texelFetch"), Map.entry("texelFetch3D", "texelFetch"),
 		Map.entry("textureSize2D", "textureSize"), Map.entry("texture2DOffset", "textureOffset"), Map.entry("texture2DLodOffset", "textureLodOffset"),
 		Map.entry("shadow2D", PREFIX + "shadow2D"), Map.entry("shadow2DLod", PREFIX + "shadow2DLod"), Map.entry("shadow2DProj", PREFIX + "shadow2DProj"),
-		Map.entry("ftransform", PREFIX + "ftransform"));
+		Map.entry("ftransform", PREFIX + "ftransform"), Map.entry("EmitVertex", PREFIX + "emit"));
 	/** Built-in names that mean the same in Vulkan GLSL. */
 	private static final Set<String> KEPT = Set.of("gl_Position", "gl_PointSize", "gl_PointCoord", "gl_FrontFacing", "gl_WorkGroupID", "gl_WorkGroupSize", "gl_NumWorkGroups",
 		"gl_LocalInvocationID", "gl_GlobalInvocationID", "gl_LocalInvocationIndex", "gl_HelperInvocation", "gl_SubgroupSize", "gl_SubgroupInvocationID", "gl_SubgroupID",
-		"gl_NumSubgroups", "gl_Layer", "gl_ClipDistance", "gl_CullDistance", "gl_PrimitiveID");
+		"gl_NumSubgroups", "gl_Layer", "gl_ClipDistance", "gl_CullDistance", "gl_PrimitiveID", "gl_in", "gl_PrimitiveIDIn", "gl_InvocationID");
 	static final Pattern OPAQUE = Pattern.compile("[iu]?(sampler|image)\\w+");
 	private static final Pattern PLAIN = Pattern.compile("float|int|uint|bool|double|[iubd]?vec[234]|d?mat[234](x[234])?");
 	private static final Pattern NUMBERED_OUTPUT = Pattern.compile("outColor(\\d+)");
@@ -87,18 +87,73 @@ final class ShaderText {
 		this.path = path;
 		this.source = source;
 		findReplaced(source.tokens());
-		List<List<Token>> items = items(rename(source.tokens()));
-		for (List<Token> item : items) {
+		List<Function> bodies = new ArrayList<>();
+		for (List<Token> item : items(rename(source.tokens()))) {
 			if (!declaration(item)) {
+				String function = function(item);
+				if (function != null) {
+					bodies.add(new Function(function, this.code.size(), this.code.size() + item.size()));
+				}
 				this.code.addAll(item);
 			}
 		}
+		dropUnused(bodies);
 		for (Token token : this.code) {
 			if (token.word()) {
 				this.words.add(token.text());
 			}
 		}
 		findFragData();
+	}
+
+	/** A function or its prototype in {@link #code}. */
+	private record Function(String name, int from, int to) {}
+
+	private static @Nullable String function(List<Token> item) {
+		for (int i = 0; i < item.size(); i++) {
+			if (item.get(i).is("(")) {
+				return i > 1 && item.get(i - 1).word() && item.get(i - 2).word() && (item.getLast().is("}") || item.get(i + 1).word() || item.get(i + 1).is(")")) ? item.get(i - 1).text() : null;
+			}
+			if (item.get(i).is("=") || item.get(i).is("{")) {
+				return null;
+			}
+		}
+		return null;
+	}
+
+	/** Functions nobody calls go: packs have some with mistakes in them, and what only they read need not be there. */
+	private void dropUnused(List<Function> functions) {
+		Map<String, List<Function>> byName = new HashMap<>();
+		functions.forEach(function -> byName.computeIfAbsent(function.name, name -> new ArrayList<>()).add(function));
+		List<Token> outside = new ArrayList<>();
+		int at = 0;
+		for (Function function : functions) {
+			outside.addAll(this.code.subList(at, function.from));
+			at = function.to;
+		}
+		outside.addAll(this.code.subList(at, this.code.size()));
+		Set<String> called = new HashSet<>(Set.of(PREFIX + "main"));
+		List<String> open = new ArrayList<>(called);
+		call(outside, byName, called, open);
+		for (int i = 0; i < open.size(); i++) {
+			for (Function function : byName.getOrDefault(open.get(i), List.of())) {
+				call(this.code.subList(function.from, function.to), byName, called, open);
+			}
+		}
+		for (int i = functions.size() - 1; i >= 0; i--) {
+			Function function = functions.get(i);
+			if (!called.contains(function.name)) {
+				this.code.subList(function.from, function.to).clear();
+			}
+		}
+	}
+
+	private static void call(List<Token> code, Map<String, List<Function>> byName, Set<String> called, List<String> open) {
+		for (Token token : code) {
+			if (token.word() && byName.containsKey(token.text()) && called.add(token.text())) {
+				open.add(token.text());
+			}
+		}
 	}
 
 	/** In {@link #code}, where a declaration was that is written anew: what follows is the name. */
@@ -110,7 +165,7 @@ final class ShaderText {
 
 	/** Whether the pack uses this name of the newer versions of the game without declaring it, which Iris lets it do. */
 	boolean assumes(String name) {
-		if (!uses(name) || this.uniforms.containsKey(name) || this.inputs.containsKey(name)) {
+		if (!uses(name) || this.uniforms.containsKey(name) || this.inputs.containsKey(name) || this.outputs.containsKey(name)) {
 			return false;
 		}
 		for (int i = 1; i < this.code.size(); i++) {
@@ -162,9 +217,41 @@ final class ShaderText {
 				i = close - 1;
 				continue;
 			}
+			if (text.equals("gl_PositionIn") && next != null && next.is("[")) {
+				// geometry shaders before GLSL 150
+				int close = close(tokens, i + 1);
+				out.add(token.with("gl_in"));
+				out.addAll(rename(tokens.subList(i + 1, close + 1)));
+				out.add(tokens.get(close).with(".gl_Position"));
+				i = close;
+				continue;
+			}
+			if (OFFSET.containsKey(renamed) && next != null && next.is("(") && !constant(tokens, i + 1, OFFSET.get(renamed))) {
+				renamed = PREFIX + renamed;
+			}
 			out.add(renamed.equals(text) ? token : token.with(renamed));
 		}
 		return out;
+	}
+
+	/** Functions that take a constant offset, and which parameter it is. The drivers of OpenGL take others too. */
+	private static final Map<String, Integer> OFFSET = Map.of("textureOffset", 2, "textureLodOffset", 3, "texelFetchOffset", 3);
+
+	/** Whether this argument of a call is a number or a vector of numbers. */
+	private static boolean constant(List<Token> tokens, int open, int argument) {
+		int close = close(tokens, open);
+		int depth = 0;
+		int at = 0;
+		for (int i = open + 1; i < close; i++) {
+			Token token = tokens.get(i);
+			if (depth == 0 && token.is(",")) {
+				at++;
+			} else if (at == argument && token.word() && !token.is("ivec2") && !token.is("ivec3") && !token.is("int")) {
+				return false;
+			}
+			depth += token.is("(") || token.is("[") ? 1 : token.is(")") || token.is("]") ? -1 : 0;
+		}
+		return true;
 	}
 
 	private String rename(String text, @Nullable Token next) {
@@ -173,7 +260,7 @@ final class ShaderText {
 			return PREFIX + text;
 		}
 		if (text.startsWith("gl_")) {
-			return KEPT.contains(text) ? text : PREFIX + text.substring(3);
+			return KEPT.contains(text) || text.startsWith("gl_Max") ? text : PREFIX + text.substring(3);
 		}
 		if (call && FUNCTIONS.containsKey(text) && !this.functions.contains(text)) {
 			return FUNCTIONS.get(text);
@@ -399,6 +486,10 @@ final class ShaderText {
 
 	private boolean block(List<Token> item, int open, String name, Map<String, String> layout, Set<String> qualifiers) {
 		int close = close(item, open);
+		if (name.equals(PREFIX + "PerVertex")) {
+			// says again that there is a gl_Position
+			return true;
+		}
 		if (!qualifiers.contains("buffer")) {
 			return false;
 		}
@@ -434,8 +525,9 @@ final class ShaderText {
 			(OPAQUE.matcher(type).matches() ? this.opaque : this.uniforms).putIfAbsent(name, variable);
 			return false;
 		}
-		boolean in = qualifiers.contains("in") || qualifiers.contains("attribute") || qualifiers.contains("varying") && this.stage != Stage.VERTEX;
-		boolean out = qualifiers.contains("out") || qualifiers.contains("varying") && this.stage == Stage.VERTEX;
+		boolean varying = qualifiers.contains("varying") && !qualifiers.contains("in") && !qualifiers.contains("out");
+		boolean in = qualifiers.contains("in") || qualifiers.contains("attribute") || varying && this.stage != Stage.VERTEX;
+		boolean out = qualifiers.contains("out") || varying && this.stage == Stage.VERTEX;
 		if (in && this.inputs.putIfAbsent(name, variable) == null) {
 			mark(name, declarator.getFirst());
 		} else if (out && this.stage == Stage.FRAGMENT) {

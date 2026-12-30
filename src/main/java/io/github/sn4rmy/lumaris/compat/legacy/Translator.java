@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
@@ -66,7 +67,9 @@ final class Translator {
 	enum Models { ALL, ENTITIES, BLOCK_ENTITIES }
 
 	private static final String P = ShaderText.PREFIX;
-	private static final Pattern EXTENSION = Pattern.compile("GL_(KHR_shader_subgroup\\w*|EXT_shader_explicit_arithmetic_types\\w*|EXT_control_flow_attributes|EXT_shader_16bit_storage)");
+	private static final Pattern EXTENSION = Pattern.compile("GL_(KHR_shader_subgroup\\w*|EXT_shader_subgroup_extended_types\\w*|EXT_shader_explicit_arithmetic_types\\w*|EXT_control_flow_attributes|EXT_shader_16bit_storage)");
+	/** Extensions of OpenGL for small types, all of which Vulkan has in one. */
+	private static final Set<String> SMALL_TYPES = Set.of("GL_NV_gpu_shader5", "GL_AMD_gpu_shader_int16", "GL_AMD_gpu_shader_half_float", "GL_ARB_gpu_shader_int64");
 	/** Names of the texture of what is drawn. */
 	static final Set<String> BASE_TEXTURE = Set.of(P + "texture", "tex", "gtexture");
 	/** What {@link Use#names} says of other samplers that read it. */
@@ -108,23 +111,32 @@ final class Translator {
 	private final UniformLayout uniforms;
 	private final Use use;
 	private final @Nullable ShaderText vertex;
+	private final @Nullable ShaderText geometry;
 	private final @Nullable ShaderText fragment;
 
-	private Translator(UniformLayout uniforms, Use use, @Nullable ShaderText vertex, @Nullable ShaderText fragment) {
+	private Translator(UniformLayout uniforms, Use use, @Nullable ShaderText vertex, @Nullable ShaderText geometry, @Nullable ShaderText fragment) {
 		this.uniforms = uniforms;
 		this.use = use;
 		this.vertex = vertex;
+		this.geometry = geometry;
 		this.fragment = fragment;
 	}
 
 	static String compute(ShaderText shader, UniformLayout uniforms, Map<String, String> names) {
-		return new Translator(uniforms, new Use(Kind.COMPUTE, Map.of(), null, "0", 1.0, Models.ALL, null, names, Set.of(), null), null, null).compute(shader);
+		return new Translator(uniforms, new Use(Kind.COMPUTE, Map.of(), null, "0", 1.0, Models.ALL, null, names, Set.of(), null), null, null, null).compute(shader);
 	}
 
-	/** The vertex and the fragment shader of a program. */
-	static String[] graphics(ShaderText vertex, ShaderText fragment, UniformLayout uniforms, Use use) {
-		Translator translator = new Translator(uniforms, use, vertex, fragment);
-		return new String[] {translator.vertex(), translator.fragment()};
+	/** The shaders of a program. */
+	record Shaders(String vertex, @Nullable String geometry, String fragment) {}
+
+	static Shaders graphics(ShaderText vertex, @Nullable ShaderText geometry, ShaderText fragment, UniformLayout uniforms, Use use) {
+		Translator translator = new Translator(uniforms, use, vertex, geometry, fragment);
+		return new Shaders(translator.vertex(), geometry == null ? null : translator.geometry(), translator.fragment());
+	}
+
+	/** The stage the fragment shader reads from. */
+	private ShaderText last() {
+		return this.geometry != null ? this.geometry : this.vertex;
 	}
 
 	private final StringBuilder out = new StringBuilder(1 << 16);
@@ -155,51 +167,76 @@ final class Translator {
 				main.append("    ").append(in.name()).append(" = ").append(convert(attribute[1], attribute[0], in.type())).append(";\n");
 			}
 		}
-		for (ShaderText.Variable o : v.outputs.values()) {
-			this.places.put(o.name(), interpolation(o) + "out " + o.type() + " " + o.name() + o.dimensions() + ";");
-			if (o.dimensions().isEmpty() && components(o.type()) > 0) {
-				main.append("    ").append(o.name()).append(" = ").append(o.type()).append("(0);\n");
-			}
-		}
-		for (String varying : List.of("FrontColor", "BackColor", "FrontSecondaryColor", "BackSecondaryColor")) {
-			if (v.uses(P + varying)) {
-				declared.append("out vec4 ").append(P).append(varying).append(";\n");
-			}
-		}
-		if (v.uses(P + "TexCoord")) {
-			declared.append("out vec4 ").append(P).append("TexCoord[8];\n");
-		}
-		if (v.uses(P + "FogFragCoord")) {
-			declared.append("out float ").append(P).append("FogFragCoord;\n");
-		}
-		// what the fragment shader reads under another type than the one written here
-		for (ShaderText.Variable in : this.fragment.inputs.values()) {
-			ShaderText.Variable o = v.outputs.get(in.name());
-			if (o != null && !fits(o, in) && in.dimensions().isEmpty()) {
-				declared.append(integer(in.type()) ? "flat " : "").append("out ").append(in.type()).append(' ').append(P).append("as_").append(in.name()).append(";\n");
-				after.append("    ").append(P).append("as_").append(in.name()).append(" = ").append(convert(o.name(), o.type(), in.type())).append(";\n");
-			}
-		}
-		if (this.use.kind.entities() && drawData(this.fragment)) {
+		outputs(v, this.geometry != null ? this.geometry : this.fragment, declared, main);
+		if (this.use.kind.entities() && (drawData(this.fragment) || this.geometry != null && drawData(this.geometry))) {
 			before.append("flat out ivec2 ").append(P).append("outId;\nflat out vec4 ").append(P).append("outColor;\n");
 			after.append("    ").append(P).append("outId = ").append(P).append("drawId;\n    ").append(P).append("outColor = ").append(P).append("drawColor;\n");
 		}
 		before.append(fill(v));
 		main.append("    ").append(P).append("main();\n").append(after);
-		if (this.use.viewport != null) {
-			double[] part = part(this.use.viewport);
-			main.append("    gl_Position.xy = ((gl_Position.xy + gl_Position.w) * ").append(part[0]).append(" + 2.0 * gl_Position.w * vec2(").append(part[1]).append(", ").append(part[2])
-				.append(")) - gl_Position.w;\n");
-		}
-		if (this.use.kind.shadow()) {
-			main.append("    gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;\n");
-		} else if (this.use.kind.world()) {
-			main.append("    gl_Position.z = (gl_Position.w - gl_Position.z) * 0.5;\n");
-		}
-		if (this.use.models != Models.ALL) {
-			main.append("    if (").append(P).append("leftOut) {\n        gl_Position = vec4(0.0, 0.0, -1.0, 1.0);\n    }\n");
+		if (this.geometry == null) {
+			finish(v, declared, main);
+			if (this.use.models != Models.ALL) {
+				main.append("    if (").append(P).append("leftOut) {\n        gl_Position = vec4(0.0, 0.0, -1.0, 1.0);\n    }\n");
+			}
+		} else if (this.use.models != Models.ALL) {
+			before.append("flat out int ").append(P).append("outLeft;\n");
+			main.append("    ").append(P).append("outLeft = int(").append(P).append("leftOut);\n");
 		}
 		return assemble(v, before.toString(), declared.toString(), "void main() {\n    " + P + "fill();\n", main.append("}\n").toString());
+	}
+
+	/** What a stage hands on under this name. It may use what only the next one declares, which Iris lets it do. */
+	private static ShaderText.@Nullable Variable output(ShaderText from, ShaderText.Variable in) {
+		ShaderText.Variable out = from.outputs.get(in.name());
+		return out == null && in.dimensions().isEmpty() && from.assumes(in.name()) ? in : out;
+	}
+
+	/** What a stage hands on: its declarations, and zeros to begin with. */
+	private void outputs(ShaderText shader, ShaderText next, StringBuilder declared, StringBuilder main) {
+		for (ShaderText.Variable in : next.inputs.values()) {
+			if (output(shader, in) == in && !shader.outputs.containsKey(in.name())) {
+				declared.append(interpolation(in)).append("out ").append(in.type()).append(' ').append(in.name()).append(";\n");
+				main.append("    ").append(in.name()).append(" = ").append(in.type()).append("(0);\n");
+			}
+		}
+		for (ShaderText.Variable o : shader.outputs.values()) {
+			this.places.put(o.name(), (small(o.type()) ? "" : interpolation(o) + "out ") + o.type() + " " + o.name() + o.dimensions() + ";");
+			if (o.dimensions().isEmpty() && components(o.type()) > 0) {
+				main.append("    ").append(o.name()).append(" = ").append(o.type()).append("(0);\n");
+			}
+		}
+		for (String varying : List.of("FrontColor", "BackColor", "FrontSecondaryColor", "BackSecondaryColor")) {
+			if (shader.uses(P + varying)) {
+				declared.append("out vec4 ").append(P).append(varying).append(";\n");
+			}
+		}
+		if (shader.uses(P + "TexCoord")) {
+			declared.append("out vec4 ").append(P).append("TexCoord[8];\n");
+		}
+		if (shader.uses(P + "FogFragCoord")) {
+			declared.append("out float ").append(P).append("FogFragCoord;\n");
+		}
+	}
+
+	/** What the last stage before the fragment shader does with each vertex. */
+	private void finish(ShaderText shader, StringBuilder declared, StringBuilder body) {
+		// what the fragment shader reads under another type than the one written here
+		for (ShaderText.Variable in : this.fragment.inputs.values()) {
+			ShaderText.Variable o = output(shader, in);
+			if (o != null && !fits(o, in) && in.dimensions().isEmpty()) {
+				String type = wide(in.type());
+				declared.append(integer(type) ? "flat " : "").append("out ").append(type).append(' ').append(P).append("as_").append(in.name()).append(";\n");
+				body.append("    ").append(P).append("as_").append(in.name()).append(" = ").append(convert(o.name(), o.type(), type)).append(";\n");
+			}
+		}
+		if (this.use.viewport != null) {
+			double[] part = part(this.use.viewport);
+			body.append("    gl_Position.xy = ((gl_Position.xy + gl_Position.w) * ").append(part[0]).append(" + 2.0 * gl_Position.w * vec2(").append(part[1]).append(", ").append(part[2])
+				.append(")) - gl_Position.w;\n");
+		}
+		boolean turned = this.use.kind.world() && !this.use.kind.shadow();
+		body.append("    gl_Position.z = (gl_Position.w ").append(turned ? "-" : "+").append(" gl_Position.z) * 0.5;\n");
 	}
 
 	private static double[] part(String viewport) {
@@ -279,6 +316,45 @@ final class Translator {
 		return "    glold_tangent = vec4(normalize(cross(abs(v.normal.y) > 0.9 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0), v.normal + vec3(1e-6))), 1.0);\n";
 	}
 
+	// ---------------------------------------------------------------- geometry
+
+	private String geometry() {
+		ShaderText g = this.geometry;
+		this.places.clear();
+		StringBuilder before = new StringBuilder();
+		StringBuilder declared = new StringBuilder();
+		StringBuilder main = new StringBuilder();
+		StringBuilder emit = new StringBuilder("void " + P + "emit() {\n    vec4 at = gl_Position;\n");
+
+		for (ShaderText.Variable in : g.inputs.values()) {
+			ShaderText.Variable o = output(this.vertex, in);
+			boolean written = o != null && o.type().equals(in.type());
+			this.places.put(in.name(), written ? interpolation(in) + "in " + in.type() + " " + in.name() + in.dimensions() + ";" : in.type() + " " + in.name() + "[3];");
+		}
+		outputs(g, this.fragment, declared, main);
+		if (g.constants.containsKey("maxVerticesOut")) {
+			// before GLSL 150 these were settings of the program
+			declared.append("layout(triangles) in;\nlayout(triangle_strip, max_vertices = ").append(g.constants.get("maxVerticesOut")).append(") out;\n");
+		}
+		declared.append("void ").append(P).append("emit();\n");
+		define(declared, "VerticesIn", "3");
+		if (this.use.kind.entities() && (drawData(this.fragment) || drawData(g))) {
+			before.append("flat in ivec2 ").append(P).append("outId[3];\nflat in vec4 ").append(P).append("outColor[3];\n");
+		}
+		if (this.use.kind.entities() && drawData(this.fragment)) {
+			before.append("flat out ivec2 ").append(P).append("lastId;\nflat out vec4 ").append(P).append("lastColor;\n");
+			emit.append("    ").append(P).append("lastId = ").append(P).append("outId[0];\n    ").append(P).append("lastColor = ").append(P).append("outColor[0];\n");
+		}
+		if (this.use.models != Models.ALL) {
+			before.append("flat in int ").append(P).append("outLeft[3];\n");
+			main.insert(0, "    if (" + P + "outLeft[0] != 0) {\n        return;\n    }\n");
+		}
+		finish(g, declared, emit);
+		// many a pack sets what is the same for all vertices only once
+		emit.append("    EmitVertex();\n    gl_Position = at;\n}\n");
+		return assemble(g, before.toString(), declared.toString(), emit + "void main() {\n", main.append("    ").append(P).append("main();\n}\n").toString());
+	}
+
 	// ---------------------------------------------------------------- fragment
 
 	private String fragment() {
@@ -290,8 +366,8 @@ final class Translator {
 		StringBuilder after = new StringBuilder();
 
 		for (ShaderText.Variable in : f.inputs.values()) {
-			ShaderText.Variable o = this.vertex.outputs.get(in.name());
-			String flat = integer(in.type()) ? "flat " : interpolation(in);
+			ShaderText.Variable o = output(last(), in);
+			String flat = integer(wide(in.type())) ? "flat " : interpolation(in);
 			if (o != null && fits(o, in)) {
 				this.places.put(in.name(), flat + "in " + in.type() + " " + in.name() + in.dimensions() + ";");
 				continue;
@@ -299,45 +375,55 @@ final class Translator {
 			this.places.put(in.name(), in.type() + " " + in.name() + in.dimensions() + ";");
 			if (in.dimensions().isEmpty()) {
 				if (o != null) {
-					declared.append(flat).append("in ").append(in.type()).append(' ').append(P).append("as_").append(in.name()).append(";\n");
+					declared.append(flat).append("in ").append(wide(in.type())).append(' ').append(P).append("as_").append(in.name()).append(";\n");
 				}
-				main.append("    ").append(in.name()).append(" = ").append(o != null ? P + "as_" + in.name() : in.type() + "(0)").append(";\n");
+				main.append("    ").append(in.name()).append(" = ").append(in.type()).append('(').append(o != null ? P + "as_" + in.name() : "0").append(");\n");
 			}
 		}
 		if (f.uses(P + "Color")) {
-			declared.append(this.vertex.uses(P + "FrontColor") ? "in vec4 " + P + "FrontColor;\n#define " + P + "Color " + P + "FrontColor\n" : "const vec4 " + P + "Color = vec4(1.0);\n");
+			declared.append(last().uses(P + "FrontColor") ? "in vec4 " + P + "FrontColor;\n#define " + P + "Color " + P + "FrontColor\n" : "const vec4 " + P + "Color = vec4(1.0);\n");
 		}
 		if (f.uses(P + "TexCoord")) {
-			declared.append(this.vertex.uses(P + "TexCoord") ? "in " : "").append("vec4 ").append(P).append("TexCoord[8];\n");
+			declared.append(last().uses(P + "TexCoord") ? "in " : "").append("vec4 ").append(P).append("TexCoord[8];\n");
 		}
 		if (f.uses(P + "FogFragCoord")) {
-			declared.append(this.vertex.uses(P + "FogFragCoord") ? "in " : "").append("float ").append(P).append("FogFragCoord;\n");
+			declared.append(last().uses(P + "FogFragCoord") ? "in " : "").append("float ").append(P).append("FogFragCoord;\n");
 		}
 		if (f.uses(P + "FragCoord")) {
 			if (this.use.kind.world()) {
-				declared.append("vec4 ").append(P).append("FragCoord;\n");
-				main.append("    ").append(P).append("FragCoord = vec4(gl_FragCoord.xy, ").append(this.use.kind.shadow() ? "gl_FragCoord.z" : "1.0 - gl_FragCoord.z")
+				// at once: globals of the pack may be worked out from it
+				declared.append("vec4 ").append(P).append("FragCoord = vec4(gl_FragCoord.xy, ").append(this.use.kind.shadow() ? "gl_FragCoord.z" : "1.0 - gl_FragCoord.z")
 					.append(", gl_FragCoord.w);\n");
 			} else {
 				declared.append("#define ").append(P).append("FragCoord gl_FragCoord\n");
 			}
 		}
 		if (this.use.kind.entities() && drawData(f)) {
-			before.append("flat in ivec2 ").append(P).append("outId;\nflat in vec4 ").append(P).append("outColor;\n");
+			String side = this.geometry != null ? "last" : "out";
+			before.append("flat in ivec2 ").append(P).append(side).append("Id;\nflat in vec4 ").append(P).append(side).append("Color;\n");
 		}
 
 		String first = null;
 		for (Map.Entry<Integer, ShaderText.Variable> color : f.colors.entrySet()) {
 			ShaderText.Variable o = color.getValue();
 			Integer location = this.use.locations.get(color.getKey());
-			this.places.put(o.name(), (location != null && f.uses(o.name()) ? "layout(location = " + location + ") out " : "") + o.type() + " " + o.name() + o.dimensions() + ";");
+			String place = location != null && f.uses(o.name()) ? "layout(location = " + location + ") out " : "";
+			if (!place.isEmpty() && small(o.type())) {
+				declared.append(place).append(wide(o.type())).append(' ').append(P).append("wide_").append(o.name()).append(";\n");
+				after.append("    ").append(P).append("wide_").append(o.name()).append(" = ").append(wide(o.type())).append('(').append(o.name()).append(");\n");
+				if (components(o.type()) == 4 && this.use.noAlpha.contains(color.getKey())) {
+					after.append("    ").append(P).append("wide_").append(o.name()).append(".a = 1.0;\n");
+				}
+				place = "";
+			}
+			this.places.put(o.name(), place + o.type() + " " + o.name() + o.dimensions() + ";");
 			if (o.dimensions().isEmpty()) {
 				main.append("    ").append(o.name()).append(" = ").append(o.type()).append("(0);\n");
 			}
 			if (location != null && o.type().equals("vec4") && o.dimensions().isEmpty() && f.uses(o.name()) && this.use.noAlpha.contains(color.getKey())) {
 				after.append("    ").append(o.name()).append(".a = 1.0;\n");
 			}
-			if (color.getKey() == 0 && o.type().equals("vec4") && f.uses(o.name())) {
+			if (color.getKey() == 0 && (o.type().equals("vec4") || o.type().equals("f16vec4")) && f.uses(o.name())) {
 				first = o.name();
 			}
 		}
@@ -381,7 +467,7 @@ final class Translator {
 		StringBuilder values = new StringBuilder();
 		String macros = macros(shader) + perDraw(shader, values) + shader.forwards();
 		out.append("#version 460\n");
-		shader.source.extensions().stream().distinct().filter(e -> EXTENSION.matcher(e).matches()).forEach(e -> out.append("#extension ").append(e).append(" : enable\n"));
+		shader.source.extensions().stream().map(e -> SMALL_TYPES.contains(e) ? "GL_EXT_shader_explicit_arithmetic_types" : e).distinct().filter(e -> EXTENSION.matcher(e).matches()).forEach(e -> out.append("#extension ").append(e).append(" : enable\n"));
 		if (this.use.kind.header != null) {
 			out.append("#include <").append(this.use.kind.header).append(">\n");
 		}
@@ -504,6 +590,28 @@ final class Translator {
 		if (shader.uses(P + "shadow2DProj")) {
 			out.append("vec4 ").append(P).append("shadow2DProj(sampler2DShadow map, vec4 at) {\n    return vec4(textureProj(map, at));\n}\n");
 		}
+		if (shader.uses(P + "textureLodOffset")) {
+			out.append("float ").append(P)
+				.append("textureLodOffset(sampler2DShadow map, vec3 at, float level, ivec2 offset) {\n    return textureLod(map, vec3(at.xy + vec2(offset) / vec2(textureSize(map, int(level))), at.z), level);\n}\n");
+		}
+		if (shader.uses(P + "textureOffset")) {
+			out.append("float ").append(P)
+				.append("textureOffset(sampler2DShadow map, vec3 at, ivec2 offset) {\n    return texture(map, vec3(at.xy + vec2(offset) / vec2(textureSize(map, 0)), at.z));\n}\n");
+		}
+		for (String type : List.of("", "i", "u")) {
+			String head = type + "vec4 " + P;
+			String sampler = "(" + type + "sampler2D map, ";
+			if (shader.uses(P + "textureOffset")) {
+				out.append(head).append("textureOffset").append(sampler).append("vec2 at, ivec2 offset) {\n    return texture(map, at + vec2(offset) / vec2(textureSize(map, 0)));\n}\n");
+			}
+			if (shader.uses(P + "textureLodOffset")) {
+				out.append(head).append("textureLodOffset").append(sampler)
+					.append("vec2 at, float level, ivec2 offset) {\n    return textureLod(map, at + vec2(offset) / vec2(textureSize(map, int(level))), level);\n}\n");
+			}
+			if (shader.uses(P + "texelFetchOffset")) {
+				out.append(head).append("texelFetchOffset").append(sampler).append("ivec2 at, int level, ivec2 offset) {\n    return texelFetch(map, at + offset, level);\n}\n");
+			}
+		}
 		define(out, "VertexID", "gl_VertexIndex");
 		define(out, "InstanceID", "0");
 		return out.toString();
@@ -523,7 +631,7 @@ final class Translator {
 				values.append("    ").append(uniform.name()).append(" = ").append(convert(value(shader, uniform.name()), type, uniform.type())).append(";\n");
 			}
 		}
-		for (String name : List.of("modelViewMatrix", "projectionMatrix", "modelViewMatrixInverse", "projectionMatrixInverse", "normalMatrix")) {
+		for (String name : List.of("entityId", "blockEntityId", "currentRenderedItemId", "modelViewMatrix", "projectionMatrix", "modelViewMatrixInverse", "projectionMatrixInverse", "normalMatrix")) {
 			if (shader.assumes(name)) {
 				out.append(PER_DRAW.get(name)).append(' ').append(name).append(";\n");
 				values.append("    ").append(name).append(" = ").append(value(shader, name)).append(";\n");
@@ -542,13 +650,14 @@ final class Translator {
 	}
 
 	private String value(ShaderText shader, String uniform) {
-		String side = shader.stage == Stage.VERTEX ? "draw" : "out";
+		String side = shader.stage == Stage.VERTEX ? "draw" : shader.stage == Stage.FRAGMENT && this.geometry != null ? "last" : "out";
+		String vertex = shader.stage == Stage.GEOMETRY ? "[0]" : "";
 		boolean entities = this.use.kind.entities();
 		return switch (uniform) {
-			case "entityId" -> entities ? P + side + "Id.x" : "-1";
-			case "blockEntityId" -> entities ? P + side + "Id.y" : "-1";
+			case "entityId" -> entities ? P + side + "Id" + vertex + ".x" : "-1";
+			case "blockEntityId" -> entities ? P + side + "Id" + vertex + ".y" : "-1";
 			case "currentRenderedItemId" -> "-1";
-			case "entityColor" -> entities ? P + side + "Color" : "vec4(0.0)";
+			case "entityColor" -> entities ? P + side + "Color" + vertex : "vec4(0.0)";
 			case "renderStage" -> this.use.renderStage;
 			case "atlasSize" -> this.use.kind.terrain() ? "textureSize(terrainAtlas, 0)" : "ivec2(0)";
 			case "blendFunc" -> "ivec4(770, 771, 1, 771)";
@@ -603,12 +712,28 @@ final class Translator {
 	}
 
 	private static boolean fits(ShaderText.Variable out, ShaderText.Variable in) {
-		return out.type().equals(in.type()) && out.dimensions().replace(" ", "").equals(in.dimensions().replace(" ", ""));
+		return out.type().equals(in.type()) && !small(in.type()) && out.dimensions().replace(" ", "").equals(in.dimensions().replace(" ", ""));
+	}
+
+	private static final Pattern SMALL = Pattern.compile("(?:(float|int|uint)(?:8|16)_t|(f|i|u)(?:8|16)(vec[234]))");
+
+	/** Numbers of 8 and 16 bits: few graphics cards can hand them from stage to stage. */
+	private static boolean small(String type) {
+		return SMALL.matcher(type).matches();
+	}
+
+	/** The type of 32 bits for a small one. */
+	private static String wide(String type) {
+		Matcher small = SMALL.matcher(type);
+		if (!small.matches()) {
+			return type;
+		}
+		return small.group(1) != null ? small.group(1) : (small.group(2).equals("f") ? "" : small.group(2)) + small.group(3);
 	}
 
 	/** 0 for anything but numbers and vectors. */
 	private static int components(String type) {
-		return switch (type) {
+		return switch (wide(type)) {
 			case "float", "int", "uint", "bool" -> 1;
 			case "vec2", "ivec2", "uvec2", "bvec2" -> 2;
 			case "vec3", "ivec3", "uvec3", "bvec3" -> 3;

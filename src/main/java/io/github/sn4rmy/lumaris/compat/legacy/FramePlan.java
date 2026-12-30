@@ -1,5 +1,6 @@
 package io.github.sn4rmy.lumaris.compat.legacy;
 
+import io.github.sn4rmy.lumaris.LumarisClient;
 import io.github.sn4rmy.lumaris.pack.PackDefinition;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.Blend;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.BlendFactor;
@@ -21,6 +22,7 @@ import io.github.sn4rmy.lumaris.pack.TextureFormat;
 import io.github.sn4rmy.lumaris.shader.ShaderCompiler.Stage;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -102,6 +104,8 @@ final class FramePlan {
 		final List<Input> inputs = new ArrayList<>();
 		final List<String> inputNames = new ArrayList<>();
 		final List<String> outputs = new ArrayList<>();
+		/** For a step of several programs: how far to the front of its targets one of them has this output. */
+		final Map<String, Integer> ranks = new HashMap<>();
 		final List<PackDefinition.Storage> storage = new ArrayList<>();
 		final List<String> storageNames = new ArrayList<>();
 		/** Writes the shaders and makes the pass, once it is known what of it is needed. */
@@ -408,7 +412,8 @@ final class FramePlan {
 					double bytes = Double.parseDouble(words.getFirst());
 					size = words.size() > 3 && words.get(1).equals("true")
 						? new Setting(0.0, (long) bytes + " * screen_width * " + Double.parseDouble(words.get(2)) + " * screen_height * " + Double.parseDouble(words.get(3)))
-						: new Setting(bytes, null);
+						// packs forget the padding at the end of a block, OpenGL lets them
+						: new Setting(Math.ceil(bytes / 256.0) * 256.0, null);
 				} catch (NumberFormatException e) {
 					throw new PackError(this.properties.file(), line, entry.key() + ": the size is no number");
 				}
@@ -449,6 +454,9 @@ final class FramePlan {
 			}
 			case "normals", "specular" -> {
 				return material(name, terrain);
+			}
+			case "lightmap" -> {
+				return type.equals("sampler2D") ? input(PackDefinition.GAME_LIGHTMAP, false, Wrap.CLAMP, false) : nothingInput(type);
 			}
 			default -> {
 			}
@@ -649,8 +657,13 @@ final class FramePlan {
 		if (program.draws()) {
 			targets(text(Stage.FRAGMENT, program.fragment()), shadow).values().forEach(out::add);
 		}
+		flips(program.name(), out);
+		return out;
+	}
+
+	private void flips(String place, Set<Buffer> out) {
 		for (Properties.Entry entry : this.properties.entries()) {
-			String name = entry.after("flip." + program.name() + ".");
+			String name = entry.after("flip." + place + ".");
 			int number = name == null ? -1 : Directives.buffer(name);
 			if (number >= 0 && entry.value().strip().equals("true")) {
 				out.add(this.colors[number]);
@@ -658,7 +671,6 @@ final class FramePlan {
 				out.remove(this.colors[number]);
 			}
 		}
-		return out;
 	}
 
 	/** The buffer behind every output that a fragment shader writes, by the number of the output. */
@@ -856,6 +868,9 @@ final class FramePlan {
 	private void fullscreen(String chain, List<Step> steps, Phase phase) throws PackError {
 		boolean shadow = chain.equals("shadowcomp");
 		this.written.clear();
+		Set<Buffer> before = new LinkedHashSet<>();
+		flips(chain + "_pre", before);
+		before.forEach(buffer -> buffer.turned = !buffer.turned);
 		for (LegacyPack.Program program : chain(chain)) {
 			computes(program, steps, phase, false);
 			if (!program.draws()) {
@@ -900,11 +915,11 @@ final class FramePlan {
 	}
 
 	private Program translate(LegacyPack.Program program, ShaderText vertex, ShaderText fragment, String what, Translator.Use use, @Nullable List<String> writes, Map<String, Blend> blend) {
-		String[] out = Translator.graphics(vertex, fragment, this.uniforms, use);
+		Translator.Shaders out = Translator.graphics(vertex, null, fragment, this.uniforms, use);
 		String v = vertex.path + what;
 		String f = fragment.path + what;
-		this.sources.put(v, out[0]);
-		this.sources.put(f, out[1]);
+		this.sources.put(v, out.vertex());
+		this.sources.put(f, out.fragment());
 		return new Program(v, null, null, null, f, writes, Map.copyOf(blend));
 	}
 
@@ -1083,9 +1098,11 @@ final class FramePlan {
 	private @Nullable World world(Step step, Part part, boolean shadow) throws PackError {
 		LegacyPack.Program program = ProgramNames.find(this.programs, part.wanted);
 		ShaderText vertex;
+		ShaderText geometry = null;
 		ShaderText fragment;
 		if (program != null) {
 			vertex = text(Stage.VERTEX, program.vertex());
+			geometry = program.geometry() == null ? null : text(Stage.GEOMETRY, program.geometry());
 			fragment = text(Stage.FRAGMENT, program.fragment());
 		} else {
 			boolean textured = !part.wanted.equals("gbuffers_skybasic");
@@ -1093,6 +1110,9 @@ final class FramePlan {
 			fragment = DefaultShaders.fragment(textured);
 		}
 		Map<String, String> names = new HashMap<>(bind(step, vertex, true, part.kind.terrain()));
+		if (geometry != null) {
+			names.putAll(bind(step, geometry, true, part.kind.terrain()));
+		}
 		names.putAll(bind(step, fragment, true, part.kind.terrain()));
 		Map<Integer, Buffer> targets = targets(fragment, shadow);
 		targets.values().forEach(buffer -> {
@@ -1100,13 +1120,17 @@ final class FramePlan {
 				step.outputs.add(buffer.now());
 			}
 		});
+		int rank = 0;
+		for (Buffer buffer : targets.values()) {
+			step.ranks.merge(buffer.now(), rank++, Math::min);
+		}
 		Map<Buffer, String> sides = new HashMap<>();
 		targets.values().forEach(buffer -> sides.put(buffer, buffer.now()));
-		return new World(step, part, program, vertex, fragment, names, targets, sides);
+		return new World(step, part, program, vertex, geometry, fragment, names, targets, sides);
 	}
 
 	/** @param sides the side of each target at this point of the frame: when the shaders are written, all buffers have made their turns */
-	private record World(Step step, Part part, LegacyPack.@Nullable Program program, ShaderText vertex, ShaderText fragment, Map<String, String> names,
+	private record World(Step step, Part part, LegacyPack.@Nullable Program program, ShaderText vertex, @Nullable ShaderText geometry, ShaderText fragment, Map<String, String> names,
 		Map<Integer, Buffer> targets, Map<Buffer, String> sides) {}
 
 	private Program make(World world, Map<String, Program> others) {
@@ -1137,10 +1161,13 @@ final class FramePlan {
 		});
 		Translator.Use use = new Translator.Use(part.kind, locations, alphaTest(rules, part.alphaTest), part.stage, aoShare(), part.models, part.hidden, world.names, opaque, null);
 		String what = " (" + part.wanted + (part.models == Translator.Models.BLOCK_ENTITIES ? ", block entities" : "") + ")";
-		String[] out = Translator.graphics(world.vertex, world.fragment, this.uniforms, use);
-		this.sources.put(world.vertex.path + what, out[0]);
-		this.sources.put(world.fragment.path + what, out[1]);
-		return new Program(world.vertex.path + what, null, null, null, world.fragment.path + what, List.copyOf(writes), Map.copyOf(blend), Map.copyOf(others));
+		Translator.Shaders out = Translator.graphics(world.vertex, world.geometry, world.fragment, this.uniforms, use);
+		this.sources.put(world.vertex.path + what, out.vertex());
+		this.sources.put(world.fragment.path + what, out.fragment());
+		if (out.geometry() != null) {
+			this.sources.put(world.geometry.path + what, out.geometry());
+		}
+		return new Program(world.vertex.path + what, null, null, out.geometry() == null ? null : world.geometry.path + what, world.fragment.path + what, List.copyOf(writes), Map.copyOf(blend), Map.copyOf(others));
 	}
 
 	/** How much of the darkness in corners of blocks is kept; negative: it goes into the alpha of the colour. */
@@ -1284,8 +1311,11 @@ final class FramePlan {
 		List<Pass> passes = new ArrayList<>();
 		Set<String> worldSlot = new LinkedHashSet<>();
 		for (Step step : steps) {
-			if (step.outputs.size() > MAX_TARGETS) {
-				throw new PackError("shaders", "the programs of '" + step.name + "' write " + step.outputs.size() + " buffers together, no graphics card takes more than " + MAX_TARGETS);
+			while (step.outputs.size() > MAX_TARGETS) {
+				// each of its programs has few enough, but they draw together: the data at the far end of the lists matter least
+				String last = step.outputs.stream().max(Comparator.comparingInt(output -> step.ranks.getOrDefault(output, 0))).orElseThrow();
+				LumarisClient.LOGGER.info("[Lumaris] The programs of '{}' write more than {} buffers together: '{}' is left out", step.name, MAX_TARGETS, last);
+				step.outputs.remove(last);
 			}
 			passes.add(step.finish.make());
 			if (this.early.contains(step)) {
@@ -1300,7 +1330,8 @@ final class FramePlan {
 		if (isOff("weather")) {
 			hide.add("weather");
 		}
-		if (isOff("vignette")) {
+		// the other way round: Iris has none unless the pack asks for it
+		if (property("vignette") == null || isOff("vignette")) {
 			hide.add("vignette");
 		}
 		if (isOff("underwaterOverlay")) {

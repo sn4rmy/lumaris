@@ -48,6 +48,6 @@ final class DefaultShaders {
 	private static ShaderText text(Stage stage, String path, String code) throws PackError {
 		return new ShaderText(stage, path, new Preprocessor((name, from, line) -> {
 			throw new PackError(from, line, "no includes here");
-		}, Map.of()).run(SourceFile.parse(path, code), false));
+		}, Map.of()).run(SourceFile.parse(path, code)));
 	}
 }
