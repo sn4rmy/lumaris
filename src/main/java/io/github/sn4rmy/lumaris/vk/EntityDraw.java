@@ -7,6 +7,7 @@ import io.github.sn4rmy.lumaris.entity.EntityCapture;
 import io.github.sn4rmy.lumaris.entity.EntityPipelines.Kind;
 import io.github.sn4rmy.lumaris.entity.EntityTags;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.Blend;
+import io.github.sn4rmy.lumaris.pack.PackDefinition.ModelPart;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.Pass;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.Program;
 import io.github.sn4rmy.lumaris.pack.PackError;
@@ -17,8 +18,10 @@ import java.nio.LongBuffer;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BlockEntityTypes;
+import org.jspecify.annotations.Nullable;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.vulkan.*;
@@ -33,8 +36,6 @@ final class EntityDraw {
 	enum Mode {
 		/** Opaque models into the gbuffer, writing depth. */
 		GBUFFER,
-		/** The surfaces of end portals and gateways into the gbuffer, writing depth. */
-		END_PORTALS,
 		MOTION,
 		/** The hand into motion_vectors, with last frame's vertices next to this frame's ({@link HandMotion}). */
 		HAND_MOTION,
@@ -127,21 +128,31 @@ final class EntityDraw {
 		this.constantBuffer = constants.handle();
 	}
 
-	void createPipelines(Pass pass, Program program, ShaderCompiler compiler, ShaderInterface shaders, long renderPass, OptionConstants options,
-		PipelineBuilds builds) throws PackError {
+	void createPipelines(Pass pass, Program program, ShaderCompiler compiler, ShaderInterface shaders, long renderPass, OptionConstants options, PipelineBuilds builds) throws PackError {
+		createPipelines(pass, program, Map.of(), Set.of(), compiler, shaders, renderPass, options, builds);
+	}
+
+	/** {@code program}: null if the pass draws only {@code parts}, of which those kinds are drawn that are in {@code kinds}. */
+	void createPipelines(Pass pass, @Nullable Program program, Map<ModelPart, Program> parts, Set<Kind> kinds, ShaderCompiler compiler, ShaderInterface shaders, long renderPass,
+		OptionConstants options, PipelineBuilds builds) throws PackError {
 		shaders.texture(2, 0, "the entity texture").texture(2, 1, "the overlay texture").texture(2, 2, "the lightmap")
 			.uniforms(2, 3, "the entity pass uniforms", TerrainDraw.UNIFORM_SIZE).uniforms(2, 4, "the entity draw uniforms", 64)
 			.texelBuffer(2, VERTICES, "the vertices of the models", "usamplerBuffer", true);
-		createPipelines(pass, program, builds.stages(program, compiler, attributes(shaders)), renderPass, options, builds, this.pipelines);
-		Program blockEntities = program.others().get(Program.BLOCK_ENTITIES);
-		if (blockEntities != null) {
-			createPipelines(pass, blockEntities, builds.stages(blockEntities, compiler, shaders), renderPass, options, builds, this.blockEntityPipelines);
+		attributes(shaders);
+		if (program != null) {
+			createPipelines(pass, program, builds.stages(program, compiler, shaders), renderPass, options, builds, this.pipelines);
+			Program blockEntities = program.others().get(Program.BLOCK_ENTITIES);
+			if (blockEntities != null) {
+				createPipelines(pass, blockEntities, builds.stages(blockEntities, compiler, shaders), renderPass, options, builds, this.blockEntityPipelines);
+			}
 		}
-		for (Kind kind : Kind.values()) {
-			Program own = kind.glowing() && kind.translucent == this.mode.blended() ? program.others().get(kind == Kind.EYES ? Program.EYES : Program.BEAMS) : null;
-			if (own != null) {
-				ProgramStages stages = builds.stages(own, compiler, shaders);
-				builds.add(() -> createPipeline(pass, own, kind, stages, renderPass, options), pipeline -> this.pipelines[kind.ordinal()] = pipeline);
+		for (Map.Entry<ModelPart, Program> part : parts.entrySet()) {
+			Program own = part.getValue();
+			ProgramStages stages = builds.stages(own, compiler, shaders);
+			for (Kind kind : kinds) {
+				if (kind.part == part.getKey() && kind.translucent == this.mode.blended()) {
+					builds.add(() -> createPipeline(pass, own, kind, stages, renderPass, options), pipeline -> this.pipelines[kind.ordinal()] = pipeline);
+				}
 			}
 		}
 		this.readsVertices = shaders.used(2, VERTICES);
@@ -149,7 +160,7 @@ final class EntityDraw {
 
 	private void createPipelines(Pass pass, Program program, ProgramStages stages, long renderPass, OptionConstants options, PipelineBuilds builds, long[] into) {
 		for (Kind kind : Kind.values()) {
-			if (kind.onlyForRays() || kind.glowing() || kind.endPortal() != (this.mode == Mode.END_PORTALS) || kind == Kind.PATTERN && !this.mode.blended()) {
+			if (kind.onlyForRays() || kind.part != null || kind == Kind.PATTERN && !this.mode.blended()) {
 				continue;
 			}
 			builds.add(() -> createPipeline(pass, program, kind, stages, renderPass, options),
@@ -229,7 +240,7 @@ final class EntityDraw {
 	void createDepthPipelines(long renderPass, int colorCount, List<Runnable> destroyers) throws PackError {
 		try (ProgramStages stages = ProgramStages.builtIn(this.vk, "<lumaris:model_depth.vert>", DEPTH_VERTEX, "<lumaris:model_depth.frag>", DEPTH_FRAGMENT)) {
 			for (Kind kind : Kind.values()) {
-				if (!kind.translucent || kind.onlyForRays() || kind.glowing() || kind == Kind.PATTERN) {
+				if (!kind.translucent || kind.onlyForRays() || kind.part != null || kind == Kind.PATTERN) {
 					continue;
 				}
 				try (MemoryStack stack = MemoryStack.stackPush()) {
@@ -253,7 +264,7 @@ final class EntityDraw {
 			var info = Pipelines.describe(stack, vertexInput(stack, kind, this.mode == Mode.HAND_MOTION),
 				this.shadow || !kind.cull ? VK_CULL_MODE_NONE : VK_CULL_MODE_BACK_BIT, VK_FRONT_FACE_CLOCKWISE,
 				pass.colorOutputs().isEmpty() ? null : Blending.states(stack, pass, program, this.mode.blended() ? Blend.OVER : Blend.OFF), this.pipelineLayout, renderPass);
-			info.pDepthStencilState(Pipelines.depth(stack, !this.mode.motion(), this.mode != Mode.TRANSLUCENT_HAND && !this.mode.motion() && kind != Kind.PATTERN && !(kind.glowing() && kind.translucent),
+			info.pDepthStencilState(Pipelines.depth(stack, !this.mode.motion(), this.mode != Mode.TRANSLUCENT_HAND && !this.mode.motion() && !kind.overlay(),
 				this.shadow ? VK_COMPARE_OP_LESS_OR_EQUAL : VK_COMPARE_OP_GREATER_OR_EQUAL));
 			stages.apply(info.get(0), stack, options.info(stack, kind.alphaCutout, cornerLayout(kind)), VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
 			return Pipelines.graphics(this.vk, stack, info, program.fragment(), "pass '" + pass.name() + "', entities");

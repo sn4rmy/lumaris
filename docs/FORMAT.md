@@ -106,6 +106,7 @@ This complete manifest expects a fragment shader at `shaders/grade.frag`. The [g
 | `block_groups` | object | no | Named groups of blocks whose id terrain shaders can read, §4.4. |
 | `entity_groups` | object | no | Named groups of entity and block entity types whose id entity shaders can read, §4.6. |
 | `particle_groups` | object | no | Named groups of kinds of particles, which shaders can tell apart and `hide` can turn off, §4.9. |
+| `item_groups` | object | no | Named groups of items, by which shaders recognise what the player holds, §4.6. |
 | `hide` | array of strings or object | no | Game elements the pack replaces and the game should not draw, as a list or with a condition (§4.11) for each: `"hide": { "clouds": "clouds != game", "entity_shadows": true }`. There are `"entity_shadows"` (the round shadow under mobs), `"clouds"`, `"weather"` (rain and snow), `"vignette"` (the dark corners the game puts over the picture in dark places; its red warning at the world border stays), `"water_overlay"` (the water texture over the screen while the camera is under water), and `"particle_<name>"` for a group in `particle_groups` (§4.9). |
 | `requires` | array of strings | no | Optional GPU features (§6.5) the pack cannot do without. On a GPU that lacks one, the pack is refused with a message naming it. |
 | `biome_groups` | object | no | Named groups of biomes whose share at the camera shaders can read, §4.12. |
@@ -130,7 +131,7 @@ Sections of named things are objects: the key in front of an entry is its name, 
 | Resource | `"lit": "rgba16f"` | `"lit": { "format": "rgba16f" }` |
 | Resource with a scale | `"half": ["rgba16f", 0.5]` | `"half": { "format": "rgba16f", "scale": 0.5 }` |
 | One mip level (§4.14) | `"src": "bloom[2]"` | `"src": { "resource": "bloom", "mip": 2 }` |
-| Group of blocks, entities, particles or biomes | `"foliage": "#leaves short_grass vine"` | `"foliage": { "blocks": ["#minecraft:leaves", "minecraft:short_grass", "minecraft:vine"] }`; the field is `types` for entities, `particles` for particles and `biomes` for biomes |
+| Group of blocks, entities, particles, items or biomes | `"foliage": "#leaves short_grass vine"` | `"foliage": { "blocks": ["#minecraft:leaves", "minecraft:short_grass", "minecraft:vine"] }`; the field is `types` for entities, `particles` for particles, `items` for items and `biomes` for biomes |
 | Profile | `"low": { "bloom": false }` | `"low": { "options": { "bloom": false } }` |
 | Program inside a pass | `"hand": "shaders/hand.frag"` | `"hand": { "fragment": "shaders/hand.frag" }` |
 
@@ -138,7 +139,7 @@ Sections of named things are objects: the key in front of an entry is its name, 
 - Ids are separated by spaces, in one string or a list of strings. Without a namespace they are the game's.
 - A pass without `type` is `compute` if it has a `compute` shader (or there is a file `shaders/<name>.comp`), else `fullscreen`.
 - A pass without any shader path uses `shaders/<name>.frag`, and `shaders/<name>.vert` if there is one, or `shaders/<name>.comp`.
-- `options`, `profiles`, `pages`, `block_groups`, `entity_groups`, `particle_groups` and `biome_groups` may be the path of a JSON file in the pack that holds the section: `"options": "options.json"`. Errors name that file and its line.
+- `options`, `profiles`, `pages`, `block_groups`, `entity_groups`, `particle_groups`, `item_groups` and `biome_groups` may be the path of a JSON file in the pack that holds the section: `"options": "options.json"`. Errors name that file and its line.
 
 ### 2.2 Changes within version 1
 
@@ -814,6 +815,7 @@ Draws the world's opaque terrain (the solid and cutout layers: everything except
 | `entities` | Optional `{ "vertex": ..., "fragment": ... }` or the path of the fragment shader: the entity program, §4.5. It draws entities, block entities and items in the world into the same outputs, after the terrain. |
 | `hand` | Optional, like `entities`: the hand program, §4.7. It draws the first-person hand and held items into the same outputs, later in the frame. |
 | `end_portals` | Optional, like `entities`: draws the starry surfaces of End portals and End gateways into the same outputs, §4.5 "End portals". |
+| `beams` | Optional, like `entities`: draws the solid middle of beacon beams into the same outputs, §4.5 "Glowing eyes and beams". |
 
 - At most one terrain pass per pack.
 - Outputs are pack resources with `scale` 1.0, never `scene_color`. They are cleared to 0 every frame, so a pixel no terrain covers reads as 0; write a non-zero alpha somewhere to tell terrain from the rest.
@@ -1074,7 +1076,7 @@ The ids are written into the chunk meshes when they are built. Loading a pack wi
 
 With an `entities` program in the terrain pass, the pack also draws the opaque models of the frame: mobs, players, armour, armour stands, minecarts, block entities (chests, signs, beds, banners, heads...), items in item frames and on the ground, held items of mobs, blocks carried by entities. The game then skips them; they write the gbuffer and the game's depth like the terrain, so everything the game still draws is occluded by them.
 
-What stays with the game (drawn into the overlay, lit by the game): anything with blending (translucent parts, slime outer layer (in the shadow pass it casts a solid shadow, like the inner body), armour trims and decals; with an `entities` program in the translucent pass (§4.8) the translucent parts, the slime's outer layer and the dye and patterns of banners and shields move there), enchantment glint, glowing parts (spider and enderman eyes), animated textures (charged creeper, wither armour), dissolving models, particles, text, name tags, leashes, the block outline, items with glint, and the surfaces of End portals and gateways (unless the pack has a program for them, see below). A pack can recognise game-drawn things in the overlay only by colour, so keep this list in mind.
+What stays with the game (drawn into the overlay, lit by the game): anything with blending (translucent parts, slime outer layer (in the shadow pass it casts a solid shadow, like the inner body), armour trims and decals; with an `entities` program in the translucent pass (§4.8) the translucent parts, the slime's outer layer and the dye and patterns of banners and shields move there), enchantment glint, glowing parts (spider and enderman eyes) and beacon beams (unless the pack has programs for them, see below), animated textures (charged creeper, wither armour), dissolving models, particles, text, name tags, leashes, the block outline, items with glint, and the surfaces of End portals and gateways (unless the pack has a program for them, see below). A pack can recognise game-drawn things in the overlay only by colour, so keep this list in mind.
 
 The cloth of a banner is white in the gbuffer, whatever its colour: the dye is the first of its patterns, and like the others it is blended over the cloth. A shield with a pattern is the same.
 
@@ -1114,7 +1116,32 @@ vec2 behind = world.xz + view.xz / max(abs(view.y), 0.2) * depth;   // for a sur
 vec3 stars = texture(entityTexture, behind / 4.0).rgb;
 ```
 
-The beam of a gateway, the smoke over a portal and the light of both are not part of it: the beam stays with the game, the light is in the voxels (§3.5). The surfaces cast no shadow and rays (§3.9) do not meet them. Without the program the game draws them into the overlay as before.
+The beam of a gateway, the smoke over a portal and the light of both are not part of it: the beam has a program of its own (below), the light is in the voxels (§3.5). The surfaces cast no shadow and rays (§3.9) do not meet them. Without the program the game draws them into the overlay as before.
+
+#### Glowing eyes and beams (v1 draft)
+
+The game draws what glows on a mob, and the beams of beacons and End gateways, at full brightness on top of the pack's picture: without the pack's fog, exposure and bloom. Three programs give them to the pack, each of them optional:
+
+| Program | In the pass | Draws |
+|---|---|---|
+| `eyes` | `translucent` (§4.8) | The glowing parts of mobs: the eyes of spiders, endermen, phantoms, breezes and the ender dragon, what glows on wardens, creakings and copper golems. |
+| `beams` | `terrain` | The solid middle of a beam, into the gbuffer and the game's depth. |
+| `beams` | `translucent` | The see-through glow around it. The game shows only its far sides, so it never covers the middle. |
+
+```json
+"gbuffer": { "type": "terrain", "entities": "shaders/entity.frag", "beams": "shaders/beam.frag", "outputs": ["albedo", "normal"] },
+"translucent": { "type": "translucent", "eyes": "shaders/eyes.frag", "beams": "shaders/beam_glow.frag", "outputs": ["layer"] }
+```
+
+What has no program stays with the game, so a pack can take one half of a beam and leave the other. They are entity programs (§6.3) and work without an `entities` program in the same pass, with one exception: eyes lie on the mob, so the pack draws them
+only if the `entities` program of the terrain pass draws the mob. If it does not, the game draws both.
+
+- In the translucent pass they are blended like everything there, with premultiplied "over": write `vec4(light, 0)` to add light to what is behind. They are tested against the depth and do not write it. Eyes come right after the opaque
+  models and lie exactly on them, so they show only where both vertex shaders use `entityClipPosition` unchanged.
+- `entityTexture` is the texture of the eyes or of the beam; multiply it by `color`. Eyes are cut out at `entityAlphaCutout`; `light` has no use on them. On wardens and others the alpha of `color` is how strongly the part glows at the moment.
+- `entityId` of eyes is the group of the mob (§4.6), so eyes can differ from mob to mob.
+- Of a beam `color` is the colour the stained glass gives it, with an alpha of about an eighth for the glow, `light` is 1, `normal` is (0, 0, 0) (take `entityFaceNormal()`) and `entityId` is 0. `uv` already moves: the game runs the texture along the beam.
+- They cast no shadow, and rays (§3.9) do not meet them.
 
 Requires world mode (a terrain pass). In the shadow pass, an `entities` program draws the same models into `shadow_depth`, and more: models outside the camera's view and the player in first person (§4, `shadow`).
 
@@ -1128,6 +1155,18 @@ Requires world mode (a terrain pass). In the shadow pass, an `entities` program 
 ```
 
 Works like `block_groups` (§4.4): every vertex of a model carries `1 + index` of the first group containing its type, or 0. Entries are entity type ids, block entity type ids (`minecraft:chest`), or tags (`#namespace:path`, looked up among entity types and block entity types). Unknown ids are logged and ignored. Shaders get `const int entity_<name> = <id>;`. At most 65535 groups.
+
+#### Item groups (v1 draft)
+
+```json
+"item_groups": {
+  "sword": "#swords",
+  "torch": "torch soul_torch lantern"
+}
+```
+
+Item ids or tags, numbered the same way: `const int item_<name> = <id>;` is the group, 0 stands for everything else. `player.heldItem` (§7.1) says which group the player holds in each hand. Unknown ids are logged and ignored. At most 65535 groups. An item can
+be in a group although it is a block too: `frame.heldLight` (§7) has the block group and the light of a block in the hand.
 
 ### 4.7 The hand
 
@@ -1253,7 +1292,7 @@ groups past that read as 0.
 still makes its particles, but their quads are neither built nor drawn: cheaper than `discard`. Together with the
 list of [new particles](#new-particles) that is how a pack replaces a kind with its own.
 
-Not covered: particles drawn as models (item pickups, the elder guardian), block-breaking cracks, the world border, beacon beams, and the glint of enchanted items, which stay with the game.
+Not covered: particles drawn as models (item pickups, the elder guardian), block-breaking cracks, the world border, and the glint of enchanted items, which stay with the game. Beacon beams have programs of their own (§4.5).
 
 ### 4.10 What a program writes, and blending
 
@@ -1843,11 +1882,12 @@ all buffers do then (§3.4). In `max` for `draw` the instances are cut so that n
 - `#include "path/to/file.glsl"` is resolved relative to the pack root (quotes or angle brackets).
 - A file that includes itself, directly or through other files, needs an include guard (`#ifndef` / `#define` / `#endif`); without one the pack is refused with the cycle in the message. Includes can be nested 32 deep, and one shader can include 4096 files and 16 MB of text, counting a file every time it is included.
 - `#include <lumaris.glsl>` is built in and declares the frame uniforms (§7).
+- `#include <lumaris_player.glsl>` is built in and declares the state of the player (§7.1).
 - `#include <lumaris_terrain.glsl>` is built in and decodes terrain vertices (§6.1).
 - `#include <lumaris_entity.glsl>` is built in and decodes entity vertices (§6.3).
 - `#include <lumaris_shadow.glsl>` is built in and finds positions in the shadow cascades (§4, shadow).
 - Each shader has `LUMARIS_VERTEX_SHADER`, `LUMARIS_FRAGMENT_SHADER` or `LUMARIS_COMPUTE_SHADER` defined, so one file can serve several stages.
-- Options (§5), block groups (§4.4) and entity groups (§4.6) are declared before the first line; error line numbers still refer to the file as written.
+- Options (§5) and the constants of all groups (`block_<name>`, `entity_<name>`...) are declared before the first line; error line numbers still refer to the file as written.
 
 ### Names
 
@@ -1887,7 +1927,7 @@ A file included everywhere may declare more than a pass has. Only a name that th
 |---|---|
 | fullscreen | `vec2 uv` |
 | terrain, the translucent pass's own program, the shadow pass's `translucent` | the fields of `TerrainVertex` (§6.1): `vec3 position`, `vec3 normal`, `vec3 tint`, `float shade`, `vec2 uv`, `vec2 midUv`, `vec2 light`, `flat int blockId`, `float visibility` |
-| `entities`, `hand`, `end_portals` | the fields of `EntityVertex` (§6.3): `vec3 position`, `vec3 normal`, `vec4 color`, `vec2 uv`, `vec2 light`, `flat ivec2 overlay`, `flat int entityId` |
+| `entities`, `hand`, `end_portals`, `eyes`, `beams` | the fields of `EntityVertex` (§6.3): `vec3 position`, `vec3 normal`, `vec4 color`, `vec2 uv`, `vec2 light`, `flat ivec2 overlay`, `flat int entityId` |
 | sky, `particles`, `weather`, `clouds` | the fields of `GameVertex` (§6.4): `vec3 position`, `vec4 color` (times `gameDraw.colorModulator`), `vec2 uv`, `vec2 light`, `vec3 normal`, `flat int particleId`, `flat int blockId` |
 
 A shadow pass needs no fragment shader either: the built-in one writes depth and cuts out the gaps in leaves and plants, without colours. `"entities": true` does the same for models.
@@ -1900,6 +1940,7 @@ Numbers still work, also next to names, and a declaration that has them is left 
 |---|---|---|---|
 | 0 | 0 | `LumarisFrame` uniform block (§7) | all |
 | 0 | 1, 2 | the scene for rays and the block atlas, declared by `<lumaris_rays.glsl>`, only while rays are on (§3.9) | all |
+| 0 | 5 | `LumarisPlayer` uniform block, declared by `<lumaris_player.glsl>` (§7.1) | all |
 | 1 | *i* | `inputs[i]`: `uniform sampler2D` (`usampler2D`, `isampler2D` for integer formats) | all |
 | 2 | *i* | `outputs[i]`: `uniform writeonly image2D` (`uimage2D`, `iimage2D`) with a format qualifier (table in §3) | compute only |
 | 2 | 0–3 | terrain data, declared by `<lumaris_terrain.glsl>` (§6.1) | terrain and shadow passes |
@@ -2177,7 +2218,7 @@ Most desktop GPUs have the first five; which of the others are there varies (App
 
 ### 6.6 Descriptor sets (v1 draft)
 
-Set 0 binding 0 is the frame. Set 0 bindings 1 and 2 are the scene for rays and the block atlas while rays are on (§3.9), and have no descriptor otherwise.
+Set 0 binding 0 is the frame. Set 0 bindings 1 and 2 are the scene for rays and the block atlas while rays are on (§3.9), and have no descriptor otherwise. Binding 5 is the state of the player (§7.1).
 Set 1 holds sampled inputs and set 2 is pass-specific. Set 3 holds storage buffers and images in the order of `storage`.
 `world_voxels`, `world_entities`, `world_particles`, `world_changes` and `world_rays` take their place in that list like any buffer, are read-only, and
 their headers find them by name.
@@ -2320,6 +2361,63 @@ Minecraft keeps OpenGL conventions on Vulkan: the projection has clip-space y po
 - the reconstruction above needs no y flip.
 
 Outside a world (title screen) passes do not run.
+
+### 7.1 The player (v1 draft)
+
+`#include <lumaris_player.glsl>` declares what a pack may want to know about the player, in any shader of any pass. Nothing has to be asked for in `pack.json`, and a pack that does not use it pays nothing:
+
+```glsl
+layout(set = 0, binding = 5, std140) uniform LumarisPlayer {
+    vec4  look;           // xyz: unit vector where the player looks, world axes; not the camera's while it looks at the player
+    ivec4 targetBlock;    // xyz: the block the player aims at, w: 1 while one is in reach, 0 otherwise
+    ivec2 heldItem;       // item groups of the main hand and the off hand (item_<name>), 0 for none
+    int   targetBlockId;  // block group of the block aimed at (block_<name>), 0 for none
+    int   flags;          // PLAYER_..., see playerIs
+    float health;         // 0..1 of maxHealth
+    float maxHealth;      // two for every heart, normally 20
+    float hunger;         // 0..1, 1 = not hungry
+    float air;            // 0..1, 1 = all of it
+    float armor;          // 0..1, 1 = a full bar
+    float hurt;           // 1 right after damage, 0 half a second later
+} player;
+```
+
+`playerIs(PLAYER_SNEAKING)` tells whether a flag is set, and with several added up whether any of them is:
+
+| Flag | True while the player |
+|---|---|
+| `PLAYER_SURVIVAL` | plays in survival or adventure, where hearts and hunger are shown |
+| `PLAYER_SPECTATOR` | is a spectator |
+| `PLAYER_SNEAKING`, `PLAYER_SPRINTING`, `PLAYER_SWIMMING` | does that |
+| `PLAYER_GLIDING` | flies with an elytra |
+| `PLAYER_ON_GROUND` | stands on something |
+| `PLAYER_RIDING`, `PLAYER_SLEEPING` | sits on or in something, lies in a bed |
+| `PLAYER_IN_WATER`, `PLAYER_IN_LAVA` | touches it with any part of the body; whether the camera is in it is `frame.cameraFluid` |
+| `PLAYER_BURNING`, `PLAYER_INVISIBLE` | does that |
+| `PLAYER_LEFT_HANDED` | has the main hand on the left |
+| `PLAYER_HUD_HIDDEN` | has hidden the interface with F1 |
+
+A pulse at the edges of the picture while little health is left:
+
+```glsl
+#version 460
+#include <lumaris.glsl>
+#include <lumaris_player.glsl>
+uniform sampler2D scene_color;
+in vec2 uv;
+out vec4 color;
+void main() {
+    color = texture(scene_color, uv);
+    float danger = playerIs(PLAYER_SURVIVAL) ? smoothstep(0.3, 0.05, player.health) : 0.0;
+    float edge = smoothstep(0.4, 0.75, distance(uv, vec2(0.5)));
+    color.rgb = mix(color.rgb, vec3(0.5, 0.0, 0.0), max(danger, player.hurt * 0.5) * edge);
+}
+```
+
+- In creative the values are what the game keeps there, which is full bars: no special numbers to watch for.
+- Everything changes at the game's pace, 20 times a second and often in steps. To fade something in, keep a value of your own in a buffer (§3.4).
+- The middle of `targetBlock` relative to the camera is `vec3(player.targetBlock.xyz - frame.cameraBlock.xyz) - frame.cameraFract.xyz + 0.5`. It is there also while the game draws no outline around it: with the interface hidden, and around most
+  blocks in adventure and spectator mode.
 
 ## 8. Errors
 

@@ -516,12 +516,11 @@ public final class LumarisRenderer {
 			frameDataReady = false;
 			LumarisClient.LOGGER.info("[Lumaris] Loaded pack '{}' ({}) from {} in {} ms", id, pack.name(), location, (System.nanoTime() - start) / 1_000_000);
 			boolean readsMeshes = pack.hasTerrain() || pack.scheduled(PackDefinition.PassType.SHADOW) != null || loaded.tracesRays();
-			installMeshData(readsMeshes || loaded.voxels() != null || loaded.readsNewParticles() ? pack.blockGroups() : List.of(), readsMeshes,
+			installMeshData(readsMeshes || loaded.voxels() != null || loaded.readsNewParticles() || loaded.readsPlayer() ? pack.blockGroups() : List.of(), readsMeshes,
 				!pack.hasTerrain() || pack.directionalShade());
-			PackDefinition.Pass translucent = pack.translucentPass();
 			EntityMotion.install(pack.drawsEntities() && pack.reads(PackDefinition.MOTION));
-			EntityTags.install(pack.entityGroups(), new Takes(pack.drawsEntities(), false, translucent != null && translucent.entities() != null),
-				pack.handProgram() != null || (translucent != null && translucent.hand() != null), pack.foreign());
+			EntityTags.install(pack.entityGroups(), loaded.taggedTakes(), pack.handProgram() != null || pack.translucentPass() != null && pack.translucentPass().hand() != null,
+				pack.foreign());
 			Set<GameCategory> gameCategories = EnumSet.noneOf(GameCategory.class);
 			for (GameCategory category : GameCategory.values()) {
 				if (pack.gameProgram(category) != null) {
@@ -533,6 +532,7 @@ public final class LumarisRenderer {
 			NewParticles.install(loaded.readsNewParticles());
 			UnseenSections.install(loaded.meshDistance());
 			WorldFrame.install(pack.biomeGroups(), pack.wetnessTime());
+			PlayerState.install(pack.itemGroups());
 			runtime = loaded;
 			upscaling = config.upscaling();
 			upscaler = chosen;
@@ -704,13 +704,12 @@ public final class LumarisRenderer {
 		terrainDrawn = active.terrainDrawn();
 		translucentTerrainTaken = terrainDrawn && active.takesTranslucentTerrain();
 		// translucent models are drawn later, by the translucent pass, and only in world mode (the game's frame is an overlay)
-		boolean translucent = overlay && active.worldTakes().translucent();
-		if (!translucent) {
+		if (!overlay) {
 			active.models().dropTranslucent();
 		} else if (!active.entitiesDrawn()) {
-			active.models().dropPatterns();
+			active.models().dropOverlays();
 		}
-		Takes drawn = new Takes(active.entitiesDrawn(), false, translucent, false, active.endPortalsDrawn(), translucent && active.worldTakes().glowing());
+		Takes drawn = active.drawnTakes(overlay);
 		if (features != null && drawn.any()) {
 			EntityCapture.markDrawn(features, drawn);
 		}

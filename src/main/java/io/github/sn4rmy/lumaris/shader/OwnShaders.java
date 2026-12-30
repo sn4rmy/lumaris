@@ -35,6 +35,7 @@ public final class OwnShaders {
 	static {
 		for (String name : new String[] {
 			"lumaris.glsl",
+			"lumaris_player.glsl",
 			"lumaris_voxels.glsl",
 			"lumaris_trace.glsl",
 			"lumaris_rays.glsl",

@@ -12,6 +12,7 @@ import io.github.sn4rmy.lumaris.pack.PackDefinition.Mipmaps;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.Names;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.Option;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.Page;
+import io.github.sn4rmy.lumaris.pack.PackDefinition.ItemGroup;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.ParticleGroup;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.Pass;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.PassType;
@@ -98,7 +99,7 @@ public final class PackParser {
 		checkFormatVersion(required(file, "format_version"));
 		this.shorthand = new PackShorthand(source);
 		this.root = this.shorthand.expand(file);
-		allowFields(this.root, "format_version", "min_lumaris", "name", "description", "options", "profiles", "resources", "passes", "final", "jitter", "block_groups", "entity_groups", "particle_groups", "hide",
+		allowFields(this.root, "format_version", "min_lumaris", "name", "description", "options", "profiles", "resources", "passes", "final", "jitter", "block_groups", "entity_groups", "particle_groups", "item_groups", "hide",
 			"requires", "dimensions", "biome_groups", "pages", "option_macros", "sun_tilt", "fog_culling", "directional_shade", "wetness_time", "world_voxels", "world_entities", "world_particles", "world_changes", "world_rays", "mod_materials");
 	}
 
@@ -147,6 +148,7 @@ public final class PackParser {
 		List<BlockGroup> blockGroups = section("block_groups", value -> GroupsParser.blocks(value, this.names));
 		List<EntityGroup> entityGroups = section("entity_groups", value -> GroupsParser.entities(value, this.names));
 		List<ParticleGroup> particleGroups = section("particle_groups", value -> GroupsParser.particles(value, this.names));
+		List<ItemGroup> itemGroups = section("item_groups", value -> GroupsParser.items(value, this.names));
 		boolean modMaterials = bool(this.root, "mod_materials", false);
 		if (modMaterials) {
 			addModMaterials(blockGroups, entityGroups);
@@ -180,7 +182,7 @@ public final class PackParser {
 		RenderGraph.Result graph = RenderGraph.build(all, finalResource, this.root.has("final") ? this.root.get("final") : passesValue, ready);
 		return new PackDefinition(this.source.id(), name, description != null ? description : "", List.copyOf(options), List.copyOf(profiles),
 			List.copyOf(resources.images.values()), List.copyOf(all), graph.schedule(), graph.unused(), finalResource, jitter, List.copyOf(blockGroups),
-			List.copyOf(entityGroups), List.copyOf(particleGroups), hide, graph.worldSlot(), requires, List.copyOf(resources.buffers.values()), voxels, world.rays(),
+			List.copyOf(entityGroups), List.copyOf(particleGroups), List.copyOf(itemGroups), hide, graph.worldSlot(), requires, List.copyOf(resources.buffers.values()), voxels, world.rays(),
 			modMaterials, bool(this.root, "directional_shade", true), bool(this.root, "fog_culling", false), wetnessTime(this.root.get("wetness_time")),
 			List.copyOf(biomeGroups), sunTilt, List.copyOf(dimensions), dimension, List.copyOf(passes.disabled), unwritten, pages, upscales, upscaler, displaySized, null);
 	}
@@ -233,7 +235,7 @@ public final class PackParser {
 		Program program = new Program(null, null, null, null, PackDefinition.MOTION_PASS, null, Map.of());
 		return new Pass(PackDefinition.MOTION_PASS, PassType.FULLSCREEN, program, null,
 			List.of(Input.unfiltered(PackDefinition.SCENE_DEPTH), Input.unfiltered(PackDefinition.HAND_DEPTH)), List.of(PackDefinition.MOTION), List.of(), null, false,
-			null, null, null, null, Map.of(), new Names(List.of(PackDefinition.SCENE_DEPTH, PackDefinition.HAND_DEPTH), List.of(PackDefinition.MOTION), List.of()),
+			null, null, null, Map.of(), Map.of(), new Names(List.of(PackDefinition.SCENE_DEPTH, PackDefinition.HAND_DEPTH), List.of(PackDefinition.MOTION), List.of()),
 			Draw.TRIANGLE, null, Map.of(), 1, null, null, null);
 	}
 

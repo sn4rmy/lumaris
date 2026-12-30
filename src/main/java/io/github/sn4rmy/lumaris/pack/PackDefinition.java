@@ -54,6 +54,7 @@ public record PackDefinition(
 	List<BlockGroup> blockGroups,
 	List<EntityGroup> entityGroups,
 	List<ParticleGroup> particleGroups,
+	List<ItemGroup> itemGroups,
 	Set<String> hide,
 	Set<String> worldSlot,
 	List<String> requires,
@@ -85,14 +86,14 @@ public record PackDefinition(
 		Set<String> display = new HashSet<>(displaySized);
 		display.add(output.name);
 		return new PackDefinition(id, name, description, options, profiles, List.copyOf(images), passes, List.copyOf(steps), unusedPasses,
-			output.name, jitter, blockGroups, entityGroups, particleGroups, hide, worldSlot, requires, buffers, voxels, rays, modMaterials, directionalShade, fogCulling, wetnessTime,
+			output.name, jitter, blockGroups, entityGroups, particleGroups, itemGroups, hide, worldSlot, requires, buffers, voxels, rays, modMaterials, directionalShade, fogCulling, wetnessTime,
 			biomeGroups, sunTilt, dimensions, dimension, disabled, unwritten, pages, upscales, upscaler, Set.copyOf(display), foreign);
 	}
 
 	/** Of a pack of another format only what the list of packs and the options screen need. */
 	public static PackDefinition settings(String id, String name, List<Option> options, List<Profile> profiles, List<Page> pages) {
 		return new PackDefinition(id, name, "", List.copyOf(options), List.copyOf(profiles), List.of(), List.of(), List.of(), List.of(), SCENE_COLOR, null, List.of(), List.of(), List.of(),
-			Set.of(), Set.of(), List.of(), List.of(), null, null, false, true, true, DEFAULT_WETNESS_TIME, List.of(), null, List.of(), DEFAULT_DIMENSION, List.of(), Set.of(),
+			List.of(), Set.of(), Set.of(), List.of(), List.of(), null, null, false, true, true, DEFAULT_WETNESS_TIME, List.of(), null, List.of(), DEFAULT_DIMENSION, List.of(), Set.of(),
 			List.copyOf(pages), false, null, Set.of(), new Foreign(0, null, Map.of()));
 	}
 
@@ -440,6 +441,21 @@ public record PackDefinition(
 		}
 	}
 
+	/** Models that only a program of their own draws, a pass has one or it does not; without it they stay with the game (docs/FORMAT.md §4.5, §4.8). */
+	public enum ModelPart {
+		END_PORTALS("end_portals"),
+		/** The glowing eyes of spiders and others. */
+		EYES("eyes"),
+		/** Of beacons and end gateways: the solid middle in the terrain pass, the glow around it in the translucent pass. */
+		BEAMS("beams");
+
+		public final String key;
+
+		ModelPart(String key) {
+			this.key = key;
+		}
+	}
+
 	/** Biomes (ids or {@code #tags}) whose share of the camera's surroundings shaders read; {@code fade}: seconds a change takes. */
 	public record BiomeGroup(String name, List<String> biomes, float fade) {}
 
@@ -484,6 +500,9 @@ public record PackDefinition(
 	/** A named set of kinds of particles, by their ids ({@code minecraft:flame}); shaders see {@code index + 1} (0 for all others). */
 	public record ParticleGroup(String name, List<String> particles) {}
 
+	/** A named set of items, by id or {@code #tag}; shaders see {@code index + 1} (0 for all others). */
+	public record ItemGroup(String name, List<String> items) {}
+
 	/**
 	 * A program of a pass: the pass's own or one for a kind of geometry (entities, hand...).
 	 *
@@ -491,15 +510,12 @@ public record PackDefinition(
 	 * @param geometry optional; {@code tessControl} and {@code tessEvaluation} too, both or none (docs/FORMAT.md §4.13)
 	 * @param writes the colour outputs of the pass it writes, null for all of them
 	 * @param blend how it blends into them by output, where the pack says so; the others follow the pass
-	 * @param others programs that take its place for some of the draws, by what is drawn ({@code eyes}, {@code celestial}...)
+	 * @param others programs that take its place for some of the draws, by what is drawn ({@code block_entities}, {@code celestial}...)
 	 */
 	public record Program(@Nullable String vertex, @Nullable String tessControl, @Nullable String tessEvaluation, @Nullable String geometry, String fragment,
 		@Nullable List<String> writes, Map<String, Blend> blend, Map<String, Program> others) {
 		/** In {@link #others}: block entities. Both programs get all models, each leaves out those of the other. */
 		public static final String BLOCK_ENTITIES = "block_entities";
-		/** In {@link #others}: glowing eyes and beacon beams, which the game draws over the picture if there is no program for them. */
-		public static final String EYES = "eyes";
-		public static final String BEAMS = "beams";
 
 		public Program(@Nullable String vertex, @Nullable String tessControl, @Nullable String tessEvaluation, @Nullable String geometry, String fragment,
 			@Nullable List<String> writes, Map<String, Blend> blend) {
@@ -751,7 +767,7 @@ public record PackDefinition(
 		@Nullable ShadowSettings shadow,
 		@Nullable Program entities,
 		@Nullable Program hand,
-		@Nullable Program endPortals,
+		Map<ModelPart, Program> parts,
 		Map<GameCategory, Program> gamePrograms,
 		Names names,
 		Draw draw,
@@ -777,7 +793,7 @@ public record PackDefinition(
 
 		public Pass withInputs(List<Input> inputs) {
 			return new Pass(this.name, this.type, this.program, this.compute, List.copyOf(inputs), this.outputs, this.storage, this.invocations, this.workgroups, this.shadow,
-				this.entities, this.hand, this.endPortals, this.gamePrograms, this.names, this.draw, this.repeat, this.outputMips, this.line, this.indirect, this.generated, this.update);
+				this.entities, this.hand, this.parts, this.gamePrograms, this.names, this.draw, this.repeat, this.outputMips, this.line, this.indirect, this.generated, this.update);
 		}
 
 		/** The pass without the storage named {@code resource}. */
@@ -791,7 +807,7 @@ public record PackDefinition(
 				}
 			}
 			return kept.size() == this.storage.size() ? this : new Pass(this.name, this.type, this.program, this.compute, this.inputs, this.outputs, List.copyOf(kept),
-				this.invocations, this.workgroups, this.shadow, this.entities, this.hand, this.endPortals, this.gamePrograms,
+				this.invocations, this.workgroups, this.shadow, this.entities, this.hand, this.parts, this.gamePrograms,
 				new Names(this.names.inputs(), this.names.outputs(), List.copyOf(shaderNames)), this.draw, this.repeat, this.outputMips, this.line, this.indirect,
 				this.generated, this.update);
 		}
@@ -836,9 +852,7 @@ public record PackDefinition(
 			if (this.hand != null) {
 				out.add(new PassProgram("hand", this.hand, blends));
 			}
-			if (this.endPortals != null) {
-				out.add(new PassProgram("end_portals", this.endPortals, blends));
-			}
+			this.parts.forEach((part, p) -> out.add(new PassProgram(part.key, p, blends)));
 			this.gamePrograms.forEach((category, p) -> out.add(new PassProgram(category.key, p, blends)));
 			if (this.shadow != null && this.shadow.translucent() != null) {
 				out.add(new PassProgram("translucent", this.shadow.translucent(), false));
@@ -932,10 +946,9 @@ public record PackDefinition(
 		return this.passes.stream().anyMatch(p -> p.type() == PassType.TERRAIN && p.hand() != null);
 	}
 
-	/** There are programs for glowing eyes and beacon beams. */
-	public boolean drawsGlowing() {
-		Pass translucent = translucentPass();
-		return translucent != null && translucent.entities() != null && translucent.entities().others().containsKey(Program.EYES);
+	/** The translucent pass has an entity program. */
+	public boolean drawsTranslucentEntities() {
+		return entityProgram(PassType.TRANSLUCENT) != null;
 	}
 
 	/** True if the pack draws entities itself: world mode and an entity program in the terrain pass. */

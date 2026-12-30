@@ -26,6 +26,7 @@ final class Preamble {
 			+ blockGroups(pack.blockGroups())
 			+ entityGroups(pack.entityGroups())
 			+ particleGroups(pack.particleGroups())
+			+ itemGroups(pack.itemGroups())
 			+ biomeGroups(pack.biomeGroups())
 			+ dimensions(pack)
 			+ materials(pack)
@@ -153,6 +154,14 @@ final class Preamble {
 		StringBuilder sb = new StringBuilder("#define LUMARIS_PARTICLE_IDS ").append(groups.size() + 1).append('\n');
 		for (int i = 0; i < groups.size(); i++) {
 			sb.append("const int particle_").append(groups.get(i).name()).append(" = ").append(i + 1).append(";\n");
+		}
+		return sb.toString();
+	}
+
+	private static String itemGroups(List<PackDefinition.ItemGroup> groups) {
+		StringBuilder sb = new StringBuilder();
+		for (int i = 0; i < groups.size(); i++) {
+			sb.append("const int item_").append(groups.get(i).name()).append(" = ").append(i + 1).append(";\n");
 		}
 		return sb.toString();
 	}

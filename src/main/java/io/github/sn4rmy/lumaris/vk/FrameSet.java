@@ -1,6 +1,7 @@
 package io.github.sn4rmy.lumaris.vk;
 
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
+import io.github.sn4rmy.lumaris.PlayerState;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.RayVolume;
 import java.nio.ByteBuffer;
 import java.util.ArrayDeque;
@@ -11,12 +12,16 @@ import org.lwjgl.vulkan.*;
 
 import static org.lwjgl.vulkan.VK10.*;
 
-/** Descriptor set 0: the frame uniforms, for a pack that traces rays also the scene, the block atlas and the textures of models. */
+/** Descriptor set 0: the frame uniforms and the state of the player, for a pack that traces rays also the scene, the block atlas and the textures of models. */
 final class FrameSet {
+	/** Uniform blocks in one set. */
+	static final int UNIFORM_BLOCKS = 2;
 	final long layout;
 	private final VkDevice vk;
 	private final List<Runnable> destroyers;
 	private final int uniformBytes;
+	/** Where the state of the player starts in the buffer. */
+	private final int playerOffset;
 	private final long uniformBuffer;
 	private final @Nullable RayScene rays;
 	/** The scene for rays has models. */
@@ -32,26 +37,28 @@ final class FrameSet {
 		this.vk = device.vkDevice();
 		this.destroyers = destroyers;
 		this.uniformBytes = uniformBytes;
-		this.uniformBuffer = PackBuffer.gpu(device, uniformBytes, PackBuffer.UNIFORMS).until(destroyers).handle();
+		// no GPU asks for more than 256
+		this.playerOffset = (uniformBytes + 255) / 256 * 256;
+		this.uniformBuffer = PackBuffer.gpu(device, this.playerOffset + PlayerState.SIZE, PackBuffer.UNIFORMS).until(destroyers).handle();
 		this.rays = rays;
 		this.models = models;
 		if (rays == null) {
 			this.sampler = 0L;
-			this.layout = Descriptors.setLayout(this.vk, destroyers, VK_SHADER_STAGE_ALL, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER);
-			return;
+		} else {
+			long sampler = VkBridge.createSampler(this.vk, true, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, VK_LOD_CLAMP_NONE);
+			destroyers.add(() -> vkDestroySampler(this.vk, sampler, null));
+			this.sampler = sampler;
 		}
-		long sampler = VkBridge.createSampler(this.vk, true, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, VK_LOD_CLAMP_NONE);
-		destroyers.add(() -> vkDestroySampler(this.vk, sampler, null));
-		this.sampler = sampler;
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			int[] types = {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, KHRAccelerationStructure.VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR,
 				VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, VK_DESCRIPTOR_TYPE_SAMPLER};
-			int count = models ? types.length : 3;
-			VkDescriptorSetLayoutBinding.Buffer bindings = VkDescriptorSetLayoutBinding.calloc(count, stack);
+			int count = models ? types.length : rays != null ? 3 : 1;
+			VkDescriptorSetLayoutBinding.Buffer bindings = VkDescriptorSetLayoutBinding.calloc(count + 1, stack);
 			for (int i = 0; i < count; i++) {
 				bindings.get(i).binding(i).descriptorType(types[i]).descriptorCount(types[i] == VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE ? RayVolume.TEXTURES : 1)
 					.stageFlags(VK_SHADER_STAGE_ALL);
 			}
+			bindings.get(count).binding(PlayerState.BINDING).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER).descriptorCount(1).stageFlags(VK_SHADER_STAGE_ALL);
 			this.layout = Descriptors.setLayout(this.vk, destroyers, bindings);
 		}
 	}
@@ -85,6 +92,10 @@ final class FrameSet {
 		vkCmdUpdateBuffer(cmd, this.uniformBuffer, 0, frameBytes);
 	}
 
+	void uploadPlayer(VkCommandBuffer cmd, ByteBuffer state) {
+		vkCmdUpdateBuffer(cmd, this.uniformBuffer, this.playerOffset, state);
+	}
+
 	/** Unused places in the array of textures hold the block atlas: none may be empty. */
 	private void next() {
 		long old = this.set;
@@ -96,7 +107,7 @@ final class FrameSet {
 		if (free != null) {
 			this.set = free;
 		} else {
-			long pool = Descriptors.pool(this.vk, this.destroyers, 1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1,
+			long pool = Descriptors.pool(this.vk, this.destroyers, 1, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, UNIFORM_BLOCKS,
 				KHRAccelerationStructure.VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1,
 				VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, RayVolume.TEXTURES, VK_DESCRIPTOR_TYPE_SAMPLER, 1);
 			this.set = Descriptors.allocate(this.vk, pool, this.layout);
@@ -123,8 +134,9 @@ final class FrameSet {
 	}
 
 	private void writeUniforms(MemoryStack stack) {
-		VkWriteDescriptorSet.Buffer write = VkWriteDescriptorSet.calloc(1, stack);
-		Descriptors.uniforms(stack, write.get(0), this.set, 0, this.uniformBuffer, 0, this.uniformBytes);
-		vkUpdateDescriptorSets(this.vk, write, null);
+		VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(UNIFORM_BLOCKS, stack);
+		Descriptors.uniforms(stack, writes.get(0), this.set, 0, this.uniformBuffer, 0, this.uniformBytes);
+		Descriptors.uniforms(stack, writes.get(1), this.set, PlayerState.BINDING, this.uniformBuffer, this.playerOffset, PlayerState.SIZE);
+		vkUpdateDescriptorSets(this.vk, writes, null);
 	}
 }

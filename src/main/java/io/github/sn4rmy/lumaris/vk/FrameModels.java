@@ -2,6 +2,7 @@ package io.github.sn4rmy.lumaris.vk;
 
 import io.github.sn4rmy.lumaris.entity.EntityCapture.Draw;
 import io.github.sn4rmy.lumaris.entity.EntityPipelines.Kind;
+import io.github.sn4rmy.lumaris.pack.PackDefinition.ModelPart;
 import io.github.sn4rmy.lumaris.shadow.ShadowEntities;
 import java.util.ArrayList;
 import java.util.List;
@@ -53,9 +54,9 @@ public final class FrameModels {
 		this.translucent = List.of();
 	}
 
-	/** The game draws the cloth of banners itself, and then the patterns on it too. */
-	public void dropPatterns() {
-		this.translucent = this.translucent.stream().filter(draw -> draw.kind() != Kind.PATTERN).toList();
+	/** The game draws the opaque models itself, and then what lies on them too: the patterns of banners and glowing eyes. */
+	public void dropOverlays() {
+		this.translucent = this.translucent.stream().filter(draw -> draw.kind() != Kind.PATTERN && draw.kind().part != ModelPart.EYES).toList();
 	}
 
 	/** The hand's models, recorded with {@link PackRuntime#handTakes()}. Returns true if there are opaque ones, for {@link PackRuntime#recordHand}. */

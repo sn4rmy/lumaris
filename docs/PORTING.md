@@ -34,6 +34,7 @@ Start by running a fullscreen filter over `scene_color`. The [first-pack guide](
 | `gbuffers_terrain`, cutouts | A `terrain` pass using `<lumaris_terrain.glsl>`. Keep the layer's alpha cutout. |
 | `gbuffers_entities`, block entities, hand | `entities` and `hand` programs of the terrain pass using `<lumaris_entity.glsl>`. |
 | `gbuffers_water`, glass, transparent entities | A `translucent` pass and its subprograms. Give each its own write mask and blend settings. |
+| `gbuffers_spidereyes`, `gbuffers_beaconbeam` | [`eyes` in the translucent pass, `beams` in the terrain and the translucent pass](FORMAT.md#glowing-eyes-and-beams-v1-draft). |
 | Sky and celestial bodies | A `sky` pass with `<lumaris_game.glsl>`, or read `sky_color`. Hide replaced game elements where appropriate. |
 | Particles, weather and clouds | Programs of the translucent pass. Check which categories the pack takes. Kinds from `particle.properties` become [`particle_groups`](FORMAT.md#kinds-of-particles-v1-draft). |
 | `prepare*`, `deferred*`, `composite*` | Named `fullscreen` or `compute` passes. Express dependencies through resources. |

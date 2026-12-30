@@ -1,5 +1,6 @@
 package io.github.sn4rmy.lumaris.shader;
 
+import io.github.sn4rmy.lumaris.PlayerState;
 import io.github.sn4rmy.lumaris.pack.PackDefinition;
 import io.github.sn4rmy.lumaris.pack.PackError;
 import io.github.sn4rmy.lumaris.pack.TextureFormat;
@@ -104,6 +105,8 @@ public final class ShaderInterface {
 	};
 	private ObjLongConsumer<Integer> blocks = (binding, bytes) -> {
 	};
+	private Runnable player = () -> {
+	};
 
 	public ShaderInterface(String pass, int subgroupOperations, int varyingLocations, StageLimits stageLimits, Map<Integer, String> featureCapabilities, Set<String> features) {
 		this.pass = pass;
@@ -139,6 +142,12 @@ public final class ShaderInterface {
 	public ShaderInterface blocks(ObjLongConsumer<Integer> taker) {
 		this.blocks = taker;
 		return this;
+	}
+
+	/** The block of {@code <lumaris_player.glsl>}; {@code taker} runs when a checked shader reads it. */
+	public ShaderInterface player(Runnable taker) {
+		this.player = taker;
+		return uniforms(0, PlayerState.BINDING, "the state of the player", PlayerState.SIZE);
 	}
 
 	private ShaderInterface slot(int set, int binding, Slot slot) {
@@ -413,6 +422,9 @@ public final class ShaderInterface {
 		}
 		for (Resource r : info.resources) {
 			this.used.add(r.set() << 16 | r.binding());
+			if (r.set() == 0 && r.binding() == PlayerState.BINDING) {
+				this.player.run();
+			}
 			if (r.set() == 1 && r.texels()) {
 				this.texels.accept(r.binding());
 			}

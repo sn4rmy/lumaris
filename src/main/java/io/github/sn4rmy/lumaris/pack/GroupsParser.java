@@ -4,6 +4,7 @@ import io.github.sn4rmy.lumaris.pack.PackDefinition.BiomeGroup;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.BlockGroup;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.DimensionGroup;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.EntityGroup;
+import io.github.sn4rmy.lumaris.pack.PackDefinition.ItemGroup;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.ParticleGroup;
 import io.github.sn4rmy.lumaris.vk.FrameData;
 import java.util.ArrayList;
@@ -16,7 +17,7 @@ import org.jspecify.annotations.Nullable;
 
 import static io.github.sn4rmy.lumaris.pack.Fields.*;
 
-/** The sections that give a name to blocks, entities, particles, biomes and dimensions (docs/FORMAT.md §2). */
+/** The sections that give a name to blocks, entities, particles, items, biomes and dimensions (docs/FORMAT.md §2). */
 final class GroupsParser {
 	/** Block ids are 16 bits in some vertex formats (Sodium's). */
 	static final int MAX_BLOCK_GROUPS = 65535;
@@ -24,6 +25,7 @@ final class GroupsParser {
 	static final int MAX_ENTITY_GROUPS = 65535;
 	/** The id of a particle's group shares 16 bits of its vertices with the block group of a crumb ({@code particle.ParticleIds}). */
 	private static final int MAX_PARTICLE_GROUPS = 255;
+	private static final int MAX_ITEM_GROUPS = 65535;
 	private static final double DEFAULT_BIOME_FADE = 5.0;
 
 	private static final String ID = "[a-z0-9_.-]+:[a-z0-9_./-]+";
@@ -37,6 +39,7 @@ final class GroupsParser {
 		BLOCK_GROUP(MAX_BLOCK_GROUPS, BLOCK, "is not a block (namespace:path) or a tag (#namespace:path), optionally with states ([lit=true,half=upper])", "blocks"),
 		ENTITY_GROUP(MAX_ENTITY_GROUPS, ID_OR_TAG, "is not an entity or block entity type id (namespace:path) or an entity type tag (#namespace:path)", "types"),
 		PARTICLE_GROUP(MAX_PARTICLE_GROUPS, PLAIN, "is not the id of a particle (namespace:path), like minecraft:flame", "particles"),
+		ITEM_GROUP(MAX_ITEM_GROUPS, ID_OR_TAG, "is not the id of an item (namespace:path) or a tag (#namespace:path)", "items"),
 		BIOME_GROUP(FrameData.MAX_BIOME_GROUPS, ID_OR_TAG, "is not a biome id (namespace:path) or a tag (#namespace:path)", "biomes", "fade");
 
 		final int limit;
@@ -73,6 +76,10 @@ final class GroupsParser {
 
 	static List<ParticleGroup> particles(Json.@Nullable Value value, PackNames names) throws PackError {
 		return groups(value, Kind.PARTICLE_GROUP, names, (name, ids, group) -> new ParticleGroup(name, ids));
+	}
+
+	static List<ItemGroup> items(Json.@Nullable Value value, PackNames names) throws PackError {
+		return groups(value, Kind.ITEM_GROUP, names, (name, ids, group) -> new ItemGroup(name, ids));
 	}
 
 	static List<BiomeGroup> biomes(Json.@Nullable Value value, PackNames names) throws PackError {

@@ -49,6 +49,7 @@ public class LumarisClient implements ClientModInitializer {
 				return;
 			}
 			EntityTags.tagsChanged();
+			PlayerState.tagsChanged();
 			if (BlockIds.tagsChanged() && Minecraft.getInstance().level != null) {
 				Minecraft.getInstance().levelExtractor.allChanged();
 			}

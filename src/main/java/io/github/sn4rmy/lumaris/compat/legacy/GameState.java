@@ -1,7 +1,8 @@
 package io.github.sn4rmy.lumaris.compat.legacy;
 
+import io.github.sn4rmy.lumaris.PlayerState;
+import io.github.sn4rmy.lumaris.PlayerState.Flag;
 import io.github.sn4rmy.lumaris.entity.EntityTags;
-import io.github.sn4rmy.lumaris.terrain.BlockIds;
 import io.github.sn4rmy.lumaris.vk.FrameData;
 import java.util.HashMap;
 import java.util.IdentityHashMap;
@@ -26,7 +27,6 @@ import net.minecraft.tags.BiomeTags;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.attribute.EnvironmentAttributes;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.LightningBolt;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.biome.Biome;
@@ -120,7 +120,7 @@ final class GameState {
 
 	/** What only a player in survival or adventure has: -1 for all others. */
 	private static DoubleSupplier survival(ToDoubleFunction<LocalPlayer> value) {
-		return of(player -> Minecraft.getInstance().gameMode.getPlayerMode().isSurvival() ? value.applyAsDouble(player) : -1.0);
+		return of(player -> Flag.SURVIVAL.of(player) ? value.applyAsDouble(player) : -1.0);
 	}
 
 	private static DoubleSupplier vehicle(ToDoubleFunction<Entity> value) {
@@ -135,38 +135,28 @@ final class GameState {
 		return level().cameraRenderState.pos;
 	}
 
-	/** The block the player looks at, as long as the game shows an outline around it. */
-	private static @Nullable BlockPos selected() {
-		return level().blockOutlineRenderState == null ? null : level().blockOutlineRenderState.pos();
-	}
-
-	private static double selectedId() {
-		BlockPos at = selected();
-		return at == null || Minecraft.getInstance().level == null ? 0.0 : Math.max(0, BlockIds.idOf(Minecraft.getInstance().level.getBlockState(at)) - 1);
-	}
-
 	/** Every number and vector about the player. */
 	void player(BiConsumer<String, DoubleSupplier> number, BiConsumer<String, Supplier<Vector3fc>> vector) {
-		Map<String, Predicate<LocalPlayer>> truths = Map.ofEntries(Map.entry("is_alive", LocalPlayer::isAlive), Map.entry("is_burning", LocalPlayer::isOnFire),
+		Map<String, Predicate<LocalPlayer>> truths = Map.ofEntries(Map.entry("is_alive", LocalPlayer::isAlive), Map.entry("is_burning", Flag.BURNING::of),
 			Map.entry("is_child", LocalPlayer::isBaby), Map.entry("is_glowing", LocalPlayer::isCurrentlyGlowing), Map.entry("is_hurt", player -> player.hurtTime > 0),
-			Map.entry("is_in_lava", LocalPlayer::isInLava), Map.entry("is_in_water", LocalPlayer::isInWater), Map.entry("is_invisible", LocalPlayer::isInvisible),
-			Map.entry("is_on_ground", LocalPlayer::onGround), Map.entry("is_ridden", LocalPlayer::isVehicle), Map.entry("is_riding", LocalPlayer::isPassenger),
-			Map.entry("is_sneaking", LocalPlayer::isCrouching), Map.entry("is_sprinting", LocalPlayer::isSprinting), Map.entry("is_wet", LocalPlayer::isInWaterOrRain),
-			Map.entry("isRiding", LocalPlayer::isPassenger), Map.entry("feetInWater", LocalPlayer::isInShallowWater), Map.entry("inSwimmingAnimation", LocalPlayer::isSwimming),
-			Map.entry("isElytraFlying", LocalPlayer::isFallFlying), Map.entry("isSpectator", LocalPlayer::isSpectator),
-			Map.entry("isRightHanded", player -> player.getMainArm() == HumanoidArm.RIGHT));
+			Map.entry("is_in_lava", Flag.IN_LAVA::of), Map.entry("is_in_water", Flag.IN_WATER::of), Map.entry("is_invisible", Flag.INVISIBLE::of),
+			Map.entry("is_on_ground", Flag.ON_GROUND::of), Map.entry("is_ridden", LocalPlayer::isVehicle), Map.entry("is_riding", Flag.RIDING::of),
+			Map.entry("is_sneaking", Flag.SNEAKING::of), Map.entry("is_sprinting", Flag.SPRINTING::of), Map.entry("is_wet", LocalPlayer::isInWaterOrRain),
+			Map.entry("isRiding", Flag.RIDING::of), Map.entry("feetInWater", LocalPlayer::isInShallowWater), Map.entry("inSwimmingAnimation", Flag.SWIMMING::of),
+			Map.entry("isElytraFlying", Flag.GLIDING::of), Map.entry("isSpectator", Flag.SPECTATOR::of),
+			Map.entry("isRightHanded", player -> !Flag.LEFT_HANDED.of(player)));
 		truths.forEach((name, value) -> number.accept(name, of(player -> value.test(player) ? 1.0 : 0.0)));
-		number.accept("currentPlayerHealth", survival(player -> player.getHealth() / player.getMaxHealth()));
+		number.accept("currentPlayerHealth", survival(PlayerState::health));
 		number.accept("maxPlayerHealth", survival(LocalPlayer::getMaxHealth));
-		number.accept("currentPlayerHunger", survival(player -> player.getFoodData().getFoodLevel() / 20.0));
+		number.accept("currentPlayerHunger", survival(PlayerState::hunger));
 		number.accept("maxPlayerHunger", () -> 20.0);
-		number.accept("currentPlayerAir", survival(player -> (double) player.getAirSupply() / player.getMaxAirSupply()));
+		number.accept("currentPlayerAir", survival(PlayerState::air));
 		number.accept("maxPlayerAir", survival(LocalPlayer::getMaxAirSupply));
 		number.accept("currentPlayerArmor", survival(player -> player.getArmorValue() / 50.0));
 		number.accept("maxPlayerArmor", () -> 50.0);
 		number.accept("playerMood", of(player -> Math.clamp(player.getCurrentMood(), 0.0F, 1.0F)));
 		number.accept("constantMood", of(player -> Math.clamp(player.getCurrentMood(), 0.0F, 1.0F)));
-		number.accept("hideGUI", () -> Minecraft.getInstance().gui.hud.isHidden() ? 1.0 : 0.0);
+		number.accept("hideGUI", of(player -> Flag.HUD_HIDDEN.of(player) ? 1.0 : 0.0));
 		vector.accept("playerLookVector", look(player -> player.getViewVector(1.0F)));
 		vector.accept("playerBodyVector", look(LocalPlayer::getForward));
 		number.accept("vehicleInWater", vehicle(vehicle -> vehicle.isInShallowWater() ? 1.0 : 0.0));
@@ -174,8 +164,8 @@ final class GameState {
 		vector.accept("vehicleLookVector", look(player -> player.getVehicle() == null ? Vec3.ZERO : player.getVehicle().getForward()));
 		vector.accept("relativeVehiclePosition", look(player -> player.getVehicle() == null ? Vec3.ZERO
 			: player.getVehicle().getPosition(level().worldPartialTicks).subtract(cameraPosition())));
-		number.accept("currentSelectedBlockId", GameState::selectedId);
-		vector.accept("currentSelectedBlockPos", look(player -> selected() == null ? new Vec3(-256.0, -256.0, -256.0) : Vec3.atCenterOf(selected()).subtract(cameraPosition())));
+		number.accept("currentSelectedBlockId", () -> Math.max(0, PlayerState.targetId() - 1));
+		vector.accept("currentSelectedBlockPos", look(player -> PlayerState.target() == null ? new Vec3(-256.0, -256.0, -256.0) : Vec3.atCenterOf(PlayerState.target()).subtract(cameraPosition())));
 	}
 
 	private static Supplier<Vector3fc> look(Function<LocalPlayer, Vec3> vector) {

@@ -7,6 +7,7 @@ import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.renderpearl.backend.vulkan.VulkanConst;
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
 import io.github.sn4rmy.lumaris.LumarisClient;
+import io.github.sn4rmy.lumaris.PlayerState;
 import io.github.sn4rmy.lumaris.Upscaler;
 import io.github.sn4rmy.lumaris.game.GameCapture;
 import io.github.sn4rmy.lumaris.pack.PackDefinition;
@@ -14,6 +15,7 @@ import io.github.sn4rmy.lumaris.pack.PackDefinition.GameCategory;
 import io.github.sn4rmy.lumaris.perf.GpuProfiler;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.Input;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.Mipmaps;
+import io.github.sn4rmy.lumaris.pack.PackDefinition.ModelPart;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.Pass;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.PassType;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.Program;
@@ -29,12 +31,14 @@ import io.github.sn4rmy.lumaris.shader.ShaderNames;
 import io.github.sn4rmy.lumaris.shader.SpirvInfo;
 import io.github.sn4rmy.lumaris.vk.StorageBuffers.StorageBuffer;
 import io.github.sn4rmy.lumaris.entity.EntityCapture;
+import io.github.sn4rmy.lumaris.entity.EntityPipelines.Kind;
 import io.github.sn4rmy.lumaris.entity.EntityPipelines.Takes;
 import java.nio.ByteBuffer;
 import java.nio.LongBuffer;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -83,7 +87,6 @@ public final class PackRuntime {
 	private final ShadowMap shadow;
 	/** Entity program of the terrain pass. */
 	private @Nullable EntityDraw entities;
-	private @Nullable EntityDraw endPortals;
 	private @Nullable EntityDraw motionEntities;
 	/** Of the hand the pack draws, if anything reads motion_vectors. */
 	private @Nullable HandMotion handMotion;
@@ -114,7 +117,12 @@ public final class PackRuntime {
 	private long handDepthView;
 	private long skyView;
 	private boolean entitiesDrawn;
-	private boolean endPortalsDrawn;
+	/** The terrain pass ran with programs for models or parts of them. */
+	private boolean opaqueModelsDrawn;
+	/** The kinds of models with programs of their own. */
+	private final Set<Kind> parts;
+	private boolean readsPlayer;
+	private final ByteBuffer playerBytes = MemoryUtil.memCalloc(PlayerState.SIZE);
 	private final float sunTilt;
 
 	private final List<Runnable> staticDestroyers = new ArrayList<>();
@@ -176,6 +184,7 @@ public final class PackRuntime {
 		this.vk = device.vkDevice();
 		this.pack = pack;
 		this.optionValues = List.copyOf(optionValues);
+		this.parts = parts(pack);
 		this.constants = new OptionConstants(MemoryUtil.memCalloc(Math.max(4, optionValues.size() * 4)), optionValues.size());
 		this.dynamicOffset = FrameData.SIZE + (pack.foreign() != null ? pack.foreign().frameBytes() : 0) + (pack.reads(PackDefinition.MOTION) && pack.drawsEntities() ? EntityMotion.BYTES : 0);
 		int dynamicCount = (int) pack.options().stream().filter(PackDefinition.Option::dynamic).count();
@@ -186,6 +195,7 @@ public final class PackRuntime {
 		this.staticDestroyers.add(() -> {
 			MemoryUtil.memFree(this.constants.data());
 			MemoryUtil.memFree(this.frameBytes);
+			MemoryUtil.memFree(this.playerBytes);
 		});
 		boolean ok = false;
 		PipelineBuilds builds = new PipelineBuilds(this.vk, this.staticDestroyers);
@@ -288,11 +298,8 @@ public final class PackRuntime {
 						this.hand = new HandDraw(device, this.staticDestroyers, pass, pass.hand(), compiler, passInterface(pass), this.frameSet.layout, objects.inputSetLayout,
 							objects.storageSetLayout, colorFormats(pass, sceneFormat), sceneFormat, handDepthFormat, this.constants, false, builds);
 					}
-					if (pass.entities() != null) {
+					if (pass.entities() != null || !pass.parts().isEmpty()) {
 						this.entities = createEntities(objects, EntityDraw.Mode.GBUFFER, pass.entities(), compiler, builds);
-					}
-					if (pass.endPortals() != null) {
-						this.endPortals = createEntities(objects, EntityDraw.Mode.END_PORTALS, pass.endPortals(), compiler, builds);
 					}
 				} else if (pass.type() == PassType.SHADOW) {
 					this.shadow.terrain = createTerrain(objects, TerrainDraw.Mode.SHADOW, VK_FORMAT_D32_SFLOAT, compiler, builds);
@@ -306,7 +313,7 @@ public final class PackRuntime {
 					}
 					this.translucentTerrain = createTerrain(objects, TerrainDraw.Mode.TRANSLUCENT, depthFormat, compiler, builds);
 					this.translucentObjects = objects;
-					if (pass.entities() != null) {
+					if (pass.entities() != null || !pass.parts().isEmpty()) {
 						this.translucentEntities = createEntities(objects, EntityDraw.Mode.TRANSLUCENT, pass.entities(), compiler, builds);
 					}
 					if (pass.hand() != null) {
@@ -345,7 +352,7 @@ public final class PackRuntime {
 				compiler.storageFormats(Map.of());
 			}
 			// old packs move their vertices on their own, and take what is translucent out of the depth
-			if (this.terrainObjects != null && this.translucentEntities != null && this.pack.foreign() == null) {
+			if (this.terrainObjects != null && this.pack.drawsTranslucentEntities() && this.pack.foreign() == null) {
 				PassObjects objects = this.terrainObjects;
 				this.modelDepth = new EntityDraw(device, this.staticDestroyers, EntityDraw.Mode.DEPTH, this.frameSet.layout, objects.inputSetLayout, 0L);
 				this.modelDepth.createDepthPipelines(objects.renderPass, objects.def.outputs().size(), this.staticDestroyers);
@@ -358,7 +365,7 @@ public final class PackRuntime {
 			}
 			createIndirect(device);
 			resolveCounts(new PackDefinition.Screen(sceneTarget.width, sceneTarget.height, sceneTarget.width, sceneTarget.height));
-			this.descriptorPool = Descriptors.pool(this.vk, this.staticDestroyers, setCount, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1,
+			this.descriptorPool = Descriptors.pool(this.vk, this.staticDestroyers, setCount, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, FrameSet.UNIFORM_BLOCKS,
 				VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, Math.max(1, samplerCount), VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, Math.max(1, storageCount),
 				VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, Math.max(1, bufferCount));
 			builds.finish();
@@ -415,7 +422,43 @@ public final class PackRuntime {
 
 	/** What to record from the level's models: opaque ones for entity programs of the terrain or shadow pass, translucent ones for the translucent pass. */
 	public Takes worldTakes() {
-		return new Takes(this.entities != null || this.shadow.entities != null, false, this.translucentEntities != null, false, this.endPortals != null, this.pack.drawsGlowing());
+		return new Takes(this.pack.drawsEntities() || this.shadow.entities != null, false, this.pack.drawsTranslucentEntities(), false, this.parts);
+	}
+
+	/** Whose vertices carry entity ids. Old packs never had one for eyes, which is what they were checked with. */
+	public Takes taggedTakes() {
+		return new Takes(this.pack.drawsEntities(), false, this.pack.drawsTranslucentEntities(), false, this.pack.foreign() == null ? this.parts : Set.of());
+	}
+
+	/**
+	 * What the pack draws of {@link #worldTakes} in this frame, after the world slot; the game draws the rest. {@code overlay}: the game
+	 * draws on top of the pack's picture, and the translucent pass comes later. Eyes lie on the opaque models, so they follow them.
+	 */
+	public Takes drawnTakes(boolean overlay) {
+		Set<Kind> drawn = EnumSet.noneOf(Kind.class);
+		for (Kind kind : this.parts) {
+			if (kind.translucent ? overlay && (kind.part != ModelPart.EYES || this.entitiesDrawn) : this.opaqueModelsDrawn) {
+				drawn.add(kind);
+			}
+		}
+		return new Takes(this.entitiesDrawn, false, overlay && this.pack.drawsTranslucentEntities(), false, drawn);
+	}
+
+	private static Set<Kind> parts(PackDefinition pack) {
+		Set<Kind> out = EnumSet.noneOf(Kind.class);
+		for (Kind kind : Kind.values()) {
+			Pass pass = pack.scheduled(kind.translucent ? PassType.TRANSLUCENT : PassType.TERRAIN);
+			// whether Iris gives what wardens have to the program for eyes is not checked: with old packs it stays with the game
+			if (kind.part != null && pass != null && pass.parts().containsKey(kind.part) && (kind != Kind.EMISSIVE || pack.foreign() == null)) {
+				out.add(kind);
+			}
+		}
+		return out;
+	}
+
+	/** Some shader includes {@code <lumaris_player.glsl>} and uses it. */
+	public boolean readsPlayer() {
+		return this.readsPlayer;
 	}
 
 	/** What to record from the hand's models: the hand programs of the terrain pass (with player skins) and of the translucent pass. */
@@ -456,11 +499,6 @@ public final class PackRuntime {
 	/** Whether the terrain pass's entity program drew this frame's models (the game then skips them). */
 	public boolean entitiesDrawn() {
 		return this.entitiesDrawn;
-	}
-
-	/** The same for the surfaces of end portals and the terrain pass's end_portals program. */
-	public boolean endPortalsDrawn() {
-		return this.endPortalsDrawn;
 	}
 
 	/** Whether the pack's terrain pass drew this frame's opaque terrain (the game then skips its own). */
@@ -651,6 +689,7 @@ public final class PackRuntime {
 			.names(new ShaderNames(this.pack, pass))
 			.texels(binding -> this.images.readsTexels(pass.inputs().get(binding).baseName()))
 			.uniforms(0, 0, "the frame uniforms", this.frameBytes.capacity())
+			.player(() -> this.readsPlayer = true)
 			.outputs(pass.colorOutputs(), pass.colorOutputs().stream().map(this::numbers).toList());
 		if (this.rays != null) {
 			out.accelerationStructure(0, 1, "the scene of world_rays").texture(0, 2, "the block atlas");
@@ -908,9 +947,9 @@ public final class PackRuntime {
 		return draw;
 	}
 
-	private EntityDraw createEntities(PassObjects objects, EntityDraw.Mode mode, Program program, ShaderCompiler compiler, PipelineBuilds builds) throws PackError {
+	private EntityDraw createEntities(PassObjects objects, EntityDraw.Mode mode, @Nullable Program program, ShaderCompiler compiler, PipelineBuilds builds) throws PackError {
 		EntityDraw draw = new EntityDraw(this.device, this.staticDestroyers, mode, this.frameSet.layout, objects.inputSetLayout, objects.storageSetLayout);
-		draw.createPipelines(objects.def, program, compiler, passInterface(objects.def), objects.renderPass, this.constants, builds);
+		draw.createPipelines(objects.def, program, objects.def.parts(), this.parts, compiler, passInterface(objects.def), objects.renderPass, this.constants, builds);
 		return draw;
 	}
 
@@ -1165,7 +1204,7 @@ public final class PackRuntime {
 		int parity = this.parity;
 		this.terrainDrawn = false;
 		this.entitiesDrawn = false;
-		this.endPortalsDrawn = false;
+		this.opaqueModelsDrawn = false;
 		if (this.handMotion != null) {
 			this.handMotion.beginFrame();
 		}
@@ -1215,6 +1254,10 @@ public final class PackRuntime {
 				this.pack.foreign().frame().write(frame, this.frameBytes, FrameData.SIZE);
 			}
 			this.frameSet.upload(cmd, this.frameBytes);
+			if (this.readsPlayer) {
+				PlayerState.write(this.playerBytes);
+				this.frameSet.uploadPlayer(cmd, this.playerBytes);
+			}
 			if (this.terrain != null) {
 				this.terrain.updateUniforms(cmd, frame.drawProjection, frame.view, frame);
 			}
@@ -1546,9 +1589,6 @@ public final class PackRuntime {
 				if (this.entities != null) {
 					this.entities.storageSet = set;
 				}
-				if (this.endPortals != null) {
-					this.endPortals.storageSet = set;
-				}
 				if (this.hand != null) {
 					this.hand.storageSet(set);
 				}
@@ -1644,12 +1684,8 @@ public final class PackRuntime {
 			if (this.entities != null) {
 				this.entities.draw(cmd, stack, this.models.opaque, this.frameSet.handle(), b.inputSet[parity], this.terrain.uniformBuffer,
 					this.samplerLinear, this.samplerNearest);
-				this.entitiesDrawn = true;
-			}
-			if (this.endPortals != null) {
-				this.endPortals.draw(cmd, stack, this.models.opaque, this.frameSet.handle(), b.inputSet[parity], this.terrain.uniformBuffer,
-					this.samplerLinear, this.samplerNearest);
-				this.endPortalsDrawn = true;
+				this.opaqueModelsDrawn = true;
+				this.entitiesDrawn = this.pack.drawsEntities();
 			}
 			this.terrain.drawGenerated(cmd, stack, p, this.frameSet.handle(), b.inputSet[parity], this.samplerLinear, 0, indirectBuffer());
 			if (this.modelDepth != null) {

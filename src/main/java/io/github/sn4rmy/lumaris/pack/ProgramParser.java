@@ -98,7 +98,7 @@ final class ProgramParser {
 		return enabled ? program : null;
 	}
 
-	/** {@code "entities"}, {@code "hand"} or {@code "end_portals"}. */
+	/** {@code "entities"}, {@code "hand"} or a {@link PackDefinition.ModelPart}. */
 	@Nullable Program models(Json.Obj pass, String field) throws PackError {
 		return inside(pass.get(field), field, OwnShaders.ENTITY_VERTEX, null, true);
 	}

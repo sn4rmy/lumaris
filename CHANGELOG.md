@@ -70,6 +70,9 @@ The short version: Amber Hour has a new look, from the sky to the Nether, with b
 - `needs` of an option (§5): a condition like `"needs": "bloom"`. While it is false, the options screen greys the option out and tells the player what is missing.
 - `pack.name` and `pack.description` in the language files (§5.2) translate the name and the description in the list of packs.
 - `end_portals` in the terrain pass (§4.5): a program of the pack's own for the starry surfaces of End portals and gateways, which only the game could draw before.
+- `<lumaris_player.glsl>` (§7.1): health, hunger, air, armour, damage, where the player looks and which block they aim at, whether they sneak, swim, glide and so on, and whether the interface is hidden.
+- `item_groups` (§4.6): shaders can tell what the player holds in each hand, not only blocks.
+- `eyes` in the translucent pass and `beams` in the terrain and the translucent pass (§4.5): programs of the pack's own for the glowing eyes of mobs and for beacon beams, which only the game could draw before.
 - `frame.ambientLight` (§7): the light the game gives every place in a dimension or biome, with no sky and no lamp near. With it a pack can light the Nether, the End and dimensions of mods without knowing their names.
 - For mods: `LumarisApi.packActive()` tells whether a shader pack is on (`docs/MOD_API.md`).
 - `terrainAtlas` (§6.1) has linear filtering with Sodium too, and `blockId` and the normals of slanted faces (§6.2) are the same with and without it.
