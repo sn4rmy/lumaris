@@ -93,7 +93,7 @@ public record PackDefinition(
 	public static PackDefinition settings(String id, String name, List<Option> options, List<Profile> profiles, List<Page> pages) {
 		return new PackDefinition(id, name, "", List.copyOf(options), List.copyOf(profiles), List.of(), List.of(), List.of(), List.of(), SCENE_COLOR, null, List.of(), List.of(), List.of(),
 			Set.of(), Set.of(), List.of(), List.of(), null, null, false, true, true, DEFAULT_WETNESS_TIME, List.of(), null, List.of(), DEFAULT_DIMENSION, List.of(), Set.of(),
-			List.copyOf(pages), false, null, Set.of(), new Foreign(0, null));
+			List.copyOf(pages), false, null, Set.of(), new Foreign(0, null, Map.of()));
 	}
 
 	/**
@@ -102,8 +102,9 @@ public record PackDefinition(
 	 *
 	 * @param frameBytes room for data of its own behind the frame uniforms
 	 * @param frame fills it, and decides from where the shadow map looks; null while the pack is only listed ({@link #settings})
+	 * @param items the numbers it gives to items, with their names
 	 */
-	public record Foreign(int frameBytes, FrameData.@Nullable Extra frame) {}
+	public record Foreign(int frameBytes, FrameData.@Nullable Extra frame, Map<Integer, List<String>> items) {}
 
 	public static final float[] DEFAULT_WETNESS_TIME = {60.0F, 30.0F};
 
@@ -496,6 +497,9 @@ public record PackDefinition(
 		@Nullable List<String> writes, Map<String, Blend> blend, Map<String, Program> others) {
 		/** In {@link #others}: block entities. Both programs get all models, each leaves out those of the other. */
 		public static final String BLOCK_ENTITIES = "block_entities";
+		/** In {@link #others}: glowing eyes and beacon beams, which the game draws over the picture if there is no program for them. */
+		public static final String EYES = "eyes";
+		public static final String BEAMS = "beams";
 
 		public Program(@Nullable String vertex, @Nullable String tessControl, @Nullable String tessEvaluation, @Nullable String geometry, String fragment,
 			@Nullable List<String> writes, Map<String, Blend> blend) {
@@ -928,6 +932,12 @@ public record PackDefinition(
 		return this.passes.stream().anyMatch(p -> p.type() == PassType.TERRAIN && p.hand() != null);
 	}
 
+	/** There are programs for glowing eyes and beacon beams. */
+	public boolean drawsGlowing() {
+		Pass translucent = translucentPass();
+		return translucent != null && translucent.entities() != null && translucent.entities().others().containsKey(Program.EYES);
+	}
+
 	/** True if the pack draws entities itself: world mode and an entity program in the terrain pass. */
 	public boolean drawsEntities() {
 		return worldMode() && entityProgram(PassType.TERRAIN) != null;
@@ -983,7 +993,9 @@ public record PackDefinition(
 				return false;
 			}
 		}
-		return this.schedule.stream().anyMatch(later -> later.reads().stream().anyMatch(input -> input.resource().equals(PREV_PREFIX + name) && counts.test(input)));
+		// the two images change places: what one of another format writes as prev: is next frame's own
+		String next = name.startsWith(PREV_PREFIX) ? name.substring(PREV_PREFIX.length()) : PREV_PREFIX + name;
+		return this.schedule.stream().anyMatch(later -> later.reads().stream().anyMatch(input -> input.resource().equals(next) && counts.test(input)));
 	}
 
 	/** The same for its smaller levels alone. */

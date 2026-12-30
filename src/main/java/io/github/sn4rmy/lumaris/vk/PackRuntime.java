@@ -415,7 +415,7 @@ public final class PackRuntime {
 
 	/** What to record from the level's models: opaque ones for entity programs of the terrain or shadow pass, translucent ones for the translucent pass. */
 	public Takes worldTakes() {
-		return new Takes(this.entities != null || this.shadow.entities != null, false, this.translucentEntities != null, false, this.endPortals != null);
+		return new Takes(this.entities != null || this.shadow.entities != null, false, this.translucentEntities != null, false, this.endPortals != null, this.pack.drawsGlowing());
 	}
 
 	/** What to record from the hand's models: the hand programs of the terrain pass (with player skins) and of the translucent pass. */

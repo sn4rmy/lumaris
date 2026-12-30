@@ -88,6 +88,17 @@ public final class GameCapture {
 		taken = categories.isEmpty() ? EnumSet.noneOf(GameCategory.class) : EnumSet.copyOf(categories);
 		DRAWS.clear();
 		Arrays.fill(RECORDED, 0);
+		if (taken.isEmpty()) {
+			if (white != null) {
+				white.texture().close();
+				white.close();
+				white = null;
+			}
+			if (horizon != null) {
+				horizon.close();
+				horizon = null;
+			}
+		}
 		if (white == null && !taken.isEmpty()) {
 			GpuDevice device = RenderSystem.getDevice();
 			GpuTexture texture = device.createTexture("lumaris white", GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING, GpuFormat.RGBA8_UNORM, 1, 1, 1, 1);

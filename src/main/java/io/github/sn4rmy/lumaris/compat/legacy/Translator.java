@@ -53,9 +53,10 @@ final class Translator {
 	 * @param names other names for samplers, where another program of the pass uses the same name for something else
 	 * @param noAlpha outputs that go to a buffer without alpha, which has to read as 1
 	 * @param viewport "scale x y": the part of the target that is drawn, null for all of it
+	 * @param holders the pack's numbers of {@link EntityTags#HOLDERS}, -1 for one without
 	 */
 	record Use(Kind kind, Map<Integer, Integer> locations, @Nullable AlphaTest alphaTest, String renderStage, double occlusion, Models models, @Nullable String hidden,
-		Map<String, String> names, Set<Integer> noAlpha, @Nullable String viewport) {}
+		Map<String, String> names, Set<Integer> noAlpha, @Nullable String viewport, List<Integer> holders) {}
 
 	/**
 	 * @param test GLSL that is true for a pixel to throw away, with {@code alpha()} for its alpha
@@ -123,7 +124,7 @@ final class Translator {
 	}
 
 	static String compute(ShaderText shader, UniformLayout uniforms, Map<String, String> names) {
-		return new Translator(uniforms, new Use(Kind.COMPUTE, Map.of(), null, "0", 1.0, Models.ALL, null, names, Set.of(), null), null, null, null).compute(shader);
+		return new Translator(uniforms, new Use(Kind.COMPUTE, Map.of(), null, "0", 1.0, Models.ALL, null, names, Set.of(), null, List.of()), null, null, null).compute(shader);
 	}
 
 	/** The shaders of a program. */
@@ -169,7 +170,7 @@ final class Translator {
 		}
 		outputs(v, this.geometry != null ? this.geometry : this.fragment, declared, main);
 		if (this.use.kind.entities() && (drawData(this.fragment) || this.geometry != null && drawData(this.geometry))) {
-			before.append("flat out ivec2 ").append(P).append("outId;\nflat out vec4 ").append(P).append("outColor;\n");
+			before.append("flat out ivec3 ").append(P).append("outId;\nflat out vec4 ").append(P).append("outColor;\n");
 			after.append("    ").append(P).append("outId = ").append(P).append("drawId;\n    ").append(P).append("outColor = ").append(P).append("drawColor;\n");
 		}
 		before.append(fill(v));
@@ -286,18 +287,25 @@ final class Translator {
 				}
 			}
 			case ENTITIES, HAND, SHADOW_ENTITIES -> {
-				globals.append("ivec2 ").append(P).append("drawId = ivec2(-1);\nvec4 ").append(P).append("drawColor = vec4(0.0);\n");
+				globals.append("ivec3 ").append(P).append("drawId = ivec3(-1, -1, 0);\nvec4 ").append(P).append("drawColor = vec4(0.0);\n");
 				body.append("    EntityVertex v = entityVertex();\n    glold_Vertex = vec4(v.position, 1.0);\n    glold_Normal = v.normal;\n    glold_Color = v.color;\n");
 				body.append("    glold_MultiTexCoord0 = vec4(v.uv, 0.0, 1.0);\n    glold_MultiTexCoord1 = ").append(lamp).append(";\n");
-				body.append("    glold_MultiTexCoord3 = glold_MultiTexCoord0;\n    glold_overlay = v.overlay;\n    glold_entity = vec4(-1.0);\n");
-				String block = "v.entityId >= " + EntityTags.BLOCK_ENTITY;
-				body.append("    glold_drawId[").append(block).append(" ? 1 : 0] = v.entityId % ").append(EntityTags.BLOCK_ENTITY).append(" - 1;\n");
+				body.append("    if (glold_Normal == vec3(0.0)) glold_Normal = entityFaceNormal();\n    glold_overlay = v.overlay;\n    glold_entity = vec4(-1.0);\n");
+				if (v.uses("mc_midTexCoord") || v.uses(P + "MultiTexCoord3")) {
+					body.append("    glold_MultiTexCoord3 = vec4(entityMidUv(), 0.0, 1.0);\n");
+				}
+				String block = "(v.entityId & " + EntityTags.BLOCK_ENTITY + ") != 0";
+				body.append("    if ((v.entityId & ").append(EntityTags.ITEM).append(") != 0) glold_drawId = ivec3(ivec4(-1, ").append(String.join(", ", this.use.holders.stream().map(String::valueOf).toList()))
+					.append(")[(v.entityId >> ").append(EntityTags.HOLDER).append(") & 3], (v.entityId & ").append(EntityTags.BLOCK_ITEM)
+					.append(") != 0 ? 1 : -1, (v.entityId & 65535) - 1);\n    else glold_drawId[").append(block).append(" ? 1 : 0] = (v.entityId & 65535) - 1;\n");
 				if (this.use.models != Models.ALL) {
 					globals.append("bool ").append(P).append("leftOut = false;\n");
 					body.append("    glold_leftOut = ").append(this.use.models == Models.ENTITIES ? block : "!(" + block + ")").append(";\n");
 				}
 				body.append("    glold_drawColor = entityOverlayColor(v.overlay);\n    glold_drawColor.a = 1.0 - glold_drawColor.a;\n");
-				body.append(tangentFromNormal());
+				if (v.uses("at_tangent")) {
+					body.append("    glold_tangent = entityTangent();\n");
+				}
 			}
 			case GAME -> {
 				body.append("    GameVertex v = gameVertex();\n    glold_Vertex = vec4(v.position, 1.0);\n    glold_Normal = v.normal;\n");
@@ -339,10 +347,10 @@ final class Translator {
 		declared.append("void ").append(P).append("emit();\n");
 		define(declared, "VerticesIn", "3");
 		if (this.use.kind.entities() && (drawData(this.fragment) || drawData(g))) {
-			before.append("flat in ivec2 ").append(P).append("outId[3];\nflat in vec4 ").append(P).append("outColor[3];\n");
+			before.append("flat in ivec3 ").append(P).append("outId[3];\nflat in vec4 ").append(P).append("outColor[3];\n");
 		}
 		if (this.use.kind.entities() && drawData(this.fragment)) {
-			before.append("flat out ivec2 ").append(P).append("lastId;\nflat out vec4 ").append(P).append("lastColor;\n");
+			before.append("flat out ivec3 ").append(P).append("lastId;\nflat out vec4 ").append(P).append("lastColor;\n");
 			emit.append("    ").append(P).append("lastId = ").append(P).append("outId[0];\n    ").append(P).append("lastColor = ").append(P).append("outColor[0];\n");
 		}
 		if (this.use.models != Models.ALL) {
@@ -400,7 +408,7 @@ final class Translator {
 		}
 		if (this.use.kind.entities() && drawData(f)) {
 			String side = this.geometry != null ? "last" : "out";
-			before.append("flat in ivec2 ").append(P).append(side).append("Id;\nflat in vec4 ").append(P).append(side).append("Color;\n");
+			before.append("flat in ivec3 ").append(P).append(side).append("Id;\nflat in vec4 ").append(P).append(side).append("Color;\n");
 		}
 
 		String first = null;
@@ -656,7 +664,7 @@ final class Translator {
 		return switch (uniform) {
 			case "entityId" -> entities ? P + side + "Id" + vertex + ".x" : "-1";
 			case "blockEntityId" -> entities ? P + side + "Id" + vertex + ".y" : "-1";
-			case "currentRenderedItemId" -> "-1";
+			case "currentRenderedItemId" -> entities ? P + side + "Id" + vertex + ".z" : "0";
 			case "entityColor" -> entities ? P + side + "Color" + vertex : "vec4(0.0)";
 			case "renderStage" -> this.use.renderStage;
 			case "atlasSize" -> this.use.kind.terrain() ? "textureSize(terrainAtlas, 0)" : "ivec2(0)";

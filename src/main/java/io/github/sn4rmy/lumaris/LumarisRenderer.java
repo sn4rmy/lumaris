@@ -521,7 +521,7 @@ public final class LumarisRenderer {
 			PackDefinition.Pass translucent = pack.translucentPass();
 			EntityMotion.install(pack.drawsEntities() && pack.reads(PackDefinition.MOTION));
 			EntityTags.install(pack.entityGroups(), new Takes(pack.drawsEntities(), false, translucent != null && translucent.entities() != null),
-				pack.handProgram() != null || (translucent != null && translucent.hand() != null), pack.foreign() != null);
+				pack.handProgram() != null || (translucent != null && translucent.hand() != null), pack.foreign());
 			Set<GameCategory> gameCategories = EnumSet.noneOf(GameCategory.class);
 			for (GameCategory category : GameCategory.values()) {
 				if (pack.gameProgram(category) != null) {
@@ -574,6 +574,7 @@ public final class LumarisRenderer {
 			runtime = null;
 			old.destroy();
 		}
+		GameCapture.install(Set.of());
 		RenderScale.free();
 		GpuProfiler.close();
 		Pipelines.destroyCache();
@@ -606,7 +607,7 @@ public final class LumarisRenderer {
 	private static void uninstall() {
 		installMeshData(List.of(), false, true);
 		EntityMotion.install(false);
-		EntityTags.install(List.of(), Takes.NONE, false, false);
+		EntityTags.install(List.of(), Takes.NONE, false, null);
 		GameCapture.install(Set.of());
 		ParticleIds.install(List.of(), Set.of(), false);
 		NewParticles.install(false);
@@ -709,7 +710,7 @@ public final class LumarisRenderer {
 		} else if (!active.entitiesDrawn()) {
 			active.models().dropPatterns();
 		}
-		Takes drawn = new Takes(active.entitiesDrawn(), false, translucent, false, active.endPortalsDrawn());
+		Takes drawn = new Takes(active.entitiesDrawn(), false, translucent, false, active.endPortalsDrawn(), translucent && active.worldTakes().glowing());
 		if (features != null && drawn.any()) {
 			EntityCapture.markDrawn(features, drawn);
 		}

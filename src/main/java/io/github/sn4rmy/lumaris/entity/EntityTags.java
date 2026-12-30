@@ -4,6 +4,7 @@ import io.github.sn4rmy.lumaris.entity.EntityPipelines.Takes;
 import io.github.sn4rmy.lumaris.LumarisClient;
 import io.github.sn4rmy.lumaris.mixin.BlockEntityRenderStateAccessor;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.EntityGroup;
+import io.github.sn4rmy.lumaris.pack.PackDefinition;
 import io.github.sn4rmy.lumaris.terrain.BlockIds;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -18,8 +19,12 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.SolidBucketItem;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Entity ids of the active pack (docs/FORMAT.md, entity_groups). While the game submits an entity or block entity, its id is
@@ -32,6 +37,13 @@ public final class EntityTags {
 
 	/** In the id of block entities for a pack that knows them by its block groups; the rest is the {@link BlockIds id of the block}. */
 	public static final int BLOCK_ENTITY = 1 << 17;
+	/** In the id of items for a pack that numbers them; the low 16 bits are 1 + the number then, not an entity's. */
+	public static final int ITEM = 1 << 18;
+	/** With {@link #ITEM}: a block as an item, its number is that of the block. */
+	public static final int BLOCK_ITEM = 1 << 19;
+	/** With {@link #ITEM}: from this bit on 1 + the index of who has the item, 0 for anybody else. Packs ask for both numbers of these. */
+	public static final int HOLDER = 20;
+	public static final List<String> HOLDERS = List.of("minecraft:item", "minecraft:item_frame", "minecraft:player");
 
 	private static List<Group> groups = List.of();
 	private static boolean blockIds;
@@ -42,16 +54,36 @@ public final class EntityTags {
 	private static Takes worldTakes = Takes.NONE;
 	private static Takes takes = Takes.NONE;
 	private static int current;
+	private static final Map<Item, Integer> ITEM_IDS = new IdentityHashMap<>();
+	/** Between begin and end: only there an item may take the id over. */
+	private static boolean inside;
+	private static int holder;
+	private static List<EntityType<?>> holders = List.of();
+	private static int behindItem;
 
 	private EntityTags() {
 	}
 
 	/**
 	 * Installs the groups of a pack that draws models ({@code world}: what it takes from the level's; {@code hand}: whether it draws
-	 * hand models at all), or turns tagging off. {@code byBlock}: block entities carry {@link #BLOCK_ENTITY} and the id of their block.
+	 * hand models at all), or turns tagging off. {@code foreign}: a pack of another format, block entities carry {@link #BLOCK_ENTITY}
+	 * and the id of their block, and items that it numbers their number.
 	 */
-	public static void install(List<EntityGroup> definition, Takes world, boolean hand, boolean byBlock) {
-		blockIds = byBlock;
+	public static void install(List<EntityGroup> definition, Takes world, boolean hand, PackDefinition.@Nullable Foreign foreign) {
+		blockIds = foreign != null;
+		ITEM_IDS.clear();
+		holders = List.of();
+		if (foreign != null) {
+			holders = HOLDERS.stream().<EntityType<?>>map(name -> BuiltInRegistries.ENTITY_TYPE.getValue(Identifier.parse(name))).toList();
+			foreign.items().forEach((number, names) -> {
+				for (String name : names) {
+					Identifier id = Identifier.tryParse(name);
+					if (id != null && number >= 0 && number < 0xFFFF) {
+						BuiltInRegistries.ITEM.getOptional(id).ifPresent(item -> ITEM_IDS.putIfAbsent(item, number + 1));
+					}
+				}
+			});
+		}
 		active = world.any() || hand;
 		worldTakes = world;
 		takes = world;
@@ -97,6 +129,8 @@ public final class EntityTags {
 	}
 
 	public static void beginEntity(EntityType<?> type) {
+		inside = true;
+		holder = 1 + holders.indexOf(type);
 		current = groupId(type);
 	}
 
@@ -114,6 +148,8 @@ public final class EntityTags {
 	}
 
 	public static void beginBlockEntity(BlockEntityRenderState state) {
+		inside = true;
+		holder = 0;
 		current = groupId(state.blockEntityType, ((BlockEntityRenderStateAccessor) state).lumaris$blockState());
 	}
 
@@ -137,8 +173,27 @@ public final class EntityTags {
 	}
 
 	public static void end() {
+		inside = false;
 		current = 0;
 		takes = worldTakes;
+	}
+
+	/** An item, or armour made of it, is submitted as part of the entity. {@link #endItem} follows. */
+	public static void beginItem(@Nullable Item item) {
+		behindItem = current;
+		if (!inside || !blockIds || item == null) {
+			return;
+		}
+		boolean block = item instanceof BlockItem && !(item instanceof SolidBucketItem);
+		int id = block ? BlockIds.idOf(((BlockItem) item).getBlock().defaultBlockState()) : ITEM_IDS.getOrDefault(item, 0);
+		// there is no room for two ids: an item without a number leaves the entity's
+		if (id != 0) {
+			current = current & BLOCK_ENTITY | ITEM | (block ? BLOCK_ITEM : 0) | holder << HOLDER | id;
+		}
+	}
+
+	public static void endItem() {
+		current = behindItem;
 	}
 
 	public static int current() {

@@ -37,7 +37,11 @@ public final class EntityPipelines {
 		GLINT_SPECIAL_TRANSLUCENT(false, 0.1F, true, true),
 		/** The starry surfaces, bare positions: only the end_portals program draws them (docs/FORMAT.md §4.7). */
 		END_PORTAL(false, 0.0F, true, false),
-		END_GATEWAY(false, 0.0F, true, false);
+		END_GATEWAY(false, 0.0F, true, false),
+		/** The glowing eyes of spiders and others, right on the model, and beacon beams: only programs of their own draw them. */
+		EYES(false, 0.1F, true, true),
+		BEAM(true, 0.0F, true, false),
+		BEAM_GLOW(true, 0.0F, true, true);
 
 		/** The game's BLOCK vertex layout (no overlay, no normal) instead of ENTITY. */
 		public final boolean blockFormat;
@@ -61,6 +65,10 @@ public final class EntityPipelines {
 		public boolean endPortal() {
 			return this == END_PORTAL || this == END_GATEWAY;
 		}
+
+		public boolean glowing() {
+			return this == EYES || this == BEAM || this == BEAM_GLOW;
+		}
 	}
 
 	private static @Nullable Map<RenderPipeline, Kind> taken;
@@ -70,19 +78,20 @@ public final class EntityPipelines {
 	private static final Set<RenderPipeline> ENCHANTED_WITHOUT_OVERLAY = Collections.newSetFromMap(new IdentityHashMap<>());
 	private static @Nullable RenderPipeline skin;
 	private static final Map<RenderPipeline, Kind> END_PORTALS = new IdentityHashMap<>();
+	private static final Map<RenderPipeline, Kind> GLOWING = new IdentityHashMap<>();
 
 	private EntityPipelines() {
 	}
 
 	/**
 	 * What a pack takes from a feature frame (docs/FORMAT.md §4.5–4.8). {@code enchanted}: models with a glint too, without the glint.
-	 * {@code endPortals}: the surfaces of end portals and gateways.
+	 * {@code endPortals}: the surfaces of end portals and gateways. {@code glowing}: eyes and beacon beams.
 	 */
-	public record Takes(boolean opaque, boolean skins, boolean translucent, boolean enchanted, boolean endPortals) {
+	public record Takes(boolean opaque, boolean skins, boolean translucent, boolean enchanted, boolean endPortals, boolean glowing) {
 		public static final Takes NONE = new Takes(false, false, false);
 
 		public Takes(boolean opaque, boolean skins, boolean translucent) {
-			this(opaque, skins, translucent, false, false);
+			this(opaque, skins, translucent, false, false, false);
 		}
 
 		public boolean any() {
@@ -130,7 +139,10 @@ public final class EntityPipelines {
 
 	private static @Nullable Kind kindOf(RenderPipeline pipeline, Takes takes) {
 		Kind kind = kindOf(pipeline);
-		return kind == null && takes.enchanted ? ENCHANTED.get(pipeline) : kind;
+		if (kind == null && takes.enchanted) {
+			kind = ENCHANTED.get(pipeline);
+		}
+		return kind == null && takes.glowing ? glowing().get(pipeline) : kind;
 	}
 
 	/**
@@ -172,6 +184,15 @@ public final class EntityPipelines {
 			END_PORTALS.put(RenderPipelines.endPortal(new RenderPipelines.EndPortalParameters(true, false)), Kind.END_GATEWAY);
 		}
 		return END_PORTALS;
+	}
+
+	private static Map<RenderPipeline, Kind> glowing() {
+		if (GLOWING.isEmpty()) {
+			GLOWING.put(RenderPipelines.entity(new RenderPipelines.EntityParameters(EntityRenderPipelineVariant.EYES, null)), Kind.EYES);
+			GLOWING.put(RenderPipelines.beaconBeam(new RenderPipelines.BeaconBeamParameters(false, null)), Kind.BEAM);
+			GLOWING.put(RenderPipelines.beaconBeam(new RenderPipelines.BeaconBeamParameters(true, null)), Kind.BEAM_GLOW);
+		}
+		return GLOWING;
 	}
 
 	private static Map<RenderPipeline, Kind> build() {

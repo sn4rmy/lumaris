@@ -99,6 +99,7 @@ public final class ShaderInterface {
 	private final Set<String> features;
 	private final StageLimits stageLimits;
 	private ShaderNames names;
+	private final Set<Integer> used = new HashSet<>();
 	private IntConsumer texels = binding -> {
 	};
 	private ObjLongConsumer<Integer> blocks = (binding, bytes) -> {
@@ -121,6 +122,11 @@ public final class ShaderInterface {
 
 	public ShaderNames names() {
 		return this.names;
+	}
+
+	/** Whether a checked shader uses this. */
+	public boolean used(int set, int binding) {
+		return this.used.contains(set << 16 | binding);
 	}
 
 	/** {@code taker} gets the bindings in set 1 whose size matters to a shader that is checked ({@link Resource#texels}). */
@@ -406,6 +412,7 @@ public final class ShaderInterface {
 			throw compiler.declarations(path, stage).at("\\bpush_constant\\b", where() + "push constants are not available to packs (use an option or a uniform)");
 		}
 		for (Resource r : info.resources) {
+			this.used.add(r.set() << 16 | r.binding());
 			if (r.set() == 1 && r.texels()) {
 				this.texels.accept(r.binding());
 			}

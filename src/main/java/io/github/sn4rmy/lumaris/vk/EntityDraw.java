@@ -13,7 +13,10 @@ import io.github.sn4rmy.lumaris.pack.PackError;
 import io.github.sn4rmy.lumaris.shader.ShaderCompiler;
 import io.github.sn4rmy.lumaris.shader.ShaderInterface;
 import java.nio.ByteBuffer;
+import java.nio.LongBuffer;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.entity.BlockEntityTypes;
 import org.lwjgl.system.MemoryStack;
@@ -89,6 +92,9 @@ final class EntityDraw {
 	private final boolean shadow;
 	private final long setLayout;
 	private final long pipelineLayout;
+	/** The binding of the game's vertex buffer, for programs that ask for the other corners of a face. */
+	private static final int VERTICES = 5;
+	private boolean readsVertices;
 	/** What a vertex format lacks, read with stride 0: overlay coordinates, normal, colour, light, texture coordinates (4, 4, 4, 4, 8 bytes). */
 	private final long constantBuffer;
 	private static final int CONSTANTS = 24;
@@ -107,10 +113,11 @@ final class EntityDraw {
 		this.mode = mode;
 		this.shadow = mode == Mode.SHADOW;
 		this.setLayout = Descriptors.setLayout(this.vk, destroyers, VK_SHADER_STAGE_ALL_GRAPHICS, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-			VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER);
+			VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+			VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER);
 		this.pipelineLayout = Descriptors.pipelineLayout(this.vk, destroyers, 0, 0,
 			Descriptors.drawSetLayouts(frameSetLayout, inputSetLayout, this.setLayout, storageSetLayout));
-		PackBuffer constants = PackBuffer.host(device, CONSTANTS, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT).until(destroyers);
+		PackBuffer constants = PackBuffer.host(device, CONSTANTS, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_UNIFORM_TEXEL_BUFFER_BIT).until(destroyers);
 		ByteBuffer data = constants.data(0, CONSTANTS);
 		MemoryUtil.memSet(data, 0);
 		data.putShort(2, NO_OVERLAY_V);
@@ -123,17 +130,26 @@ final class EntityDraw {
 	void createPipelines(Pass pass, Program program, ShaderCompiler compiler, ShaderInterface shaders, long renderPass, OptionConstants options,
 		PipelineBuilds builds) throws PackError {
 		shaders.texture(2, 0, "the entity texture").texture(2, 1, "the overlay texture").texture(2, 2, "the lightmap")
-			.uniforms(2, 3, "the entity pass uniforms", TerrainDraw.UNIFORM_SIZE).uniforms(2, 4, "the entity draw uniforms", 64);
+			.uniforms(2, 3, "the entity pass uniforms", TerrainDraw.UNIFORM_SIZE).uniforms(2, 4, "the entity draw uniforms", 64)
+			.texelBuffer(2, VERTICES, "the vertices of the models", "usamplerBuffer", true);
 		createPipelines(pass, program, builds.stages(program, compiler, attributes(shaders)), renderPass, options, builds, this.pipelines);
 		Program blockEntities = program.others().get(Program.BLOCK_ENTITIES);
 		if (blockEntities != null) {
 			createPipelines(pass, blockEntities, builds.stages(blockEntities, compiler, shaders), renderPass, options, builds, this.blockEntityPipelines);
 		}
+		for (Kind kind : Kind.values()) {
+			Program own = kind.glowing() && kind.translucent == this.mode.blended() ? program.others().get(kind == Kind.EYES ? Program.EYES : Program.BEAMS) : null;
+			if (own != null) {
+				ProgramStages stages = builds.stages(own, compiler, shaders);
+				builds.add(() -> createPipeline(pass, own, kind, stages, renderPass, options), pipeline -> this.pipelines[kind.ordinal()] = pipeline);
+			}
+		}
+		this.readsVertices = shaders.used(2, VERTICES);
 	}
 
 	private void createPipelines(Pass pass, Program program, ProgramStages stages, long renderPass, OptionConstants options, PipelineBuilds builds, long[] into) {
 		for (Kind kind : Kind.values()) {
-			if (kind.onlyForRays() || kind.endPortal() != (this.mode == Mode.END_PORTALS) || kind == Kind.PATTERN && !this.mode.blended()) {
+			if (kind.onlyForRays() || kind.glowing() || kind.endPortal() != (this.mode == Mode.END_PORTALS) || kind == Kind.PATTERN && !this.mode.blended()) {
 				continue;
 			}
 			builds.add(() -> createPipeline(pass, program, kind, stages, renderPass, options),
@@ -165,6 +181,11 @@ final class EntityDraw {
 		VertexFormat format = format(kind);
 		int overlay = kind.blockFormat ? 0 : offset(format, "UV1") / 4;
 		return stride(kind) / 4 | offset(format, "Color") / 4 << 4 | offset(format, "UV0") / 4 << 8 | overlay << 12 | offset(format, "UV2") / 4 << 16;
+	}
+
+	/** {@code lumaris_entityLayout}: words of a vertex, and the first one of its uv above them; 0 for vertices without. */
+	private static int cornerLayout(Kind kind) {
+		return kind.endPortal() ? 0 : stride(kind) / 4 | offset(format(kind), "UV0") / 4 << 8;
 	}
 
 	private static int offset(VertexFormat format, String name) {
@@ -208,7 +229,7 @@ final class EntityDraw {
 	void createDepthPipelines(long renderPass, int colorCount, List<Runnable> destroyers) throws PackError {
 		try (ProgramStages stages = ProgramStages.builtIn(this.vk, "<lumaris:model_depth.vert>", DEPTH_VERTEX, "<lumaris:model_depth.frag>", DEPTH_FRAGMENT)) {
 			for (Kind kind : Kind.values()) {
-				if (!kind.translucent || kind.onlyForRays() || kind == Kind.PATTERN) {
+				if (!kind.translucent || kind.onlyForRays() || kind.glowing() || kind == Kind.PATTERN) {
 					continue;
 				}
 				try (MemoryStack stack = MemoryStack.stackPush()) {
@@ -232,9 +253,9 @@ final class EntityDraw {
 			var info = Pipelines.describe(stack, vertexInput(stack, kind, this.mode == Mode.HAND_MOTION),
 				this.shadow || !kind.cull ? VK_CULL_MODE_NONE : VK_CULL_MODE_BACK_BIT, VK_FRONT_FACE_CLOCKWISE,
 				pass.colorOutputs().isEmpty() ? null : Blending.states(stack, pass, program, this.mode.blended() ? Blend.OVER : Blend.OFF), this.pipelineLayout, renderPass);
-			info.pDepthStencilState(Pipelines.depth(stack, !this.mode.motion(), this.mode != Mode.TRANSLUCENT_HAND && !this.mode.motion() && kind != Kind.PATTERN,
+			info.pDepthStencilState(Pipelines.depth(stack, !this.mode.motion(), this.mode != Mode.TRANSLUCENT_HAND && !this.mode.motion() && kind != Kind.PATTERN && !(kind.glowing() && kind.translucent),
 				this.shadow ? VK_COMPARE_OP_LESS_OR_EQUAL : VK_COMPARE_OP_GREATER_OR_EQUAL));
-			stages.apply(info.get(0), stack, options.info(stack, kind.alphaCutout), VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
+			stages.apply(info.get(0), stack, options.info(stack, kind.alphaCutout, cornerLayout(kind)), VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);
 			return Pipelines.graphics(this.vk, stack, info, program.fragment(), "pass '" + pass.name() + "', entities");
 		}
 	}
@@ -270,7 +291,8 @@ final class EntityDraw {
 			return;
 		}
 		long pool = Descriptors.framePool(this.device, draws.size(), VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 3 * draws.size(),
-			VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 2 * draws.size());
+			VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 2 * draws.size(), VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER, draws.size());
+		Map<Long, Long> vertexViews = new HashMap<>();
 
 		vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, this.pipelineLayout, 0, stack.longs(frameSet, inputSet), null);
 		int boundKind = -1;
@@ -286,12 +308,17 @@ final class EntityDraw {
 					vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, this.pipelines[boundKind]);
 				}
 				long set = Descriptors.allocate(this.vk, pool, this.setLayout);
-				VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(5, frame);
+				VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(this.readsVertices ? 6 : 5, frame);
 				Descriptors.texture(frame, writes.get(0), set, 0, draw.textureView(), draw.textureSampler() != 0L ? draw.textureSampler() : nearestSampler);
 				Descriptors.texture(frame, writes.get(1), set, 1, draw.overlayView(), draw.overlaySampler() != 0L ? draw.overlaySampler() : nearestSampler);
 				Descriptors.texture(frame, writes.get(2), set, 2, draw.lightmapView(), draw.lightmapSampler() != 0L ? draw.lightmapSampler() : linearSampler);
 				Descriptors.uniforms(frame, writes.get(3), set, 3, passUniform, passUniformOffset, TerrainDraw.UNIFORM_SIZE);
 				Descriptors.uniforms(frame, writes.get(4), set, 4, draw.transformsBuffer(), draw.transformsOffset(), draw.transformsSize());
+				if (this.readsVertices) {
+					long buffer = draw.readable() ? draw.vertexBuffer() : this.constantBuffer;
+					writes.get(5).sType$Default().dstSet(set).dstBinding(VERTICES).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER).descriptorCount(1)
+						.pTexelBufferView(frame.longs(vertexViews.computeIfAbsent(buffer, this::bufferView)));
+				}
 				vkUpdateDescriptorSets(this.vk, writes, null);
 				Descriptors.bindDrawSets(cmd, frame, this.pipelineLayout, set, this.storageSet);
 				vkCmdBindIndexBuffer(cmd, draw.indexBuffer(), 0L, draw.vkIndexType());
@@ -308,6 +335,18 @@ final class EntityDraw {
 					}
 				}
 			}
+		}
+	}
+
+	/** The words of a buffer for this frame. */
+	private long bufferView(long buffer) {
+		try (MemoryStack stack = MemoryStack.stackPush()) {
+			LongBuffer out = stack.mallocLong(1);
+			VkBridge.check(vkCreateBufferView(this.vk, VkBufferViewCreateInfo.calloc(stack).sType$Default().buffer(buffer).format(VK_FORMAT_R32_UINT)
+				.range(VK_WHOLE_SIZE), null, out), "vkCreateBufferView");
+			long view = out.get(0);
+			VkBridge.encoder(this.device).queueForDestroy(() -> vkDestroyBufferView(this.vk, view, null));
+			return view;
 		}
 	}
 }

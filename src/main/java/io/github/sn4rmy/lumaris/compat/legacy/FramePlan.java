@@ -1,6 +1,7 @@
 package io.github.sn4rmy.lumaris.compat.legacy;
 
 import io.github.sn4rmy.lumaris.LumarisClient;
+import io.github.sn4rmy.lumaris.entity.EntityTags;
 import io.github.sn4rmy.lumaris.pack.PackDefinition;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.Blend;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.BlendFactor;
@@ -172,6 +173,9 @@ final class FramePlan {
 	 * @param dimension its id, null for no world
 	 * @param off programs that the profile of the player leaves out
 	 */
+	/** See {@link Translator.Use}. */
+	private final List<Integer> holders;
+
 	FramePlan(LegacyPack pack, @Nullable String dimension, Map<String, String> macros, Set<String> off, UniformLayout uniforms) throws PackError {
 		this.pack = pack;
 		this.macros = macros;
@@ -189,6 +193,9 @@ final class FramePlan {
 		for (int i = 0; i < SHADOW_COLORS; i++) {
 			this.shadowColors[i] = new Buffer(i, true);
 		}
+		Map<Integer, List<String>> entities = IdMap.parse(pack.properties("entity.properties", macros), "entity.").ids();
+		this.holders = EntityTags.HOLDERS.stream()
+			.map(name -> entities.entrySet().stream().filter(entry -> entry.getValue().contains(name)).map(Map.Entry::getKey).findFirst().orElse(-1)).toList();
 		readSettings();
 		customImages();
 	}
@@ -896,7 +903,7 @@ final class FramePlan {
 				}
 			});
 			String scale = property("scale." + program.name());
-			step.finish = () -> step.pass(translate(program, vertex, fragment, "", new Translator.Use(Translator.Kind.FULLSCREEN, locations, null, "0", 1.0, Translator.Models.ALL, null, names, opaque, scale),
+			step.finish = () -> step.pass(translate(program, vertex, fragment, "", new Translator.Use(Translator.Kind.FULLSCREEN, locations, null, "0", 1.0, Translator.Models.ALL, null, names, opaque, scale, List.of()),
 				null, blend), null, null, false, null, null, null, null, Map.of(), null, null);
 			if (!step.outputs.isEmpty() || step.writesStorage()) {
 				steps.add(step);
@@ -985,7 +992,7 @@ final class FramePlan {
 			names.putAll(bind(step, fragment, false, false));
 			step.outputs.add(SCREEN);
 			step.finish = () -> step.pass(translate(program, vertex, fragment, "", new Translator.Use(Translator.Kind.FULLSCREEN, Map.of(0, 0), null, "0", 1.0, Translator.Models.ALL, null, names,
-				Set.of(0), property("scale.final")), null, Map.of()), null, null, false, null, null, null, null, Map.of(), null, null);
+				Set.of(0), property("scale.final"), List.of()), null, Map.of()), null, null, false, null, null, null, null, Map.of(), null, null);
 			this.late.add(step);
 		} else {
 			Step step = own("to_screen", Phase.AFTER, SCREEN, """
@@ -1159,8 +1166,9 @@ final class FramePlan {
 				opaque.add(number);
 			}
 		});
-		Translator.Use use = new Translator.Use(part.kind, locations, alphaTest(rules, part.alphaTest), part.stage, aoShare(), part.models, part.hidden, world.names, opaque, null);
-		String what = " (" + part.wanted + (part.models == Translator.Models.BLOCK_ENTITIES ? ", block entities" : "") + ")";
+		Translator.Use use = new Translator.Use(part.kind, locations, alphaTest(rules, part.alphaTest), part.stage, aoShare(), part.models, part.hidden, world.names, opaque, null, this.holders);
+		String what = " (" + part.wanted + (part.models == Translator.Models.BLOCK_ENTITIES ? ", block entities" : "")
+			+ (world.step.type == PassType.TRANSLUCENT ? ", translucent" : "") + ")";
 		Translator.Shaders out = Translator.graphics(world.vertex, world.geometry, world.fragment, this.uniforms, use);
 		this.sources.put(world.vertex.path + what, out.vertex());
 		this.sources.put(world.fragment.path + what, out.fragment());
@@ -1203,9 +1211,18 @@ final class FramePlan {
 		return new ModelPrograms(first, second);
 	}
 
-	private @Nullable Program make(ModelPrograms models) {
+	/** @param glowing programs for eyes and beams */
+	private @Nullable Program make(ModelPrograms models, Map<String, World> glowing) {
 		Program blocks = models.blockEntities == null ? null : make(models.blockEntities, Map.of());
-		return models.entities == null ? blocks : make(models.entities, blocks == null ? Map.of() : Map.of(Program.BLOCK_ENTITIES, blocks));
+		if (models.entities == null) {
+			return blocks;
+		}
+		Map<String, Program> others = new HashMap<>();
+		if (blocks != null) {
+			others.put(Program.BLOCK_ENTITIES, blocks);
+		}
+		glowing.forEach((kind, world) -> others.put(kind, make(world, Map.of())));
+		return make(models.entities, others);
 	}
 
 	private static final Translator.AlphaTest CUTOUT = cutout("entityAlphaCutout");
@@ -1221,9 +1238,10 @@ final class FramePlan {
 		World terrain = world(step, new Part("gbuffers_terrain", Translator.Kind.TERRAIN, "terrainAlphaCutout > 0.0 ? " + stage("TERRAIN_CUTOUT") + " : " + stage("TERRAIN_SOLID"),
 			TERRAIN_CUTOUT, Blend.OFF), false);
 		ModelPrograms models = models(step, "gbuffers_entities", "gbuffers_block", Translator.Kind.ENTITIES, Blend.OFF);
+		World beams = world(step, new Part("gbuffers_beaconbeam", Translator.Kind.ENTITIES, stage("BLOCK_ENTITIES"), null, Blend.OFF), false);
 		World hand = world(step, new Part("gbuffers_hand", Translator.Kind.HAND, stage("HAND_SOLID"), CUTOUT, Blend.OFF), false);
 		step.finish = () -> {
-			Program entities = make(models);
+			Program entities = make(models, Map.of(Program.BEAMS, beams));
 			Program portals = entities.others().getOrDefault(Program.BLOCK_ENTITIES, entities);
 			return step.pass(make(terrain, Map.of()), null, null, false, null, entities, make(hand, Map.of()), portals, Map.of(), null, null);
 		};
@@ -1234,6 +1252,8 @@ final class FramePlan {
 		Step step = new Step("gbuffers_translucent", PassType.TRANSLUCENT, "gbuffers", Phase.TRANSLUCENT);
 		World water = world(step, new Part("gbuffers_water", Translator.Kind.TERRAIN, stage("TERRAIN_TRANSLUCENT"), null, TRANSLUCENT), false);
 		ModelPrograms models = models(step, "gbuffers_entities_translucent", "gbuffers_block_translucent", Translator.Kind.ENTITIES, TRANSLUCENT);
+		World eyes = world(step, new Part("gbuffers_spidereyes", Translator.Kind.ENTITIES, stage("ENTITIES"), CUTOUT, GLOW), false);
+		World beams = world(step, new Part("gbuffers_beaconbeam", Translator.Kind.ENTITIES, stage("BLOCK_ENTITIES"), null, TRANSLUCENT), false);
 		World hand = world(step, new Part("gbuffers_hand_water", Translator.Kind.HAND, stage("HAND_TRANSLUCENT"), CUTOUT, TRANSLUCENT), false);
 		Map<GameCategory, World> game = new EnumMap<>(GameCategory.class);
 		game.put(GameCategory.PARTICLES, world(step, new Part("gbuffers_particles_translucent", Translator.Kind.GAME, stage("PARTICLES"), TENTH, TRANSLUCENT), false));
@@ -1250,7 +1270,7 @@ final class FramePlan {
 			}
 			// the depth is no colour: the programs do not list it
 			step.outputs.add(PackDefinition.TRANSLUCENT_DEPTH);
-			return step.pass(make(water, Map.of()), null, null, false, null, make(models), make(hand, Map.of()), null, programs, null, null);
+			return step.pass(make(water, Map.of()), null, null, false, null, make(models, Map.of(Program.EYES, eyes, Program.BEAMS, beams)), make(hand, Map.of()), null, programs, null, null);
 		};
 		this.late.add(step);
 	}
@@ -1282,7 +1302,7 @@ final class FramePlan {
 				step.outputs.add(PackDefinition.SHADOW_DEPTH_TRANSLUCENT);
 			}
 			PackDefinition.ShadowSettings settings = shadowSettings(water != null ? make(water, Map.of()) : null, onlySeen);
-			return step.pass(make(terrain, Map.of()), null, null, false, settings, make(models), null, null, Map.of(), null, null);
+			return step.pass(make(terrain, Map.of()), null, null, false, settings, make(models, Map.of()), null, null, Map.of(), null, null);
 		};
 		this.early.add(step);
 	}

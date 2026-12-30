@@ -13,6 +13,7 @@ import io.github.sn4rmy.lumaris.pack.PackParser;
 import io.github.sn4rmy.lumaris.pack.PackSource;
 import io.github.sn4rmy.lumaris.vk.FrameData;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -30,13 +31,23 @@ public final class OldPacks {
 	/** Options, screens and profiles, without the passes. */
 	public static PackDefinition describe(PackSource source) throws PackError {
 		LegacyPack pack = new LegacyPack(source);
-		return PackDefinition.settings(source.id(), source.id(), PackScreens.options(pack.options()), PackScreens.profiles(pack.settings(), pack.options()),
+		return PackDefinition.settings(source.id(), source.id(), PackScreens.options(pack.settings(), pack.options()), PackScreens.profiles(pack.settings(), pack.options()),
 			PackScreens.pages(pack.settings(), pack.options()));
+	}
+
+	/** The pack's words in the first of these languages of the game that has them, under the names of docs/FORMAT.md §5.2. */
+	public static Map<String, String> labels(PackSource source, List<String> languages) throws PackError {
+		LegacyPack pack = new LegacyPack(source);
+		Map<String, String> words = new HashMap<>();
+		for (String language : languages.reversed()) {
+			words.putAll(pack.words(language));
+		}
+		return PackScreens.labels(words, pack.options());
 	}
 
 	public static LoadedPack load(PackSource source, PackParser.Environment environment) throws PackError {
 		LegacyPack pack = new LegacyPack(source);
-		List<Option> options = PackScreens.options(pack.options());
+		List<Option> options = PackScreens.options(pack.settings(), pack.options());
 		List<Profile> profiles = PackScreens.profiles(pack.settings(), pack.options());
 		List<Object> values = environment.optionValues().apply(options, profiles);
 		pack.choose(PackScreens.chosen(options, values));
@@ -52,7 +63,7 @@ public final class OldPacks {
 		// the size of its uniforms is known only when every shader is translated
 		PackDefinition definition = plan.definition(source.id(), source.id(), blocks(pack, macros), entities(pack, macros), dimensions,
 			PackDefinition.dimensionGroup(dimensions, environment.dimension()),
-			() -> new PackDefinition.Foreign(uniforms.bytes(), new FrameValues(uniforms, plan.properties(), plan.directives, plan.tilt(), items)));
+			() -> new PackDefinition.Foreign(uniforms.bytes(), new FrameValues(uniforms, plan.properties(), plan.directives, plan.tilt(), items), items.ids()));
 		return new LoadedPack(definition, source.with(plan.files), plan.sources, List.of());
 	}
 

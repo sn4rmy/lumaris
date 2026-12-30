@@ -55,6 +55,60 @@ EntityVertex entityVertex() {
 #endif
     return v;
 }
+
+// The game's buffer of these models, and how a vertex lies in it: 4-byte words of a vertex + 256 * the first word of its uv.
+layout(set = 2, binding = 5) uniform usamplerBuffer lumaris_entityVertices;
+layout(constant_id = 1001) const int lumaris_entityLayout = 0;
+
+vec3 lumaris_modelPosition(int vertex) {
+    int at = vertex * (lumaris_entityLayout & 255);
+    return uintBitsToFloat(uvec3(texelFetch(lumaris_entityVertices, at).x, texelFetch(lumaris_entityVertices, at + 1).x, texelFetch(lumaris_entityVertices, at + 2).x));
+}
+
+vec2 lumaris_modelUv(int vertex) {
+    int at = vertex * (lumaris_entityLayout & 255) + (lumaris_entityLayout >> 8);
+    return uintBitsToFloat(uvec2(texelFetch(lumaris_entityVertices, at).x, texelFetch(lumaris_entityVertices, at + 1).x));
+}
+
+// The first of the four vertices of this face, -1 if they cannot be read.
+int lumaris_modelFace() {
+    return lumaris_entityLayout == 0 || textureSize(lumaris_entityVertices) < 64 ? -1 : gl_VertexIndex - ((gl_VertexIndex - gl_BaseVertex) & 3);
+}
+
+// The middle of this face's piece of the texture, like TerrainVertex.midUv.
+vec2 entityMidUv() {
+    int face = lumaris_modelFace();
+    return face < 0 ? lumaris_UV0 : (lumaris_modelUv(face) + lumaris_modelUv(face + 1) + lumaris_modelUv(face + 2) + lumaris_modelUv(face + 3)) * 0.25;
+}
+
+// The normal of the face itself, for models without normals of their own.
+vec3 entityFaceNormal() {
+    int face = lumaris_modelFace();
+    vec3 n = face < 0 ? vec3(0.0) : cross(lumaris_modelPosition(face + 2) - lumaris_modelPosition(face), lumaris_modelPosition(face + 3) - lumaris_modelPosition(face + 1));
+    return dot(n, n) > 0.0 ? normalize(n) : vec3(0.0, 1.0, 0.0);
+}
+
+// Like terrainTangent(): xyz: where the texture's u grows on this face, w: 1 or -1, so that cross(tangent.xyz, normal) * tangent.w is where v grows.
+vec4 entityTangent() {
+    int face = lumaris_modelFace();
+    if (face < 0) {
+        return vec4(1.0, 0.0, 0.0, 1.0);
+    }
+    vec3 first = lumaris_modelPosition(face);
+    vec3 a = lumaris_modelPosition(face + 1) - first;
+    vec3 b = lumaris_modelPosition(face + 2) - first;
+    vec2 firstUv = lumaris_modelUv(face);
+    vec2 aUv = lumaris_modelUv(face + 1) - firstUv;
+    vec2 bUv = lumaris_modelUv(face + 2) - firstUv;
+    float turn = aUv.x * bUv.y - bUv.x * aUv.y < 0.0 ? -1.0 : 1.0;
+    vec3 u = (a * bUv.y - b * aUv.y) * turn;
+    vec3 v = (b * aUv.x - a * bUv.x) * turn;
+    if (dot(u, u) == 0.0) {
+        return vec4(1.0, 0.0, 0.0, 1.0);
+    }
+    vec3 normal = dot(lumaris_Normal.xyz, lumaris_Normal.xyz) > 0.0 ? lumaris_Normal.xyz : cross(a, b);
+    return vec4(normalize(u), dot(cross(u, normal), v) < 0.0 ? -1.0 : 1.0);
+}
 #endif
 
 // The game's transform: use it for gl_Position so entities and terrain share one depth.
