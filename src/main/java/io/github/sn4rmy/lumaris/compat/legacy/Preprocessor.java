@@ -32,7 +32,6 @@ final class Preprocessor {
 	private final List<Token> pending = new ArrayList<>();
 	private final List<String> comments = new ArrayList<>();
 	private final List<String> extensions = new ArrayList<>();
-	private int version = 110;
 
 	/** One {@code #if}: whether its current part counts, whether one did already, whether everything around it does. */
 	private static final class Branch {
@@ -54,14 +53,14 @@ final class Preprocessor {
 		macros.forEach((name, value) -> this.macros.put(name, new Macro(null, SourceFile.tokens(value))));
 	}
 
-	/** What is left of a program: its code, the comments that count, the version it asked for. */
-	record Result(List<Token> tokens, List<String> comments, int version, List<String> extensions) {}
+	/** What is left of a program: its code, the comments that count, the extensions it asked for. */
+	record Result(List<Token> tokens, List<String> comments, List<String> extensions) {}
 
 	/** An {@code #if} may stay without {@code #endif}: what it leaves out by mistake the compiler will miss. */
 	Result run(SourceFile file) throws PackError {
 		file(file, 0);
 		flush();
-		return new Result(this.out, this.comments, this.version, this.extensions);
+		return new Result(this.out, this.comments, this.extensions);
 	}
 
 	/** The macros without brackets, as text. */
@@ -156,11 +155,6 @@ final class Preprocessor {
 				}
 				file(this.files.include(name, file.path(), line.number()), depth + 1);
 			}
-			case "version" -> {
-				if (!line.tokens().isEmpty() && line.tokens().getFirst().kind() == Token.Kind.NUMBER) {
-					this.version = Math.max(this.version, (int) number(line.tokens().getFirst()));
-				}
-			}
 			case "extension" -> {
 				if (!line.tokens().isEmpty()) {
 					this.extensions.add(line.tokens().getFirst().text());
@@ -168,7 +162,7 @@ final class Preprocessor {
 			}
 			case "error" -> throw new PackError(file.path(), line.number(), "#error " + line.rest());
 			default -> {
-				// #line, #pragma, #warning and slips such as "#Enable this": nothing to do
+				// #version, #line, #pragma, #warning and slips such as "#Enable this": nothing to do
 			}
 		}
 	}

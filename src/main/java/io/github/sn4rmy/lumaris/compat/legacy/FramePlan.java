@@ -169,13 +169,13 @@ final class FramePlan {
 	private boolean drawsWorld;
 	private boolean shadowMap;
 
+	/** See {@link Translator.Use}. */
+	private final List<Integer> holders;
+
 	/**
 	 * @param dimension its id, null for no world
 	 * @param off programs that the profile of the player leaves out
 	 */
-	/** See {@link Translator.Use}. */
-	private final List<Integer> holders;
-
 	FramePlan(LegacyPack pack, @Nullable String dimension, Map<String, String> macros, Set<String> off, UniformLayout uniforms) throws PackError {
 		this.pack = pack;
 		this.macros = macros;
@@ -560,12 +560,8 @@ final class FramePlan {
 
 	/** {@code texture.<group>.<name>} and {@code customTexture.<name>}. The first kind hides a buffer only until a program of the chain writes the buffer. */
 	private @Nullable Input customTexture(String group, String name, String type) throws PackError {
-		Set<String> names = new LinkedHashSet<>(List.of(name));
 		int buffer = Directives.buffer(name);
-		for (int i = 0; buffer >= 0 && i < 1; i++) {
-			names.add("colortex" + buffer);
-			names.addAll(List.of("gcolor", "gdepth", "gnormal", "composite", "gaux1", "gaux2", "gaux3", "gaux4").stream().filter(old -> Directives.buffer(old) == buffer).toList());
-		}
+		List<String> names = buffer < 0 ? List.of(name) : Directives.names(buffer, false);
 		Input found = null;
 		for (Properties.Entry entry : this.properties.entries()) {
 			String key = entry.after("texture." + group + ".");

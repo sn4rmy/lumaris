@@ -125,9 +125,4 @@ record Properties(String file, List<Entry> entries) {
 		}
 		return found;
 	}
-
-	boolean flag(String key, boolean fallback) {
-		String value = get(key);
-		return value == null ? fallback : value.equals("true") || !value.equals("false") && fallback;
-	}
 }

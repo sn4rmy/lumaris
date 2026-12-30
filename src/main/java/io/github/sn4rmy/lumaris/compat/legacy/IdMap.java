@@ -7,8 +7,6 @@ import java.util.Map;
 
 /** {@code block.properties}, {@code item.properties} or {@code entity.properties}: numbers a pack gives to things of the game. */
 record IdMap(Map<Integer, List<String>> ids) {
-	static final IdMap EMPTY = new IdMap(Map.of());
-
 	/** {@code prefix}: "block.", "item." or "entity.". Names become {@code minecraft:stone[half=top]}, tags {@code #minecraft:leaves}. */
 	static IdMap parse(Properties properties, String prefix) {
 		Map<Integer, List<String>> out = new LinkedHashMap<>();

@@ -49,7 +49,7 @@ final class Directives {
 	}
 
 	/** All names of a buffer. */
-	private static List<String> names(int buffer, boolean shadow) {
+	static List<String> names(int buffer, boolean shadow) {
 		if (shadow) {
 			return buffer == 0 ? List.of("shadowcolor0", "shadowColor0", "shadowcolor") : List.of("shadowcolor" + buffer, "shadowColor" + buffer);
 		}
