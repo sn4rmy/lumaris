@@ -433,6 +433,7 @@
 			"entities": "shaders/gbuffer_entity.frag",
 			"hand": "shaders/gbuffer_entity.frag",
 			"end_portals": "shaders/end_portal.frag",
+			"cracks": { "vertex": "shaders/cracks.vert", "fragment": "shaders/cracks.frag", "writes": ["gbuffer_albedo"] },
 			"storage": [{ "resource": "world_voxels", "access": "read" }, { "resource": "leaf_list", "access": "read" }, { "resource": "chips", "access": "read" }, { "resource": "chip_list", "access": "read" }],
 			"generated": { "enabled": "falling_leaves || block_chips", "vertex": "shaders/litter.vert", "fragment": "shaders/litter.frag", "draw": { "buffer": "leaf_draw", "max": [6, 7168] } },
 			"outputs": { "outAlbedo": "gbuffer_albedo", "outNormal": "gbuffer_normal", "outMaterial": "gbuffer_material" }
@@ -563,6 +564,7 @@
 			"fragment": "shaders/translucent_terrain.frag",
 			"entities": "shaders/translucent_entity.frag",
 			"hand": "shaders/translucent_hand.frag",
+			"cracks": { "vertex": "shaders/cracks.vert", "fragment": "shaders/cracks_glass.frag", "writes": ["translucent"] },
 			"particles": "shaders/game_translucent.frag",
 			"weather": "shaders/game_translucent.frag",
 			"generated": { "enabled": "rain_splashes", "vertex": "shaders/rain_drop.vert", "fragment": "shaders/rain_drop.frag", "draw": { "buffer": "rain_draw", "offset": 8, "max": [6, 1024] } },

@@ -145,6 +145,7 @@ The short version: Amber Hour has a new look, from the sky to the Nether, with b
 - All three can be turned off on the settings page "Particles" (Leaves and Embers before). Low keeps the game's own particles. They cost next to nothing while nothing flies.
 - Drops of water have the colour of the light around them in any weather, and blue flames no longer turn pale in the rain.
 - The torch in your hand keeps shining after a potion of invisibility.
+- The cracks of a block you are breaking darken it as they do without shaders. They were plain black.
 - Portals glow. A portal to the End and the gateways there are a window onto deep blue space with stars at different depths, and light up the room in blue. A portal to the Nether shines violet, itself and on everything around it, with shadows. Before, both gave the orange light of a torch.
 - The faint light in the shadows around soul torches and soul lanterns is blue too, no longer orange.
 - Sun, shade and lamps light banners like everything around them, and water, glass and fog in front of a banner cover it.
