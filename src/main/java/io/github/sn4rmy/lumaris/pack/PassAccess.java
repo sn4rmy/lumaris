@@ -184,6 +184,12 @@ final class PassAccess {
 				}
 				return;
 			}
+			case PackDefinition.MOTION -> {
+				if (this.type != PassType.FULLSCREEN) {
+					throw error(at, "only fullscreen passes write motion_vectors, usually with \"blend\": \"add\"");
+				}
+				return;
+			}
 			case PackDefinition.SHADOW_DEPTH, PackDefinition.SHADOW_DEPTH_TRANSLUCENT -> {
 				if (this.type != PassType.SHADOW) {
 					throw error(at, "only a shadow pass writes " + name);
@@ -280,7 +286,7 @@ final class PassAccess {
 	/** Whether an input reads this level, or the resource cannot be read and written at once. */
 	private boolean reads(String name, Mip level) {
 		return this.inputs.stream().anyMatch(input -> input.resource().equals(name)
-			&& (input.mip().overlaps(level, this.count) || this.resources.images.get(name).mipmaps() != Mipmaps.MANUAL));
+			&& (input.mip().overlaps(level, this.count) || !this.resources.images.containsKey(name) || this.resources.images.get(name).mipmaps() != Mipmaps.MANUAL));
 	}
 
 	/** A level: a number, or one that moves with the iteration, i up and r down. */

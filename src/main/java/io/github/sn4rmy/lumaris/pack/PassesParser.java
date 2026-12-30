@@ -102,8 +102,8 @@ final class PassesParser {
 				throw error(pass, "has 'update', so its 'world' trigger needs 'world_voxels': the volume says how far it looks");
 			}
 			for (String out : pass.writes()) {
-				if (out.equals(PackDefinition.SCENE_COLOR)) {
-					throw error(pass, "has 'update', so it cannot write scene_color, which is new in every frame");
+				if (out.equals(PackDefinition.SCENE_COLOR) || out.equals(PackDefinition.MOTION)) {
+					throw error(pass, "has 'update', so it cannot write " + out + ", which is new in every frame");
 				}
 				Resource image = this.resources.images.get(out);
 				if (image != null && (image.clear() != null || image.history())) {
@@ -236,6 +236,9 @@ final class PassesParser {
 					throw error(pass, "draws the world, which has the size before upscaling, and cannot "
 						+ "use what the upscale pass or a later pass writes (last frame's image is there as 'prev:' of a resource with history)");
 				}
+				if (pass.writes().contains(PackDefinition.MOTION)) {
+					throw error(pass, "writes motion_vectors, which have the size before upscaling, and cannot use what the upscale pass or a later pass writes");
+				}
 				after.add(pass);
 				pass.writes().stream().filter(this.resources.images::containsKey).forEach(names::add);
 				grew = true;
@@ -261,7 +264,7 @@ final class PassesParser {
 		Set<String> unwritten = new HashSet<>();
 		this.disabled.forEach(pass -> unwritten.addAll(pass.writes()));
 		this.passes.forEach(pass -> unwritten.removeAll(pass.writes()));
-		unwritten.removeAll(List.of(PackDefinition.TRANSLUCENT_DEPTH, PackDefinition.SCENE_COLOR));
+		unwritten.removeAll(List.of(PackDefinition.TRANSLUCENT_DEPTH, PackDefinition.SCENE_COLOR, PackDefinition.MOTION));
 		return Set.copyOf(unwritten);
 	}
 }

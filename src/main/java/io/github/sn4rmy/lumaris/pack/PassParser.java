@@ -444,7 +444,8 @@ final class PassParser {
 	private void checkBlending(Pass pass) throws PackError {
 		for (PassProgram program : pass.programs()) {
 			for (String out : pass.colorOutputs()) {
-				if (!out.equals(PackDefinition.SCENE_COLOR) && this.resources.images.get(out).format().integer() && program.blendsInto(out)) {
+				Resource image = this.resources.images.get(out);
+				if (image != null && image.format().integer() && program.blendsInto(out)) {
 					throw error(this.pass, (program.what().isEmpty() ? "it" : "its '" + program.what() + "' program") + " blends into '" + out
 						+ "', and integers do not blend (give the program \"blend\": { \"" + out + "\": \"off\" }, or leave '" + out + "' out of its \"writes\")");
 				}

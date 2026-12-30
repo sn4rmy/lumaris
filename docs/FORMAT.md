@@ -253,7 +253,7 @@ Shaders do not change: they keep declaring the pack's format (storage image qual
 | `sky_color` | The game's sky alone (sky colour, sunrise glow, sun, moon, stars, the end sky), `rgba8`, sRGB-encoded like `scene_color`, `a` = 1. Where the game draws no sky (in lava or powder snow, blindness, thick fog), the fog colour. Only drawn when a pass reads it. | yes | no |
 | `game_lightmap` | The game's lightmap, 16×16, `rgba8`: block light grows with `x`, sky light with `y`. The colours of light in this dimension at this moment, with night vision and the Darkness effect. `texelFetch(gameLightmap, ivec2(0, 15), 0)` is the light of the open sky. World programs have it anyway, as `terrainLightmap` and so on (§6.1–§6.4). | yes | no |
 | `hand_depth` | Depth of the first-person hand and held items alone, `D32_FLOAT`, reverse-Z, **0 where there is no hand**. Use it as a hand mask: `texelFetch(handDepth, pixel, 0).r > 0.0`. The values are in the hand's projection (`frame.handProjectionMatrix`, its own field of view), not comparable with world depth. With a hand program (§4.7) it holds the depth of what the pack drew as well as of what the game still draws of the hand. Always sampled with nearest filtering. | yes | no |
-| `motion_vectors` | Full-resolution previous minus current UV, excluding jitter (§3.7). | post only | runtime only |
+| `motion_vectors` | Full-resolution previous minus current UV, excluding jitter (§3.7). | post only | fullscreen passes, to add the motion of what the pack moves itself |
 | `shadow_depth` | The shadow map, `D32_FLOAT`, square, written by the pack's shadow pass (§4, `shadow`): everything that blocks the light, without the translucent layer. **Not** reverse-Z: 0.0 nearest to the light, cleared to 1.0. Exists only when the pack has a shadow pass. Sampled with nearest filtering, or through a comparison sampler with `"compare": true`. | yes | shadow pass only |
 | `shadow_depth_translucent` | The nearest surface of the translucent layer alone (glass, water), drawn by the shadow pass's `translucent` program; 1.0 where there is none. Same format, size and layers as `shadow_depth`. Exists when the shadow pass lists it in its `outputs`. Nearest or `"compare": true`, like `shadow_depth`. | yes | shadow pass only |
 | `translucent_depth` | Depth after the translucent pass (§4.8): `scene_depth` plus the nearest translucent surface the pack drew (water, glass, translucent models), `D32_FLOAT`, reverse-Z. Exists only when the translucent pass lists it in its `outputs`. Always sampled with nearest filtering. | yes | translucent pass only |
@@ -670,6 +670,44 @@ When the terrain pass takes entities, Lumaris also tracks rigid translation of u
 position. The correction covers opaque and cutout models with overlay coordinates, depth matched against scene_depth. Newly visible entities,
 moves of 16 blocks or more, excess models and models without overlay use camera motion. Limb animation, rotation, shader displacement,
 translucent surfaces and models drawn by the game have no separate motion. Keep using `entityVertex().entityId` for group ids.
+
+**What your vertex shader moves,** such as plants in the wind (§6.1), Lumaris cannot know, and a temporal pass smears it. Add its motion in a `fullscreen` pass:
+
+```json
+"sway": { "inputs": ["scene_depth", "hand_depth", "gbuffer"], "outputs": ["motion_vectors"], "blend": "add" }
+```
+
+```glsl
+#version 460
+#include <lumaris.glsl>
+uniform sampler2D scene_depth, hand_depth, gbuffer;   // gbuffer.a: 1 where the terrain pass drew a plant
+in vec2 uv;
+out vec2 motion;
+
+vec3 wind(vec2 at, float up, float time) {            // the same function as in the vertex shader
+    return vec3(0.1 * up * sin(0.8 * at.x + 2.0 * time), 0.0, 0.0);
+}
+
+vec2 lastUv(vec3 relative) {
+    vec4 clip = frame.prevProjectionMatrix * (frame.prevViewMatrix * vec4(relative + frame.cameraMotion.xyz, 1.0));
+    return clip.xy / clip.w * 0.5;
+}
+
+void main() {
+    ivec2 pixel = ivec2(gl_FragCoord.xy);
+    if (texelFetch(gbuffer, pixel, 0).a < 0.5 || texelFetch(hand_depth, pixel, 0).r > 0.0 || frame.historyValid == 0) discard;
+    vec4 point = frame.projectionMatrixInverse * vec4((uv - frame.jitter.xy * frame.screenSize.zw) * 2.0 - 1.0, texelFetch(scene_depth, pixel, 0).r, 1.0);
+    vec3 relative = mat3(frame.viewMatrixInverse) * (point.xyz / point.w);
+    vec3 at = frame.cameraPosition.xyz + relative;
+    vec3 since = wind(at.xz, fract(at.y), frame.time) - wind(at.xz, fract(at.y), frame.time - frame.deltaTime);
+    motion = lastUv(relative - since) - lastUv(relative);
+}
+```
+
+- Everybody who reads `motion_vectors` gets the sum, FSR (§4.18) and passes listed earlier in `pack.json` included. While nobody reads them, the pass is skipped.
+- With `"blend": "add"` the pass adds to what Lumaris has found out about the camera and the models. Without it, it replaces that. `discard` leaves a pixel alone.
+- Only `fullscreen` passes can do it. They cannot read `motion_vectors` themselves, have no `update` (§4.17), and cannot use what the upscale pass or a later one writes.
+- Move things by their place and the time alone, so that both shaders come to the same result. The vertex shader moves only corners, and what is between two corners goes straight: waves shorter than about 6 blocks make plants move differently from what the function says in between.
 
 ### 3.8 Mod materials (v1 draft)
 
@@ -1652,7 +1690,7 @@ Both are false when the player has upscaling off or the upscale pass does not ru
   and in the same terms: previous minus current UV, without jitter ([§3.7](#37-motion-vectors-v1-draft)). Lumaris knows how the opaque world moves,
   so a pane of glass gets the motion of what is behind it, and its frame turns into steps when the camera goes past. Start from
   `motion_vectors`, and where a translucent surface hides most of the picture, or right next to such a pixel, work the motion out from
-  `translucent_depth` instead. The same input takes leaves that sway in a vertex shader.
+  `translucent_depth` instead. For leaves that sway in a vertex shader there is a simpler way: add their motion to `motion_vectors` ([§3.7](#37-motion-vectors-v1-draft)).
 - Nothing about textures: Lumaris picks sharper mip levels of the block atlas in terrain and translucent passes by itself.
 
 ```json
@@ -2021,7 +2059,7 @@ vec4 terrainClipPosition(vec3 position);     // the game's transform; use it for
 
 `terrainTangent()` is for normal maps: `mat3(t.xyz, cross(t.xyz, v.normal) * t.w, v.normal)`, with `t` the tangent, turns a normal of the texture (green pointing down the texture) into the world. `terrainBlockCenter()` tells where a face belongs, so that a whole plant or lamp moves as one or a voxel is written into the right cell. They cost a few more reads per vertex, so call them only where they are needed. With Sodium the tangent of flowing water is up to 22 degrees off; everything else is exact.
 
-`midUv` tells corners apart: `v.uv.y < v.midUv.y` at the upper corners of a plant (atlas `v` points down), which is what makes plants sway and their roots stay. `abs(v.uv - v.midUv)` is half the size of the face's part of the atlas, for parallax effects that must stay inside the sprite. It is `mc_midTexCoord` of OptiFine.
+`midUv` tells corners apart: `v.uv.y < v.midUv.y` at the upper corners of a plant (atlas `v` points down), which is what makes plants sway and their roots stay. Move them by the same function in the shadow pass, and tell temporal passes about it (§3.7). `abs(v.uv - v.midUv)` is half the size of the face's part of the atlas, for parallax effects that must stay inside the sprite. It is `mc_midTexCoord` of OptiFine.
 
 And in both stages:
 

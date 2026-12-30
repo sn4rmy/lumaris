@@ -175,9 +175,14 @@ public final class PackParser {
 		resources.images.values().stream().filter(image -> image.file() != null).forEach(image -> ready.add(image.name()));
 		resources.buffers.keySet().stream().filter(PackDefinition::isWorldBuffer).forEach(ready::add);
 		List<Pass> all = new ArrayList<>(passes.passes);
-		if (all.stream().anyMatch(p -> p.inputs().stream().anyMatch(i -> i.resource().equals(PackDefinition.MOTION)))) {
+		if (all.stream().anyMatch(p -> p.outputs().contains(PackDefinition.MOTION) || p.inputs().stream().anyMatch(i -> i.resource().equals(PackDefinition.MOTION)))) {
 			resources.images.put(PackDefinition.MOTION, new Resource(PackDefinition.MOTION, TextureFormat.RG16F, Setting.ONE, null, false, null, false, Mipmaps.NONE, null, 1));
-			all.addFirst(motionPass());
+			// right before the pack's first pass that adds to it: whoever is listed earlier still reads the finished motion
+			int writer = 0;
+			while (writer < all.size() && !all.get(writer).outputs().contains(PackDefinition.MOTION)) {
+				writer++;
+			}
+			all.add(writer < all.size() ? writer : 0, motionPass());
 		}
 		RenderGraph.Result graph = RenderGraph.build(all, finalResource, this.root.has("final") ? this.root.get("final") : passesValue, ready);
 		return new PackDefinition(this.source.id(), name, description != null ? description : "", List.copyOf(options), List.copyOf(profiles),
@@ -230,7 +235,7 @@ public final class PackParser {
 		return groups;
 	}
 
-	/** Lumaris's own pass before all others, for packs that read {@code motion}. */
+	/** Lumaris's own pass, for packs that read {@code motion_vectors}. */
 	private static Pass motionPass() {
 		Program program = new Program(null, null, null, null, PackDefinition.MOTION_PASS, null, Map.of());
 		return new Pass(PackDefinition.MOTION_PASS, PassType.FULLSCREEN, program, null,

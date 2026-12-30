@@ -609,7 +609,7 @@ Put the glow and the colours your pack adds later behind this pass, so that they
 | Idea | Where to start |
 |---|---|
 | Particles, rain and clouds in the pack's light | `particles`, `weather` and `clouds` of the translucent pass, [§4.9](FORMAT.md#49-the-games-sky-particles-weather-and-clouds) |
-| Waving leaves | a `vertex` shader of your own for `world` and `shadow`, [§6.1](FORMAT.md#61-terrain-shaders) |
+| Waving leaves | a `vertex` shader of your own for `world` and `shadow`, [§6.1](FORMAT.md#61-terrain-shaders); with anti-aliasing over time their [motion](FORMAT.md#37-motion-vectors-v1-draft) too |
 | Light from lanterns in its own colour | [world voxels](FORMAT.md#35-world-voxels-v1-draft) |
 | Shadows from torches and lanterns | [light sources](FORMAT.md#light-sources), [block shapes](FORMAT.md#block-shapes) and `traceWorldShapes` |
 | Exact shadows and reflections on graphics cards that trace rays, with the shadow map for all others | [`world_rays`](FORMAT.md#39-ray-tracing-in-hardware-v1-draft) |
