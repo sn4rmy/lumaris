@@ -14,7 +14,7 @@ layout(std430) buffer leaf_draw { uint vertexCount; uint instanceCount; };
 // Leaves and plants break into thin flakes that sail down.
 bool isFlake(uint look) {
     int group = int(look & 0xffffu);
-    return group == block_leaves || group == block_foliage;
+    return group == block_leaves || isPlant(group);
 }
 
 // Leaves `chip` alone when it returns false: the slot goes on with what it had.

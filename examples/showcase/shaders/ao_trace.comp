@@ -45,7 +45,7 @@ void main() {
     float dist = length(p);
     vec3 v = -p / dist;
     // plants stand in the light of the ground they grow on
-    vec3 n = mat3(frame.viewMatrix) * (group == block_foliage ? vec3(0.0, 1.0, 0.0) : unpackNormal(texelFetch(gbufferNormal, pixel, 0).xyz));
+    vec3 n = mat3(frame.viewMatrix) * (isPlant(group) ? vec3(0.0, 1.0, 0.0) : unpackNormal(texelFetch(gbufferNormal, pixel, 0).xyz));
     p += n * (0.004 + 0.0015 * dist);
 
     float shift = 5.588238 * float(frame.frameIndex & 63);

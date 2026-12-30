@@ -161,7 +161,7 @@ Surface surfaceAt(vec3 relative, vec3 n, int group, bool onEntity) {
     s.p = relative + camera + n * (0.02 + 0.001 * s.dist);
     s.o = s.p - camera;
     s.onEntity = onEntity;
-    s.thin = group == block_foliage;
+    s.thin = isPlant(group);
     s.bothSides = s.thin || group == block_leaves;
     s.near = lampsNear(s.p);
     vec3 side = abs(n);

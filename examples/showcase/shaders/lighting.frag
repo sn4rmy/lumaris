@@ -211,7 +211,7 @@ void main() {
     float wet = 0.0;
     float puddle = 0.0;
     if (wet_ground != wet_ground_off && hand == 0.0 && normal.a != SURFACE_ENTITY && blockId != block_snow && blockId != block_end_portal && groundWetness() > 0.001) {
-        bool plant = blockId == block_foliage || blockId == block_leaves;
+        bool plant = isPlant(blockId) || blockId == block_leaves;
         vec2 rain = rainOn(relative, n, skyLight, wet_ground == wet_ground_puddles && n.y > 0.95 && !plant, sqrt(luminance(base)));
         wet = rain.x * groundWetness() * (plant ? 0.5 : mix(0.55, 1.0, max(n.y, 0.0)));
         puddle = rain.y * (blockId == block_soil ? 0.9 : 1.0);
@@ -221,7 +221,7 @@ void main() {
     // corners: the game knows of whole blocks around, also of those the picture does not show, the picture of everything in it, mobs too
     vec3 aoTint = vec3(ao);
     if (ambient_occlusion && hand == 0.0) {
-        bool plant = blockId == block_foliage;
+        bool plant = isPlant(blockId);
         ao = pow(min(ao, openAt(pixel, relative, plant ? vec3(0.0, 1.0, 0.0) : n)), blockId == block_leaves ? CORNERS_IN_LEAVES : CORNERS);
         aoTint = aoOnColour(ao, base);
     }
@@ -229,7 +229,7 @@ void main() {
 
     float ndl = max(dot(n, lightDir), 0.0);
     float shine = 0.0;  // how much of the light comes through from behind
-    if (blockId == block_foliage || blockId == block_leaves) {
+    if (isPlant(blockId) || blockId == block_leaves) {
         // thin leaves and grass let light through: soften the falloff, and glow against the sun
         shine = smoothstep(0.3, -0.3, dot(n, lightDir));
         float against = max(dot(normalize(relative), lightDir), 0.0);
@@ -284,7 +284,7 @@ void main() {
     float cells = 0.0;
     if (bounced_light) {
         // blades of grass and flowers stand in the light of the ground they grow on
-        vec3 way = blockId == block_foliage && hand == 0.0 ? vec3(0.0, 1.0, 0.0) : n;
+        vec3 way = isPlant(blockId) && hand == 0.0 ? vec3(0.0, 1.0, 0.0) : n;
         vec3 at = frame.cameraFract.xyz + (hand == 0.0 ? relative + 0.5 * way : vec3(0.0));
         vec4 bounced = softLight(at, way, skyOn(n, skyLight), skyLight, 1.0, hand == 0.0 ? bounceFade(relative) : 1.0);
         soft = bounced.rgb;
@@ -300,7 +300,7 @@ void main() {
     vec3 torchHere = glass_light == glass_light_off ? colouredTorchLight(blockLight, near, nearFade) : glassTorchLight(blockLight, nearGlass, nearFade);
     float spread = 1.0;  // how much of the shadowless lamplight stays
     if (local_light && lamp_shadows && hand == 0.0) {
-        vec4 lamps_ = lampLight(pixel, relative, n, blockId == block_foliage || blockId == block_leaves, blockLight);
+        vec4 lamps_ = lampLight(pixel, relative, n, isPlant(blockId) || blockId == block_leaves, blockLight);
         // the lamps themselves stay as bright as they are
         spread = blockId == block_emissive || blockId == block_azure ? 1.0 : mix(1.0, mix(LAMP_BOUNCE, LAMP_KEPT / (1.0 + 3.0 * luminance(soft)), cells), lamps_.a);
         lit += base * lamps_.rgb * mix(vec3(1.0), aoTint, 0.6) * beside;

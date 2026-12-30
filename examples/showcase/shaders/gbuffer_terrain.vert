@@ -2,6 +2,7 @@
 #include <lumaris.glsl>
 #include <lumaris_terrain.glsl>
 #include "shaders/common.glsl"
+#include "shaders/sway.glsl"
 
 out vec2 uv;
 out vec3 tint;
@@ -13,7 +14,7 @@ flat out int blockId;
 
 void main() {
     TerrainVertex v = terrainVertex();
-    gl_Position = terrainClipPosition(v.position);
+    gl_Position = terrainClipPosition(swayed(v));
     uv = v.uv;
     tint = v.tint;
     normal = v.normal;

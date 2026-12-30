@@ -6,6 +6,7 @@
 // the last frame stopped, and every slot works out by itself which of them is its own, so one pass both starts and moves them. The place
 // to go on from is kept twice, one to read and one to write, in turns.
 
+#include "shaders/plants.glsl"
 #include "shaders/random.glsl"
 
 vec3 debrisRelative(ivec3 block, vec3 offset) {
@@ -22,7 +23,7 @@ const int MET_NOTHING = 0, MET_GROUND = 1, MET_WALL = 2, INSIDE_BLOCK = 3;
 
 // Grass and flowers do not hold anything.
 bool debrisTrace(vec3 from, vec3 way, float reach, out WorldHit hit) {
-    return traceWorldShapes(from, way, reach, VOXEL_BLOCK, hit) && int(hit.voxel.groupId) != block_foliage;
+    return traceWorldShapes(from, way, reach, VOXEL_BLOCK, hit) && !isPlant(int(hit.voxel.groupId));
 }
 
 // Moves a thing along its velocity (blocks per second) until it meets a block, which throws it back: `bounce` of its speed into the

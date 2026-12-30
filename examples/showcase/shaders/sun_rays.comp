@@ -28,7 +28,7 @@ float arrives(ivec2 pixel) {
     vec3 light = sunRayDirection();
     vec3 n = unpackNormal(texelFetch(gbufferNormal, pixel, 0).xyz);
     float facing = dot(n, light);
-    if (id == block_foliage) n = facing < 0.0 ? -n : n;  // blades have two sides
+    if (isPlant(id)) n = facing < 0.0 ? -n : n;  // blades have two sides
     else if (facing <= 0.0 && id != block_leaves) return NOT_ASKED;
     if ((pixel.x + pixel.y + frame.frameIndex & 1) != 0) return SKIPPED;
 

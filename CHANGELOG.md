@@ -73,6 +73,7 @@ The short version: Amber Hour has a new look, from the sky to the Nether, with b
 - `<lumaris_player.glsl>` (§7.1): health, hunger, air, armour, damage, where the player looks and which block they aim at, whether they sneak, swim, glide and so on, and whether the interface is hidden.
 - `item_groups` (§4.6): shaders can tell what the player holds in each hand, not only blocks.
 - `eyes` in the translucent pass and `beams` in the terrain and the translucent pass (§4.5): programs of the pack's own for the glowing eyes of mobs and for beacon beams, which only the game could draw before.
+- `motion_vectors` can be written by `fullscreen` passes (§3.7), to add the motion of what a vertex shader moves, like plants in the wind. Anti-aliasing over time and FSR see it then, and it no longer smears.
 - `frame.ambientLight` (§7): the light the game gives every place in a dimension or biome, with no sky and no lamp near. With it a pack can light the Nether, the End and dimensions of mods without knowing their names.
 - For mods: `LumarisApi.packActive()` tells whether a shader pack is on (`docs/MOD_API.md`).
 - `terrainAtlas` (§6.1) has linear filtering with Sodium too, and `blockId` and the normals of slanted faces (§6.2) are the same with and without it.
@@ -92,6 +93,7 @@ The short version: Amber Hour has a new look, from the sky to the Nether, with b
 - New GPU features (§6.5): `float16`, `int8`, `storage_16bit`, `storage_8bit` and `subgroup_extended_types`, for small number types in shaders and storage buffers.
 
 ### Amber Hour
+- Grass, flowers, crops, vines and leaves move in the wind, their shadows with them. Gusts run over the meadows the way the clouds go, rain and thunder make them stronger, and under a roof or in a cave everything stands still. "Waving plants" and "Wind" are on the page "Wind and particles", on in all profiles.
 - The picture is calmer: days are less bright, lamps no longer turn walls and paths yellow and white, and shade keeps the colours of earth, grass and snow instead of turning turquoise. Nights and caves are about as bright as before.
 - The sun no longer stands straight above at noon, so there are shadows all day.
 - Corners, gaps and the ground under blocks and mobs get darker, so hills, stairs and chests stand out. The setting is "Ambient occlusion" on the page "Light", on in the profiles High and Ultra.

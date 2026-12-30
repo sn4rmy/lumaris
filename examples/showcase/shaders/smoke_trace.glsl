@@ -1,6 +1,7 @@
 #ifndef AMBER_SMOKE_TRACE_GLSL
 #define AMBER_SMOKE_TRACE_GLSL
 #include <lumaris_trace.glsl>
+#include "shaders/plants.glsl"
 // What holds smoke: everything solid, by its shape, and glass. Leaves, plants, torches and the fire it comes from let it through.
 
 bool isPane(WorldVoxel v) {
@@ -10,7 +11,7 @@ bool isPane(WorldVoxel v) {
 
 bool letsSmoke(ivec3 block, WorldVoxel v) {
     int group = int(v.groupId);
-    return group == block_leaves || group == block_foliage || (v.emission > 0u && worldVoxelShape(block) != SHAPE_WHOLE);
+    return group == block_leaves || isPlant(group) || (v.emission > 0u && worldVoxelShape(block) != SHAPE_WHOLE);
 }
 
 // Is there no room for smoke in the whole block?

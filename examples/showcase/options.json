@@ -17,6 +17,8 @@
 	"hot_sparks": true,
 	"soft_smoke": true,
 	"falling_leaves": true,
+	"waving_plants": true,
+	"wind_strength": { "min": 0.0, "max": 2.0, "default": 1.0, "dynamic": true, "needs": "waving_plants" },
 	"cloud_quality": { "values": ["off", "low", "medium", "high"], "default": "medium" },
 	"cloud_cycle": { "values": [1, 2, 4], "default": 2, "needs": "cloud_quality != off" },
 	"cloud_weather": { "values": ["auto", "fair", "front", "storm"], "needs": "cloud_quality != off" },

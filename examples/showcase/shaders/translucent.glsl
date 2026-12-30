@@ -12,6 +12,7 @@ uniform sampler2D sunDisc;   // the sun, the moon and the stars alone
 uniform sampler2D mist;      // scattering
 
 #include "shaders/common.glsl"
+#include "shaders/plants.glsl"
 #include "shaders/shading.glsl"
 #include "shaders/bounce_read.glsl"
 
@@ -151,7 +152,7 @@ vec3 reflectedBlock(WorldHit hit, vec3 point) {
 #ifdef LUMARIS_VOXEL_COLOR
     vec3 albedo = srgbToLinear(worldVoxelColor(hit.block).rgb);
 #else
-    vec3 albedo = group == block_foliage || group == block_leaves ? vec3(0.10, 0.20, 0.05) : vec3(0.23, 0.22, 0.17);
+    vec3 albedo = isPlant(group) || group == block_leaves ? vec3(0.10, 0.20, 0.05) : vec3(0.23, 0.22, 0.17);
 #endif
     float ndl = max(dot(n, frame.shadowLightDirection.xyz), 0.0);
     vec3 visibility = ndl > 0.0 ? sunVisibility(point, n, skyLight) : vec3(0.0);
@@ -171,11 +172,11 @@ vec3 reflectedHit(RayHit hit) {
     float ao = clamp(hit.shade / gameFaceShade(n), 0.0, 1.0);
     // waves bend each ray differently: far away the average of the texture is enough
     vec3 albedo = srgbToLinear(rayTexture(hit, clamp(log2(hit.distance * 0.12), 0.0, 4.0)).rgb);
-    bool thin = hit.blockId == block_foliage || hit.blockId == block_leaves;
+    bool thin = isPlant(hit.blockId) || hit.blockId == block_leaves;
     vec3 light = frame.shadowLightDirection.xyz;
     float ndl = max(dot(n, light), 0.0);
     if (thin) ndl = mix(ndl, 0.5 + 0.5 * abs(dot(n, light)), 0.7);
-    vec3 start = hit.position + n * (hit.blockId == block_foliage && dot(n, light) < 0.0 ? -0.02 : 0.02);  // blades have two sides
+    vec3 start = hit.position + n * (isPlant(hit.blockId) && dot(n, light) < 0.0 ? -0.02 : 0.02);  // blades have two sides
     float sun = shadows ? smoothstep(0.0, 0.3, hit.light.y) : hit.light.y * hit.light.y * hit.light.y * hit.light.y;
     if (ndl <= 0.0 || sun <= 0.0 || shadows && rayBlocked(start, light, sunRayReach(hit.position), REFLECTED)) sun = 0.0;
     vec3 visibility = vec3(sun > 0.0 ? sun * cloudSun(hit.position) : 0.0);

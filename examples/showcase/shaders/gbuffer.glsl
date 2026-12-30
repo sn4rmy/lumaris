@@ -1,10 +1,12 @@
 #ifndef AMBER_GBUFFER_GLSL
 #define AMBER_GBUFFER_GLSL
+#include "shaders/plants.glsl"
 // What the terrain pass leaves for the others, in three images of 32 bits per pixel:
 // gbuffer_albedo    rgb: the colour (sRGB-encoded), a: 0 where nothing was drawn, else the block's group (surfaceId)
 // gbuffer_normal    rgb: the normal (packNormal), a: what it is, one of these four
 // gbuffer_material  r: block light, g: light of the sky, b: ambient occlusion, a: 1 on blocks that hide the sky (hidesSky)
-const float SURFACE_TERRAIN = 0.0, SURFACE_FLYING = 1.0 / 3.0, SURFACE_ENTITY = 1.0;  // flying: chips that move on their own
+// flying: chips that move on their own; loose: chips that lie still and fallen leaves
+const float SURFACE_TERRAIN = 0.0, SURFACE_FLYING = 1.0 / 3.0, SURFACE_LOOSE = 2.0 / 3.0, SURFACE_ENTITY = 1.0;
 
 float packId(int blockId) {
     return float(blockId + 1) / 255.0;
@@ -32,6 +34,6 @@ vec3 unpackNormal(vec3 c) {
 
 // How far the sun shines into a crown or a tuft, in blocks: the leaves in front cast no shadow so near. Otherwise trees are black inside.
 float throughLeaves(int id) {
-    return id == block_leaves ? 1.1 : id == block_foliage ? 0.35 : 0.0;
+    return id == block_leaves ? 1.1 : isPlant(id) ? 0.35 : 0.0;
 }
 #endif
