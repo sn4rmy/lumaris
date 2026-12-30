@@ -1,6 +1,7 @@
 package io.github.sn4rmy.lumaris.pack;
 
 import io.github.sn4rmy.lumaris.LumarisClient;
+import io.github.sn4rmy.lumaris.compat.legacy.OldPacks;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
@@ -26,7 +27,8 @@ public final class PackCatalog {
 	private static final String EXTRA_PACK_DIR_PROPERTY = "lumaris.extraPackDir";
 
 	/**
-	 * A pack that was found: parsed, or the error that makes it unusable.
+	 * A pack that was found: parsed, or the error that makes it unusable. An old one is not parsed, its settings are in all of its shaders:
+	 * {@link LoadedPack#describe} reads them.
 	 *
 	 * @param bundled it is in the mod's jar
 	 * @param old it was made for OptiFine or Iris
@@ -137,7 +139,7 @@ public final class PackCatalog {
 		}
 	}
 
-	/** Every pack there is, sorted by id, each parsed (shaders are not compiled here). */
+	/** Every pack there is, sorted by id. The game stands still meanwhile, so no shaders are read here. */
 	public static List<Entry> scan() {
 		Map<String, Path> found = new LinkedHashMap<>();
 		for (Path dir : searchDirs()) {
@@ -162,7 +164,10 @@ public final class PackCatalog {
 			try {
 				PackSource source = PackSource.open(location);
 				old = LoadedPack.isOld(source);
-				entries.add(new Entry(pack.getKey(), location, bundled, old, LoadedPack.describe(source), null));
+				if (old) {
+					OldPacks.check(source);
+				}
+				entries.add(new Entry(pack.getKey(), location, bundled, old, old ? null : PackParser.parse(source), null));
 			} catch (PackError e) {
 				entries.add(new Entry(pack.getKey(), location, bundled, old, null, e));
 			} catch (RuntimeException | Error e) {

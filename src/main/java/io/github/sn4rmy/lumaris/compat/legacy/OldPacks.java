@@ -28,16 +28,21 @@ public final class OldPacks {
 	private OldPacks() {
 	}
 
+	/** Throws if there is nothing in the pack that could run. Quick, unlike {@link #describe}: the options are in all of its shaders. */
+	public static void check(PackSource source) throws PackError {
+		LegacyPack.check(source);
+	}
+
 	/** Options, screens and profiles, without the passes. */
 	public static PackDefinition describe(PackSource source) throws PackError {
-		LegacyPack pack = new LegacyPack(source);
+		LegacyPack pack = LegacyPack.open(source);
 		return PackDefinition.settings(source.id(), source.id(), PackScreens.options(pack.settings(), pack.options()), PackScreens.profiles(pack.settings(), pack.options()),
 			PackScreens.pages(pack.settings(), pack.options()));
 	}
 
 	/** The pack's words in the first of these languages of the game that has them, under the names of docs/FORMAT.md §5.2. */
 	public static Map<String, String> labels(PackSource source, List<String> languages) throws PackError {
-		LegacyPack pack = new LegacyPack(source);
+		LegacyPack pack = LegacyPack.open(source);
 		Map<String, String> words = new HashMap<>();
 		for (String language : languages.reversed()) {
 			words.putAll(pack.words(language));
@@ -46,7 +51,7 @@ public final class OldPacks {
 	}
 
 	public static LoadedPack load(PackSource source, PackParser.Environment environment) throws PackError {
-		LegacyPack pack = new LegacyPack(source);
+		LegacyPack pack = LegacyPack.open(source);
 		List<Option> options = PackScreens.options(pack.settings(), pack.options());
 		List<Profile> profiles = PackScreens.profiles(pack.settings(), pack.options());
 		List<Object> values = environment.optionValues().apply(options, profiles);

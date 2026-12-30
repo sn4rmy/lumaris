@@ -20,7 +20,7 @@ public record LoadedPack(PackDefinition definition, PackSource source, Map<Strin
 		return !source.exists(PackParser.PACK_JSON) && source.isForOptiFine();
 	}
 
-	/** What the list of packs and the options screen show. No shaders are looked at more than that needs. */
+	/** What the options screen shows. For an old pack that takes a while. */
 	public static PackDefinition describe(PackSource source) throws PackError {
 		return isOld(source) ? OldPacks.describe(source) : PackParser.parse(source);
 	}

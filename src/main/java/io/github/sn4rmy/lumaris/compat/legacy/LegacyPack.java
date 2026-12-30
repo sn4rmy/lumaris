@@ -40,10 +40,32 @@ final class LegacyPack {
 	private final Map<String, String> folders;
 	private Map<String, String> changed = Map.of();
 
-	LegacyPack(PackSource source) throws PackError {
+	/** What can be told without the shaders: {@link #options} is empty until {@link #readOptions}. */
+	private LegacyPack(PackSource source) throws PackError {
 		this.source = source;
 		this.settings = Properties.plain("shaders/shaders.properties", text("shaders.properties", true));
 		this.folders = folders();
+	}
+
+	static LegacyPack open(PackSource source) throws PackError {
+		LegacyPack pack = new LegacyPack(source);
+		pack.readOptions();
+		return pack;
+	}
+
+	/** Whether there is anything in it that could run. {@link #open} finds that out too, but it reads every shader for the options. */
+	static void check(PackSource source) throws PackError {
+		LegacyPack pack = new LegacyPack(source);
+		if (pack.folderNames().stream().noneMatch(pack::hasPrograms)) {
+			throw noPrograms();
+		}
+	}
+
+	private static PackError noPrograms() {
+		return new PackError("shaders", "there are no shader programs in it");
+	}
+
+	private void readOptions() throws PackError {
 		Set<String> seen = new LinkedHashSet<>();
 		for (String folder : folderNames()) {
 			for (Program program : programs(folder).values()) {
@@ -56,7 +78,7 @@ final class LegacyPack {
 			}
 		}
 		if (seen.isEmpty()) {
-			throw new PackError("shaders", "there are no shader programs in it");
+			throw noPrograms();
 		}
 		for (String path : seen) {
 			this.options.read(this.texts.get(path));

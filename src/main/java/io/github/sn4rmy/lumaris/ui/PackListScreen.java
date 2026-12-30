@@ -2,8 +2,10 @@ package io.github.sn4rmy.lumaris.ui;
 
 import com.mojang.blaze3d.Blaze3D;
 import com.mojang.blaze3d.platform.NativeImage;
+import io.github.sn4rmy.lumaris.LumarisClient;
 import io.github.sn4rmy.lumaris.LumarisConfig;
 import io.github.sn4rmy.lumaris.LumarisRenderer;
+import io.github.sn4rmy.lumaris.pack.LoadedPack;
 import io.github.sn4rmy.lumaris.pack.PackCatalog;
 import io.github.sn4rmy.lumaris.pack.PackDefinition;
 import io.github.sn4rmy.lumaris.pack.PackError;
@@ -50,7 +52,7 @@ public final class PackListScreen extends OptionsSubScreen {
 	private static final String OLD_MARK = "Iris";
 
 	private List<PackCatalog.Entry> packs = List.of();
-	/** The packs' own texts by pack id. */
+	/** The packs' own texts by pack id; old packs have none for the list. */
 	private final Map<String, Map<String, String>> labels = new HashMap<>();
 	private final @Nullable String selected = LumarisConfig.load().pack();
 	private final Map<String, Integer> nameCounts = new HashMap<>();
@@ -71,8 +73,7 @@ public final class PackListScreen extends OptionsSubScreen {
 		this.nameCounts.clear();
 		for (PackCatalog.Entry pack : this.packs) {
 			if (pack.definition() != null) {
-				// old packs have no texts for the list, and reading theirs takes a while
-				this.labels.put(pack.id(), pack.old() ? Map.of() : PackLabels.read(pack.id()));
+				this.labels.put(pack.id(), PackLabels.read(pack.id()));
 			}
 			this.nameCounts.merge(name(pack), 1, Integer::sum);
 		}
@@ -356,6 +357,20 @@ public final class PackListScreen extends OptionsSubScreen {
 		return null;
 	}
 
+	/** The settings of the chosen pack, null if there is none or it cannot be read. */
+	private @Nullable PackDefinition selectedPack() {
+		PackCatalog.Entry entry = selectedEntry();
+		if (entry == null || entry.error() != null || !entry.old()) {
+			return entry != null ? entry.definition() : null;
+		}
+		try {
+			return LoadedPack.describe(PackSource.open(entry.location()));
+		} catch (PackError | RuntimeException e) {
+			LumarisClient.LOGGER.warn("[Lumaris] Cannot read the settings of {}: {}", entry.id(), e.getMessage());
+			return null;
+		}
+	}
+
 	@Override
 	protected void addFooter() {
 		LinearLayout footer = LinearLayout.horizontal().spacing(8);
@@ -363,8 +378,7 @@ public final class PackListScreen extends OptionsSubScreen {
 			.tooltip(Tooltip.create(Component.translatable("pack.dropInfo")))
 			.width(100)
 			.build());
-		PackCatalog.Entry entry = selectedEntry();
-		PackDefinition pack = entry != null ? entry.definition() : null;
+		PackDefinition pack = selectedPack();
 		Button options = footer.addChild(Button.builder(Component.translatable("lumaris.packs.options"),
 			b -> this.minecraft.gui.setScreen(new PackOptionsScreen(backToList(), pack))).width(100).build());
 		boolean settings = pack != null && (!pack.options().isEmpty() || pack.upscales());

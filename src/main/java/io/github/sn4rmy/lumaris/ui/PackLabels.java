@@ -56,7 +56,8 @@ public final class PackLabels {
 	}
 
 	public static String name(PackDefinition pack) {
-		return name(pack, read(pack.id()));
+		// an old pack has no other name, and reading its texts takes a while
+		return pack.foreign() != null ? pack.name() : name(pack, read(pack.id()));
 	}
 
 	static String name(PackDefinition pack, Map<String, String> labels) {
