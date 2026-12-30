@@ -20,9 +20,8 @@ import org.jspecify.annotations.Nullable;
  * and Iris, and the packs inside the mod's jar. A pack of the player with the same id wins over the one in the jar.
  */
 public final class PackCatalog {
+	/** The name of the folder, in the game directory and in the jar. */
 	public static final String PACKS_DIR = "shaderpacks";
-	/** Where the packs were in the first alpha, and still are in the jar. */
-	private static final String OLD_PACKS_DIR = "lumarispacks";
 	/** Extra folder to look for packs in, set by development runs. */
 	private static final String EXTRA_PACK_DIR_PROPERTY = "lumaris.extraPackDir";
 
@@ -51,13 +50,12 @@ public final class PackCatalog {
 
 	/** The folder in the mod's jar with the packs that come with it; development runs have none. */
 	private static @Nullable Path bundledDir() {
-		return FabricLoader.getInstance().getModContainer(LumarisClient.MOD_ID).flatMap(mod -> mod.findPath(OLD_PACKS_DIR)).orElse(null);
+		return FabricLoader.getInstance().getModContainer(LumarisClient.MOD_ID).flatMap(mod -> mod.findPath(PACKS_DIR)).orElse(null);
 	}
 
 	private static List<Path> searchDirs() {
 		List<Path> dirs = new ArrayList<>();
 		dirs.add(packsDir());
-		dirs.add(FabricLoader.getInstance().getGameDir().resolve(OLD_PACKS_DIR));
 		String extra = System.getProperty(EXTRA_PACK_DIR_PROPERTY);
 		if (extra != null && !extra.isBlank()) {
 			dirs.add(Path.of(extra));

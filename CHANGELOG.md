@@ -9,7 +9,7 @@ The short version: Amber Hour has a new look, from the sky to the Nether, with b
 
 ### For players
 - Shader packs made for OptiFine and Iris run in Lumaris: put them into the folder as they are and pick one from the list. Their own profiles, settings, pages and languages are there too. `docs/LEGACY_COMPAT.md` says which packs were tried and what is still missing.
-- All packs live in `.minecraft/shaderpacks/` now, like everywhere else. What you have in `lumarispacks` is still found, nothing has to be moved.
+- All packs live in `.minecraft/shaderpacks/` now, like everywhere else. The folder `lumarispacks` of the first alpha is no longer read: move your packs over.
 - Upscaling, on the pack's options screen: the world is drawn smaller than the window and enlarged, for more frames per second. There are two upscalers to choose from: AMD FSR 3.1, sharper, and a simple stretch, faster and softer. The interface and outlines stay sharp. Off by default, and only for packs that support it; Amber Hour does. Works on graphics cards of any brand.
 - A block of another mod whose colour cannot be worked out no longer turns the pack off: it counts as grey, and the log names it.
 - Packs load about three times faster. On an RTX 3060 the very first load of Amber Hour went from 7 seconds to 2.5, later ones from 3 to about 1.
