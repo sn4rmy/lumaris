@@ -40,12 +40,14 @@ import net.minecraft.util.PngInfo;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Shader pack selection: one button per pack in lumarispacks/ and in the mod's jar, plus "none". Opened from the video settings or with a key. Follows changes in
- * the folder and takes packs that are dropped into the window, like the game's own screen for resource packs.
+ * Shader pack selection: one button per pack in shaderpacks/ and in the mod's jar, plus "none". Opened from the video settings or with a key.
+ * Follows changes in the folder and takes packs that are dropped into the window, like the game's own screen for resource packs.
  */
 public final class PackListScreen extends OptionsSubScreen {
 	/** Ticks without a change before the folder is read again: copying a pack makes many. */
 	private static final int QUIET_TICKS = 20;
+	/** At the right of packs made for OptiFine and Iris. */
+	private static final String OLD_MARK = "Iris";
 
 	private List<PackCatalog.Entry> packs = List.of();
 	/** The packs' own texts by pack id. */
@@ -69,7 +71,8 @@ public final class PackListScreen extends OptionsSubScreen {
 		this.nameCounts.clear();
 		for (PackCatalog.Entry pack : this.packs) {
 			if (pack.definition() != null) {
-				this.labels.put(pack.id(), PackLabels.read(pack.id()));
+				// old packs have no texts for the list, and reading theirs takes a while
+				this.labels.put(pack.id(), pack.old() ? Map.of() : PackLabels.read(pack.id()));
 			}
 			this.nameCounts.merge(name(pack), 1, Integer::sum);
 		}
@@ -256,6 +259,9 @@ public final class PackListScreen extends OptionsSubScreen {
 		}
 		text.append((entry.bundled() ? Component.translatable("lumaris.packs.bundled") : Component.literal(entry.location().getFileName().toString()))
 			.withStyle(ChatFormatting.DARK_GRAY));
+		if (entry.old()) {
+			text.append("\n").append(Component.translatable("lumaris.packs.old").withStyle(ChatFormatting.DARK_GRAY));
+		}
 		if (entry.error() != null) {
 			text.append("\n").append(Component.literal(entry.error().getMessage()).withStyle(ChatFormatting.RED));
 		}
@@ -331,8 +337,13 @@ public final class PackListScreen extends OptionsSubScreen {
 			if (icon.isPresent()) {
 				graphics.blit(GuiPipeline.TEXTURED, icon.get().id(), getX() + 3, getY() + 2, 0, 0, 16, 16, 16, 16);
 			}
-			extractScrollingStringOverContents(graphics.textRendererForWidget(this, GuiGraphicsExtractor.HoveredTextEffects.NONE),
-				getMessage(), icon.isPresent() ? 22 : 2);
+			int margin = icon.isPresent() ? 22 : 2;
+			if (this.entry.old()) {
+				int width = PackListScreen.this.font.width(OLD_MARK);
+				graphics.text(PackListScreen.this.font, OLD_MARK, getRight() - 5 - width, getY() + 6, 0xFF909090);
+				margin = Math.max(margin, width + 8);
+			}
+			extractScrollingStringOverContents(graphics.textRendererForWidget(this, GuiGraphicsExtractor.HoveredTextEffects.NONE), getMessage(), margin);
 		}
 	}
 

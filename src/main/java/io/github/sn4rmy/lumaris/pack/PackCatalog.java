@@ -15,21 +15,28 @@ import net.fabricmc.loader.api.FabricLoader;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Where packs live and which ones are there: folders with a pack.json and zips in {@code .minecraft/lumarispacks/}, and the packs inside the
- * mod's jar. A pack of the player with the same id wins over the one in the jar.
+ * Where packs live and which ones are there: folders and zips in {@code .minecraft/shaderpacks/}, native packs next to those for OptiFine
+ * and Iris, and the packs inside the mod's jar. A pack of the player with the same id wins over the one in the jar.
  */
 public final class PackCatalog {
-	public static final String PACKS_DIR = "lumarispacks";
+	public static final String PACKS_DIR = "shaderpacks";
+	/** Where the packs were in the first alpha, and still are in the jar. */
+	private static final String OLD_PACKS_DIR = "lumarispacks";
 	/** Extra folder to look for packs in, set by development runs. */
 	private static final String EXTRA_PACK_DIR_PROPERTY = "lumaris.extraPackDir";
 
-	/** A pack that was found: parsed, or the error that makes it unusable. {@code bundled}: it is in the mod's jar. */
-	public record Entry(String id, Path location, boolean bundled, @Nullable PackDefinition definition, @Nullable PackError error) {}
+	/**
+	 * A pack that was found: parsed, or the error that makes it unusable.
+	 *
+	 * @param bundled it is in the mod's jar
+	 * @param old it was made for OptiFine or Iris
+	 */
+	public record Entry(String id, Path location, boolean bundled, boolean old, @Nullable PackDefinition definition, @Nullable PackError error) {}
 
 	private PackCatalog() {
 	}
 
-	/** {@code .minecraft/lumarispacks/}, created if missing. */
+	/** {@code .minecraft/shaderpacks/}, created if missing. */
 	public static Path packsDir() {
 		Path dir = FabricLoader.getInstance().getGameDir().resolve(PACKS_DIR);
 		try {
@@ -42,12 +49,13 @@ public final class PackCatalog {
 
 	/** The folder in the mod's jar with the packs that come with it; development runs have none. */
 	private static @Nullable Path bundledDir() {
-		return FabricLoader.getInstance().getModContainer(LumarisClient.MOD_ID).flatMap(mod -> mod.findPath(PACKS_DIR)).orElse(null);
+		return FabricLoader.getInstance().getModContainer(LumarisClient.MOD_ID).flatMap(mod -> mod.findPath(OLD_PACKS_DIR)).orElse(null);
 	}
 
 	private static List<Path> searchDirs() {
 		List<Path> dirs = new ArrayList<>();
 		dirs.add(packsDir());
+		dirs.add(FabricLoader.getInstance().getGameDir().resolve(OLD_PACKS_DIR));
 		String extra = System.getProperty(EXTRA_PACK_DIR_PROPERTY);
 		if (extra != null && !extra.isBlank()) {
 			dirs.add(Path.of(extra));
@@ -150,13 +158,16 @@ public final class PackCatalog {
 		for (Map.Entry<String, Path> pack : found.entrySet()) {
 			Path location = pack.getValue();
 			boolean bundled = location.getParent().equals(bundledDir);
+			boolean old = false;
 			try {
-				entries.add(new Entry(pack.getKey(), location, bundled, LoadedPack.describe(PackSource.open(location)), null));
+				PackSource source = PackSource.open(location);
+				old = LoadedPack.isOld(source);
+				entries.add(new Entry(pack.getKey(), location, bundled, old, LoadedPack.describe(source), null));
 			} catch (PackError e) {
-				entries.add(new Entry(pack.getKey(), location, bundled, null, e));
+				entries.add(new Entry(pack.getKey(), location, bundled, old, null, e));
 			} catch (RuntimeException | Error e) {
 				// errors too (out of memory, stack overflow): one bad pack must not take the list or the game down
-				entries.add(new Entry(pack.getKey(), location, bundled, null, new PackError("cannot read pack: " + e, e)));
+				entries.add(new Entry(pack.getKey(), location, bundled, old, null, new PackError("cannot read pack: " + e, e)));
 			}
 		}
 		entries.sort(Comparator.comparing(Entry::id));

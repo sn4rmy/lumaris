@@ -173,7 +173,7 @@ public abstract class PackSource {
 		return fileName.toLowerCase(Locale.ROOT).endsWith(".zip") ? fileName.substring(0, fileName.length() - 4) : null;
 	}
 
-	/** Packs for OptiFine and Iris too: the list says that they do not run, or the player would look for them. */
+	/** Whether there is a pack in it, native or for OptiFine and Iris. */
 	static boolean isPackFolder(Path folder) {
 		return Files.isRegularFile(packRoot(folder).resolve(PackParser.PACK_JSON)) || hasOptiFineShaders(folder);
 	}

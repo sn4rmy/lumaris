@@ -23,7 +23,7 @@ You do not write this order down. Lumaris finds it from what the passes read and
 
 ## 1. The world without light
 
-Make a folder `lumarispacks/starter/` with a `shaders` folder in it.
+Make a folder `shaderpacks/starter/` with a `shaders` folder in it.
 
 **`pack.json`**
 

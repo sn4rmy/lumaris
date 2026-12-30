@@ -2,7 +2,7 @@
 
 Port one effect at a time. You will need the source of a pack you are allowed to modify, a working reference scene, and an empty Lumaris pack. Keep the license with your working copy and check the redistribution terms before sharing it.
 
-Lumaris loads a native [manifest](FORMAT.md#2-packjson) and Vulkan GLSL 460. It does not interpret `shaders.properties`, parse legacy directives or convert an archive on load. This guide draws on a manual port of Photon v1.4. The examples below use small, independent snippets so you can follow the process with your own shaders. They are free to use, without credit ([CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)); the pack you port keeps its own license.
+Lumaris runs old packs [as they are](LEGACY_COMPAT.md), so you do not have to port one to see it. This guide is for moving to the format of Lumaris itself: a [manifest](FORMAT.md#2-packjson) and Vulkan GLSL 460. That format knows nothing of `shaders.properties` and the old directives, and nothing is converted for you. The guide draws on a manual port of Photon v1.4. The examples below use small, independent snippets so you can follow the process with your own shaders. They are free to use, without credit ([CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)); the pack you port keeps its own license.
 
 ## 1. Label each image by what it contains
 

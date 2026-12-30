@@ -8,10 +8,10 @@ The code in this guide is free to use in your own packs, without credit ([CC0 1.
 
 ## 1. Make a folder
 
-Inside the game directory create `lumarispacks/daylight/`. Save the following three files as UTF-8 text. The file names are case sensitive in an archive.
+Inside the game directory create `shaderpacks/daylight/`. Save the following three files as UTF-8 text. The file names are case sensitive in an archive.
 
 ```text
-lumarispacks/
+shaderpacks/
   daylight/
     pack.json
     shaders/

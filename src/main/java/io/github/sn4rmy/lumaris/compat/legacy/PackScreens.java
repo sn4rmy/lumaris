@@ -22,13 +22,15 @@ final class PackScreens {
 	private PackScreens() {
 	}
 
-	static List<Option> options(PackOptions options) {
+	static List<Option> options(Properties settings, PackOptions options) {
+		Set<String> sliders = new HashSet<>();
+		settings.entries().stream().filter(entry -> entry.key().equals("sliders")).forEach(entry -> sliders.addAll(entry.words()));
 		List<Option> out = new ArrayList<>();
 		for (PackOptions.Option option : options.all().values()) {
 			boolean isSwitch = option.isSwitch();
 			Object value = isSwitch ? (Object) option.defaultValue().equals("true") : (Object) option.values().indexOf(option.defaultValue());
 			out.add(new Option(option.name(), isSwitch ? OptionType.BOOL : OptionType.ENUM, value, null, null, isSwitch ? List.of() : option.values(), List.of(),
-				null, option.comment(), false, false, null));
+				null, option.comment(), false, false, null, sliders.contains(option.name())));
 		}
 		return out;
 	}
@@ -95,7 +97,7 @@ final class PackScreens {
 		}
 		// what one of them leaves out is the default in it
 		Map<String, Object> defaults = new HashMap<>();
-		for (Option option : options(options)) {
+		for (Option option : options(settings, options)) {
 			if (named.contains(option.id())) {
 				defaults.put(option.id(), option.defaultValue());
 			}

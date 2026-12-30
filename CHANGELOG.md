@@ -8,6 +8,8 @@ The project follows [Semantic Versioning](https://semver.org/); while the pack f
 The short version: Amber Hour has a new look, from the sky to the Nether, with bigger clouds, bounced light, metal and polished stone that shine, wet ground and puddles, pieces of broken blocks, smoke and glowing portals, and shadows of lamps cost about half as much. There is upscaling with FSR 3.1 for more frames per second, and ray traced shadows and reflections for graphics cards that can do it. Packs load about three times faster.
 
 ### For players
+- Shader packs made for OptiFine and Iris run in Lumaris: put them into the folder as they are and pick one from the list. Their own profiles, settings, pages and languages are there too. `docs/LEGACY_COMPAT.md` says which packs were tried and what is still missing.
+- All packs live in `.minecraft/shaderpacks/` now, like everywhere else. What you have in `lumarispacks` is still found, nothing has to be moved.
 - Upscaling, on the pack's options screen: the world is drawn smaller than the window and enlarged, for more frames per second. There are two upscalers to choose from: AMD FSR 3.1, sharper, and a simple stretch, faster and softer. The interface and outlines stay sharp. Off by default, and only for packs that support it; Amber Hour does. Works on graphics cards of any brand.
 - A block of another mod whose colour cannot be worked out no longer turns the pack off: it counts as grey, and the log names it.
 - Packs load about three times faster. On an RTX 3060 the very first load of Amber Hour went from 7 seconds to 2.5, later ones from 3 to about 1.
@@ -16,7 +18,6 @@ The short version: Amber Hour has a new look, from the sky to the Nether, with b
 - No more frame with holes in the terrain just after joining a world.
 - Shadows are a little finer at small render distances: the shadow map no longer covers land that is too far away to be seen.
 - Without Sodium, what is behind you casts its shadow right after joining a world, a teleport or a change of settings, and the sun no longer shines through hills you have not looked at yet.
-- A shader pack for OptiFine or Iris in the packs folder is listed now, with the reason why Lumaris cannot run it.
 - Zips with file names in Russian or other old encodings open.
 - When a pack runs out of video memory, the message says so and what to do about it.
 - The quality profile you chose is remembered by name. When an update of a pack changes a profile, you get the new version of it and keep your own changes. Until now an update could leave you with a mix of old and new values.
@@ -80,6 +81,12 @@ The short version: Amber Hour has a new look, from the sky to the Nether, with b
 - The dye and the patterns of banners and shields go to the `entities` and `hand` programs of the translucent pass (§4.8), if the pack draws their cloth. Until now the game lit them, over everything the pack had drawn.
 - The guide that draws the world has a fifth step, upscaling in three lines, and so has the starter pack. The examples in the documentation are compiled with every build of Lumaris now; three that did not load as printed are fixed.
 - `cascade_intervals` (§4) saves time while the camera turns too: every cascade but the last keeps its map at up to about 7 degrees per frame. Until now 1.25 degrees, an ordinary look around, had all of them drawn in every frame.
+- `terrainTangent()`, `terrainBlockCenter()` and `terrainBlockLight()` (§6.1): the tangent for normal maps, the middle of the block and the light it gives, also with Sodium.
+- `entityMidUv()`, `entityTangent()` and `entityFaceNormal()` (§6.3): the same for models, and a normal for blocks carried by entities, which have none.
+- `game_lightmap` (§3): every pass can read the colours the game gives to light, not only the programs that draw the world.
+- `gameTexture` (§6.4) is white for draws without a texture. It held whatever was bound last.
+- Sky passes (§4.9) can have `storage` like all other passes.
+- New GPU features (§6.5): `float16`, `int8`, `storage_16bit`, `storage_8bit` and `subgroup_extended_types`, for small number types in shaders and storage buffers.
 
 ### Amber Hour
 - The picture is calmer: days are less bright, lamps no longer turn walls and paths yellow and white, and shade keeps the colours of earth, grass and snow instead of turning turquoise. Nights and caves are about as bright as before.

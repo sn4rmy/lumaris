@@ -105,7 +105,7 @@ final class OptionsParser {
 			}
 			start = b.value();
 		}
-		return new Option(id, type, start, min, max, values, steps, displayName, description, preprocessor, dynamic, null);
+		return new Option(id, type, start, min, max, values, steps, displayName, description, preprocessor, dynamic, null, false);
 	}
 
 	private static List<String> values(Json.Obj o, String id, PackNames names) throws PackError {

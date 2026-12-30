@@ -58,12 +58,12 @@ You need Minecraft **26.4 or 26.4.1**, [Fabric Loader](https://fabricmc.net/use/
 2. Start the game and open **Options → Video Settings → Shader Pack**. If you use Sodium, it is under **Lumaris → Shader Packs** in the video settings.
 3. Pick Amber Hour. Profiles and settings are behind **Pack Options…** on the same screen.
 
-Until you pick a pack, the game looks and runs like vanilla. Other packs made for Lumaris go into `.minecraft/lumarispacks/`, as a folder or a zip.
+Until you pick a pack, the game looks and runs like vanilla. Other packs go into `.minecraft/shaderpacks/`, as a folder or a zip: packs made for Lumaris, and packs made for OptiFine and Iris.
 
 ## Questions
 
 **Can I use my OptiFine or Iris shader packs?**
-No. Lumaris has a pack format of its own, so a pack has to be made for it. If you want to play with the packs you already have, use [Iris](https://github.com/IrisShaders/Iris), it is great at that.
+Yes. Put them into `shaderpacks` as they are, with their own profiles and settings, and pick one from the same list. This is new, so a pack can still look a little different here than in Iris. Which packs were tried and what does not work yet is in [this table](docs/LEGACY_COMPAT.md). If yours breaks, please [open an issue](https://github.com/sn4rmy/lumaris/issues).
 
 **Can I have Iris and Lumaris installed together?**
 No, the loader will stop and tell you so.
@@ -91,7 +91,7 @@ While you work, **F6** reloads the pack, **F7** shows what every pass costs on t
 
 The format is still a **draft** (`format_version` 0) and can change between versions. That also means it is a good time to tell me what is missing.
 
-To see how Amber Hour does something, look into [`examples/showcase`](examples/showcase). To change it, copy that folder into `.minecraft/lumarispacks/` as `amber-hour`: the game then uses your copy instead of the built-in one, and you can take it apart.
+To see how Amber Hour does something, look into [`examples/showcase`](examples/showcase). To change it, copy that folder into `.minecraft/shaderpacks/` as `amber-hour`: the game then uses your copy instead of the built-in one, and you can take it apart.
 
 ## Building
 

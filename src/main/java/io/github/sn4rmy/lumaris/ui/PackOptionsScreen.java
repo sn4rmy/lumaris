@@ -262,7 +262,7 @@ public final class PackOptionsScreen extends OptionsSubScreen {
 				});
 			this.list.addBig(this.profileButton);
 		}
-		if (this.parent == null) {
+		if (this.parent == null && this.pack.foreign() == null) {
 			addUpscaling();
 		}
 		List<AbstractWidget> widgets = new ArrayList<>();
@@ -421,6 +421,11 @@ public final class PackOptionsScreen extends OptionsSubScreen {
 				yield button;
 			}
 			case ENUM -> {
+				if (option.slider()) {
+					Slider slider = new Slider(index, option);
+					this.refreshers.put(index, slider::refresh);
+					yield slider;
+				}
 				CycleButton<Integer> button = CycleButton.<Integer>builder(v -> valueLabel(option, v), (Integer) this.values.get(index))
 					.withValues(IntStream.range(0, option.values().size()).boxed().toList())
 					.create(name, (b, value) -> set(index, value));
@@ -482,7 +487,7 @@ public final class PackOptionsScreen extends OptionsSubScreen {
 
 	/**
 	 * Slider over [min, max]. Int options snap to whole numbers, float options to a decimal step near 1/100 of the range, so typed-in
-	 * defaults like 0.1 stay exact. The label shows the stored value, which only changes when the slider moves.
+	 * defaults like 0.1 stay exact, and a list of values goes by their numbers. The label shows the stored value, which only changes when the slider moves.
 	 */
 	private final class Slider extends AbstractSliderButton {
 		private final int index;
@@ -494,8 +499,9 @@ public final class PackOptionsScreen extends OptionsSubScreen {
 			super(0, 0, WIDGET_WIDTH, 20, Component.empty(), 0.0);
 			this.index = index;
 			this.option = option;
-			this.min = option.min();
-			this.max = option.max();
+			boolean list = option.type() == PackDefinition.OptionType.ENUM;
+			this.min = list ? 0 : option.min();
+			this.max = list ? option.values().size() - 1 : option.max();
 			refresh();
 		}
 
@@ -507,7 +513,7 @@ public final class PackOptionsScreen extends OptionsSubScreen {
 
 		private Object current() {
 			double v = this.min + this.value * (this.max - this.min);
-			if (this.option.type() == PackDefinition.OptionType.INT) {
+			if (this.option.type() != PackDefinition.OptionType.FLOAT) {
 				return (int) Math.round(v);
 			}
 			double range = this.max - this.min;
@@ -521,7 +527,8 @@ public final class PackOptionsScreen extends OptionsSubScreen {
 		@Override
 		protected void updateMessage() {
 			Object shown = PackOptionsScreen.this.values.get(this.index);
-			this.setMessage(CommonComponents.optionNameValue(label(this.option), Component.literal(format(this.option, shown))));
+			this.setMessage(CommonComponents.optionNameValue(label(this.option),
+				this.option.type() == PackDefinition.OptionType.ENUM ? valueLabel(this.option, (Integer) shown) : Component.literal(format(this.option, shown))));
 		}
 
 		@Override

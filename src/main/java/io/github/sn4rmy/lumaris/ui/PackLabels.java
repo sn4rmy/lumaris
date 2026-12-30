@@ -1,12 +1,15 @@
 package io.github.sn4rmy.lumaris.ui;
 
 import io.github.sn4rmy.lumaris.LumarisClient;
+import io.github.sn4rmy.lumaris.compat.legacy.OldPacks;
 import io.github.sn4rmy.lumaris.pack.Json;
+import io.github.sn4rmy.lumaris.pack.LoadedPack;
 import io.github.sn4rmy.lumaris.pack.PackCatalog;
 import io.github.sn4rmy.lumaris.pack.PackDefinition;
 import io.github.sn4rmy.lumaris.pack.PackError;
 import io.github.sn4rmy.lumaris.pack.PackSource;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import net.minecraft.client.Minecraft;
 
@@ -20,8 +23,11 @@ public final class PackLabels {
 		Map<String, String> labels = new HashMap<>();
 		try {
 			PackSource source = PackSource.open(PackCatalog.find(packId));
-			read(source, "en_us", labels);
 			String language = Minecraft.getInstance().getLanguageManager().getSelected();
+			if (LoadedPack.isOld(source)) {
+				return OldPacks.labels(source, List.of(language, "en_us"));
+			}
+			read(source, "en_us", labels);
 			if (!language.equals("en_us")) {
 				read(source, language, labels);
 			}

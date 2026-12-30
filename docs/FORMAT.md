@@ -26,10 +26,10 @@ For a pack that lights the world itself, read these first, in this order, and lo
 
 ## 1. Location and layout
 
-Packs live in `.minecraft/lumarispacks/`. A pack is either
+Packs live in `.minecraft/shaderpacks/`. A pack is either
 
-- a folder `lumarispacks/<id>/` with `pack.json` at its root, or
-- a zip `lumarispacks/<id>.zip` with `pack.json` at the root of the archive.
+- a folder `shaderpacks/<id>/` with `pack.json` at its root, or
+- a zip `shaderpacks/<id>.zip` with `pack.json` at the root of the archive.
 
 One folder around the pack does no harm: when there is no `pack.json` at the root and exactly one folder directly inside has one, that folder is the pack root. "Download ZIP" on GitHub makes such archives. `<id>` is still the name of the outer folder or zip.
 
@@ -39,9 +39,9 @@ Limits: text files up to 4 MB each, zips up to 10000 files, `pack.json` up to 64
 
 `<id>` (the folder or file name without `.zip`) identifies the pack. All paths inside `pack.json` and in `#include` are relative to the pack root, use `/`, and may not leave the pack (`..` and links that lead out of it are rejected). Names must match the files exactly, also in capital and small letters: Windows would not mind, but a zip and Linux do. Names may contain spaces, but not at their start or end, and none of `< > : " | ? *`: Windows does not allow them, and a pack should work the same on every system. Keep to Latin letters in names the pack refers to: some programs, Windows Explorer among them, may write others into a zip in a way nobody else can read. Files the pack does not use may be called anything.
 
-Packs for OptiFine and Iris do not run. One that ends up here is shown in the list with a message that says so.
+Packs for OptiFine and Iris go into the same folder and run too: Lumaris translates them, they need no `pack.json` and nothing in this document concerns them ([what works](LEGACY_COMPAT.md)). A pack with a `pack.json` is always read as one of this format, whatever else is in it.
 
-The active pack is chosen in the game: **Options → Video Settings → Shader Pack** (with Sodium, the **Lumaris** page of its video settings) lists the packs found in `lumarispacks/`, and **Pack Options…** there edits the pack's options (§5). Both are saved to `config/lumaris.json`, which can also be edited by hand:
+The active pack is chosen in the game: **Options → Video Settings → Shader Pack** (with Sodium, the **Lumaris** page of its video settings) lists the packs found in `shaderpacks/`, and **Pack Options…** there edits the pack's options (§5). Both are saved to `config/lumaris.json`, which can also be edited by hand:
 
 ```json
 {
@@ -250,6 +250,7 @@ Shaders do not change: they keep declaring the pack's format (storage image qual
 | `scene_color` | The game's image: the world and the hand. The outlines of glowing entities, the game's post effects and the GUI come later, on top of what the pack leaves here (§4.1). `rgba8`, sRGB-encoded values in a UNORM texture (sample → you get the sRGB value; decode yourself). **In world mode (§4.3) it holds only what the game drew on top of the pack's terrain, premultiplied, with its coverage in alpha.** | yes | fullscreen passes only, and only if the pass does not also read it |
 | `scene_depth` | Depth of the world and hand, `D32_FLOAT`. **Reverse-Z**: 1.0 at the near plane, 0.0 at the far plane / sky. Always sampled with nearest filtering. Where the hand is, it holds the hand's depth, which is in the hand's own projection (see `hand_depth`) and does not give a world position. In world mode the opaque terrain in it is the one the pack's terrain pass drew; when the translucent pass draws translucent models (§4.8), it also holds their mostly opaque pixels (alpha ≥ 0.5), so that what the game draws after them (the block outline, particles, name tags) is hidden behind a player as in vanilla. | yes | no |
 | `sky_color` | The game's sky alone (sky colour, sunrise glow, sun, moon, stars, the end sky), `rgba8`, sRGB-encoded like `scene_color`, `a` = 1. Where the game draws no sky (in lava or powder snow, blindness, thick fog), the fog colour. Only drawn when a pass reads it. | yes | no |
+| `game_lightmap` | The game's lightmap, 16×16, `rgba8`: block light grows with `x`, sky light with `y`. The colours of light in this dimension at this moment, with night vision and the Darkness effect. `texelFetch(gameLightmap, ivec2(0, 15), 0)` is the light of the open sky. World programs have it anyway, as `terrainLightmap` and so on (§6.1–§6.4). | yes | no |
 | `hand_depth` | Depth of the first-person hand and held items alone, `D32_FLOAT`, reverse-Z, **0 where there is no hand**. Use it as a hand mask: `texelFetch(handDepth, pixel, 0).r > 0.0`. The values are in the hand's projection (`frame.handProjectionMatrix`, its own field of view), not comparable with world depth. With a hand program (§4.7) it holds the depth of what the pack drew as well as of what the game still draws of the hand. Always sampled with nearest filtering. | yes | no |
 | `motion_vectors` | Full-resolution previous minus current UV, excluding jitter (§3.7). | post only | runtime only |
 | `shadow_depth` | The shadow map, `D32_FLOAT`, square, written by the pack's shadow pass (§4, `shadow`): everything that blocks the light, without the translucent layer. **Not** reverse-Z: 0.0 nearest to the light, cleared to 1.0. Exists only when the pack has a shadow pass. Sampled with nearest filtering, or through a comparison sampler with `"compare": true`. | yes | shadow pass only |
@@ -774,7 +775,7 @@ The name of a pass appears in error messages and in F7. Common fields:
 | `update` | string or object | A `fullscreen` or `compute` pass that runs only when needed: `"once"`, every few frames, or when the camera, sun, weather or world changes (§4.17). |
 | `inputs` | array or object | Resources to sample. As an object, `{ "source": "bloom_0" }`, the keys are what the shaders call them (§6). Each entry is a name (`"bloom_0"`, `"prev:taa"`, `"scene_depth"`) or an object `{ "resource": "bloom_0", "filter": "nearest" }`. `filter` is `"linear"` (default) or `"nearest"`. `wrap` is what coordinates outside [0, 1] read: `"clamp"` (default, the edge), `"repeat"` (tiling noise) or `"mirror"`. Samplers reach every mip level of a resource with `mipmaps`. `"compare": true` (only for `shadow_depth` and `shadow_depth_translucent`) binds a depth comparison sampler (see `shadow` below). |
 | `outputs` | array or object | Names of the resources written by the pass, or an object like `inputs`: `{ "dst": "bloom_1" }`. At least one. Built-in `scene_depth` and `prev:` names are not allowed; `shadow_depth` only for the shadow pass, `translucent_depth` only for the translucent pass. |
-| `storage` | array or object | Images and buffers the pass binds as storage in set 3 (§6), in this order: random reads, writes and atomics from any of its shaders (in vertex and fragment shaders writes need a GPU feature, §6.5). Each entry is a name (read and write) or `{ "resource": "voxels", "access": "read" }`. Not for sky passes. |
+| `storage` | array or object | Images and buffers the pass binds as storage in set 3 (§6), in this order: random reads, writes and atomics from any of its shaders (in vertex and fragment shaders writes need a GPU feature, §6.5). Each entry is a name (read and write) or `{ "resource": "voxels", "access": "read" }`. |
 | `enabled` | bool or string | When the pass runs: `true` (default), `false` or a condition on options, the dimension and GPU features, §4.11. |
 | `bypass` | object | What readers of its outputs get while `enabled` turns the pass off, §4.11. |
 
@@ -1971,8 +1972,13 @@ struct TerrainVertex {
 };
 
 TerrainVertex terrainVertex();               // the current vertex
+vec4 terrainTangent();                       // v1 draft: xyz where the texture's u grows, w = 1 or -1
+vec3 terrainBlockCenter();                   // v1 draft: middle of the block, relative to the camera like position
+int  terrainBlockLight();                    // v1 draft: light the block gives off itself, 0 to 15
 vec4 terrainClipPosition(vec3 position);     // the game's transform; use it for gl_Position
 ```
+
+`terrainTangent()` is for normal maps: `mat3(t.xyz, cross(t.xyz, v.normal) * t.w, v.normal)`, with `t` the tangent, turns a normal of the texture (green pointing down the texture) into the world. `terrainBlockCenter()` tells where a face belongs, so that a whole plant or lamp moves as one or a voxel is written into the right cell. They cost a few more reads per vertex, so call them only where they are needed. With Sodium the tangent of flowing water is up to 22 degrees off; everything else is exact.
 
 `midUv` tells corners apart: `v.uv.y < v.midUv.y` at the upper corners of a plant (atlas `v` points down), which is what makes plants sway and their roots stay. `abs(v.uv - v.midUv)` is half the size of the face's part of the atlas, for parallax effects that must stay inside the sprite. It is `mc_midTexCoord` of OptiFine.
 
@@ -2059,7 +2065,12 @@ struct EntityVertex {
 
 EntityVertex entityVertex();               // the current vertex
 vec4 entityClipPosition(vec3 position);    // the game's transform; use it for gl_Position
+vec2 entityMidUv();                        // v1 draft: middle of this face's piece of entityTexture
+vec4 entityTangent();                      // v1 draft: as terrainTangent() (§6.1), for the face this vertex belongs to
+vec3 entityFaceNormal();                   // v1 draft: the normal of the face itself, also for models without normals
 ```
+
+The last three look at all four corners of the face and cost nothing unless they are called. `entityFaceNormal()` stands in where `normal` is zero; on curved models it is the flat side, not the smooth normal.
 
 and in both stages:
 
@@ -2072,7 +2083,7 @@ and in both stages:
 | `entityPass.projection`, `entityPass.modelView` | The pass's matrices, as `terrain.*` in §6.1 (shadow matrices in a shadow pass, the hand's projection in a hand program). |
 | `entityPass.shadowCascade.x` | In a shadow pass: the cascade being drawn, as `terrain.shadowCascade` in §6.1. |
 
-Many models are drawn without back-face culling (capes, wings, armour); use `gl_FrontFacing` to flip the normal of back faces. Models without normals give a zero normal: compute one from the surface, `normalize(cross(dFdx(p), dFdy(p)))` with the position passed from the vertex shader. A minimal gbuffer program, with the built-in vertex shader (§6, Names):
+Many models are drawn without back-face culling (capes, wings, armour); use `gl_FrontFacing` to flip the normal of back faces. Models without normals give a zero normal: take `entityFaceNormal()`, or compute one from the surface, `normalize(cross(dFdx(p), dFdy(p)))` with the position passed from the vertex shader. A minimal gbuffer program, with the built-in vertex shader (§6, Names):
 
 ```glsl
 #version 460
@@ -2114,7 +2125,7 @@ and in both stages:
 
 | Name | Meaning |
 |---|---|
-| `gameTexture` | `sampler2D`: the draw's texture (particle atlas, sun, moon, rain, snow...), with the game's sampler. Only meaningful when `gameHas(2)`. |
+| `gameTexture` | `sampler2D`: the draw's texture (particle atlas, sun, moon, rain, snow...), with the game's sampler. White for draws without one (`gameHas(2)` is false). |
 | `gameLightmap`, `gameLightmapColor(vec2 light)` | The game's lightmap and its colour for `GameVertex.light`, sampled as the game does. |
 | `gameDraw.colorModulator` | The draw's colour from the game: the sky colour for the dome, the brightness of the stars, the sun's fade in rain... The built-in vertex shader already multiplies the vertex colour by it. |
 | `gameDraw.modelView`, `gameDraw.textureMatrix` | The game's matrices for the draw. |
@@ -2152,6 +2163,9 @@ Some things a pack may want are optional in Vulkan. Lumaris asks the game to tur
 | `storage_read_without_format`, `storage_write_without_format` | Storage images declared without a format qualifier. |
 | `clip_distance`, `cull_distance` | `gl_ClipDistance`, `gl_CullDistance`. |
 | `float64`, `int64`, `int16` | `double`, 64-bit and 16-bit integer types. |
+| `float16`, `int8` | 16-bit floats and 8-bit integers (`#extension GL_EXT_shader_explicit_arithmetic_types : enable`). |
+| `storage_16bit`, `storage_8bit` | Such types as members of storage buffers. |
+| `subgroup_extended_types` | Subgroup operations on 8, 16 and 64-bit types. |
 | `ray_query` | Ray tracing in hardware, §3.9: `world_rays` and `<lumaris_rays.glsl>`. Only where the GPU has room for the textures of the scene (129, with 2 samplers) next to 16 `inputs`. |
 | `fsr` | FSR 3.1, one of the upscalers of the `upscale` pass (§4.18), can run. It says nothing about whether the player turned it on: that is the condition `temporal_upscaling`. |
 
