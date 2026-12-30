@@ -732,6 +732,7 @@ whole blocks as in the voxels of §3.5. Use it for exact shadows, reflections an
 - `entities`: how many blocks from the camera models are in the scene, up to 128: mobs, players, dropped items, chests, signs. 0 or left out: none are. A number, an
   option or a calculation, or an object with a condition of its own: `"entities": { "distance": 64, "enabled": "ray_reflections" }`. Models out of view
   are in it too, and the player in first person.
+- `moving`: blocks that the pack's vertex shader moves, like plants in the wind, see [below](#moving-blocks-in-the-scene-v1-draft). Left out: rays meet every block where the game put it.
 - `enabled`: a condition (§4.11), true if it is left out. `ray_query` need not be in it: on a GPU without it rays are off anyway.
 
 **When rays are off**, because of the GPU or the condition, `world_rays` drops out of the `storage` of every pass and nothing of the scene is
@@ -794,11 +795,37 @@ opaque. `entityId` needs the pack to draw entities (§4.5) for models in view; w
 enchanted things (items, tridents, shields) always have 0. Chunk sections entirely under the ground that the camera has not seen can be missing.
 When a block changes, the scene follows as soon as the game has rebuilt the chunk section; when a world loads, it grows from the camera outwards. `rayDistance()` says how far it is.
 
+#### Moving blocks in the scene (v1 draft)
+
+When the vertex shader of the terrain pass moves blocks (§6.1), rays still meet them where the game put them: a shadow by rays stands still while the grass sways. Name the block groups (§4.4) that move, and rays meet them where the screen shows them:
+
+```json
+"block_groups": { "plants": "#flowers short_grass tall_grass", "leaves": "#leaves" },
+"world_rays": { "distance": 128, "moving": { "blocks": ["plants", "leaves"], "distance": 48, "enabled": "waving_plants" } }
+```
+
+- `blocks`: the name of a group or a list of them. `"moving": ["plants", "leaves"]` and `"moving": "plants"` are the short forms.
+- `distance`: how many blocks from the camera they move, 16 to 128, an option or a calculation; 48 if it is left out. In the last quarter of it they come to rest, so nothing jumps.
+- `enabled`: a condition (§4.11). While it is false, they stand still and cost nothing.
+
+You write no shader for it. Lumaris runs the vertex shader of your terrain pass once more for these blocks, and `terrainClipPosition(position)` tells it where a corner is. If the shader calls it several times, the last call counts. So:
+
+- The terrain pass needs a `vertex` shader of its own that calls `terrainClipPosition`, and neither tessellation nor a geometry shader. Otherwise the pack does not load, and the message says what is missing.
+- Everything the header has for terrain (§6.1) is there and says the same as on the screen, `terrainBlockCenter()` and `terrainTangent()` too.
+- It runs at the start of the frame, before all passes: `frame` is that of this frame, but images hold what the last frame left in them (and nothing, with `"clear": true`).
+- What the shader writes to storage would be written twice for these blocks. In the extra run `LUMARIS_RAY_GEOMETRY` is defined: put such code under `#ifndef LUMARIS_RAY_GEOMETRY`.
+- Only corners move. `RayHit` has the texture, the light, `shade` and the normal of the block at rest, like `TerrainVertex`.
+- Translucent blocks (water, stained glass) stay where they are.
+- It needs the GPU feature `vertex_stores` (§6.5), which GPUs that trace rays have. Without it, or while the terrain pass is off, the blocks stand still. While they move, every shader has `#define LUMARIS_RAY_MOVING`, with the distance as its value.
+
+A section whose blocks change in every frame may stand still until it comes to rest.
+
 **Cost.** Nothing is built while neither the camera nor a block moves. A face takes about 160 bytes of video memory in the first frames and
 80 after that: a forest seen 256 blocks far with 12 chunks loaded about 130 MB. The chunk sections never take more than a quarter of the video
 memory, or what the GPU has left; what is furthest away is then left out, and `rayDistance()` is smaller. The models and the buffers of the scene itself come on top. The latter grow with what is in
 the scene: a few MB, some 12 MB for 512 blocks with 32 chunks loaded. Models move, so `entities` costs something every frame: the GPU builds them anew (about 0.3 ms on an RTX 3060), and
-the CPU poses those nobody would see otherwise (about 0.01 ms each). Ask for them only where rays show them. What the rays cost depends on how many there are; most in forests, where every leaf asks
+the CPU poses those nobody would see otherwise (about 0.01 ms each). Ask for them only where rays show them.
+Blocks in `moving` cost something every frame too: in a forest with 62 000 faces of leaves and plants about 0.25 ms on an RTX 3060 and 0.1 ms of the CPU for 48 blocks, 0.35 ms for 128, and half as much memory again. What the rays cost depends on how many there are; most in forests, where every leaf asks
 for its texture.
 
 ## 4. Passes
@@ -1184,7 +1211,7 @@ only if the `entities` program of the terrain pass draws the mob. If it does not
 
 #### Cracks (v1 draft)
 
-The cracks of a block that is being broken lie on its faces. The game draws them where the block stands, over the pack's finished picture: they do not move with a block that the pack moves (grass in the wind, §3.7), and get neither its light nor its fog.
+The cracks of a block that is being broken lie on its faces. The game draws them where the block stands, into its overlay (§4.3). There is no block under them there that they could darken, so they come out black, stay behind when the pack moves the block (leaves in the wind, §3.7), and get neither its light nor its fog.
 With `cracks` programs the pack draws them itself. There are two, because translucent blocks are drawn elsewhere, and each is optional:
 
 | Program | In the pass | Draws the cracks on |

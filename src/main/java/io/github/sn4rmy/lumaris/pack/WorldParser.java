@@ -2,11 +2,13 @@ package io.github.sn4rmy.lumaris.pack;
 
 import io.github.sn4rmy.lumaris.pack.PackDefinition.BlockGroup;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.Buffer;
+import io.github.sn4rmy.lumaris.pack.PackDefinition.Pass;
+import io.github.sn4rmy.lumaris.pack.PackDefinition.Program;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.RayVolume;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.Setting;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.VoxelVolume;
+import io.github.sn4rmy.lumaris.shader.OwnShaders;
 import io.github.sn4rmy.lumaris.vk.GpuFeatures;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -17,12 +19,17 @@ import static io.github.sn4rmy.lumaris.pack.Fields.*;
 
 /** The {@code world_...} fields: buffers in which shaders find what is in the world (docs/FORMAT.md §3.5 to §3.9). */
 final class WorldParser {
+	/** How far {@code moving} of world_rays reaches without a distance of its own. */
+	private static final int MOVING_DISTANCE = 48;
+
 	private final Numbers numbers;
 	private final Conditions conditions;
 	private final Map<String, Buffer> buffers;
 	private @Nullable VoxelVolume voxels;
 	private List<Json.Value> lightExclude = List.of();
 	private @Nullable RayVolume rays;
+	/** The names in {@code moving}, read after the passes. */
+	private Json.@Nullable Value movingBlocks;
 	private boolean raysOff;
 
 	/** The buffers of the fields in {@code root} are added to {@code buffers}. */
@@ -52,23 +59,47 @@ final class WorldParser {
 		if (this.lightExclude.isEmpty()) {
 			return this.voxels;
 		}
-		Map<String, Integer> ids = new HashMap<>();
-		groups.forEach(group -> ids.put(group.name(), ids.size() + 1));
 		Set<Integer> excluded = new TreeSet<>();
 		for (Json.Value item : this.lightExclude) {
-			String name = string(item, "world_voxels.lights.exclude");
-			Integer id = ids.get(name);
-			if (id == null) {
-				throw err(item, "world_voxels.lights.exclude: '" + name + "' is not a block group of this pack");
-			}
-			excluded.add(id);
+			excluded.add(group(item, "world_voxels.lights.exclude", groups));
 		}
 		return this.voxels.excluding(List.copyOf(excluded));
 	}
 
-	/** Null if the pack has no scene for rays, or has none now. */
-	@Nullable RayVolume rays() {
-		return this.rays;
+	/** Null if the pack has no scene for rays, or has none now. {@code terrain}: the terrain pass, null without one. */
+	@Nullable RayVolume rays(List<BlockGroup> groups, @Nullable Pass terrain) throws PackError {
+		if (this.movingBlocks == null) {
+			return this.rays;
+		}
+		String field = "world_rays.moving";
+		Set<Integer> ids = new TreeSet<>();
+		for (Json.Value item : this.movingBlocks instanceof Json.Arr several ? several.items() : List.of(this.movingBlocks)) {
+			ids.add(group(item, field, groups));
+		}
+		if (ids.isEmpty()) {
+			throw err(this.movingBlocks, field + " needs a block group");
+		}
+		if (this.rays == null || this.rays.moving() == null || terrain == null) {
+			return this.rays == null ? null : new RayVolume(this.rays.distance(), this.rays.entities(), null);
+		}
+		Program program = terrain.program();
+		if (program.vertex().equals(OwnShaders.TERRAIN_VERTEX)) {
+			throw err(this.movingBlocks, field + ": the vertex shader of the terrain pass is what moves blocks, and pass '" + terrain.name() + "' has none of its own");
+		}
+		if (program.tessControl() != null || program.geometry() != null) {
+			throw err(this.movingBlocks, field + " works with a vertex shader alone, and pass '" + terrain.name() + "' has tessellation or a geometry shader");
+		}
+		return new RayVolume(this.rays.distance(), this.rays.entities(), new RayVolume.Moving(this.rays.moving().distance(), List.copyOf(ids)));
+	}
+
+	private static int group(Json.Value item, String field, List<BlockGroup> groups) throws PackError {
+		String name = string(item, field);
+		for (int i = 0; i < groups.size(); i++) {
+			if (groups.get(i).name().equals(name)) {
+				return i + 1;
+			}
+		}
+		throw err(item, field + ": '" + name + "' is not a block group of this pack");
 	}
 
 	/** The pack has a scene for rays, but the player or the GPU does without. */
@@ -140,8 +171,9 @@ final class WorldParser {
 		Json.Value distance = value;
 		boolean on = true;
 		int entities = 0;
+		RayVolume.Moving moving = null;
 		if (value instanceof Json.Obj spec) {
-			allowFields(spec, "distance", "entities", "enabled");
+			allowFields(spec, "distance", "entities", "moving", "enabled");
 			distance = required(spec, "distance");
 			on = this.conditions.test(spec.get("enabled"), "world_rays.enabled");
 			Json.Value models = spec.get("entities");
@@ -153,8 +185,21 @@ final class WorldParser {
 			}
 			int reach = models != null ? this.numbers.whole(models, "world_rays.entities", 0, 128) : 0;
 			entities = modelsOn ? reach : 0;
+			this.movingBlocks = spec.get("moving");
+			boolean moves = this.movingBlocks != null;
+			int movingReach = MOVING_DISTANCE;
+			if (this.movingBlocks instanceof Json.Obj o) {
+				allowFields(o, "blocks", "distance", "enabled");
+				this.movingBlocks = required(o, "blocks");
+				movingReach = o.has("distance") ? this.numbers.whole(o.get("distance"), "world_rays.moving.distance", 16, 128) : movingReach;
+				moves = this.conditions.test(o.get("enabled"), "world_rays.moving.enabled");
+			}
+			// the vertex shader writes down where the blocks go
+			if (moves && this.conditions.feature(GpuFeatures.Feature.VERTEX_STORES.id())) {
+				moving = new RayVolume.Moving(movingReach, List.of());
+			}
 		}
-		RayVolume volume = new RayVolume(this.numbers.whole(distance, "world_rays.distance", 32, 512), entities);
+		RayVolume volume = new RayVolume(this.numbers.whole(distance, "world_rays.distance", 32, 512), entities, moving);
 		this.raysOff = !on || !this.conditions.feature(GpuFeatures.Feature.RAY_QUERY.id());
 		this.rays = this.raysOff ? null : volume;
 		add(PackDefinition.WORLD_RAYS, volume.bytes(), value);

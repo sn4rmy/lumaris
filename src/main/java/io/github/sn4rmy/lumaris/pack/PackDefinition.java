@@ -344,9 +344,13 @@ public record PackDefinition(
 
 	/**
 	 * Chunk sections up to {@code distance} blocks from the camera, as geometry for rays, and with {@code entities} > 0 the models of the
-	 * frame, those out of view up to that many blocks away. The buffer says where the data of each mesh is.
+	 * frame, those out of view up to that many blocks away. The buffer says where the data of each mesh is. {@code moving}: null if all
+	 * blocks stand still.
 	 */
-	public record RayVolume(int distance, int entities) {
+	public record RayVolume(int distance, int entities, @Nullable Moving moving) {
+		/** Blocks of these groups (ids) go where the vertex shader of the terrain pass puts them, up to {@code distance} blocks from the camera. */
+		public record Moving(int distance, List<Integer> blocks) {}
+
 		/** The block the scene is relative to, then the alpha from which a texel of a block with holes counts. */
 		public static final int HEADER_BYTES = 32;
 		/** Address of the quads, then where those of each geometry start. */
@@ -359,10 +363,10 @@ public record PackDefinition(
 			return this.entities > 0 ? 2 : 0;
 		}
 
-		/** The most meshes the scene holds: the sections in a ball around the camera, half of them with something translucent too. */
+		/** The most meshes the scene holds: the sections in a ball around the camera, half of them with something translucent and something that moves too. */
 		public int meshes() {
 			double sections = this.distance / 16.0 + 3.0;
-			return models() + (int) (1.5 * 4.0 / 3.0 * Math.PI * sections * sections * sections);
+			return models() + (int) ((this.moving != null ? 2.0 : 1.5) * 4.0 / 3.0 * Math.PI * sections * sections * sections);
 		}
 
 		public int bytes() {

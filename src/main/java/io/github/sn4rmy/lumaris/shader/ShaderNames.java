@@ -62,6 +62,8 @@ public final class ShaderNames {
 	final boolean repeated;
 	/** The next program is a generated program of a world pass (docs/FORMAT.md §4.15): its shaders see LUMARIS_GENERATED. */
 	boolean generated;
+	/** The vertex shader is not going to draw, but to say where blocks are for rays: it sees LUMARIS_RAY_GEOMETRY. */
+	boolean rayGeometry;
 	private final List<Bound> samplers = new ArrayList<>();
 	private final List<Bound> images = new ArrayList<>();
 	private final List<Bound> buffers = new ArrayList<>();
@@ -104,6 +106,10 @@ public final class ShaderNames {
 
 	public void generated(boolean generated) {
 		this.generated = generated;
+	}
+
+	public void rayGeometry(boolean rayGeometry) {
+		this.rayGeometry = rayGeometry;
 	}
 
 	/** Starts a program: its stages follow in pipeline order. */

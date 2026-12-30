@@ -154,6 +154,7 @@ public final class PackParser {
 			addModMaterials(blockGroups, entityGroups);
 		}
 		VoxelVolume voxels = world.voxels(blockGroups);
+		PackDefinition.RayVolume rays = world.rays(blockGroups, passes.passes.stream().filter(p -> p.type() == PassType.TERRAIN).findFirst().orElse(null));
 		List<BiomeGroup> biomeGroups = section("biome_groups", value -> GroupsParser.biomes(value, this.names));
 		Setting sunTilt = this.root.has("sun_tilt") ? numbers.setting(this.root.get("sun_tilt"), "sun_tilt", 0.0, -MAX_SUN_TILT, MAX_SUN_TILT, false) : null;
 		Set<String> hide = hide(conditions, particleGroups);
@@ -187,7 +188,7 @@ public final class PackParser {
 		RenderGraph.Result graph = RenderGraph.build(all, finalResource, this.root.has("final") ? this.root.get("final") : passesValue, ready);
 		return new PackDefinition(this.source.id(), name, description != null ? description : "", List.copyOf(options), List.copyOf(profiles),
 			List.copyOf(resources.images.values()), List.copyOf(all), graph.schedule(), graph.unused(), finalResource, jitter, List.copyOf(blockGroups),
-			List.copyOf(entityGroups), List.copyOf(particleGroups), List.copyOf(itemGroups), hide, graph.worldSlot(), requires, List.copyOf(resources.buffers.values()), voxels, world.rays(),
+			List.copyOf(entityGroups), List.copyOf(particleGroups), List.copyOf(itemGroups), hide, graph.worldSlot(), requires, List.copyOf(resources.buffers.values()), voxels, rays,
 			modMaterials, bool(this.root, "directional_shade", true), bool(this.root, "fog_culling", false), wetnessTime(this.root.get("wetness_time")),
 			List.copyOf(biomeGroups), sunTilt, List.copyOf(dimensions), dimension, List.copyOf(passes.disabled), unwritten, pages, upscales, upscaler, displaySized, null);
 	}

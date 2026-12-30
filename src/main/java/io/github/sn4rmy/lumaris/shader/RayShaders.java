@@ -1,6 +1,7 @@
 package io.github.sn4rmy.lumaris.shader;
 
 import io.github.sn4rmy.lumaris.pack.PackDefinition.RayVolume;
+import java.util.List;
 import java.util.Set;
 
 /** GLSL for hardware ray tracing: the extensions packs trace with and the shaders that turn meshes into the scene's geometry. */
@@ -11,8 +12,15 @@ public final class RayShaders {
 	public static final int POSITION_BYTES = 6 * 12;
 	/** Quads one workgroup of {@link #convert} takes. */
 	public static final int GROUP = 64;
-	/** Addresses of what is read and of the two outputs, words to the baked quads, how many quads, atlas size. */
-	public static final int PUSH_BYTES = 40;
+	/**
+	 * Addresses of what is read and of the two outputs, words to the baked quads, how many quads, atlas size. For {@link #split} and
+	 * {@link #count} then how many of the quads move, and the addresses of their positions, their quads, their {@link #REST_BYTES} and two counters.
+	 */
+	public static final int PUSH_BYTES = 80;
+	/** What stays of a quad that moves, besides {@link #QUAD_BYTES}: its corners at rest and the light the block gives off. */
+	public static final int REST_BYTES = 32;
+	/** Of the vertex shader that moves blocks, see lumaris_terrain.glsl. */
+	public static final int MOVING_PUSH_BYTES = 48;
 	/** For {@link #models}: the same addresses, how many quads, vertex layout, what every quad of the draw has. */
 	public static final int MODEL_PUSH_BYTES = 36;
 
@@ -26,7 +34,7 @@ public final class RayShaders {
 			#extension GL_EXT_buffer_reference : require
 			#extension GL_EXT_buffer_reference_uvec2 : require
 			#define LUMARIS_RAYS %d
-			""".formatted(rays.distance()) + (rays.entities() == 0 ? "" : """
+			""".formatted(rays.distance()) + (rays.moving() == null ? "" : "#define LUMARIS_RAY_MOVING %d\n".formatted(rays.moving().distance())) + (rays.entities() == 0 ? "" : """
 			#extension GL_EXT_nonuniform_qualifier : require
 			#define LUMARIS_RAY_ENTITIES %d
 			#define LUMARIS_RAY_TEXTURES %d
@@ -41,14 +49,32 @@ public final class RayShaders {
 
 	/** {@code reader}: {@code SectionMeshes.reader()}. */
 	public static String convert(String reader) {
-		return """
-			#version 460
+		return convert(reader, "", "");
+	}
+
+	/** {@link #convert} for a layer in which something moves: the quads of {@code blocks} (ids) go to places of their own. */
+	public static String split(String reader, List<Integer> blocks) {
+		return convert(reader, "#define SPLIT\n", moves(blocks));
+	}
+
+	/** Counts the quads of {@code blocks}: before geometry is built, the CPU has to know how much. */
+	public static String count(String reader, List<Integer> blocks) {
+		return convert(reader, "#define COUNT\n", moves(blocks));
+	}
+
+	private static String moves(List<Integer> blocks) {
+		return "bool moves(uint id) { return " + String.join(" || ", blocks.stream().map(id -> "id == " + id + "u").toList()) + "; }\n";
+	}
+
+	private static String convert(String reader, String define, String functions) {
+		return "#version 460\n" + define + """
 			#extension GL_EXT_buffer_reference : require
 			#extension GL_EXT_buffer_reference_uvec2 : require
 			layout(local_size_x = 64) in;
 			layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer Source { uint words[]; };
 			layout(buffer_reference, std430, buffer_reference_align = 4) writeonly buffer Positions { float at[]; };
 			layout(buffer_reference, std430, buffer_reference_align = 16) writeonly buffer Quads { uvec4 data[]; };
+			layout(buffer_reference, std430, buffer_reference_align = 4) buffer Counters { uint next[]; };
 			layout(push_constant) uniform Args {
 			    uvec2 sourceAddress;
 			    uvec2 positions;
@@ -56,6 +82,12 @@ public final class RayShaders {
 			    uint  baked;
 			    uint  count;
 			    ivec2 atlas;
+			    uint  moving;
+			    uint  unused;
+			    uvec2 movingPositions;
+			    uvec2 movingQuads;
+			    uvec2 rest;
+			    uvec2 counters;
 			} args;
 			#define source Source(args.sourceAddress)
 			struct MeshQuad {
@@ -65,14 +97,36 @@ public final class RayShaders {
 			    vec2 light[4];
 			    vec3 tint;
 			    uint blockId;
+			    uint glow;  // light the block gives off, 0 to 15
 			};
-			""" + reader + """
+			""" + reader + functions + """
 			void main() {
 			    uint i = gl_GlobalInvocationID.x;
 			    if (i >= args.count) return;
 			    MeshQuad q = readQuad(i);
+			#ifdef COUNT
+			    if (moves(q.blockId & 0xFFFFu)) atomicAdd(Counters(args.counters).next[0], 1u);
+			#else
+			    uvec2 positionsAt = args.positions, quadsAt = args.quads;
+			#ifdef SPLIT
+			    bool split = moves(q.blockId & 0xFFFFu);
+			    i = atomicAdd(Counters(args.counters).next[split ? 1 : 0], 1u);
+			    // the mesh is the one that was counted, but nothing may ever be written past the end
+			    if (i >= (split ? args.moving : args.count - args.moving)) return;
+			    if (split) {
+			        positionsAt = args.movingPositions;
+			        quadsAt = args.movingQuads;
+			        uvec4 rest[2] = uvec4[2](uvec4(0u), uvec4(0u, 0u, q.glow, 0u));
+			        for (uint k = 0u; k < 12u; k++) {
+			            uint value = uint(clamp(round((q.position[k / 3u][k % 3u] + 8.0) * 2048.0), 0.0, 65535.0));
+			            rest[k >> 3u][k >> 1u & 3u] |= value << 16u * (k & 1u);
+			        }
+			        Quads(args.rest).data[i * 2u] = rest[0];
+			        Quads(args.rest).data[i * 2u + 1u] = rest[1];
+			    }
+			#endif
 			    const uint order[6] = uint[6](0u, 1u, 2u, 2u, 3u, 0u);
-			    Positions positions = Positions(args.positions);
+			    Positions positions = Positions(positionsAt);
 			    for (uint v = 0u; v < 6u; v++) {
 			        vec3 p = q.position[order[v]];
 			        uint at = (i * 6u + v) * 3u;
@@ -92,11 +146,12 @@ public final class RayShaders {
 			        if (bit < 32u) low |= value << bit;
 			        if (bit > 27u) high |= bit < 32u ? value >> (32u - bit) : value << (bit - 32u);
 			    }
-			    Quads quads = Quads(args.quads);
+			    Quads quads = Quads(quadsAt);
 			    quads.data[i * 2u] = uvec4(packUnorm2x16(q.uv[0]), packUnorm2x16(q.uv[1]), packUnorm2x16(q.uv[2]), packUnorm2x16(q.uv[3]));
 			    quads.data[i * 2u + 1u] = uvec4(packUnorm4x8(vec4(q.shade[0], q.shade[1], q.shade[2], q.shade[3])),
 			        (q.blockId & 0xFFFFu) | packSnorm4x8(vec4(0.0, 0.0, octahedral)) & 0xFFFF0000u,
 			        packUnorm4x8(vec4(q.tint, 0.0)) & 0xFFFFFFu | low << 24u, low >> 8u | high << 24u);
+			#endif
 			}
 			""";
 	}

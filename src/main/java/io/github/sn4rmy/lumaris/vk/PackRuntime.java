@@ -297,6 +297,9 @@ public final class PackRuntime {
 				} else if (pass.type() == PassType.TERRAIN) {
 					this.terrain = createTerrain(objects, TerrainDraw.Mode.TERRAIN, depthFormat, compiler, builds);
 					this.terrainObjects = objects;
+					if (this.rays != null && pack.rays().moving() != null) {
+						this.rays.mover(this.terrain.createMover(objects, compiler, passInterface(pass), this.frameSet.layout, this.constants, builds, this.staticDestroyers));
+					}
 					if (pass.hand() != null) {
 						this.hand = new HandDraw(device, this.staticDestroyers, pass, pass.hand(), compiler, passInterface(pass), this.frameSet.layout, objects.inputSetLayout,
 							objects.storageSetLayout, colorFormats(pass, sceneFormat), sceneFormat, handDepthFormat, this.constants, false, builds);
@@ -1236,12 +1239,6 @@ public final class PackRuntime {
 				this.needsInit = false;
 			}
 			resetSyncs();
-			if (this.rays != null) {
-				GpuProfiler.mark(cmd, GpuProfiler.RAYS);
-				this.rays.update(cmd, frame, this.models.rays, this.models.raySelf);
-				GpuProfiler.mark(cmd, GpuProfiler.RAYS_END);
-				this.frameSet.beginFrame();
-			}
 			if (this.voxels != null) {
 				this.voxels.update(cmd, frame);
 			}
@@ -1291,7 +1288,25 @@ public final class PackRuntime {
 			this.images.clear(cmd, stack, parity);
 			this.buffers.clear(cmd);
 			VkBridge.fullBarrier(cmd);
+			if (this.rays != null) {
+				GpuProfiler.mark(cmd, GpuProfiler.RAYS);
+				this.rays.update(cmd, frame, this.models.rays, this.models.raySelf);
+				this.frameSet.beginFrame();
+				this.rays.build(cmd, frame, moverSets(parity));
+				GpuProfiler.mark(cmd, GpuProfiler.RAYS_END);
+				VkBridge.fullBarrier(cmd);
+			}
 		}
+	}
+
+	/** What the terrain pass's vertex shader reads when it moves blocks for rays. */
+	private long[] moverSets(int parity) {
+		if (this.pack.rays().moving() == null) {
+			return new long[0];
+		}
+		PassObjects p = this.terrainObjects;
+		PassObjects.Bindings b = p.bindings(0);
+		return Descriptors.drawSetLayouts(this.frameSet.handle(), b.inputSet[parity], this.terrain.moverSet(this.samplerLinear), p.storageSetLayout != 0L ? b.storageSet[parity] : 0L);
 	}
 
 	/** Once per frame, before anything else here: the camera and the world of {@code frame} are known. */

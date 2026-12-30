@@ -1,13 +1,16 @@
 package io.github.sn4rmy.lumaris.vk;
 
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
+import java.nio.IntBuffer;
 import java.nio.LongBuffer;
 import java.util.LinkedHashSet;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.PointerBuffer;
 import org.lwjgl.system.MemoryStack;
+import org.lwjgl.system.MemoryUtil;
 import org.lwjgl.util.vma.VmaAllocationCreateInfo;
+import org.lwjgl.util.vma.VmaAllocationInfo;
 import org.lwjgl.util.vma.VmaAllocatorCreateInfo;
 import org.lwjgl.util.vma.VmaVulkanFunctions;
 import org.lwjgl.vulkan.VkBufferCreateInfo;
@@ -122,6 +125,33 @@ final class RayMemory {
 			long address = vkGetBufferDeviceAddress(this.vk, VkBufferDeviceAddressInfo.calloc(stack).sType$Default().buffer(buffer.get(0)));
 			return new Buffer(buffer.get(0), allocation.get(0), address, size);
 		}
+	}
+
+	/** A buffer for the CPU to read what the GPU copied there. */
+	record Readback(long handle, long allocation, long data, int size) {}
+
+	Readback readback(int size) {
+		try (MemoryStack stack = MemoryStack.stackPush()) {
+			VkBufferCreateInfo info = VkBufferCreateInfo.calloc(stack).sType$Default().size(size).usage(VK_BUFFER_USAGE_TRANSFER_DST_BIT)
+				.sharingMode(VK_SHARING_MODE_EXCLUSIVE);
+			VmaAllocationCreateInfo alloc = VmaAllocationCreateInfo.calloc(stack).usage(VMA_MEMORY_USAGE_AUTO)
+				.flags(VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT);
+			LongBuffer buffer = stack.mallocLong(1);
+			PointerBuffer allocation = stack.mallocPointer(1);
+			VmaAllocationInfo allocated = VmaAllocationInfo.calloc(stack);
+			VkBridge.check(vmaCreateBuffer(this.allocator, info, alloc, buffer, allocation, allocated), "vmaCreateBuffer");
+			return new Readback(buffer.get(0), allocation.get(0), allocated.pMappedData(), size);
+		}
+	}
+
+	/** The GPU must be done with it. */
+	IntBuffer read(Readback from) {
+		vmaInvalidateAllocation(this.allocator, from.allocation(), 0L, from.size());
+		return MemoryUtil.memIntBuffer(from.data(), from.size() / Integer.BYTES);
+	}
+
+	void free(Readback buffer) {
+		vmaDestroyBuffer(this.allocator, buffer.handle(), buffer.allocation());
 	}
 
 	void free(Buffer buffer) {

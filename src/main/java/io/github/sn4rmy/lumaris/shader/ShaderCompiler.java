@@ -177,7 +177,7 @@ public final class ShaderCompiler {
 
 	/** What {@link #compile} gives to the compiler: macros and includes expanded, declarations by name with their numbers. */
 	private String text(String path, Stage stage, ShaderNames names) throws PackError {
-		String whole = injectPreamble(path, shaderText(path), stage, names.repeated, names.generated);
+		String whole = injectPreamble(path, shaderText(path), stage, names);
 		return names.resolve(stage, path, new String(cached(path, whole, stage, true), StandardCharsets.UTF_8));
 	}
 
@@ -206,6 +206,11 @@ public final class ShaderCompiler {
 					if (path != null) {
 						compileAhead(path, stage, names, threads);
 					}
+				}
+				if (pass.type() == PackDefinition.PassType.TERRAIN && used.program() == pass.program() && pack.rays() != null && pack.rays().moving() != null) {
+					names.program(used.program()).rayGeometry(true);
+					compileAhead(used.program().vertex(), Stage.VERTEX, names, threads);
+					names.rayGeometry(false);
 				}
 			}
 		}
@@ -256,7 +261,7 @@ public final class ShaderCompiler {
 		this.terrainHeader = terrainHeader;
 	}
 
-	private String injectPreamble(String path, String text, Stage stage, boolean repeated, boolean generated) throws PackError {
+	private String injectPreamble(String path, String text, Stage stage, ShaderNames names) throws PackError {
 		int start = firstStatement(text);
 		if (start == text.length()) {
 			throw new PackError(path, 1, "empty shader, expected '#version 460'");
@@ -270,11 +275,14 @@ public final class ShaderCompiler {
 		StringBuilder out = new StringBuilder();
 		out.append(text, 0, end).append('\n');
 		out.append("#define LUMARIS_").append(stage.name()).append("_SHADER\n");
-		if (generated) {
+		if (names.generated) {
 			out.append("#define LUMARIS_GENERATED 1\n");
 		}
+		if (names.rayGeometry) {
+			out.append("#define LUMARIS_RAY_GEOMETRY 1\n");
+		}
 		out.append(this.preamble);
-		if (repeated) {
+		if (names.repeated) {
 			out.append("layout(push_constant) uniform LumarisRepeat { int lumaris_iteration; int lumaris_repeat; };\n");
 		}
 		out.append("#line ").append(line + 1).append('\n');
@@ -330,6 +338,11 @@ public final class ShaderCompiler {
 	/** The declarations of a shader that compiled, to say where a problem found later is. */
 	Declarations declarations(String path, Stage stage) {
 		return new Declarations(path, this.resolved.get(stage + path));
+	}
+
+	/** Whether a shader that compiled calls {@code function}, which a header defines, anywhere. */
+	public boolean calls(String path, Stage stage, String function) {
+		return Pattern.compile("\\b" + function + "\\s*\\(").matcher(this.resolved.get(stage + path)).results().limit(2).count() == 2;
 	}
 
 	private ByteBuffer compileSource(String name, String text, Stage stage) throws PackError {

@@ -203,8 +203,7 @@ final class TerrainDraw {
 		PackDefinition.Program translucent = this.shadow && pass.shadow() != null ? pass.shadow().translucent() : null;
 		// a blending translucent layer tints without hiding what lies further from the light; its depth comes from a second draw
 		boolean tints = translucent != null && !pass.shadow().together() && pass.colorOutputs().stream().anyMatch(out -> translucent.writes(out) && translucent.blend(out, Blend.OFF).enabled());
-		shaders.texelBuffer(2, 0, "the terrain data", "usamplerBuffer", true).texture(2, 1, "the block atlas")
-			.texture(2, 2, "the lightmap").uniforms(2, 3, "the terrain uniforms", UNIFORM_SIZE);
+		bindings(shaders);
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			for (VkVertexInputAttributeDescription attribute : vertexInput(stack).pVertexAttributeDescriptions()) {
 				shaders.attribute(attribute.location(), attribute.format());
@@ -246,6 +245,24 @@ final class TerrainDraw {
 				names.generated(false);
 			}
 		}
+	}
+
+	/** What set 2 has for the shaders. */
+	private static ShaderInterface bindings(ShaderInterface shaders) {
+		return shaders.texelBuffer(2, 0, "the terrain data", "usamplerBuffer", true).texture(2, 1, "the block atlas")
+			.texture(2, 2, "the lightmap").uniforms(2, 3, "the terrain uniforms", UNIFORM_SIZE);
+	}
+
+	/** The pass's vertex shader for the blocks that move in the scene for rays. */
+	RayMover createMover(PassObjects p, ShaderCompiler compiler, ShaderInterface shaders, long frameLayout, OptionConstants options, PipelineBuilds builds,
+		List<Runnable> destroyers) throws PackError {
+		return new RayMover(this.vk, destroyers, p.def, compiler, bindings(shaders), Descriptors.drawSetLayouts(frameLayout, p.inputSetLayout, this.setLayout, p.storageSetLayout),
+			options, builds);
+	}
+
+	/** Set 2 for {@link #createMover}. */
+	long moverSet(long linearSampler) {
+		return createSet(framePool(1), 0L, textures(linearSampler), 0);
 	}
 
 	private VkPipelineVertexInputStateCreateInfo vertexInput(MemoryStack stack) {

@@ -133,6 +133,7 @@ final class GameSectionMeshes implements SectionMeshes {
 			    }
 			    q.tint = vec3((uvec3(colour) >> uvec3(8u, 16u, 24u)) & 0xFFu) / 255.0;
 			    q.blockId = source.words[at + 6u];
+			    q.glow = q.blockId >> 16u;
 			    return q;
 			}
 			""".formatted(v.vertexFaceSize() / 4, v.vertexBakedFaceSize() / 4, v.vertexBakedFaceSize() / 16);

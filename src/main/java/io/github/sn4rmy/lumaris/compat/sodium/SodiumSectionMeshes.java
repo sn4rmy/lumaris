@@ -146,6 +146,7 @@ public final class SodiumSectionMeshes implements SectionMeshes {
 			        q.shade[i] = float(source.words[at + 5u] >> 24u) / 255.0;
 			        q.tint = unpackUnorm4x8(source.words[at + 6u]).rgb;
 			        q.blockId = source.words[at + 7u] & 0xFFFFu;
+			        q.glow = light >> 20u & 15u;
 			    }
 			    return q;
 			}
