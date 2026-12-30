@@ -17,6 +17,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import net.fabricmc.loader.api.FabricLoader;
 import org.jspecify.annotations.Nullable;
 
@@ -255,38 +256,42 @@ public final class LumarisConfig {
 		return null;
 	}
 
+	private static final String ALPHA_PACK = "amber-hour";
+	/** What 0.1.0-alpha.1 wrote for the profiles of {@link #ALPHA_PACK}. It is released, so this stays as it is, whatever the profiles become. */
+	private static final JsonObject ALPHA_PROFILES = JsonParser.parseString("""
+		{
+			"low": { "shafts": false, "local_light": false, "cloud_quality": "low", "cloud_cycle": 4, "water_reflections": "sky", "water_caustics": false,
+				"shadow_resolution": 1024, "shadow_distance": 96, "shadow_cascades": 1, "bloom": false },
+			"medium": { "lamp_shadows": false, "cloud_quality": "low", "water_reflections": "screen", "shadow_resolution": 1024, "shadow_distance": 160, "shadow_cascades": 3 },
+			"ultra": { "lamp_shadow_step": 1, "cloud_quality": "high", "shadow_resolution": 4096, "shadow_distance": 384 }
+		}
+		""").getAsJsonObject();
+
 	/**
 	 * 0.1.0-alpha.1 did not write down the profile, only its values that are not the defaults. Without the profile everything an update adds
-	 * would start as in the default one, also for a player who chose "Low". So the profile is the one with the largest share of its values in the file, and
-	 * it is written down.
+	 * would start as in the default one, also for a player who chose "Low". So the profile is the one most of whose values are in the file. It
+	 * is written down in their place, and what the player changed stays.
 	 */
 	private @Nullable Profile recognise(String packId, List<Option> options, List<Profile> profiles) {
+		if (!packId.equals(ALPHA_PACK)) {
+			return null;
+		}
 		JsonObject overrides = object(this.options, packId);
 		Profile best = null;
-		// not half of them: profiles have grown since, by effects the file cannot know
-		double bestShare = 0.4;
+		double bestShare = 0.5;
 		for (Profile profile : profiles) {
-			int changes = 0;
-			int found = 0;
-			for (Option option : options) {
-				Object value = base(option, profile);
-				if (!value.equals(option.defaultValue())) {
-					changes++;
-					found += value.equals(override(option, overrides)) ? 1 : 0;
-				}
-			}
-			if (found > changes * bestShare) {
+			JsonObject values = object(ALPHA_PROFILES, profile.id());
+			long found = values.entrySet().stream().filter(value -> value.getValue().equals(overrides.get(value.getKey()))).count();
+			if (found > values.size() * bestShare) {
 				best = profile;
-				bestShare = (double) found / changes;
+				bestShare = (double) found / values.size();
 			}
 		}
 		if (best == null) {
 			return null;
 		}
-		if (packId.equals("amber-hour") && best.id().equals("ultra") && new JsonPrimitive(4096).equals(overrides.get("shadow_resolution"))) {
-			// what Ultra was in 0.1.0-alpha.1, not a choice of the player
-			overrides.remove("shadow_resolution");
-		}
+		object(ALPHA_PROFILES, best.id()).entrySet().stream().filter(value -> value.getValue().equals(overrides.get(value.getKey()))).map(Map.Entry::getKey).toList()
+			.forEach(overrides::remove);
 		setOptions(packId, options, true, best, optionValues(packId, options, best));
 		save();
 		return best;
