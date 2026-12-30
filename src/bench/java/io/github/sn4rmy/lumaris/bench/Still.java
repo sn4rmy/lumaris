@@ -21,6 +21,12 @@ public final class Still {
 	private static final double SUN_RATE = Double.parseDouble(System.getProperty("lumaris.bench.sunRate", "0"));
 	/** Nanoseconds the pack's clock moves on in every frame of a still picture ({@code -Pclock}): old packs divide by the time since the last frame. */
 	private static final long CLOCK = Long.getLong("lumaris.bench.clock", 0L);
+	/**
+	 * The first picture is taken after so many frames, and the clock stops at it ({@code -PclockStop}). A second one ({@code -Pburst=2}) shows
+	 * the same moment at rest: what differs is what the pack's filters make of things that move.
+	 */
+	private static final int CLOCK_STOP = Integer.getInteger("lumaris.bench.clockStop", 0);
+	private static int stoppedAt;
 	private static int beganAt;
 	/** The pack's frame index of the last frame. */
 	public static int frameIndex;
@@ -40,12 +46,13 @@ public final class Still {
 
 	/** What the pack's clock shows. */
 	public static long packNanos() {
-		return PACK_NANOS + CLOCK * (frameIndex - beganAt);
+		return PACK_NANOS + CLOCK * (Math.min(frameIndex, stoppedAt) - beganAt);
 	}
 
 	static void begin(Minecraft mc) {
 		active = true;
 		beganAt = frameIndex;
+		stoppedAt = Integer.MAX_VALUE;
 		mc.level.tickRateManager().setFrozen(true);
 		mc.level.setTimeFromServer(GAME_TIME);
 		// flames of torches are born at random, no new ones come while the level is frozen
@@ -60,6 +67,18 @@ public final class Still {
 			}
 			animated.lumaris$upload();
 		});
+	}
+
+	/** Is it time for the first picture? */
+	static boolean due(double seconds) {
+		return CLOCK_STOP > 0 ? frameIndex - beganAt >= CLOCK_STOP : seconds >= 1.5;
+	}
+
+	/** The first picture shows the last frame. */
+	static void taken() {
+		if (CLOCK_STOP > 0) {
+			stoppedAt = Math.min(stoppedAt, frameIndex);
+		}
 	}
 
 	static boolean rightFrame() {

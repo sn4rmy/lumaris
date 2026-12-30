@@ -279,8 +279,9 @@ public final class Bench implements ClientModInitializer {
 				}
 			}
 			case STILL -> {
-				if (seconds >= (this.burst == 0 ? 1.5 : STILL_SECONDS) && Still.rightFrame()) {
+				if ((this.burst == 0 ? Still.due(seconds) : seconds >= STILL_SECONDS) && Still.rightFrame()) {
 					shoot(mc, this.burst == 0 ? "" : "-again" + this.burst);
+					Still.taken();
 					enter(State.SAVING);
 				}
 			}
