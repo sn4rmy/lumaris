@@ -191,7 +191,7 @@ public final class Bench implements ClientModInitializer {
 				}
 			}
 			case LOAD -> {
-				if (trial() && this.step > 0 && this.steps.get(this.step).samePlace(this.steps.get(this.step - 1))) {
+				if ((trial() || SHOTS_ONLY) && this.step > 0 && this.steps.get(this.step).samePlace(this.steps.get(this.step - 1))) {
 					if (settled(mc, SETTLED_TICKS / 4)) {
 						warmUp(mc);
 					}
@@ -443,7 +443,13 @@ public final class Bench implements ClientModInitializer {
 		if (Objects.equals(LumarisRenderer.activePackId(), wanted)) {
 			return true;
 		}
-		fail(mc, "pack '" + wanted + "' is not active: " + LumarisRenderer.lastError());
+		String error = "pack '" + wanted + "' is not active: " + LumarisRenderer.lastError();
+		if (SHOTS_ONLY) {
+			// the picture shows the game without a pack, the other packs still get theirs
+			LumarisClient.LOGGER.error(error);
+			return true;
+		}
+		fail(mc, error);
 		return false;
 	}
 

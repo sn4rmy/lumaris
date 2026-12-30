@@ -12,13 +12,15 @@ import net.minecraft.client.renderer.texture.SpriteContents;
  */
 public final class Still {
 	/** Pack time in a still picture. */
-	public static final long PACK_NANOS = 100_000_000_000L;
+	private static final long PACK_NANOS = 100_000_000_000L;
 	/** Game time in a still picture, it moves the clouds. */
 	public static final long GAME_TIME = 100_000L;
 	/** Length of Lumaris's jitter sequence: with TAA the picture depends a little on the place in it. */
 	private static final int JITTER_SAMPLES = 8;
 	/** Degrees the sun and the moon move on in every frame of a still picture ({@code -PsunRate}): 0.0025 is their pace at 120 FPS. */
 	private static final double SUN_RATE = Double.parseDouble(System.getProperty("lumaris.bench.sunRate", "0"));
+	/** Nanoseconds the pack's clock moves on in every frame of a still picture ({@code -Pclock}): old packs divide by the time since the last frame. */
+	private static final long CLOCK = Long.getLong("lumaris.bench.clock", 0L);
 	private static int beganAt;
 	/** The pack's frame index of the last frame. */
 	public static int frameIndex;
@@ -34,6 +36,11 @@ public final class Still {
 	/** How far the sun has moved on since the picture began, in radians. */
 	public static float sunMoved() {
 		return active ? (float) Math.toRadians(SUN_RATE * (frameIndex - beganAt)) : 0.0F;
+	}
+
+	/** What the pack's clock shows. */
+	public static long packNanos() {
+		return PACK_NANOS + CLOCK * (frameIndex - beganAt);
 	}
 
 	static void begin(Minecraft mc) {

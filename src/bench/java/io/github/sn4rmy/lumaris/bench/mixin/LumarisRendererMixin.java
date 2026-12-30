@@ -19,6 +19,6 @@ public abstract class LumarisRendererMixin {
 	@WrapOperation(method = "updateFrameData", at = @At(value = "INVOKE", target = "Ljava/lang/System;nanoTime()J"))
 	private static long lumaris$stillTime(Operation<Long> original) {
 		Still.frameIndex = frameIndex;
-		return Still.active() ? startNanos + Still.PACK_NANOS : original.call();
+		return Still.active() ? startNanos + Still.packNanos() : original.call();
 	}
 }
