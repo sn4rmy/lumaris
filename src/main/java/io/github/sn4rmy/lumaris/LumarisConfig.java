@@ -257,13 +257,14 @@ public final class LumarisConfig {
 
 	/**
 	 * 0.1.0-alpha.1 did not write down the profile, only its values that are not the defaults. Without the profile everything an update adds
-	 * would start as in the default one, also for a player who chose "Low". So the profile is the one most of whose values are in the file, and
+	 * would start as in the default one, also for a player who chose "Low". So the profile is the one with the largest share of its values in the file, and
 	 * it is written down.
 	 */
 	private @Nullable Profile recognise(String packId, List<Option> options, List<Profile> profiles) {
 		JsonObject overrides = object(this.options, packId);
 		Profile best = null;
-		double bestShare = 0.5;
+		// not half of them: profiles have grown since, by effects the file cannot know
+		double bestShare = 0.4;
 		for (Profile profile : profiles) {
 			int changes = 0;
 			int found = 0;
