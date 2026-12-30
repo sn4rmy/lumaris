@@ -778,6 +778,9 @@ public final class LumarisRenderer {
 		if (target == null) {
 			GameCapture.record(GameCategory.SKY, null, false, pass -> {
 				RenderSystem.bindDefaultUniforms(pass);
+				if (runtime.pack().foreign() != null && state.skyRenderState.skybox == DimensionType.Skybox.OVERWORLD) {
+					GameCapture.drawHorizon(pass, fogColor);
+				}
 				sky.render(state.skyRenderState, pass, fogColor);
 			});
 			return;

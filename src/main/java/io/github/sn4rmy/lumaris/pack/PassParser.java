@@ -104,7 +104,7 @@ final class PassParser {
 				"entities", "hand", "end_portals", "generated", "inputs", "outputs", "storage"};
 			case TRANSLUCENT -> new String[] {"type", "enabled", "bypass", "vertex", "tess_control", "tess_evaluation", "geometry", "fragment", "writes", "blend",
 				"entities", "hand", "particles", "weather", "clouds", "generated", "inputs", "outputs", "storage"};
-			case SKY -> new String[] {"type", "enabled", "bypass", "vertex", "geometry", "fragment", "writes", "blend", "inputs", "outputs"};
+			case SKY -> new String[] {"type", "enabled", "bypass", "vertex", "geometry", "fragment", "writes", "blend", "inputs", "outputs", "storage"};
 			case SHADOW -> new String[] {"type", "enabled", "bypass", "vertex", "tess_control", "tess_evaluation", "geometry", "fragment", "writes", "blend",
 				"entities", "generated", "inputs", "outputs", "storage", "resolution", "distance", "light_step",
 				"cascades", "cascade_fit", "cascade_distances", "cascade_split", "cascade_intervals", "entity_distance", "translucent"};

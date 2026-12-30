@@ -43,17 +43,28 @@ public final class GpuFeatures {
 		FLOAT64("shaderFloat64", 10),
 		INT64("shaderInt64", 11),
 		INT16("shaderInt16", 22),
+		FLOAT16("shaderFloat16", 9, VulkanFeatureSets.VK12_FEATURES_STRUCT),
+		INT8("shaderInt8", 39, VulkanFeatureSets.VK12_FEATURES_STRUCT),
+		STORAGE_16BIT("storageBuffer16BitAccess", 4433, VulkanFeatureSets.VK11_FEATURES_STRUCT),
+		STORAGE_8BIT("storageBuffer8BitAccess", 4448, VulkanFeatureSets.VK12_FEATURES_STRUCT),
+		SUBGROUP_EXTENDED_TYPES("shaderSubgroupExtendedTypes", -1, VulkanFeatureSets.VK12_FEATURES_STRUCT),
 		/** Extensions and three features rather than one: {@link #RAY_QUERY_SET}. */
 		RAY_QUERY("rayQuery", 4472);
 
-		/** The member of VkPhysicalDeviceFeatures. */
+		/** The member of {@link #struct}. */
 		final String vulkanName;
 		/** The SPIR-V capability that needs it, or -1. */
 		public final int capability;
+		final VulkanPNextStruct struct;
 
 		Feature(String vulkanName, int capability) {
+			this(vulkanName, capability, VulkanFeatureSets.VK10_FEATURES_STRUCT);
+		}
+
+		Feature(String vulkanName, int capability, VulkanPNextStruct struct) {
 			this.vulkanName = vulkanName;
 			this.capability = capability;
+			this.struct = struct;
 		}
 
 		/** The name packs use: in "requires", conditions and the LUMARIS_FEATURE_ macros. */
@@ -94,7 +105,7 @@ public final class GpuFeatures {
 			return RAY_QUERY_SET;
 		}
 		return SETS.computeIfAbsent(feature, f -> new FeatureSet("Lumaris: " + f.vulkanName, Set.of(),
-			Set.of(new VulkanFeature(VulkanFeatureSets.VK10_FEATURES_STRUCT, f.vulkanName))));
+			Set.of(new VulkanFeature(f.struct, f.vulkanName))));
 	}
 
 	/** One optional feature set per feature, for the game's device creation. */

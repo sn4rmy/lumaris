@@ -193,7 +193,7 @@ final class PassesParser {
 		if (input.isPrevious() && (image == null || !image.history())) {
 			throw err(at, "pass '" + pass.name() + "' reads 'prev:" + base + "', so " + reason + " needs \"history\": true on '" + target + "' too");
 		}
-		boolean nearest = PackDefinition.isGameResource(target) && !target.equals(PackDefinition.SCENE_COLOR) && !target.equals(PackDefinition.SKY_COLOR);
+		boolean nearest = target.equals(PackDefinition.SCENE_DEPTH) || target.equals(PackDefinition.HAND_DEPTH);
 		Input other = input.of(input.isPrevious() ? PackDefinition.PREV_PREFIX + target : target);
 		return nearest ? other.asNearest() : other;
 	}

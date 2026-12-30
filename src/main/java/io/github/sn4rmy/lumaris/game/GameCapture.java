@@ -1,17 +1,24 @@
 package io.github.sn4rmy.lumaris.game;
 
 import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.BufferBuilder;
+import com.mojang.blaze3d.vertex.ByteBufferBuilder;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.MeshData;
 import com.mojang.blaze3d.vertex.VertexFormat;
+import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.commands.GpuQueryPool;
 import com.mojang.renderpearl.api.commands.RenderPass;
+import com.mojang.renderpearl.api.device.GpuDevice;
 import com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline;
 import com.mojang.renderpearl.api.pipeline.IndexType;
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
 import com.mojang.renderpearl.api.pipeline.RenderPassLayout;
 import com.mojang.renderpearl.api.textures.GpuSampler;
+import com.mojang.renderpearl.api.textures.GpuTexture;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.GameCategory;
 import io.github.sn4rmy.lumaris.vk.VkBridge;
@@ -35,8 +42,11 @@ import net.minecraft.client.renderer.RenderPassLayouts;
 import net.minecraft.client.renderer.SkyRenderer;
 import net.minecraft.client.renderer.pipeline.RenderPipelines;
 import net.minecraft.client.renderer.pipeline.variant.ParticleRenderPipelineVariant;
+import org.joml.Vector4f;
+import org.joml.Vector4fc;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.PointerBuffer;
+import org.lwjgl.system.MemoryStack;
 
 import static org.lwjgl.vulkan.VK10.VK_INDEX_TYPE_UINT16;
 import static org.lwjgl.vulkan.VK10.VK_INDEX_TYPE_UINT32;
@@ -66,6 +76,9 @@ public final class GameCapture {
 	/** Draws recorded since the pack was installed, per category (for tests and the log). */
 	private static final int[] RECORDED = new int[GameCategory.values().length];
 	private static @Nullable Recorder recorder;
+	/** One white pixel, for draws without a texture: a program can multiply by it all the same. */
+	private static @Nullable GpuTextureView white;
+	private static @Nullable GpuBuffer horizon;
 
 	private GameCapture() {
 	}
@@ -75,6 +88,39 @@ public final class GameCapture {
 		taken = categories.isEmpty() ? EnumSet.noneOf(GameCategory.class) : EnumSet.copyOf(categories);
 		DRAWS.clear();
 		Arrays.fill(RECORDED, 0);
+		if (white == null && !taken.isEmpty()) {
+			GpuDevice device = RenderSystem.getDevice();
+			GpuTexture texture = device.createTexture("lumaris white", GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING, GpuFormat.RGBA8_UNORM, 1, 1, 1, 1);
+			try (MemoryStack stack = MemoryStack.stackPush()) {
+				device.createCommandEncoder().writeToTexture(texture, stack.malloc(4).putInt(0, -1), 0, 0, 0, 0, 1, 1);
+			}
+			white = device.createTextureView(texture);
+		}
+	}
+
+	/**
+	 * A bowl from the rim of the game's sky disc down to below the player, in the colour of the fog. The game leaves the lower half of the
+	 * sky to the clear colour, but programs of OptiFine packs are used to being asked about it.
+	 */
+	public static void drawHorizon(RenderPass pass, Vector4fc color) {
+		if (horizon == null) {
+			try (ByteBufferBuilder bytes = ByteBufferBuilder.exactlySized(10 * DefaultVertexFormat.POSITION.getVertexSize())) {
+				BufferBuilder builder = new BufferBuilder(bytes, PrimitiveTopology.TRIANGLE_FAN, DefaultVertexFormat.POSITION);
+				builder.addVertex(0.0F, -16.0F, 0.0F);
+				for (int i = -180; i <= 180; i += 45) {
+					double angle = Math.toRadians(i);
+					builder.addVertex((float) (-512.0 * Math.cos(angle)), 16.0F, (float) (512.0 * Math.sin(angle)));
+				}
+				try (MeshData mesh = builder.buildOrThrow()) {
+					horizon = RenderSystem.getDevice().createBuffer(() -> "lumaris horizon", GpuBuffer.USAGE_VERTEX, mesh.vertexBuffer());
+				}
+			}
+		}
+		pass.setPipeline(RenderSystem.getCompiledPipeline(RenderPipelines.sky(new RenderPipelines.SkyParameters(SkyRenderer.SkyElement.SKY_DISC)), pass.activeSubpass()));
+		pass.setUniform("DynamicTransforms", RenderSystem.getDynamicUniforms().writeTransform(RenderSystem.getModelViewMatrixCopy(),
+			new Vector4f(color.x(), color.y(), color.z(), 1.0F)));
+		pass.setVertexBuffer(0, horizon.slice());
+		pass.draw(10, 1, 0, 0);
 	}
 
 	public static boolean takes(GameCategory category) {
@@ -182,7 +228,7 @@ public final class GameCapture {
 				return false;
 			}
 			GpuTextureView lightmap = Minecraft.getInstance().gameRenderer.lightmap();
-			Texture texture = this.uniforms.get("Sampler0") instanceof Texture t ? t : new Texture(lightmap, null);
+			Texture texture = this.uniforms.get("Sampler0") instanceof Texture t ? t : new Texture(white, null);
 			Texture light = this.uniforms.get("Sampler2") instanceof Texture t ? t : new Texture(lightmap, null);
 			long infoBuffer = 0L;
 			long infoOffset = 0L;

@@ -40,6 +40,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import net.minecraft.client.Minecraft;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
@@ -160,6 +161,8 @@ public final class PackRuntime {
 	private final Barriers.State sceneDepthSync = new Barriers.State();
 	private final Barriers.State handDepthSync = new Barriers.State();
 	private final Barriers.State skySync = new Barriers.State();
+	/** Never written by us, so it never asks for a barrier. */
+	private final Barriers.State lightmapSync = new Barriers.State();
 	private boolean loggedSchedule;
 
 	/** The built-in {@code <lumaris_terrain.glsl>} for the running game version. */
@@ -322,8 +325,8 @@ public final class PackRuntime {
 					}
 				} else if (pass.type() == PassType.SKY) {
 					objects.renderPass = RenderPasses.create(this.vk, this.staticDestroyers, colorFormats(pass, sceneFormat), cleared(pass), VK_FORMAT_UNDEFINED, false);
-					GameDraw game = new GameDraw(device, this.staticDestroyers, GameDraw.Mode.SKY, "sky", this.frameSet.layout, objects.inputSetLayout, 0L);
-					game.prepare(pass, pass.program(), compiler, shaderInterface(pass), objects.renderPass, this.constants, GameCapture.known(GameCategory.SKY), builds);
+					GameDraw game = new GameDraw(device, this.staticDestroyers, GameDraw.Mode.SKY, "sky", this.frameSet.layout, objects.inputSetLayout, objects.storageSetLayout);
+					game.prepare(pass, pass.program(), compiler, passInterface(pass), objects.renderPass, this.constants, GameCapture.known(GameCategory.SKY), builds);
 					this.sky = game;
 				} else {
 					objects.pipelineLayout = createPipelineLayout(objects, this.frameSet.layout, objects.inputSetLayout);
@@ -1008,7 +1011,8 @@ public final class PackRuntime {
 					b.height = p.invocations[1];
 					b.depth = p.invocations[2];
 				} else {
-					String first = p.def.outputs().getFirst();
+					// a pass that only writes storage draws over the whole screen
+					String first = p.def.outputs().isEmpty() ? PackDefinition.SCENE_COLOR : p.def.outputs().getFirst();
 					GpuImage target = first.equals(PackDefinition.SCENE_COLOR) ? null : this.images.get(first, 0);
 					int level = p.def.outputMip(first).at(i);
 					b.width = target == null ? display.width : Math.max(1, target.width >> level);
@@ -1141,6 +1145,7 @@ public final class PackRuntime {
 			case PackDefinition.SCENE_DEPTH -> this.sceneDepthSync;
 			case PackDefinition.HAND_DEPTH -> this.handDepthSync;
 			case PackDefinition.SKY_COLOR -> this.skySync;
+			case PackDefinition.GAME_LIGHTMAP -> this.lightmapSync;
 			default -> {
 				StorageBuffer buffer = this.buffers.get(name);
 				yield buffer != null ? buffer.sync() : this.images.get(name, parity).sync(level);
@@ -1374,6 +1379,7 @@ public final class PackRuntime {
 			case PackDefinition.SCENE_DEPTH -> sceneDepthView;
 			case PackDefinition.HAND_DEPTH -> this.handDepthView;
 			case PackDefinition.SKY_COLOR -> this.skyView;
+			case PackDefinition.GAME_LIGHTMAP -> VkBridge.vkView(Minecraft.getInstance().gameRenderer.lightmap());
 			default -> this.images.get(input.resource(), parity).view(this.device, stack, input.mip().at(iteration));
 		};
 	}
@@ -1401,6 +1407,7 @@ public final class PackRuntime {
 		this.sceneDepthSync.reset();
 		this.handDepthSync.reset();
 		this.skySync.reset();
+		this.lightmapSync.reset();
 		this.images.resetSyncs();
 		this.buffers.resetSyncs();
 	}
@@ -1544,6 +1551,11 @@ public final class PackRuntime {
 				}
 				if (this.hand != null) {
 					this.hand.storageSet(set);
+				}
+			}
+			case SKY -> {
+				if (this.sky != null) {
+					this.sky.storageSet = set;
 				}
 			}
 			case SHADOW -> {

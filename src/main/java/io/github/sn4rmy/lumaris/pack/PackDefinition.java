@@ -89,11 +89,11 @@ public record PackDefinition(
 			biomeGroups, sunTilt, dimensions, dimension, disabled, unwritten, pages, upscales, upscaler, Set.copyOf(display), foreign);
 	}
 
-	/** Only what the list of packs and the options screen need. */
+	/** Of a pack of another format only what the list of packs and the options screen need. */
 	public static PackDefinition settings(String id, String name, List<Option> options, List<Profile> profiles, List<Page> pages) {
 		return new PackDefinition(id, name, "", List.copyOf(options), List.copyOf(profiles), List.of(), List.of(), List.of(), List.of(), SCENE_COLOR, null, List.of(), List.of(), List.of(),
 			Set.of(), Set.of(), List.of(), List.of(), null, null, false, true, true, DEFAULT_WETNESS_TIME, List.of(), null, List.of(), DEFAULT_DIMENSION, List.of(), Set.of(),
-			List.copyOf(pages), false, null, Set.of(), null);
+			List.copyOf(pages), false, null, Set.of(), new Foreign(0, null));
 	}
 
 	/**
@@ -101,9 +101,9 @@ public record PackDefinition(
 	 * cleared is written down for each of them ({@link Resource#clear}).
 	 *
 	 * @param frameBytes room for data of its own behind the frame uniforms
-	 * @param frame fills it, and decides from where the shadow map looks
+	 * @param frame fills it, and decides from where the shadow map looks; null while the pack is only listed ({@link #settings})
 	 */
-	public record Foreign(int frameBytes, FrameData.Extra frame) {}
+	public record Foreign(int frameBytes, FrameData.@Nullable Extra frame) {}
 
 	public static final float[] DEFAULT_WETNESS_TIME = {60.0F, 30.0F};
 
@@ -131,11 +131,13 @@ public record PackDefinition(
 	public static final String HAND_DEPTH = "hand_depth";
 	/** The game's sky alone (sun, moon, stars, sunset, fog colour), drawn by the game into a texture of Lumaris's when a pass reads it. */
 	public static final String SKY_COLOR = "sky_color";
+	/** The game's lightmap, 16 by 16: block light from left to right, sky light from top to bottom. */
+	public static final String GAME_LIGHTMAP = "game_lightmap";
 	public static final String PREV_PREFIX = "prev:";
 
 	/** Built-in resources the game provides: readable by every pass, never written by the pack. */
 	public static boolean isGameResource(String name) {
-		return name.equals(SCENE_COLOR) || name.equals(SCENE_DEPTH) || name.equals(HAND_DEPTH) || name.equals(SKY_COLOR);
+		return name.equals(SCENE_COLOR) || name.equals(SCENE_DEPTH) || name.equals(HAND_DEPTH) || name.equals(SKY_COLOR) || name.equals(GAME_LIGHTMAP);
 	}
 
 	/** Built-in resources that are complete only after the game has drawn the frame: passes of the world slot cannot read them. */
@@ -151,12 +153,14 @@ public record PackDefinition(
 	 *
 	 * @param steps the only values an int or float option takes, in order (empty: any value in [min, max])
 	 * @param needs without this the option changes nothing, and the options screen greys it out; null if it always counts
+	 * @param slider the options screen shows a list of values as a slider, not as a button
 	 */
 	public record Option(String id, OptionType type, Object defaultValue, @Nullable Double min, @Nullable Double max, List<String> values,
-		List<Double> steps, @Nullable String name, @Nullable String description, boolean preprocessor, boolean dynamic, @Nullable Condition needs) {
+		List<Double> steps, @Nullable String name, @Nullable String description, boolean preprocessor, boolean dynamic, @Nullable Condition needs,
+		boolean slider) {
 		Option withNeeds(Condition needs) {
 			return new Option(this.id, this.type, this.defaultValue, this.min, this.max, this.values, this.steps, this.name, this.description, this.preprocessor,
-				this.dynamic, needs);
+				this.dynamic, needs, this.slider);
 		}
 
 		public String displayName() {
@@ -218,7 +222,7 @@ public record PackDefinition(
 
 	/**
 	 * What the first page of the options screen shows: the page "main" if the pack has one, then links to the pages no other page links
-	 * to and the options that are on no page.
+	 * to and the options that are on no page. In a pack of another format those are not for players.
 	 */
 	public List<String> mainEntries() {
 		Page main = page(MAIN_PAGE);
@@ -231,7 +235,7 @@ public record PackDefinition(
 			}
 		}
 		for (Option option : this.options) {
-			if (!placed.contains(option.id)) {
+			if (this.foreign == null && !placed.contains(option.id)) {
 				out.add(option.id);
 			}
 		}
