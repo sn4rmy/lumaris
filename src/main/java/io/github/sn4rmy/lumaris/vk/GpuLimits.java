@@ -23,8 +23,8 @@ record GpuLimits(int colorOutputs, int samplers, int sampledImages, int storageI
 	ShaderInterface.StageLimits stages) {
 	/** Textures Lumaris binds itself in set 2, at most: entity programs have 3, terrain and game programs 2 and a texel buffer. */
 	private static final int OWN_TEXTURES = 3;
-	/** Uniform buffers Lumaris binds itself, at most: the frame's and the 3 of game programs. */
-	private static final int OWN_BUFFERS = 4;
+	/** Uniform buffers Lumaris binds itself, at most: the frame's, the player's and the 3 of game programs. */
+	private static final int OWN_BUFFERS = 5;
 	/** What rays that see models bind in set 0: the block atlas and the textures of the models, a sampler for each of the two. */
 	private static final int RAY_TEXTURES = 1 + PackDefinition.RayVolume.TEXTURES;
 	private static final int RAY_SAMPLERS = 2;

@@ -17,8 +17,8 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Which of the game's pipelines draw models a pack can replace: entity, item and block models without glint, emissive parts, texture
- * animation or dissolve, either opaque (the terrain pass's entity program) or blended the usual way (the translucent pass's). Everything
- * else stays with the game. The game caches its pipelines per variant, so the pipelines are recognised by identity.
+ * animation or dissolve, either opaque (the terrain pass's entity program) or blended the usual way (the translucent pass's), and those
+ * with a program of their own ({@link Kind#part}). Everything else stays with the game. The game caches its pipelines per variant, so the pipelines are recognised by identity.
  */
 public final class EntityPipelines {
 	/** How Lumaris draws a taken pipeline: vertex layout, alpha cutout and culling. */
