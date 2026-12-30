@@ -68,14 +68,13 @@ Not done yet:
 
 - tessellation shaders, and geometry shaders in fullscreen programs
 - an item in the hand of a mob or on its body: a pack gets the number of the item, but not that of the mob at the same time
-- `sun=false` or `moon=false` alone. Both together work
 - `shadowPlayer` in packs that switch the shadows of all other entities off
 - `particles.ordering` and `particles.before.deferred`
 - `voxelizeLightBlocks`, `beacon.beam.depth`, `rain.depth`, `frustum.culling`, `occlusion.culling`, `oldHandLight` and `separateEntityDraws` in `shaders.properties`
 - `previousEndFlashIntensity`
 - normal and specular maps of resource packs have no smaller versions for the distance, so they can shimmer there
 
-Not planned here: the programs for Distant Horizons and Voxy (`dh_*`, `voxy_*`), which need those mods to work with Lumaris first.
+Distant Horizons and Voxy do not work with Lumaris yet, so the programs for them (`dh_*`, `voxy_*`) are not used.
 
 ## For pack authors
 

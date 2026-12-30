@@ -1184,12 +1184,16 @@ final class FramePlan {
 		return "true".equals(property("separateAo")) ? -level : level;
 	}
 
+	/** GLSL: of sun and moon it is the moon that is drawn. The matrix of the draw has the middle of the quad. */
+	private static final String MOON = "dot(gameDraw.modelView[3].xyz, moonPosition) > 0.0";
+
 	private void skyPass() throws PackError {
 		Step step = new Step("sky", PassType.SKY, "gbuffers", Phase.WORLD);
-		String stages = "gameElement() == GAME_SUNRISE ? " + stage("SUNSET") + " : gameElement() == GAME_STARS ? " + stage("STARS") + " : gameElement() == GAME_CELESTIAL ? "
-			+ stage("SUN") + " : " + stage("SKY");
+		String stages = "gameElement() == GAME_SUNRISE ? " + stage("SUNSET") + " : gameElement() == GAME_STARS ? " + stage("STARS") + " : gameElement() == GAME_CELESTIAL ? ("
+			+ MOON + " ? " + stage("MOON") + " : " + stage("SUN") + ") : " + stage("SKY");
 		String stars = isOff("stars") ? "gameElement() == GAME_STARS" : null;
-		String sunAndMoon = isOff("sun") && isOff("moon") ? "gameElement() == GAME_CELESTIAL" : null;
+		String sunAndMoon = !isOff("sun") && !isOff("moon") ? null
+			: "gameElement() == GAME_CELESTIAL" + (isOff("sun") && isOff("moon") ? "" : isOff("moon") ? " && " + MOON : " && !(" + MOON + ")");
 		World basic = world(step, new Part("gbuffers_skybasic", Translator.Kind.GAME, stages, null, null, Translator.Models.ALL, stars), false);
 		World textured = world(step, new Part("gbuffers_skytextured", Translator.Kind.GAME, stages, null, null, Translator.Models.ALL, sunAndMoon), false);
 		step.finish = () -> {

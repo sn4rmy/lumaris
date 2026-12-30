@@ -474,6 +474,9 @@ final class Translator {
 		this.needed.clear();
 		StringBuilder values = new StringBuilder();
 		String macros = macros(shader) + perDraw(shader, values) + shader.forwards();
+		if ((values + main).contains("moonPosition")) {
+			need("moonPosition", "vec3");
+		}
 		out.append("#version 460\n");
 		shader.source.extensions().stream().map(e -> SMALL_TYPES.contains(e) ? "GL_EXT_shader_explicit_arithmetic_types" : e).distinct().filter(e -> EXTENSION.matcher(e).matches()).forEach(e -> out.append("#extension ").append(e).append(" : enable\n"));
 		if (this.use.kind.header != null) {
