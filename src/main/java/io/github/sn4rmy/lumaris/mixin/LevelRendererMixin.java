@@ -3,6 +3,7 @@ package io.github.sn4rmy.lumaris.mixin;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
+import com.llamalad7.mixinextras.sugar.Local;
 import com.mojang.blaze3d.framegraph.FrameGraphBuilder;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
@@ -13,15 +14,21 @@ import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.blaze3d.vertex.PoseStack;
 import io.github.sn4rmy.lumaris.LumarisRenderer;
 import io.github.sn4rmy.lumaris.RenderScale;
+import io.github.sn4rmy.lumaris.entity.BlockMark;
 import io.github.sn4rmy.lumaris.entity.EntityCapture;
 import io.github.sn4rmy.lumaris.entity.EntityTags;
+import io.github.sn4rmy.lumaris.game.BlockOutlines;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.SubmitNodeStorage;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderDispatcher;
 import net.minecraft.client.renderer.blockentity.state.BlockEntityRenderState;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
+import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.client.renderer.state.level.BlockBreakingRenderState;
+import net.minecraft.client.renderer.state.level.BlockOutlineRenderState;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
+import net.minecraft.client.renderer.state.level.LevelRenderState;
 import io.github.sn4rmy.lumaris.terrain.TerrainCapture;
 import java.util.Optional;
 import java.util.OptionalDouble;
@@ -139,6 +146,28 @@ abstract class LevelRendererMixin {
 			original.call(dispatcher, state, poseStack, collector, camera);
 		} finally {
 			EntityTags.end();
+		}
+	}
+
+	/** Around the cracks of each block, for a pack that draws them itself: their vertices get to know the block. */
+	@Inject(method = "submitBlockDestroyAnimation", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/vertex/PoseStack;pushPose()V"))
+	private void lumaris$beginCracks(PoseStack poseStack, SubmitNodeCollector collector, LevelRenderState state, CallbackInfo ci,
+		@Local BlockBreakingRenderState block) {
+		BlockMark.begin(block.blockState(), block.blockPos());
+	}
+
+	@Inject(method = "submitBlockDestroyAnimation", at = @At(value = "INVOKE", target = "Lcom/mojang/blaze3d/vertex/PoseStack;popPose()V"))
+	private void lumaris$endCracks(CallbackInfo ci) {
+		BlockMark.end();
+	}
+
+	/** The pack draws the outline itself. */
+	@Inject(method = "submitHitOutline", at = @At("HEAD"), cancellable = true)
+	private void lumaris$takeOutline(PoseStack poseStack, SubmitNodeCollector collector, RenderType renderType, BlockOutlineRenderState state, int color,
+		float width, boolean afterTerrain, CallbackInfo ci) {
+		if (LumarisRenderer.takesOutline()) {
+			BlockOutlines.take(poseStack, state, color, width, afterTerrain);
+			ci.cancel();
 		}
 	}
 

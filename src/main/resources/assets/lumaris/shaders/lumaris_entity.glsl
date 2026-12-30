@@ -5,6 +5,8 @@
 #endif
 // 0.0 for solid models, the game's cutout threshold otherwise
 layout(constant_id = 1000) const float entityAlphaCutout = 0.0;
+// How a vertex lies in the game's buffer: 4-byte words of a vertex + 256 * the first word of its uv + 65536 for cracks.
+layout(constant_id = 1001) const int lumaris_entityLayout = 0;
 
 layout(set = 2, binding = 0) uniform sampler2D entityTexture;
 layout(set = 2, binding = 1) uniform sampler2D entityOverlayTexture;
@@ -28,6 +30,7 @@ struct EntityVertex {
     vec2  light;      // x: block light, y: sky light, 0..1
     ivec2 overlay;    // texel of entityOverlayTexture: the red hurt flash and the white flash of a creeper about to explode
     int   entityId;   // 1 + index into entity_groups, 0 if the entity is in no group
+    int   blockId;    // cracks: 1 + index into block_groups of the block they are on, 0 if it is in none; 0 for everything else
 };
 
 #ifdef LUMARIS_VERTEX_SHADER
@@ -50,15 +53,21 @@ EntityVertex entityVertex() {
     v.overlay = lumaris_UV1 & 15;
     // end portals have no overlay to carry it in: theirs is the number of the instance, 0 for everything else
     v.entityId = ((lumaris_UV1.x >> 4) | ((lumaris_UV1.y >> 4) << 11)) + gl_InstanceIndex;
+    v.blockId = 0;
+    if (lumaris_entityLayout >= 65536) {
+        // cracks: the block and the light there, where the light of others is
+        bool known = lumaris_UV2.y < 0;
+        v.blockId = known ? lumaris_UV2.x & 0xFFFF : 0;
+        v.light = known ? vec2(lumaris_UV2.y & 15, (lumaris_UV2.y >> 4) & 15) / 15.0 : vec2(1.0);
+    }
 #ifdef LUMARIS_ENTITY_MOTION
     if ((v.entityId & 65536) != 0) v.entityId = int(frame.entityMotion[v.entityId & 511].w);
 #endif
     return v;
 }
 
-// The game's buffer of these models, and how a vertex lies in it: 4-byte words of a vertex + 256 * the first word of its uv.
+// The game's buffer of these models.
 layout(set = 2, binding = 5) uniform usamplerBuffer lumaris_entityVertices;
-layout(constant_id = 1001) const int lumaris_entityLayout = 0;
 
 vec3 lumaris_modelPosition(int vertex) {
     int at = vertex * (lumaris_entityLayout & 255);
@@ -66,7 +75,7 @@ vec3 lumaris_modelPosition(int vertex) {
 }
 
 vec2 lumaris_modelUv(int vertex) {
-    int at = vertex * (lumaris_entityLayout & 255) + (lumaris_entityLayout >> 8);
+    int at = vertex * (lumaris_entityLayout & 255) + ((lumaris_entityLayout >> 8) & 255);
     return uintBitsToFloat(uvec2(texelFetch(lumaris_entityVertices, at).x, texelFetch(lumaris_entityVertices, at + 1).x));
 }
 
@@ -86,6 +95,14 @@ vec3 entityFaceNormal() {
     int face = lumaris_modelFace();
     vec3 n = face < 0 ? vec3(0.0) : cross(lumaris_modelPosition(face + 2) - lumaris_modelPosition(face), lumaris_modelPosition(face + 3) - lumaris_modelPosition(face + 1));
     return dot(n, n) > 0.0 ? normalize(n) : vec3(0.0, 1.0, 0.0);
+}
+
+// Cracks: the middle of the block they are on, relative to the camera like EntityVertex.position. As terrainBlockCenter() for the block itself.
+vec3 entityBlockCenter() {
+    int face = lumaris_modelFace();
+    vec3 middle = face < 0 ? lumaris_Position
+        : (lumaris_modelPosition(face) + lumaris_modelPosition(face + 1) + lumaris_modelPosition(face + 2) + lumaris_modelPosition(face + 3)) * 0.25;
+    return floor(middle - entityFaceNormal() * 0.01 - entityPass.cameraOffset.xyz) + 0.5 + entityPass.cameraOffset.xyz;
 }
 
 // Like terrainTangent(): xyz: where the texture's u grows on this face, w: 1 or -1, so that cross(tangent.xyz, normal) * tangent.w is where v grows.

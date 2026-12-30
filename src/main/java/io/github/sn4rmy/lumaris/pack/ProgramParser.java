@@ -103,6 +103,13 @@ final class ProgramParser {
 		return inside(pass.get(field), field, OwnShaders.ENTITY_VERTEX, null, true);
 	}
 
+	/** The program with {@code rule} for the outputs that the pack does not say anything about. */
+	Program blending(Program program, Blend rule) {
+		Map<String, Blend> blend = new HashMap<>(program.blend());
+		this.colors.stream().filter(program::writes).forEach(output -> blend.putIfAbsent(output, rule));
+		return new Program(program.vertex(), program.tessControl(), program.tessEvaluation(), program.geometry(), program.fragment(), program.writes(), Map.copyOf(blend));
+	}
+
 	/** {@code "entities"} of a shadow pass, which can do without a fragment shader. */
 	@Nullable Program shadowEntities(Json.Obj pass) throws PackError {
 		return inside(pass.get("entities"), "shadow entities", OwnShaders.ENTITY_VERTEX, OwnShaders.ENTITY_SHADOW, true);

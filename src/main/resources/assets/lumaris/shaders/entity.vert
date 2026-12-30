@@ -8,6 +8,7 @@ out vec2 uv;
 out vec2 light;
 flat out ivec2 overlay;
 flat out int entityId;
+flat out int blockId;
 void main() {
     EntityVertex v = entityVertex();
     gl_Position = entityClipPosition(v.position);
@@ -18,4 +19,5 @@ void main() {
     light = v.light;
     overlay = v.overlay;
     entityId = v.entityId;
+    blockId = v.blockId;
 }

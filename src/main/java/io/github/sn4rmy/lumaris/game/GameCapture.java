@@ -41,6 +41,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.RenderPassLayouts;
 import net.minecraft.client.renderer.SkyRenderer;
 import net.minecraft.client.renderer.pipeline.RenderPipelines;
+import net.minecraft.client.renderer.pipeline.variant.LineRenderPipelineVariant;
 import net.minecraft.client.renderer.pipeline.variant.ParticleRenderPipelineVariant;
 import org.joml.Vector4f;
 import org.joml.Vector4fc;
@@ -59,11 +60,13 @@ import static org.lwjgl.vulkan.VK10.VK_INDEX_TYPE_UINT32;
 public final class GameCapture {
 	/**
 	 * One draw as Vulkan handles. {@code vertexBuffer} is 0 for draws without vertices (clouds); {@code indexBuffer} is 0 for
-	 * non-indexed draws. {@code info*} / {@code faces*} are the clouds' CloudInfo uniform and CloudFaces texel buffer.
+	 * non-indexed draws. {@code info*} / {@code faces*} are the clouds' CloudInfo uniform and CloudFaces texel buffer, {@code mark} and
+	 * {@code lineWidth} the outline's block ({@link io.github.sn4rmy.lumaris.entity.BlockMark}) and its width as a part of the picture's height.
 	 */
 	public record Draw(GameCategory category, RenderPipeline pipeline, long vertexBuffer, long vertexOffset, long indexBuffer, int vkIndexType,
 		int count, int first, int baseVertex, long transformsBuffer, long transformsOffset, long transformsSize, long textureView, long textureSampler,
-		long lightmapView, long lightmapSampler, long infoBuffer, long infoOffset, long infoSize, long facesBuffer, long facesOffset, long facesSize) {}
+		long lightmapView, long lightmapSampler, long infoBuffer, long infoOffset, long infoSize, long facesBuffer, long facesOffset, long facesSize,
+		int mark, float lineWidth) {}
 
 	/** The vertex formats {@code <lumaris_game.glsl>} reads. */
 	public static final List<VertexFormat> FORMATS = List.of(DefaultVertexFormat.POSITION, DefaultVertexFormat.POSITION_COLOR,
@@ -134,6 +137,16 @@ public final class GameCapture {
 		pass.draw(10, 1, 0, 0);
 	}
 
+	/** How the outline of a block is drawn: over what is there, without a depth of its own. The game keeps its pipelines, so this is always the same one. */
+	public static RenderPipeline outline() {
+		return RenderPipelines.lines(new RenderPipelines.LinesParameters(LineRenderPipelineVariant.TRANSLUCENT_NO_DEPTH_WRITE, null));
+	}
+
+	/** See {@link #white}; there while a pack takes something. */
+	public static GpuTextureView white() {
+		return white;
+	}
+
 	public static boolean takes(GameCategory category) {
 		return taken.contains(category);
 	}
@@ -187,6 +200,9 @@ public final class GameCapture {
 		if (category == GameCategory.CLOUDS) {
 			return format == null;
 		}
+		if (category == GameCategory.OUTLINE) {
+			return pipeline == outline();
+		}
 		PrimitiveTopology topology = pipeline.getPrimitiveTopology();
 		return format != null && FORMATS.contains(format) && (topology == PrimitiveTopology.QUADS || topology == PrimitiveTopology.TRIANGLES
 			|| topology == PrimitiveTopology.TRIANGLE_FAN || topology == PrimitiveTopology.TRIANGLE_STRIP);
@@ -198,6 +214,7 @@ public final class GameCapture {
 			case PARTICLES -> Stream.of(ParticleRenderPipelineVariant.OPAQUE, ParticleRenderPipelineVariant.TRANSLUCENT).map(GameCapture::particle);
 			case WEATHER -> Stream.of(particle(ParticleRenderPipelineVariant.WEATHER));
 			case CLOUDS -> Stream.of(true, false).map(fancy -> RenderPipelines.clouds(new RenderPipelines.CloudParameters(fancy)));
+			case OUTLINE -> Stream.of(outline());
 			case SKY -> Arrays.stream(SkyRenderer.SkyElement.values()).map(element -> RenderPipelines.sky(new RenderPipelines.SkyParameters(element)));
 		};
 		return pipelines.filter(pipeline -> supported(category, pipeline)).toList();
@@ -265,7 +282,7 @@ public final class GameCapture {
 			DRAWS.computeIfAbsent(this.category, c -> new ArrayList<>()).add(new GameCapture.Draw(this.category, p, vertex, vertexOffset, index, vkIndexType, count,
 				first, baseVertex, VkBridge.vkBuffer(transforms.buffer()), transforms.offset(), transforms.length(),
 				VkBridge.vkView(texture.view()), VkBridge.vkSampler(texture.sampler()),
-				VkBridge.vkView(light.view()), VkBridge.vkSampler(light.sampler()), infoBuffer, infoOffset, infoSize, facesBuffer, facesOffset, facesSize));
+				VkBridge.vkView(light.view()), VkBridge.vkSampler(light.sampler()), infoBuffer, infoOffset, infoSize, facesBuffer, facesOffset, facesSize, 0, 0.0F));
 			RECORDED[this.category.ordinal()]++;
 			return true;
 		}

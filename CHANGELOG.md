@@ -74,6 +74,7 @@ The short version: Amber Hour has a new look, from the sky to the Nether, with b
 - `item_groups` (§4.6): shaders can tell what the player holds in each hand, not only blocks.
 - `eyes` in the translucent pass and `beams` in the terrain and the translucent pass (§4.5): programs of the pack's own for the glowing eyes of mobs and for beacon beams, which only the game could draw before.
 - `motion_vectors` can be written by `fullscreen` passes (§3.7), to add the motion of what a vertex shader moves, like plants in the wind. Anti-aliasing over time and FSR see it then, and it no longer smears.
+- `cracks` in the terrain and the translucent pass (§4.5) and `outline` in the translucent pass (§4.9): programs of the pack's own for the cracks of a block being broken and for the outline of the block you aim at. Both know the block and its light, so they can follow a block that the pack moves.
 - `frame.ambientLight` (§7): the light the game gives every place in a dimension or biome, with no sky and no lamp near. With it a pack can light the Nether, the End and dimensions of mods without knowing their names.
 - For mods: `LumarisApi.packActive()` tells whether a shader pack is on (`docs/MOD_API.md`).
 - `terrainAtlas` (§6.1) has linear filtering with Sodium too, and `blockId` and the normals of slanted faces (§6.2) are the same with and without it.

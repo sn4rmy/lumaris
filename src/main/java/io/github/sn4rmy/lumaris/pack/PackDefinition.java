@@ -429,10 +429,10 @@ public record PackDefinition(
 
 	/**
 	 * Kinds of the game's own draws that a pack can draw with its programs (docs/FORMAT.md §4.9): the sky (a sky pass) and particles,
-	 * weather and clouds (programs of the translucent pass).
+	 * weather, clouds and the outline of the block the player aims at (programs of the translucent pass).
 	 */
 	public enum GameCategory {
-		SKY("sky"), PARTICLES("particles"), WEATHER("weather"), CLOUDS("clouds");
+		SKY("sky"), PARTICLES("particles"), WEATHER("weather"), CLOUDS("clouds"), OUTLINE("outline");
 
 		public final String key;
 
@@ -447,7 +447,9 @@ public record PackDefinition(
 		/** The glowing eyes of spiders and others. */
 		EYES("eyes"),
 		/** Of beacons and end gateways: the solid middle in the terrain pass, the glow around it in the translucent pass. */
-		BEAMS("beams");
+		BEAMS("beams"),
+		/** On blocks being broken: on opaque ones in the terrain pass, on translucent ones in the translucent pass. */
+		CRACKS("cracks");
 
 		public final String key;
 
@@ -555,6 +557,9 @@ public record PackDefinition(
 		/** Premultiplied colour over what is there. */
 		public static final Blend OVER = new Blend(true, BlendOp.ADD, BlendFactor.ONE, BlendFactor.ONE_MINUS_SRC_ALPHA, BlendFactor.ONE,
 			BlendFactor.ONE_MINUS_SRC_ALPHA);
+
+		/** As the game lays cracks over a block: twice the product of both colours, the alpha stays. */
+		public static final Blend CRACKS = new Blend(true, BlendOp.ADD, BlendFactor.DST_COLOR, BlendFactor.SRC_COLOR, BlendFactor.ZERO, BlendFactor.ONE);
 
 		/** The words pack.json has for common rules. */
 		public static final Map<String, Blend> PRESETS = Map.of(

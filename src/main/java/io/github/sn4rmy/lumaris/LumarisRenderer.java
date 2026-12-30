@@ -9,10 +9,12 @@ import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
 import com.mojang.renderpearl.backend.vulkan.VulkanCommandEncoder;
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
+import io.github.sn4rmy.lumaris.entity.BlockMark;
 import io.github.sn4rmy.lumaris.entity.EntityMotion;
 import io.github.sn4rmy.lumaris.entity.EntityCapture;
 import io.github.sn4rmy.lumaris.entity.EntityPipelines.Takes;
 import io.github.sn4rmy.lumaris.entity.EntityTags;
+import io.github.sn4rmy.lumaris.game.BlockOutlines;
 import io.github.sn4rmy.lumaris.game.GameCapture;
 import io.github.sn4rmy.lumaris.mixin.GameRendererAccessor;
 import io.github.sn4rmy.lumaris.mixin.LevelRendererAccessor;
@@ -309,6 +311,7 @@ public final class LumarisRenderer {
 
 	/** The game is about to draw the level (GameRenderer.renderLevel). */
 	public static void beginLevel() {
+		BlockOutlines.clear();
 		levelWorldMode = worldMode();
 	}
 
@@ -344,6 +347,11 @@ public final class LumarisRenderer {
 	/** The game's draws of this category go to the pack this frame (world mode): record them instead of drawing. */
 	public static boolean drawsGame(GameCategory category) {
 		return overlay && GameCapture.takes(category);
+	}
+
+	/** The pack draws the outline of the block the player aims at: the game does not even submit it. */
+	public static boolean takesOutline() {
+		return worldMode() && GameCapture.takes(GameCategory.OUTLINE);
 	}
 
 	/** The pack's translucent pass draws this frame's translucent terrain: the game skips its own. */
@@ -521,6 +529,7 @@ public final class LumarisRenderer {
 			EntityMotion.install(pack.drawsEntities() && pack.reads(PackDefinition.MOTION));
 			EntityTags.install(pack.entityGroups(), loaded.taggedTakes(), pack.handProgram() != null || pack.translucentPass() != null && pack.translucentPass().hand() != null,
 				pack.foreign());
+			BlockMark.install(loaded.drawsCracks());
 			Set<GameCategory> gameCategories = EnumSet.noneOf(GameCategory.class);
 			for (GameCategory category : GameCategory.values()) {
 				if (pack.gameProgram(category) != null) {
@@ -608,6 +617,7 @@ public final class LumarisRenderer {
 		installMeshData(List.of(), false, true);
 		EntityMotion.install(false);
 		EntityTags.install(List.of(), Takes.NONE, false, null);
+		BlockMark.install(false);
 		GameCapture.install(Set.of());
 		ParticleIds.install(List.of(), Set.of(), false);
 		NewParticles.install(false);

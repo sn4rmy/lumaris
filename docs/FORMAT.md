@@ -854,6 +854,7 @@ Draws the world's opaque terrain (the solid and cutout layers: everything except
 | `hand` | Optional, like `entities`: the hand program, §4.7. It draws the first-person hand and held items into the same outputs, later in the frame. |
 | `end_portals` | Optional, like `entities`: draws the starry surfaces of End portals and End gateways into the same outputs, §4.5 "End portals". |
 | `beams` | Optional, like `entities`: draws the solid middle of beacon beams into the same outputs, §4.5 "Glowing eyes and beams". |
+| `cracks` | Optional, like `entities`: draws the cracks of blocks being broken into the same outputs, §4.5 "Cracks". |
 
 - At most one terrain pass per pack.
 - Outputs are pack resources with `scale` 1.0, never `scene_color`. They are cleared to 0 every frame, so a pixel no terrain covers reads as 0; write a non-zero alpha somewhere to tell terrain from the rest.
@@ -1067,7 +1068,7 @@ Without a pass that accumulates frames, jitter makes the image shake. Tie it to 
 A pack with a terrain pass is in world mode. Then, every frame:
 
 1. the world slot runs: shadow and terrain passes; the terrain pass writes the pack's gbuffer and the game's depth;
-2. the game draws everything else (entities, block entities, water and other translucent blocks unless the pack's translucent pass draws them (§4.8), particles, weather and clouds unless its programs draw them (§4.9), the block outline, the hand unless the pack draws it (§4.7)) against that depth, onto a **transparent** image instead of over its own terrain and sky. It skips its opaque terrain and its sky, and its "improved transparency" setting is ignored;
+2. the game draws everything else (entities, block entities, water and other translucent blocks unless the pack's translucent pass draws them (§4.8), particles, weather, clouds and the block outline unless its programs draw them (§4.9), the cracks of blocks being broken unless the pack draws them (§4.5), the hand unless the pack draws it (§4.7)) against that depth, onto a **transparent** image instead of over its own terrain and sky. It skips its opaque terrain and its sky, and its "improved transparency" setting is ignored;
 3. the remaining passes run; `scene_color` is that overlay.
 
 The overlay is premultiplied by its coverage: `rgb` is the game's sRGB-encoded colour times `a`, and `a` is how much of the pixel the game covered (0 where it drew nothing, between 0 and 1 for water, glass or smoke, 1 for an entity). To put it over the pack's own colour in linear space:
@@ -1114,7 +1115,7 @@ The ids are written into the chunk meshes when they are built. Loading a pack wi
 
 With an `entities` program in the terrain pass, the pack also draws the opaque models of the frame: mobs, players, armour, armour stands, minecarts, block entities (chests, signs, beds, banners, heads...), items in item frames and on the ground, held items of mobs, blocks carried by entities. The game then skips them; they write the gbuffer and the game's depth like the terrain, so everything the game still draws is occluded by them.
 
-What stays with the game (drawn into the overlay, lit by the game): anything with blending (translucent parts, slime outer layer (in the shadow pass it casts a solid shadow, like the inner body), armour trims and decals; with an `entities` program in the translucent pass (§4.8) the translucent parts, the slime's outer layer and the dye and patterns of banners and shields move there), enchantment glint, glowing parts (spider and enderman eyes) and beacon beams (unless the pack has programs for them, see below), animated textures (charged creeper, wither armour), dissolving models, particles, text, name tags, leashes, the block outline, items with glint, and the surfaces of End portals and gateways (unless the pack has a program for them, see below). A pack can recognise game-drawn things in the overlay only by colour, so keep this list in mind.
+What stays with the game (drawn into the overlay, lit by the game): anything with blending (translucent parts, slime outer layer (in the shadow pass it casts a solid shadow, like the inner body), armour trims and decals; with an `entities` program in the translucent pass (§4.8) the translucent parts, the slime's outer layer and the dye and patterns of banners and shields move there), enchantment glint, glowing parts (spider and enderman eyes) and beacon beams (unless the pack has programs for them, see below), animated textures (charged creeper, wither armour), dissolving models, particles, text, name tags, leashes, the cracks of blocks being broken and the block outline (unless the pack has programs for them, see below and §4.9), items with glint, and the surfaces of End portals and gateways (unless the pack has a program for them, see below). A pack can recognise game-drawn things in the overlay only by colour, so keep this list in mind.
 
 The cloth of a banner is white in the gbuffer, whatever its colour: the dye is the first of its patterns, and like the others it is blended over the cloth. A shield with a pattern is the same.
 
@@ -1180,6 +1181,49 @@ only if the `entities` program of the terrain pass draws the mob. If it does not
 - `entityId` of eyes is the group of the mob (§4.6), so eyes can differ from mob to mob.
 - Of a beam `color` is the colour the stained glass gives it, with an alpha of about an eighth for the glow, `light` is 1, `normal` is (0, 0, 0) (take `entityFaceNormal()`) and `entityId` is 0. `uv` already moves: the game runs the texture along the beam.
 - They cast no shadow, and rays (§3.9) do not meet them.
+
+#### Cracks (v1 draft)
+
+The cracks of a block that is being broken lie on its faces. The game draws them where the block stands, over the pack's finished picture: they do not move with a block that the pack moves (grass in the wind, §3.7), and get neither its light nor its fog.
+With `cracks` programs the pack draws them itself. There are two, because translucent blocks are drawn elsewhere, and each is optional:
+
+| Program | In the pass | Draws the cracks on |
+|---|---|---|
+| `cracks` | `terrain` | Opaque blocks, chests and the like: into the gbuffer, before anything is lit. |
+| `cracks` | `translucent` (§4.8) | Translucent blocks: glass, ice, slime. |
+
+```json
+"gbuffer": { "type": "terrain", "vertex": "shaders/terrain.vert", "fragment": "shaders/terrain.frag",
+             "cracks": { "vertex": "shaders/cracks.vert", "fragment": "shaders/cracks.frag", "writes": ["albedo"] },
+             "outputs": ["albedo", "normal"] }
+```
+
+They are entity programs (§6.3) and need no `entities` program. `entityTexture` is the picture of the cracks, cut out at `entityAlphaCutout`.
+
+- In the terrain pass they are blended as in the game: the output becomes twice its value times the colour of the cracks, and its alpha stays. Where the picture is middle grey nothing changes. So name the output with the colour of the block in `writes`, and write the texture
+  as it is; `blend` (§4.10) changes the rule. An output with a curve, or one that is lit already, needs a rule of its own.
+- In the translucent pass the usual "over" applies. As cracks only darken, `vec4(0, 0, 0, 1 - 2 * brightness)`, not below 0, comes close to the game. They are drawn before the glass, as in the game.
+- They are tested against the depth, pulled a little towards the camera, and do not write it.
+- `EntityVertex.blockId` is the block group (§4.4) of the block, `light` the light at the block, whole levels from 0 to 1 and the same for all corners, `normal` is (0, 0, 0) (take `entityFaceNormal()`), `color` is white and `entityId` is 0.
+  `entityBlockCenter()` is the middle of the block.
+- Without an `entities` program in the terrain pass the game draws chests, signs and the like itself, later and over their cracks.
+
+A block that a vertex shader moves takes its cracks along when both use the same function:
+
+```glsl
+#version 460
+#include <lumaris.glsl>
+#include <lumaris_entity.glsl>
+#include "shaders/wind.glsl"  // vec3 wind(int block, vec3 position, float height), also used by terrain.vert
+out vec2 uv;
+void main() {
+    EntityVertex v = entityVertex();
+    uv = v.uv;
+    gl_Position = entityClipPosition(wind(v.blockId, v.position, v.position.y - entityBlockCenter().y + 0.5));
+}
+```
+
+If the function looks at `light`, remember that the terrain has a value of its own in every corner. Where the two may differ by a hair, bring the cracks closer to the camera (`position * 0.998`). The outline around the block is a program of the translucent pass (§4.9).
 
 Requires world mode (a terrain pass). In the shadow pass, an `entities` program draws the same models into `shadow_depth`, and more: models outside the camera's view and the player in first person (§4, `shadow`).
 
@@ -1294,15 +1338,16 @@ At most one, and it needs a terrain pass (world mode). It runs in the world slot
 
 The game's own fade of the dome into the fog colour near the horizon is not applied: mix towards `frame.fogColor` in the shader where you want it (`frame.fogEnd.x` is where the game's fade ends).
 
-**Translucent pass programs.** A translucent pass (§4.8) can have three more programs, each `{ "vertex": ..., "fragment": ... }`:
+**Translucent pass programs.** A translucent pass (§4.8) can have four more programs, each `{ "vertex": ..., "fragment": ... }`:
 
 | Field | Draws |
 |---|---|
 | `particles` | the game's particles (the textured quads: smoke, flames, splashes, dust, ...). Opaque ones (`GAME_PARTICLE_OPAQUE`) are drawn first, before translucent models; translucent ones (`GAME_PARTICLE_TRANSLUCENT`) after the translucent terrain. |
 | `clouds` | the clouds, after translucent particles. The vertex shader gets each face's position, normal and the game's cloud colour. Clouds reach far beyond the render distance: the game fades their alpha to 0 at `frame.fogEnd.y` and gives them no fog colour, so a pack that applies its render-distance fog to them loses all distant clouds. |
 | `weather` | rain and snow, last. |
+| `outline` | v1 draft: the lines around the block the player aims at, before the translucent terrain, or after it if the block itself is translucent ([below](#the-block-outline-v1-draft)). |
 
-They are drawn into the translucent pass's outputs with the same premultiplied "over" blending, depth-tested against its `translucent_depth`; particles and clouds write it as the game does, rain and snow do not. Without one of these programs the game draws that category into the overlay as before.
+They are drawn into the translucent pass's outputs with the same premultiplied "over" blending, depth-tested against its `translucent_depth`; particles and clouds write it as the game does, rain, snow and the outline do not. Without one of these programs the game draws that category into the overlay as before.
 
 To draw clouds in a pass of the pack's own instead, keep the game's out with `hide` (§2). With a condition the player can choose: `"hide": { "clouds": "clouds != game" }`.
 
@@ -1330,11 +1375,39 @@ groups past that read as 0.
 still makes its particles, but their quads are neither built nor drawn: cheaper than `discard`. Together with the
 list of [new particles](#new-particles) that is how a pack replaces a kind with its own.
 
-Not covered: particles drawn as models (item pickups, the elder guardian), block-breaking cracks, the world border, and the glint of enchanted items, which stay with the game. Beacon beams have programs of their own (§4.5).
+Not covered: particles drawn as models (item pickups, the elder guardian), the world border, and the glint of enchanted items, which stay with the game. Beacon beams and the cracks of blocks have programs of their own (§4.5).
+
+#### The block outline (v1 draft)
+
+```json
+"translucent": { "type": "translucent", "fragment": "shaders/water.frag", "outline": "shaders/outline.frag", "outputs": ["layer"] }
+```
+
+With an `outline` program the pack draws the outline of the block the player aims at: in its own colour, with a glow, dashed, or moved along with a block that sways in the wind. The game decides when there is one, and leaves its own out.
+
+```glsl
+#version 460
+#include <lumaris.glsl>
+#include <lumaris_game.glsl>
+in vec4 color;
+in vec2 uv;
+out vec4 layer;
+void main() {
+    float dash = step(fract(uv.x * 8.0), 0.6);
+    layer = vec4(vec3(0.1, 0.8, 1.0), 1.0) * dash * color.a;
+}
+```
+
+- `color` is what the game would draw with: black with an alpha of 0.4. With the accessibility setting for high contrast the program runs twice, for a wide opaque black outline and a narrow cyan one over it: keep the colours then.
+- `uv.x` is how far along the line the point is, in blocks, `uv.y` where it is across the line, 0 to 1. `normal` is which way the line goes, `blockId` the block group (§4.4) of the block, `light` the light at the block.
+  `gameBlockCenter()` is its middle, relative to the camera.
+- Every line is a strip as wide as the game draws it; `gameClipPosition` turns it towards the camera and gives it its width, so a vertex shader only has to move `position`. For another width:
+  `gl_Position = gameLinePosition(v.position, v.normal, 2.0 * gameLineWidth());`. Both work in the vertex shader only, not in a geometry shader.
+- The outline is tested against the depth and does not write it.
 
 ### 4.10 What a program writes, and blending
 
-Two optional fields say what a program does with the pass's colour outputs. They go into a pass, for its own `vertex`/`fragment`, and into every program inside one (`entities`, `hand`, `translucent`, `particles`, `clouds`, `weather`):
+Two optional fields say what a program does with the pass's colour outputs. They go into a pass, for its own `vertex`/`fragment`, and into every program inside one (`entities`, `hand`, `cracks`, `translucent`, `particles`, `clouds`, `weather`, `outline`...):
 
 ```json
 "translucent": {
@@ -1361,7 +1434,7 @@ Two optional fields say what a program does with the pass's colour outputs. They
 
 Factors: `zero`, `one`, `src_color`, `one_minus_src_color`, `dst_color`, `one_minus_dst_color`, `src_alpha`, `one_minus_src_alpha`, `dst_alpha`, `one_minus_dst_alpha`, `src_alpha_saturate`.
 
-Where a pack says nothing, `translucent` passes use `"over"`, `sky` passes the game's blending of each element (§4.9), all others `"off"`. `fullscreen` passes take `blend` too: the way to add light to a target that an earlier pass wrote (§4.1). Integer outputs cannot be blended; a translucent pass can still write one with `"off"`, for example a material id of the nearest water.
+Where a pack says nothing, `translucent` passes use `"over"`, `sky` passes the game's blending of each element (§4.9), `cracks` in a terrain pass the game's blending of cracks (§4.5), all others `"off"`. `fullscreen` passes take `blend` too: the way to add light to a target that an earlier pass wrote (§4.1). Integer outputs cannot be blended; a translucent pass can still write one with `"off"`, for example a material id of the nearest water.
 
 Treating the outputs of one program differently needs the GPU feature `independent_blend` (§6.5), which practically every desktop GPU has; without it the pack is refused with a message.
 
@@ -2140,6 +2213,7 @@ struct EntityVertex {
     vec2  light;      // x: block light, y: sky light, 0..1
     ivec2 overlay;    // texel of entityOverlayTexture (hurt flash, creeper flash)
     int   entityId;   // entity group id (§4.6)
+    int   blockId;    // v1 draft: cracks: block group id of the block they are on (§4.5), 0 for everything else
 };
 
 EntityVertex entityVertex();               // the current vertex
@@ -2147,9 +2221,10 @@ vec4 entityClipPosition(vec3 position);    // the game's transform; use it for g
 vec2 entityMidUv();                        // v1 draft: middle of this face's piece of entityTexture
 vec4 entityTangent();                      // v1 draft: as terrainTangent() (§6.1), for the face this vertex belongs to
 vec3 entityFaceNormal();                   // v1 draft: the normal of the face itself, also for models without normals
+vec3 entityBlockCenter();                  // v1 draft: cracks: the middle of the block they are on, as terrainBlockCenter()
 ```
 
-The last three look at all four corners of the face and cost nothing unless they are called. `entityFaceNormal()` stands in where `normal` is zero; on curved models it is the flat side, not the smooth normal.
+The last four look at all four corners of the face and cost nothing unless they are called. `entityFaceNormal()` stands in where `normal` is zero; on curved models it is the flat side, not the smooth normal.
 
 and in both stages:
 
@@ -2183,21 +2258,22 @@ void main() {
 
 ### 6.4 Game shaders
 
-`<lumaris_game.glsl>` is for the sky pass and the translucent pass's `particles`, `weather` and `clouds` programs. In the vertex shader it provides:
+`<lumaris_game.glsl>` is for the sky pass and the translucent pass's `particles`, `weather`, `clouds` and `outline` programs. In the vertex shader it provides:
 
 ```glsl
 struct GameVertex {
     vec3 position;  // relative to the camera, world axes, in blocks (the sky: a dome of fixed size around the camera)
     vec4 color;     // vertex colour, or 1 (cloud faces: the game's shade for the face times the cloud colour)
-    vec2 uv;        // coordinates in gameTexture, or 0
-    vec2 light;     // x: block light, y: sky light, 0..1 (particles, rain and snow; 1, 1 otherwise)
-    vec3 normal;    // clouds: the face's normal; 0 otherwise
+    vec2 uv;        // coordinates in gameTexture, or 0; the outline: x: blocks along the line, y: 0..1 across it
+    vec2 light;     // x: block light, y: sky light, 0..1 (particles, rain, snow and the outline; 1, 1 otherwise)
+    vec3 normal;    // clouds: the face's normal; the outline: which way the line goes; 0 otherwise
     int particleId; // particles: the group of their kind (particle_<name>, §4.9), or 0
-    int blockId;    // pieces of a block: the block's group (block_<name>), or 0
+    int blockId;    // the outline and pieces of a block: the block's group (block_<name>), or 0
 };
 
 GameVertex gameVertex();               // the current vertex
 vec4 gameClipPosition(vec3 position);  // the world projection (with jitter); use it for gl_Position
+vec4 gameLinePosition(vec3 position, vec3 direction, float width);  // v1 draft: the outline with a width of your own (§4.9)
 ```
 
 and in both stages:
@@ -2208,7 +2284,8 @@ and in both stages:
 | `gameLightmap`, `gameLightmapColor(vec2 light)` | The game's lightmap and its colour for `GameVertex.light`, sampled as the game does. |
 | `gameDraw.colorModulator` | The draw's colour from the game: the sky colour for the dome, the brightness of the stars, the sun's fade in rain... The built-in vertex shader already multiplies the vertex colour by it. |
 | `gameDraw.modelView`, `gameDraw.textureMatrix` | The game's matrices for the draw. |
-| `gameElement()` | What is drawn: `GAME_SKY_DISC`, `GAME_SUNRISE`, `GAME_CELESTIAL` (the sun, the moon and the flash in the End's sky: compare the direction with `frame.sunDirection` and `frame.endFlash`), `GAME_STARS`, `GAME_END_SKY`, `GAME_PARTICLE_OPAQUE`, `GAME_PARTICLE_TRANSLUCENT`, `GAME_WEATHER`, `GAME_CLOUDS`, or `GAME_OTHER`. |
+| `gameElement()` | What is drawn: `GAME_SKY_DISC`, `GAME_SUNRISE`, `GAME_CELESTIAL` (the sun, the moon and the flash in the End's sky: compare the direction with `frame.sunDirection` and `frame.endFlash`), `GAME_STARS`, `GAME_END_SKY`, `GAME_PARTICLE_OPAQUE`, `GAME_PARTICLE_TRANSLUCENT`, `GAME_WEATHER`, `GAME_CLOUDS`, `GAME_OUTLINE`, or `GAME_OTHER`. |
+| `gameLineWidth()`, `gameBlockCenter()` | v1 draft, the outline only: how wide the game draws it, as a part of the picture's height, and the middle of the block (§4.9). |
 | `gameHas(int)` | Whether the draw's vertices have a colour (1), texture coordinates (2) or light (4). |
 
 The header uses set 2 and a push constant; sets 0 and 1 stay as in every pass. A minimal sky pass, with the built-in vertex shader (§6, Names):

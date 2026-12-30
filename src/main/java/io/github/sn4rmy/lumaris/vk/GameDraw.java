@@ -13,6 +13,7 @@ import com.mojang.renderpearl.backend.vulkan.VulkanConst;
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
 import io.github.sn4rmy.lumaris.game.GameCapture;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.Blend;
+import io.github.sn4rmy.lumaris.pack.PackDefinition.GameCategory;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.Pass;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.Program;
 import io.github.sn4rmy.lumaris.pack.PackError;
@@ -51,6 +52,7 @@ final class GameDraw {
 	private static final int FLAG_UV = 2;
 	private static final int FLAG_LIGHT = 4;
 	private static final int FLAG_CLOUDS = 8;
+	private static final int FLAG_OUTLINE = 16;
 
 	private final VkDevice vk;
 	private final VulkanDevice device;
@@ -101,7 +103,8 @@ final class GameDraw {
 		shaders.texture(2, 0, "the game's texture")
 			.texture(2, 1, "the lightmap").uniforms(2, 2, "the game pass uniforms", UNIFORM_SIZE).uniforms(2, 3, "the game draw uniforms", 160)
 			.uniforms(2, 4, "the cloud uniforms", 48).texelBuffer(2, 5, "the cloud faces", "isamplerBuffer", false).pushConstants(16)
-			.attribute(0, VK_FORMAT_R32G32B32_SFLOAT).attribute(1, VK_FORMAT_R8G8B8A8_UNORM).attribute(2, VK_FORMAT_R32G32_SFLOAT).attribute(3, VK_FORMAT_R16G16_SINT);
+			.attribute(0, VK_FORMAT_R32G32B32_SFLOAT).attribute(1, VK_FORMAT_R8G8B8A8_UNORM).attribute(2, VK_FORMAT_R32G32_SFLOAT).attribute(3, VK_FORMAT_R16G16_SINT)
+			.attribute(4, VK_FORMAT_R8G8B8A8_SNORM).attribute(5, VK_FORMAT_R32_SFLOAT);
 		Map<String, Program> programs = new HashMap<>(program.others());
 		programs.put("", program);
 		for (Map.Entry<String, Program> entry : programs.entrySet()) {
@@ -155,6 +158,7 @@ final class GameDraw {
 	/** The GAME_* number of {@code <lumaris_game.glsl>}. */
 	private static int element(GameCapture.Draw draw) {
 		return switch (draw.category()) {
+			case OUTLINE -> 10;
 			case CLOUDS -> 9;
 			case WEATHER -> 8;
 			case PARTICLES -> blended(draw.pipeline()) ? 7 : 6;
@@ -180,7 +184,7 @@ final class GameDraw {
 		if (format == null) {
 			return FLAG_CLOUDS;
 		}
-		return (format.contains("Color") ? FLAG_COLOR : 0) | (format.contains("UV0") ? FLAG_UV : 0) | (format.contains("UV2") ? FLAG_LIGHT : 0);
+		return (format.contains("Color") ? FLAG_COLOR : 0) | (format.contains("LineWidth") ? FLAG_OUTLINE : 0) | (format.contains("UV0") ? FLAG_UV : 0) | (format.contains("UV2") ? FLAG_LIGHT : 0);
 	}
 
 	private long createPipeline(RenderPipeline source) {
@@ -191,16 +195,18 @@ final class GameDraw {
 			throw new IllegalStateException("it draws no triangles, the geometry shader reads them");
 		}
 		try (MemoryStack stack = MemoryStack.stackPush()) {
-			// locations: 0 position, 1 colour, 2 uv, 3 light (see lumaris_game.glsl); missing ones read the zero binding
+			// locations: 0 position, 1 colour, 2 uv, 3 light, 4 direction of a line, 5 place along it (see lumaris_game.glsl); missing ones read the zero binding
 			VertexFormat format = GameCapture.format(source);
 			VkVertexInputBindingDescription.Buffer bindings = VkVertexInputBindingDescription.calloc(2, stack);
 			bindings.get(0).binding(0).stride(format != null ? format.getVertexSize() : 0).inputRate(VK_VERTEX_INPUT_RATE_VERTEX);
 			bindings.get(1).binding(1).stride(0).inputRate(VK_VERTEX_INPUT_RATE_VERTEX);
-			VkVertexInputAttributeDescription.Buffer attributes = VkVertexInputAttributeDescription.calloc(4, stack);
+			VkVertexInputAttributeDescription.Buffer attributes = VkVertexInputAttributeDescription.calloc(6, stack);
 			attribute(attributes.get(0), 0, format, "Position", VK_FORMAT_R32G32B32_SFLOAT);
 			attribute(attributes.get(1), 1, format, "Color", VK_FORMAT_R8G8B8A8_UNORM);
 			attribute(attributes.get(2), 2, format, "UV0", VK_FORMAT_R32G32_SFLOAT);
 			attribute(attributes.get(3), 3, format, "UV2", VK_FORMAT_R16G16_SINT);
+			attribute(attributes.get(4), 4, format, "Normal", VK_FORMAT_R8G8B8A8_SNORM);
+			attribute(attributes.get(5), 5, format, "LineWidth", VK_FORMAT_R32_SFLOAT);
 			VkPipelineVertexInputStateCreateInfo vertexInput = VkPipelineVertexInputStateCreateInfo.calloc(stack).sType$Default()
 				.pVertexBindingDescriptions(bindings)
 				.pVertexAttributeDescriptions(attributes);
@@ -279,10 +285,11 @@ final class GameDraw {
 		for (GameCapture.Draw draw : draws) {
 			long pipeline = pipeline(draw.pipeline());
 			try (MemoryStack frame = stack.push()) {
-				if (draw.pipeline() != bound) {
+				if (draw.pipeline() != bound || draw.category() == GameCategory.OUTLINE) {
 					bound = draw.pipeline();
 					vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
-					vkCmdPushConstants(cmd, this.pipelineLayout, VK_SHADER_STAGE_ALL_GRAPHICS, 0, frame.ints(flags(bound), element(draw), 0, 0));
+					vkCmdPushConstants(cmd, this.pipelineLayout, VK_SHADER_STAGE_ALL_GRAPHICS, 0,
+						frame.ints(flags(bound), element(draw), draw.mark(), Float.floatToRawIntBits(draw.lineWidth())));
 				}
 				long set = Descriptors.allocate(this.vk, pool, this.setLayout);
 				boolean clouds = draw.facesBuffer() != 0L;

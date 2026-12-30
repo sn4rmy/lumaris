@@ -102,9 +102,9 @@ final class PassParser {
 			case FULLSCREEN -> new String[] {"type", "enabled", "bypass", "vertex", "fragment", "blend", "inputs", "outputs", "storage", "repeat", "draw", "update"};
 			case COMPUTE -> new String[] {"type", "enabled", "bypass", "compute", "inputs", "outputs", "storage", "invocations", "workgroups", "repeat", "update"};
 			case TERRAIN -> new String[] {"type", "enabled", "bypass", "vertex", "tess_control", "tess_evaluation", "geometry", "fragment", "writes", "blend",
-				"entities", "hand", "end_portals", "beams", "generated", "inputs", "outputs", "storage"};
+				"entities", "hand", "end_portals", "beams", "cracks", "generated", "inputs", "outputs", "storage"};
 			case TRANSLUCENT -> new String[] {"type", "enabled", "bypass", "vertex", "tess_control", "tess_evaluation", "geometry", "fragment", "writes", "blend",
-				"entities", "hand", "eyes", "beams", "particles", "weather", "clouds", "generated", "inputs", "outputs", "storage"};
+				"entities", "hand", "eyes", "beams", "cracks", "particles", "weather", "clouds", "outline", "generated", "inputs", "outputs", "storage"};
 			case SKY -> new String[] {"type", "enabled", "bypass", "vertex", "geometry", "fragment", "writes", "blend", "inputs", "outputs", "storage"};
 			case SHADOW -> new String[] {"type", "enabled", "bypass", "vertex", "tess_control", "tess_evaluation", "geometry", "fragment", "writes", "blend",
 				"entities", "generated", "inputs", "outputs", "storage", "resolution", "distance", "light_step",
@@ -200,7 +200,7 @@ final class PassParser {
 		for (ModelPart part : ModelPart.values()) {
 			Program program = this.programs.models(this.pass, part.key);
 			if (program != null) {
-				this.parts.put(part, program);
+				this.parts.put(part, part == ModelPart.CRACKS && this.type == PassType.TERRAIN ? this.programs.blending(program, PackDefinition.Blend.CRACKS) : program);
 			}
 		}
 		this.generated = generated(null);

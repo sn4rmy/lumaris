@@ -3,6 +3,7 @@ package io.github.sn4rmy.lumaris.vk;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
+import io.github.sn4rmy.lumaris.entity.BlockMark;
 import io.github.sn4rmy.lumaris.entity.EntityCapture;
 import io.github.sn4rmy.lumaris.entity.EntityPipelines.Kind;
 import io.github.sn4rmy.lumaris.entity.EntityTags;
@@ -194,9 +195,9 @@ final class EntityDraw {
 		return stride(kind) / 4 | offset(format, "Color") / 4 << 4 | offset(format, "UV0") / 4 << 8 | overlay << 12 | offset(format, "UV2") / 4 << 16;
 	}
 
-	/** {@code lumaris_entityLayout}: words of a vertex, and the first one of its uv above them; 0 for vertices without. */
+	/** {@code lumaris_entityLayout}: words of a vertex, and the first one of its uv above them; 0 for vertices without. Bit 16: cracks, with a {@link BlockMark}. */
 	private static int cornerLayout(Kind kind) {
-		return kind.endPortal() ? 0 : stride(kind) / 4 | offset(format(kind), "UV0") / 4 << 8;
+		return kind.endPortal() ? 0 : stride(kind) / 4 | offset(format(kind), "UV0") / 4 << 8 | (kind.cracks() ? 1 << 16 : 0);
 	}
 
 	private static int offset(VertexFormat format, String name) {
@@ -264,6 +265,10 @@ final class EntityDraw {
 			var info = Pipelines.describe(stack, vertexInput(stack, kind, this.mode == Mode.HAND_MOTION),
 				this.shadow || !kind.cull ? VK_CULL_MODE_NONE : VK_CULL_MODE_BACK_BIT, VK_FRONT_FACE_CLOCKWISE,
 				pass.colorOutputs().isEmpty() ? null : Blending.states(stack, pass, program, this.mode.blended() ? Blend.OVER : Blend.OFF), this.pipelineLayout, renderPass);
+			if (kind.cracks()) {
+				// as the game does: right on the face of the block, reverse-Z
+				info.pRasterizationState().depthBiasEnable(true).depthBiasConstantFactor(10.0F).depthBiasSlopeFactor(1.0F);
+			}
 			info.pDepthStencilState(Pipelines.depth(stack, !this.mode.motion(), this.mode != Mode.TRANSLUCENT_HAND && !this.mode.motion() && !kind.overlay(),
 				this.shadow ? VK_COMPARE_OP_LESS_OR_EQUAL : VK_COMPARE_OP_GREATER_OR_EQUAL));
 			stages.apply(info.get(0), stack, options.info(stack, kind.alphaCutout, cornerLayout(kind)), VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST);

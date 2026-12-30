@@ -9,6 +9,7 @@
 		"FullTQuadMixin",
 		"RenderRegionMixin",
 		"RenderSectionManagerMixin",
+		"SheetedDecalTextureGeneratorMixin",
 		"SodiumWorldRendererAccessor",
 		"SodiumWorldRendererMixin"
 	],

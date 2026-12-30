@@ -9,6 +9,7 @@ import com.mojang.renderpearl.backend.vulkan.VulkanDevice;
 import io.github.sn4rmy.lumaris.LumarisClient;
 import io.github.sn4rmy.lumaris.PlayerState;
 import io.github.sn4rmy.lumaris.Upscaler;
+import io.github.sn4rmy.lumaris.game.BlockOutlines;
 import io.github.sn4rmy.lumaris.game.GameCapture;
 import io.github.sn4rmy.lumaris.pack.PackDefinition;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.GameCategory;
@@ -108,6 +109,8 @@ public final class PackRuntime {
 	/** The sky pass's program and the translucent pass's particle, weather and cloud programs (docs/FORMAT.md §4.9). */
 	private @Nullable GameDraw sky;
 	private final Map<GameCategory, GameDraw> gameDraws = new EnumMap<>(GameCategory.class);
+	/** With a program for the outline of the block the player aims at. */
+	private @Nullable OutlineMesh outlines;
 	private final FrameModels models = new FrameModels();
 	private final int depthFormat;
 	private long sceneDepthImage;
@@ -320,7 +323,7 @@ public final class PackRuntime {
 						this.translucentHand = new HandDraw(device, this.staticDestroyers, pass, pass.hand(), compiler, passInterface(pass), this.frameSet.layout,
 							objects.inputSetLayout, objects.storageSetLayout, colorFormats(pass, sceneFormat), sceneFormat, handDepthFormat, this.constants, true, builds);
 					}
-					for (GameCategory category : List.of(GameCategory.PARTICLES, GameCategory.CLOUDS, GameCategory.WEATHER)) {
+					for (GameCategory category : List.of(GameCategory.PARTICLES, GameCategory.CLOUDS, GameCategory.WEATHER, GameCategory.OUTLINE)) {
 						Program program = pass.gamePrograms().get(category);
 						if (program != null) {
 							GameDraw game = new GameDraw(device, this.staticDestroyers, GameDraw.Mode.TRANSLUCENT, category.key, this.frameSet.layout,
@@ -328,6 +331,9 @@ public final class PackRuntime {
 							game.prepare(pass, program, compiler, passInterface(pass), objects.renderPass, this.constants,
 								GameCapture.known(category), builds);
 							this.gameDraws.put(category, game);
+							if (category == GameCategory.OUTLINE) {
+								this.outlines = new OutlineMesh(device, this.staticDestroyers);
+							}
 						}
 					}
 				} else if (pass.type() == PassType.SKY) {
@@ -442,6 +448,11 @@ public final class PackRuntime {
 			}
 		}
 		return new Takes(this.entitiesDrawn, false, overlay && this.pack.drawsTranslucentEntities(), false, drawn);
+	}
+
+	/** The pack has a program of its own for the cracks of blocks being broken. */
+	public boolean drawsCracks() {
+		return this.parts.stream().anyMatch(Kind::cracks);
 	}
 
 	private static Set<Kind> parts(PackDefinition pack) {
@@ -1697,7 +1708,8 @@ public final class PackRuntime {
 				this.sky.draw(cmd, stack, GameCapture.draws(GameCategory.SKY), this.frameSet.handle(), b.inputSet[parity], this.samplerLinear, this.samplerNearest);
 			}
 		} else if (translucentPass) {
-			// the game's order: opaque particles, translucent models, translucent terrain back to front, translucent particles, clouds, weather
+			// the game's order: opaque particles, translucent models, translucent terrain back to front, translucent particles, clouds, weather;
+			// the outline of a block before or after the terrain, as the block is opaque or translucent
 			if (coversHand()) {
 				this.handCover.cover(cmd, stack, this.handCoverSet);
 			}
@@ -1711,6 +1723,7 @@ public final class PackRuntime {
 				this.translucentEntities.draw(cmd, stack, this.models.translucent, this.frameSet.handle(), b.inputSet[parity], this.translucentTerrain.uniformBuffer,
 					this.samplerLinear, this.samplerNearest);
 			}
+			drawOutline(cmd, stack, false, b.inputSet[parity], frame);
 			if (translucentTerrain) {
 				vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p.pipelineLayout, 0, stack.longs(this.frameSet.handle(), b.inputSet[parity]), null);
 				if (this.translucentTerrain.usesExternal()) {
@@ -1724,6 +1737,7 @@ public final class PackRuntime {
 			if (this.translucentTerrain != null) {
 				this.translucentTerrain.drawGenerated(cmd, stack, p, this.frameSet.handle(), b.inputSet[parity], this.samplerLinear, 0, indirectBuffer());
 			}
+			drawOutline(cmd, stack, true, b.inputSet[parity], frame);
 			if (particleDraw != null) {
 				particleDraw.draw(cmd, stack, particles.stream().filter(d -> GameDraw.blended(d.pipeline())).toList(), this.frameSet.handle(), b.inputSet[parity],
 					this.samplerLinear, this.samplerNearest);
@@ -1754,6 +1768,13 @@ public final class PackRuntime {
 			}
 		}
 		vkCmdEndRenderPass(cmd);
+	}
+
+	private void drawOutline(VkCommandBuffer cmd, MemoryStack stack, boolean afterTerrain, long inputSet, FrameData frame) {
+		if (this.outlines != null) {
+			this.gameDraws.get(GameCategory.OUTLINE).draw(cmd, stack, this.outlines.draws(BlockOutlines.outlines(), afterTerrain, frame.view, this.displayHeight, frame.frameIndex),
+				this.frameSet.handle(), inputSet, this.samplerLinear, this.samplerNearest);
+		}
 	}
 
 	private long indirectBuffer() {

@@ -44,7 +44,10 @@ public final class EntityPipelines {
 		/** The same of wardens, creakings, copper golems and breezes, which the game fades in and out. */
 		EMISSIVE(false, 0.1F, false, true, ModelPart.EYES),
 		BEAM(true, 0.0F, true, false, ModelPart.BEAMS),
-		BEAM_GLOW(true, 0.0F, true, true, ModelPart.BEAMS);
+		BEAM_GLOW(true, 0.0F, true, true, ModelPart.BEAMS),
+		/** On blocks being broken. The game draws those on translucent blocks with the same pipeline, in its translucent phase. */
+		CRACKS(true, 0.1F, true, false, ModelPart.CRACKS),
+		CRACKS_TRANSLUCENT(true, 0.1F, true, true, ModelPart.CRACKS);
 
 		/** The game's BLOCK vertex layout (no overlay, no normal) instead of ENTITY. */
 		public final boolean blockFormat;
@@ -76,9 +79,13 @@ public final class EntityPipelines {
 			return this.part == ModelPart.END_PORTALS;
 		}
 
+		public boolean cracks() {
+			return this.part == ModelPart.CRACKS;
+		}
+
 		/** Laid over what is there, without a depth of its own. */
 		public boolean overlay() {
-			return this == PATTERN || this.translucent && this.part != null;
+			return this == PATTERN || this == CRACKS || this.translucent && this.part != null;
 		}
 	}
 
@@ -135,6 +142,7 @@ public final class EntityPipelines {
 	public static @Nullable Kind kindOf(RenderPipeline pipeline, Takes takes, boolean translucentPhase) {
 		Kind part = takes.parts.isEmpty() ? null : parts().get(pipeline);
 		if (part != null) {
+			part = part == Kind.CRACKS && translucentPhase ? Kind.CRACKS_TRANSLUCENT : part;
 			return takes.parts.contains(part) && part.translucent == translucentPhase ? part : null;
 		}
 		if (!translucentPhase) {
@@ -198,6 +206,7 @@ public final class EntityPipelines {
 			PARTS.put(RenderPipelines.entity(new RenderPipelines.EntityParameters(EntityRenderPipelineVariant.TRANSLUCENT_EMISSIVE, null)), Kind.EMISSIVE);
 			PARTS.put(RenderPipelines.beaconBeam(new RenderPipelines.BeaconBeamParameters(false, null)), Kind.BEAM);
 			PARTS.put(RenderPipelines.beaconBeam(new RenderPipelines.BeaconBeamParameters(true, null)), Kind.BEAM_GLOW);
+			PARTS.put(RenderPipelines.crumbling(null), Kind.CRACKS);
 		}
 		return PARTS;
 	}
