@@ -95,14 +95,14 @@ vec3 seenThroughWater(vec3 color, vec3 dir, float far, float sunlit) {
 }
 #endif
 
-// The waves gather the sunlight into beams: how much of it goes through a place of the surface, 1 on average. Waves some blocks long, whole
+// The waves gather the sunlight into beams: how much of it goes through a place of the surface, 1 on average. Waves of two to four blocks, whole
 // ones on 1024 blocks and whole swings an hour, like those of waves.glsl.
 float waterBeams(vec2 p) {
     p *= 6.2831853 / 1024.0;
     float t = frame.time * 6.2831853 / 3600.0;
     vec2 q = p + 6.2831853 / 1024.0 * vec2(1.3 * sin(p.y * 97.0 + t * 311.0), 1.3 * sin(p.x * 113.0 - t * 287.0));
-    float a = sin(q.x * 141.0 + t * 263.0) + sin(q.y * 163.0 - t * 229.0) + sin((q.x - q.y) * 118.0 + t * 347.0);
-    float b = sin(q.x * 331.0 - t * 401.0) + sin(q.y * 367.0 + t * 443.0) + sin((q.x + q.y) * 251.0 + t * 389.0);
+    float a = sin(q.x * 269.0 + t * 263.0) + sin(q.y * 311.0 - t * 229.0) + sin((q.x - q.y) * 225.0 + t * 347.0);
+    float b = sin(q.x * 631.0 - t * 401.0) + sin(q.y * 701.0 + t * 443.0) + sin((q.x + q.y) * 479.0 + t * 389.0);
     return (0.15 + 1.85 * exp(-1.3 * a * a)) * (0.5 + 1.1 * exp(-1.3 * b * b));
 }
 #endif

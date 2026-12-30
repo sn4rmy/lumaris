@@ -42,7 +42,9 @@ float beamsAlong(vec3 dir, float far, float shift) {
         sum += lit * mix(1.0, waterBeams(wrappedPoint(p) + sun.xz / sun.y * depth), exp(-depth / 40.0));
     }
     float mean = sum / float(BEAM_STEPS);
-    return max(mix(1.0, mean, BEAM_CONTRAST), 0.25 * mean) * cloudSun(dir * min(way, 8.0));
+    // towards the sun it goes along one beam all the way, and that would be a broad white band
+    float contrast = mix(BEAM_CONTRAST, 0.6, smoothstep(0.75, 0.98, dot(dir, sun)));
+    return max(mix(1.0, mean, contrast), 0.25 * mean) * cloudSun(dir * min(way, 8.0));
 }
 
 void main() {
