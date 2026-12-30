@@ -113,8 +113,11 @@ final class TerrainDraw {
 	private boolean loggedShadowSections;
 	/** Added to the mip level of the block atlas while the world is drawn smaller than the window; 0 for shadows. */
 	float mipBias;
-	/** The block atlas is read without a linear filter, as in OptiFine. */
-	private final boolean sharpAtlas;
+	/**
+	 * The pack is one for OptiFine. It reads the block atlas without a linear filter, and its own shadow map may end below the surface: then
+	 * the ceiling of a cave has to stop the sun, with the side that faces away from it.
+	 */
+	private final boolean foreign;
 	/** The copy of the game's sampler ({@link #atlasSampler}), and what it was made from. */
 	private long copiedSampler;
 	private @Nullable GpuSampler copiedFrom;
@@ -132,12 +135,12 @@ final class TerrainDraw {
 	}
 
 	/** {@code shadowTranslucent}: the shadow pass has a translucent program, so it also draws the translucent layer. */
-	TerrainDraw(VulkanDevice device, List<Runnable> destroyers, Mode mode, boolean shadowTranslucent, boolean sharpAtlas) {
+	TerrainDraw(VulkanDevice device, List<Runnable> destroyers, Mode mode, boolean shadowTranslucent, boolean foreign) {
 		this.device = device;
 		this.vk = device.vkDevice();
 		this.mode = mode;
 		this.shadow = mode == Mode.SHADOW;
-		this.sharpAtlas = sharpAtlas;
+		this.foreign = foreign;
 		this.layers = mode.layers(shadowTranslucent);
 		this.pipelines = new long[this.layers.length];
 		this.uniformBytes = MemoryUtil.memCalloc(UNIFORM_SIZE);
@@ -422,7 +425,7 @@ final class TerrainDraw {
 				commands.add(instance);
 			};
 			if (volume != null) {
-				external.collectShadow(this.mode.externalLayer(layer), frame.shadowLightDirection, bx, by, bz, sink);
+				external.collectShadow(this.mode.externalLayer(layer), this.foreign ? null : frame.shadowLightDirection, bx, by, bz, sink);
 			} else {
 				external.collect(this.mode.externalLayer(layer), bx, by, bz, sink);
 			}
@@ -666,7 +669,7 @@ final class TerrainDraw {
 	/** The game's terrain sampler, or a copy of it with {@link #mipBias} and the filter packs expect: Sodium's is nearest unless the player changes it. */
 	private long atlasSampler(TerrainCapture.Frame captured) {
 		GpuSampler game = captured.atlasSampler();
-		if (!this.sharpAtlas && this.mipBias == 0.0F && game.getMagFilter() == FilterMode.LINEAR && game.getMinFilter() == FilterMode.LINEAR) {
+		if (!this.foreign && this.mipBias == 0.0F && game.getMagFilter() == FilterMode.LINEAR && game.getMinFilter() == FilterMode.LINEAR) {
 			return VkBridge.vkSampler(game);
 		}
 		if (this.copiedFrom != game || this.copiedBias != this.mipBias) {
@@ -674,7 +677,7 @@ final class TerrainDraw {
 			if (old != 0L) {
 				VkBridge.encoder(this.device).queueForDestroy(() -> vkDestroySampler(this.vk, old, null));
 			}
-			this.copiedSampler = VkBridge.createSampler(this.vk, game, this.mipBias, this.sharpAtlas);
+			this.copiedSampler = VkBridge.createSampler(this.vk, game, this.mipBias, this.foreign);
 			this.copiedFrom = game;
 			this.copiedBias = this.mipBias;
 		}

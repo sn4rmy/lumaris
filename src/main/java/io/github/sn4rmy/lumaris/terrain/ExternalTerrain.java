@@ -51,9 +51,9 @@ public interface ExternalTerrain {
 	/**
 	 * What the sections picked last have in the given layer.
 	 *
-	 * @param light unit vector towards the light: sides of solid blocks that face away from it may be left out
+	 * @param light unit vector towards the light: sides of solid blocks that face away from it may be left out; null to get them all
 	 */
-	void collectShadow(int layer, Vector3f light, int cameraBlockX, int cameraBlockY, int cameraBlockZ, SectionSink sink);
+	void collectShadow(int layer, @Nullable Vector3f light, int cameraBlockX, int cameraBlockY, int cameraBlockZ, SectionSink sink);
 
 	/** Per-section instance record: ivec4, xyz = section origin minus the camera's block position. */
 	int INSTANCE_STRIDE = 16;

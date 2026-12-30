@@ -201,10 +201,10 @@ public final class SodiumTerrain implements ExternalTerrain {
 	}
 
 	@Override
-	public void collectShadow(int layer, Vector3f light, int cameraBlockX, int cameraBlockY, int cameraBlockZ, SectionSink sink) {
+	public void collectShadow(int layer, @Nullable Vector3f light, int cameraBlockX, int cameraBlockY, int cameraBlockZ, SectionSink sink) {
 		TerrainRenderPass pass = LAYERS[layer];
 		// solid blocks are closed, so what faces away from the light is behind what faces it; leaves and plants are not
-		int facings = pass == DefaultTerrainRenderPasses.SOLID && cullsFaces() ? facingsTowards(light) : ModelQuadFacing.ALL;
+		int facings = pass == DefaultTerrainRenderPasses.SOLID && light != null && cullsFaces() ? facingsTowards(light) : ModelQuadFacing.ALL;
 		int current = -1;
 		RenderRegion region = null;
 		SectionRenderDataStorage storage = null;
