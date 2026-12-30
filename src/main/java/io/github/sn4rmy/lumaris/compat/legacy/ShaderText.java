@@ -1,5 +1,6 @@
 package io.github.sn4rmy.lumaris.compat.legacy;
 
+import io.github.sn4rmy.lumaris.LumarisClient;
 import io.github.sn4rmy.lumaris.shader.ShaderCompiler.Stage;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -499,12 +500,7 @@ final class ShaderText {
 			instance = item.get(close + 1).text();
 			dimensions(item, close + 2, dimensions);
 		}
-		int binding = 0;
-		try {
-			binding = Integer.parseInt(layout.getOrDefault("binding", "0"));
-		} catch (NumberFormatException e) {
-			// a calculation: none of the packs known has one
-		}
+		int binding = number(layout, "binding", 0, item.getFirst());
 		this.buffers.add(new Block(name, instance, binding, List.copyOf(item.subList(open + 1, close)), dimensions, qualifiers));
 		mark(name, item.getFirst());
 		return true;
@@ -531,7 +527,7 @@ final class ShaderText {
 		if (in && this.inputs.putIfAbsent(name, variable) == null) {
 			mark(name, declarator.getFirst());
 		} else if (out && this.stage == Stage.FRAGMENT) {
-			this.colors.put(color(name, layout), variable);
+			this.colors.put(color(name, layout, declarator.getFirst()), variable);
 			mark(name, declarator.getFirst());
 		} else if (out && this.outputs.putIfAbsent(name, variable) == null) {
 			mark(name, declarator.getFirst());
@@ -540,20 +536,27 @@ final class ShaderText {
 	}
 
 	/** Which of its outputs {@code layout(location = 1) out vec4 a} or {@code out vec4 outColor1} is. */
-	private int color(String name, Map<String, String> layout) {
-		try {
-			if (layout.containsKey("location")) {
-				return Integer.parseInt(layout.get("location"));
-			}
-		} catch (NumberFormatException e) {
-			// a calculation: the next free one is the best guess
-		}
+	private int color(String name, Map<String, String> layout, Token place) {
 		Matcher numbered = NUMBERED_OUTPUT.matcher(name);
 		int number = numbered.matches() ? Integer.parseInt(numbered.group(1)) : 0;
 		while (this.colors.containsKey(number)) {
 			number++;
 		}
-		return number;
+		return number(layout, "location", number, place);
+	}
+
+	/** {@code otherwise} if the layout does not say, or has a calculation there: none of the packs known does, so the log tells about it. */
+	private static int number(Map<String, String> layout, String key, int otherwise, Token place) {
+		String value = layout.get(key);
+		if (value == null) {
+			return otherwise;
+		}
+		try {
+			return Integer.parseInt(value);
+		} catch (NumberFormatException e) {
+			LumarisClient.LOGGER.warn("[Lumaris] {}:{}: '{} = {}' is no plain number, {} is used", place.file(), place.line(), key, value, otherwise);
+			return otherwise;
+		}
 	}
 
 	/** A global without a value is zero in OpenGL as every driver has it; in Vulkan it is whatever was there. */
