@@ -75,13 +75,15 @@ SkyNow skyNow() {
     vec3 hue = top / max(light, 1e-4);
     s.biome = vec4(hue, 0.85 * smoothstep(0.3, 1.4, distance(hue, vec3(0.485, 0.995, 2.577))) * smoothstep(0.002, 0.03, light));
 
-    // the game's sky: all of it under water, in lava and where there is no sun; in rain, blindness and darkness as far as they have come.
+    // the game's sky: all of it in lava, in powder snow and where there is no sun; in rain, blindness and darkness as far as they have come.
     // In rain only its light counts, not its colour.
     bool sun = (frame.dimensionFlags & DIMENSION_SUN) != 0;
-    float hidden = !sun || frame.cameraFluid != FLUID_NONE ? 1.0 : max(frame.effects.y, frame.effects.z);
+    bool sees = frame.cameraFluid == FLUID_NONE || frame.cameraFluid == FLUID_WATER;
+    float hidden = !sun || !sees ? 1.0 : max(frame.effects.y, frame.effects.z);
     float share = max(frame.rain, hidden);
     float own = share > 0.0 ? 1.0 - hidden / share : 0.0;
     vec3 far = displayToScene(frame.fogColor.rgb);
+    if (sun && frame.cameraFluid == FLUID_WATER) far = 1.2 * top;  // the fog is that of the water
     s.game = vec4(mix(far, luminance(far) * RAIN_GREY, own), share);
     s.gameTop = vec4(mix(top, light * RAIN_GREY, own), sun ? 16.0 / max(frame.fogRange.y, 1.0) : 1e6);
     s.gameLow = vec4(0.0);
@@ -89,7 +91,7 @@ SkyNow skyNow() {
     placeLights(place, lava);
     s.place = vec4(place, 0.0);
     s.lava = vec4(lava, 0.0);
-    if (!sun && frame.cameraFluid == FLUID_NONE) otherAir(s, far);
+    if (!sun && sees) otherAir(s, far);
     return s;
 }
 #endif

@@ -109,6 +109,10 @@
 	"option.block_reflections.description": "Gold, iron, copper, ice and polished stone mirror the world around them. Costs next to nothing while there are none on the screen.",
 	"option.water_caustics": "Caustics",
 	"option.water_caustics.description": "Sunlight that the waves focus onto the ground under water.",
+	"option.water_murk": "Murky water",
+	"option.water_murk.description": "How soon the distance is lost in the water while you are under it.",
+	"option.water_sway": "Swaying under water",
+	"option.water_sway.description": "The picture moves a little while you are under water. 0 turns it off.",
 
 	"page.rain": "Rain",
 	"page.rain.description": "Wet ground, puddles, splashes. Free while the weather is dry.",

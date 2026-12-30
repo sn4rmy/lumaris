@@ -26,13 +26,23 @@ vec3 nightSight(vec3 color) {
     return mix(color, rods * NIGHT_EYE.rgb, night * NIGHT_EYE.a * smoothstep(0.62, 0.38, blue) / (1.0 + light * light));
 }
 
+// Under water the picture sways a little, as if the water in front of the eyes moved. Whole swings an hour: frame.time starts over then.
+vec2 swaying(vec2 st) {
+    float t = frame.time * 6.2831853 / 3600.0;
+    vec2 s = vec2(sin(st.y * 9.0 + t * 640.0) + 0.5 * sin(st.y * 21.0 + st.x * 6.0 - t * 1010.0),
+                  sin(st.x * 11.0 - t * 730.0) + 0.5 * sin(st.x * 17.0 - st.y * 8.0 + t * 890.0));
+    vec2 edge = smoothstep(vec2(0.0), vec2(0.06), st) * smoothstep(vec2(0.0), vec2(0.06), 1.0 - st);  // nothing from outside the picture
+    return st + s * edge * vec2(0.0011, 0.0016) * frame.options.water_sway;
+}
+
 void main() {
-    vec3 color = texture(sceneColor, uv).rgb;
+    vec2 st = frame.cameraFluid == FLUID_WATER ? swaying(uv) : uv;
+    vec3 color = texture(sceneColor, st).rgb;
 
     if (bloom) {
         // some of the light of bright places lands around them, as in an eye or a lens: they lose what their surroundings get. The
         // levels of the chain are added up, each twice as wide as the one before.
-        vec3 around = texture(bloomTexture, uv).rgb / float(BLOOM_LEVELS);
+        vec3 around = texture(bloomTexture, st).rgb / float(BLOOM_LEVELS);
         color += (around - brightPart(color)) * min(0.6 * frame.options.bloom_strength, 1.0);
     }
 

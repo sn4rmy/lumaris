@@ -20,7 +20,7 @@
 		"shadows": "shadows ray_shadows shadow_softness shadow_resolution shadow_distance lamp_shadows lamp_shadow_step",
 		"sky": "cloud_quality cloud_weather cloud_cycle sky_sun_brightness",
 		"air": "fog shafts mist_strength ground_fog fog_glow",
-		"water": "water_reflections water_caustics",
+		"water": "water_reflections water_caustics water_murk water_sway",
 		"rain": "wet_ground puddle_amount rain_splashes",
 		"particles": "waving_plants wind_strength soft_smoke block_chips hot_sparks embers falling_leaves",
 		"camera": "eye_adaptation tonemap taa bloom bloom_strength vignette vignette_strength",
@@ -94,9 +94,10 @@
 		// one emitter is a big explosion, and makes 48 of the other kind
 		"blast": "explosion_emitter",
 		"explosion": "explosion",
+		"floating": "underwater",
 		"drops": "rain splash falling_water dripping_water falling_dripstone_water dripping_dripstone_water"
 	},
-	"hide": { "entity_shadows": true, "clouds": true, "particle_crumbs": "block_chips", "particle_lava": "hot_sparks", "particle_smoke": "soft_smoke", "particle_campfire": "soft_smoke", "particle_explosion": "soft_smoke" },
+	"hide": { "entity_shadows": true, "clouds": true, "water_overlay": true, "particle_crumbs": "block_chips", "particle_lava": "hot_sparks", "particle_smoke": "soft_smoke", "particle_campfire": "soft_smoke", "particle_explosion": "soft_smoke" },
 	// no sun there: the shadow map has nothing to show
 	"dimensions": { "nether": "the_nether" },
 	"resources": {
@@ -106,7 +107,7 @@
 		"gbuffer_material": "rgb10a2",
 		"sky": "rgba16f",
 		// what the sky looks like this frame (sky_now.glsl), and the Milky Way (milky_way.glsl)
-		"sky_now": { "buffer": 320 },
+		"sky_now": { "buffer": 400 },
 		"milky_way": { "format": "r8", "size": [1024, 160] },
 		// the veils in the sky of the End (end_veils.glsl)
 		"end_veils": { "format": "rg8", "size": [1024, 512] },
@@ -199,7 +200,7 @@
 		"fog_floor": { "format": "rg16f", "size": [96, 96] }
 	},
 	"passes": {
-		"sky_now": { "workgroups": [1], "storage": ["sky_now"] },
+		"sky_now": { "workgroups": [1], "storage": ["sky_now", { "resource": "world_voxels", "access": "read" }] },
 		"milky_way": { "outputs": ["milky_way"], "update": "once" },
 		"end_veils": { "outputs": ["end_veils"], "update": "once" },
 		"cloud_noise": { "enabled": "cloud_quality != off || fog == volumetric || soft_smoke", "outputs": ["cloud_noise"], "update": "once" },
@@ -397,7 +398,9 @@
 			"invocations": [160, 90]
 		},
 		"scattering": {
-			"enabled": "shadows && shafts && fog != volumetric",
+			// with the volumetric fog only under water
+			"enabled": "shadows && shafts",
+			"storage": [{ "resource": "sky_now", "access": "read" }],
 			"inputs": { "depth": "scene_depth", "shadowMap": { "resource": "shadow_depth", "compare": true }, "cloudShadow": "cloud_shadow" },
 			"outputs": ["mist"]
 		},

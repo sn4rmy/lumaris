@@ -203,13 +203,14 @@ vec3 incomingLight(vec3 n, float ndl, vec3 visibility, vec3 soft, float blockLig
     return sunColor() * ndl * visibility + soft + torchLight(blockLight) * ao + placeLight(n) * (withoutSun() ? ao : 1.0);
 }
 
-// How much of the game's fog applies at `relative`: x environmental fog (water, lava, blindness) towards the fog colour, y the
-// render-distance fog into the sky behind.
+// How much of the game's fog applies at `relative`: x environmental fog (lava, blindness) towards the fog colour, y the render-distance
+// fog into the sky behind. Under water both are the water's (water.glsl), but for the sky over it.
 vec2 fogAmounts(vec3 relative) {
     float spherical = length(relative);
     float cylindrical = max(length(relative.xz), abs(relative.y));
     float environmental = clamp((spherical - frame.fogRange.z) / max(frame.fogRange.w - frame.fogRange.z, 1e-3), 0.0, 1.0);
     float distance = clamp((cylindrical - frame.fogRange.x) / max(frame.fogRange.y - frame.fogRange.x, 1e-3), 0.0, 1.0);
+    if (underWater()) return vec2(0.0, relative.y > airNow.water.a ? distance : 0.0);
     environmental *= frame.fogColor.a;
     if (inTheEnd()) environmental = max(environmental, 1.0 - exp(-spherical / END_HAZE));
     return vec2(environmental, distance);
@@ -235,6 +236,11 @@ vec4 airInFront(vec3 relative, float open, vec3 sky, vec4 clouds, vec2 st, float
     air = mix(air, vec4(sky, 0.0), fog.y);
     float cover = clouds.a > 0.0 ? cloudCover(relative, st) : 0.0;
     air = air * (1.0 - clouds.a * cover) + vec4(clouds.rgb * cover, 0.0);
+    if (underWater()) {
+        vec3 left;
+        vec3 water = waterInFront(relative / max(length(relative), 1e-3), waterFar(relative), sunlit, left);
+        return vec4(air.rgb * left + water, air.a * dot(left, vec3(1.0 / 3.0)));
+    }
     vec4 fogNear = fogInFront(relative, st, false);
     return air * fogNear.a + vec4(fogNear.rgb, 0.0);
 }

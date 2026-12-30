@@ -139,6 +139,13 @@ float depthUnderWater(vec3 relative, vec3 n) {
     return max(depth - 0.11, 0.0);
 }
 
+// Is there water in front of a surface? Farther than the voxels reach, everything below the surface counts.
+bool inWater(vec3 relative, vec3 n) {
+    if (relative.y > airNow.water.a) return false;
+    vec3 p = relative + frame.cameraFract.xyz + n * 0.02;
+    return any(greaterThan(abs(p), vec3(40.0))) || (worldVoxel(frame.cameraBlock.xyz + ivec3(floor(p))).flags & VOXEL_FLUID) != 0u;
+}
+
 // A net of bright lines like those on the floor of a pool: where a sum of three bent, drifting waves comes near zero. Whole waves on
 // 1024 blocks and whole swings an hour, like the waves above it (waves.glsl).
 float causticNet(vec2 p) {
@@ -185,6 +192,7 @@ void main() {
         vec3 sky = skyBehindClouds(clearSkyAt(pixel), texelFetch(sunDisc, pixel, 0).rgb, cloudsAt(uv));
         vec4 fogNear = fogInFront(vec3(0.0), uv, true);
         outColor = vec4(sky * fogNear.a + fogNear.rgb, 0.0);
+        if (underWater()) outColor.rgb = seenThroughWater(sky, viewRay(uv), WATER_REACH, sunInAir(mist, uv, viewRay(uv)));
         return;
     }
     vec4 normal = texelFetch(gbufferNormal, pixel, 0);
@@ -207,6 +215,11 @@ void main() {
     vec3 lightDir = frame.shadowLightDirection.xyz;
     float hand = texelFetch(handDepth, pixel, 0).r;
     vec3 relative = hand > 0.0 ? handRelativePosition(uv, hand) : viewRelativePosition(uv, texelFetch(sceneDepth, pixel, 0).r);
+
+    // under water, seen from under water: how deep, and how much of the sky is over the water there
+    bool drowned = underWater() && (hand > 0.0 || inWater(relative, n));
+    float deep = !drowned ? 0.0 : hand > 0.0 ? airNow.water.a : waterDepthAt(relative);
+    float skySeen = drowned ? waterOpen(skyLight, deep) : skyLight;
 
     float wet = 0.0;
     float puddle = 0.0;
@@ -246,7 +259,7 @@ void main() {
         traced = max(sunRayReach(relative), 0.1);
     }
 #endif
-    vec3 visibility = seen > 0.0 ? seen * sunVisibility(relative + lightDir * throughLeaves(blockId), n, skyLight, traced) : vec3(0.0);
+    vec3 visibility = seen > 0.0 ? seen * sunVisibility(relative + lightDir * throughLeaves(blockId), n, skySeen, traced) : vec3(0.0);
     if (debug_view == debug_view_shadow) {
         outColor = vec4(vec3(visibility * ndl), 1.0);
         return;
@@ -260,7 +273,11 @@ void main() {
         return;
     }
 
-    if (water_caustics && hand == 0.0 && dot(visibility, vec3(1.0)) > 0.0) {
+    if (drowned) {
+        vec3 sun = waterSunWay();
+        visibility *= sunThroughWater(deep) * mix(1.0, waterBeams(wrappedPoint(relative) + sun.xz / sun.y * deep), 0.5 * exp(-deep / 40.0));
+        if (water_caustics && hand == 0.0) visibility *= caustics(relative, deep);
+    } else if (water_caustics && hand == 0.0 && dot(visibility, vec3(1.0)) > 0.0) {
         // under water the sun loses red first on its way down, and the waves focus it into moving lines
         float depth = depthUnderWater(relative, n);
         if (depth > 0.0) {
@@ -290,6 +307,11 @@ void main() {
         soft = bounced.rgb;
         cells = bounced.a;
         if (debug_view == debug_view_bounced) { outColor = vec4(soft, 1.0); return; }
+    }
+    if (drowned) {
+        // the game's light, and with it that of the cells, ends 15 blocks down
+        vec3 own = skyOn(n, skySeen) * skyThroughWater(deep);
+        soft = bounced_light ? mix(soft, own, smoothstep(3.0, 12.0, deep)) : own;
     }
     soft = (soft * noonFill(n, skyLight) + endFlashOn(n, skyLight)) * aoTint;
     float beside = lampsBeside(skyLight);
@@ -346,6 +368,7 @@ void main() {
         }
         vec4 fogNear = fogInFront(relative, uv, false);
         surfaceColor = surfaceColor * fogNear.a + fogNear.rgb;
+        if (underWater()) surfaceColor = seenThroughWater(surfaceColor, dir, waterFar(relative), sunInAir(mist, uv, dir));
     } else {
         surfaceColor = applyFog(lit, relative, air, clearSky, 0.0);
     }

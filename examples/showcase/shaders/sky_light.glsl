@@ -9,6 +9,7 @@
 #define READS_NOW
 #endif
 #include "shaders/sky_now.glsl"
+#include "shaders/water.glsl"
 
 #ifdef SKY_PASS
 flat in SkyNow now;  // sky passes have no storage: from sky.vert
@@ -61,12 +62,21 @@ vec3 hazeLight(vec3 dir, float sunlit) {
     return fogActive() ? fogLight(dir, vec3(1.0), 1.0) : skyLightAt(dir, max(dir.y, 0.0), sunlit);
 }
 
-// That part in front of a surface: `scattering` has it from the shadow map. Without it a guess: what is seen right beside the sun hides
-// it from the air in front.
+#ifdef READS_NOW
+// That part in front of a surface, under water with the beams in it: `scattering` has it from the shadow map. Without it a guess: what is seen
+// right beside the sun hides it from the air in front.
 float sunInAir(sampler2D scattered, vec2 st, vec3 dir) {
+    if (underWater()) {
+        if (!shafts || !shadows) return airNow.waterSky.a;
+        // 3 x 3 texels: the noise in them is made so that together they hold nearly every place along the ray
+        vec2 d = 0.8 / vec2(textureSize(scattered, 0));
+        return 0.25 * (textureLod(scattered, st + d, 0.0).g + textureLod(scattered, st - d, 0.0).g + textureLod(scattered, st + vec2(d.x, -d.y), 0.0).g
+                     + textureLod(scattered, st + vec2(-d.x, d.y), 0.0).g);
+    }
     if (shafts && shadows && fog != fog_volumetric) return textureLod(scattered, st, 0.0).g;
     return 1.0 - smoothstep(0.6, 0.95, dot(dir, frame.sunDirection.xyz));
 }
+#endif
 
 // A colour seen at `relative`, through the haze, with `air` the hazeLight() there. For premultiplied colour use hazeTransmittance and
 // add air * (1 - t) * alpha.

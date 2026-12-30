@@ -111,6 +111,10 @@
 	"option.block_reflections.description": "Золото, железо, медь, лёд и полированный камень отражают мир вокруг. Почти ничего не стоит, пока таких блоков нет на экране.",
 	"option.water_caustics": "Каустика",
 	"option.water_caustics.description": "Блики солнца, которые волны собирают на дне.",
+	"option.water_murk": "Мутность воды",
+	"option.water_murk.description": "Как быстро даль тонет в воде, когда ты нырнул.",
+	"option.water_sway": "Покачивание под водой",
+	"option.water_sway.description": "Картинка слегка колышется, пока ты под водой. 0 выключает.",
 
 	"page.rain": "Дождь",
 	"page.rain.description": "Мокрая земля, лужи, брызги. В сухую погоду ничего не стоят.",

@@ -32,7 +32,7 @@ bool cloudsVisible(ivec2 p) {
 }
 
 void main() {
-    bool sky = (frame.dimensionFlags & DIMENSION_SUN) != 0 && frame.cameraFluid == FLUID_NONE;
+    bool sky = (frame.dimensionFlags & DIMENSION_SUN) != 0 && (frame.cameraFluid == FLUID_NONE || frame.cameraFluid == FLUID_WATER);
     if (gl_LocalInvocationIndex == 0u) {
         visible = 0u;
         maybe = 0u;

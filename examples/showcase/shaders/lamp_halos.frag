@@ -23,7 +23,9 @@ const float CORE = 0.9;    // how much of it keeps close to the lamp: the rest w
 void main() {
     halo = vec3(0.0);
     float strength = HALO * frame.options.fog_glow * frame.options.lantern_glow * (1.0 - max(frame.effects.y, frame.effects.z));
-    if (brickCount == 0u || strength <= 0.0 || fogActive() || frame.cameraFluid != FLUID_NONE || texture(handDepth, uv).r > 0.0) return;
+    bool water = frame.cameraFluid == FLUID_WATER;
+    if (water) strength *= 3.0;  // it scatters much more than air
+    if (brickCount == 0u || strength <= 0.0 || fogActive() || (frame.cameraFluid != FLUID_NONE && !water) || texture(handDepth, uv).r > 0.0) return;
     if (withoutSun() && !inTheEnd()) strength *= 0.35;  // the air of the Nether glows by itself, and lava is everywhere
     vec3 relative = pointAt(uv - frame.jitter.xy * frame.screenSize.zw, texture(depth, uv).r);
     float reach = length(relative);
@@ -48,4 +50,5 @@ void main() {
     // by day the air is bright anyway
     float bright = frame.dayFactor * smoothstep(0.2, 1.0, frame.cameraLight.w);
     halo = sum * (stride * strength * (1.0 - 0.6 * bright));
+    if (water) halo *= vec3(0.45, 0.95, 1.0);
 }

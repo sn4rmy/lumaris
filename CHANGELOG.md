@@ -95,6 +95,7 @@ The short version: Amber Hour has a new look, from the sky to the Nether, with b
 - New GPU features (§6.5): `float16`, `int8`, `storage_16bit`, `storage_8bit` and `subgroup_extended_types`, for small number types in shaders and storage buffers.
 
 ### Amber Hour
+- Under water it looks like under water: the distance sinks into a pale turquoise, it gets darker and bluer further down, sun shafts sway through the water, and above you there is the sky with its clouds. Swamps are murky green, warm oceans bright. The picture sways a little. "Murky water" and "Swaying under water" on the page "Water" set how much of it there is.
 - Grass, flowers, crops, vines and leaves move in the wind, their shadows with them. Gusts run over the meadows the way the clouds go, rain and thunder make them stronger, and under a roof or in a cave everything stands still. "Waving plants" and "Wind" are on the page "Wind and particles", on in all profiles.
 - The picture is calmer: days are less bright, lamps no longer turn walls and paths yellow and white, and shade keeps the colours of earth, grass and snow instead of turning turquoise. Nights and caves are about as bright as before.
 - The sun no longer stands straight above at noon, so there are shadows all day.

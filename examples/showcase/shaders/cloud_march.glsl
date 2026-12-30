@@ -90,7 +90,7 @@ vec4 cirrusAlong(vec3 ray, vec3 eye, vec3 ambient, out float t) {
 void marchClouds(vec3 ray, float jitter, out vec4 cloud_light, out vec2 cloud_range) {
     cloud_light = vec4(0.0);
     cloud_range = vec2(0.0);
-    if ((frame.dimensionFlags & DIMENSION_SUN) == 0 || frame.cameraFluid != FLUID_NONE || max(frame.effects.y, frame.effects.z) >= 1.0) return;
+    if ((frame.dimensionFlags & DIMENSION_SUN) == 0 || (frame.cameraFluid != FLUID_NONE && frame.cameraFluid != FLUID_WATER) || max(frame.effects.y, frame.effects.z) >= 1.0) return;
     vec3 eye = cloudCamera();
     vec3 ambient = cloudAmbient();
     vec4 layer = vec4(0.0);

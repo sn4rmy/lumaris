@@ -1,9 +1,58 @@
 #version 460
 #include <lumaris.glsl>
+#include <lumaris_voxels.glsl>
 #include "shaders/sky_now.glsl"
+#include "shaders/water.glsl"
 // The light and the air of this frame, as far as they are the same everywhere (now.glsl).
 layout(local_size_x = 1) in;
-layout(std430) writeonly buffer sky_now { SkyNow now; AirNow airNow; };
+layout(std430) buffer sky_now { SkyNow now; AirNow airNow; };
+
+const ivec2 AROUND[12] = ivec2[](ivec2(0, 0), ivec2(3, 1), ivec2(-4, 5), ivec2(-1, -3), ivec2(7, -4), ivec2(0, 0), ivec2(-3, 1), ivec2(2, 8), ivec2(1, 3),
+                                 ivec2(-8, -2), ivec2(4, -7), ivec2(-6, -8));
+
+// Up from the camera to the surface, and what sky there is over it. One column a frame, in turns around the camera, and the average over
+// some frames: under an arch or a boat the light does not go out.
+void lookUp() {
+    vec4 seen = airNow.waterSeen;
+    if (!underWater()) {
+        airNow.waterSeen = vec4(0.0);
+        return;
+    }
+    bool first = seen.x == 0.0 || frame.historyValid == 0;
+    ivec3 block = frame.cameraBlock.xyz;
+    if (!first) block.xz += AROUND[frame.frameIndex % 12];
+    float sea = float(frame.worldBounds.z);
+    if (first) seen = vec4(1.0, max(float(block.y) + 1.0 - sea, 0.0), frame.cameraLight.y, 0.0);
+    WorldVoxel v = worldVoxel(block);
+    if ((v.flags & VOXEL_FLUID) != 0u) {
+        for (int i = 0; i < 64 && (v.flags & VOXEL_FLUID) != 0u; i++) {
+            block.y++;
+            v = worldVoxel(block);
+        }
+        float part = first ? 1.0 : min(1.0 - exp(-2.0 * frame.deltaTime), 0.05);
+        bool known = (v.flags & VOXEL_LOADED) != 0u;
+        bool open = known && (v.flags & VOXEL_OCCLUDER) == 0u;
+        if (open) seen.y = mix(seen.y, float(block.y) - 0.11 - sea, first || abs(float(block.y) - sea - seen.y) > 4.0 ? 1.0 : 4.0 * part);
+        if (known) seen.z = mix(seen.z, open ? float(v.skyLight) / 15.0 : 0.0, part);
+    }
+    airNow.waterSeen = seen;
+
+    float top = max(seen.y + sea - float(frame.cameraBlock.y) - frame.cameraFract.y, 0.05);
+    float side = frame.cameraLight.w > 0.01 ? min(frame.cameraLight.w + top / 15.0, 1.0) : 0.0;
+    float open = max(seen.z, side), sees = 1.0 - max(frame.effects.y, frame.effects.z);
+    vec3 hue = waterHue();
+    // the colours it does not show are those it takes
+    vec3 takes = pow(max(hue.r, max(hue.g, hue.b)) / hue, vec3(0.42)) * frame.options.water_murk;
+    airNow.water = vec4(takes * (WATER_CLEAR / clamp(frame.fogRange.w, 1.0, 192.0) * (1.0 - 0.4 * frame.effects.x)), top);
+    airNow.waterDark = vec4(takes * WATER_DARK, 0.0);
+    float low = smoothstep(0.45, 0.08, frame.sunDirection.y) * smoothstep(-0.1, 0.0, frame.sunDirection.y);  // the golden hour
+    airNow.waterSky = vec4(hue * ((skyAmbient() + 0.25 * skyGlow()) * (WATER_SKY * (1.0 - 0.25 * low) * open * open) + 0.012 + 0.25 * frame.effects.x) * sees, open);
+    // near the light the beams keep some of the colour of the sun, most of it when it is low and golden
+    float height = frame.shadowLightDirection.y;
+    vec3 beam = mix(hue, vec3(luminance(hue)), 0.30 + 0.40 * low) * sunColor() * (1.0 + 1.1 * low);
+    // water bends the light down, so even at sunset it does not go much farther than straight down
+    airNow.waterSun = vec4(beam * (WATER_SUN * (0.5 + 0.5 * height) * sees), inversesqrt(1.0 - (1.0 - height * height) / 1.777));
+}
 
 void main() {
     now = skyNow();
@@ -15,4 +64,5 @@ void main() {
     airNow.sea = vec4(fogSea(), 0.0);
     float noon = luminance(SKY_NOON) * frame.options.ambient_strength + 1e-4;
     airNow.dim = vec4(log2(noon), log2((luminance(skyAmbient()) + 1e-4) / noon), 0.0, 0.0);
+    lookUp();
 }

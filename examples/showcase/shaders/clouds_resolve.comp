@@ -64,7 +64,7 @@ void main() {
     // a tile from which no view ray reaches a cloud has none: no history needed
     if (gl_LocalInvocationIndex == 0u) {
         reachable = 1u;
-        if ((frame.dimensionFlags & DIMENSION_SUN) == 0 || frame.cameraFluid != FLUID_NONE) {
+        if ((frame.dimensionFlags & DIMENSION_SUN) == 0 || (frame.cameraFluid != FLUID_NONE && frame.cameraFluid != FLUID_WATER)) {
             reachable = 0u;
         } else {
             vec2 lo = (vec2(gl_WorkGroupID.xy * 8u) - 1.0) / vec2(size);

@@ -53,6 +53,7 @@ vec4 airHere(vec3 relative, float skyLight) {
 vec4 shadeTranslucent(vec3 base, float alpha, vec3 n, vec3 relative, vec2 light, vec3 soft) {
     float ndl = 0.5 + 0.5 * abs(dot(n, frame.shadowLightDirection.xyz));
     vec3 c = base * incomingLight(n, ndl, sunVisibility(relative, n, light.y), soft, light.x, 1.0) * alpha;
+    if (underWater() && relative.y < airNow.water.a) c *= skyThroughWater(waterDepthAt(relative));
     c = throughAir(c, alpha, airHere(relative, light.y));
     return vec4(c, alpha);
 }
@@ -253,9 +254,17 @@ vec4 waterReflection(vec3 relative, vec3 r, float skyLight, float lift, float re
     return mix(other, vec4(found.rgb, 0.0), found.a);
 }
 
+// The surface from below shows the world above, bent by the waves. Real water does so only inside a cone and is a mirror beyond it: that looks
+// like a hole one has to peep through.
+vec4 seenFromBelow(vec3 n, vec3 relative) {
+    vec2 st = screenPoint();
+    vec2 bent = st + n.xz * 0.03 / max(1.0, length(relative) * 0.15);
+    if (textureLod(sceneDepth, bent, 0.0).r > gl_FragCoord.z) bent = st;
+    return vec4(textureLod(litColor, bent, 0.0).rgb, 1.0);
+}
+
 // Water: what is behind it (bent by the waves, absorbed with depth), the world and the sky reflected at grazing angles, the sun's
-// glint. From below (`fromBelow`: the camera is in the water) the surface shows the world above inside a cone, and beyond it reflects
-// the water itself (total internal reflection); the water between the camera and the surface is the game's fog.
+// glint. From below (`fromBelow`) see seenFromBelow.
 // rgb: the water's colour over the lit world; a: how much of what is behind still shows (see waterOutput).
 vec4 shadeWater(vec3 waterColor, vec3 n, vec3 relative, vec2 light, bool fromBelow) {
     vec2 screenUv = screenPoint();
@@ -265,20 +274,18 @@ vec4 shadeWater(vec3 waterColor, vec3 n, vec3 relative, vec2 light, bool fromBel
         vec2 rings = rainRings(relative, rainOn(relative, vec3(0.0, 1.0, 0.0), light.y, false, 0.0).x);
         n = normalize(n + vec3(rings.x, 0.0, rings.y));
     }
+    if (fromBelow) return seenFromBelow(n, relative);
     float cosine = clamp(dot(-v, n), 0.0, 1.0);  // can come out a hair above 1, and pow of a negative number is not a number
     float fresnel = 0.02 + 0.98 * pow(1.0 - cosine, 5.0);
     vec3 r = reflect(v, n);
     r.y = abs(r.y);  // waves can tip a grazing reflection below the surface
     // The reflection comes first, with its long searches: what is known before them has to be kept in the GPU's registers all the while.
-    vec3 reflection = vec3(0.0);
-    if (!fromBelow) {
-        // seen from above it gives back a few hundredths of the light: the sky will do, nobody misses the hill in it
-        float worth = smoothstep(0.028, 0.045, fresnel);
-        vec4 near = worth > 0.0 ? waterReflection(relative, r, light.y, 0.12, 48.0) : vec4(0.0);
-        reflection = near.rgb * worth;
-        float sky = mix(light.y * light.y, near.a, worth);
-        if (sky > 0.0) reflection += sky * skyReflection(r);
-    }
+    // seen from above it gives back a few hundredths of the light: the sky will do, nobody misses the hill in it
+    float worth = smoothstep(0.028, 0.045, fresnel);
+    vec4 near = worth > 0.0 ? waterReflection(relative, r, light.y, 0.12, 48.0) : vec4(0.0);
+    vec3 reflection = near.rgb * worth;
+    float sky = mix(light.y * light.y, near.a, worth);
+    if (sky > 0.0) reflection += sky * skyReflection(r);
     vec3 visibility = sunVisibility(relative, n, light.y);
     vec3 up = vec3(0.0, 1.0, 0.0);
     vec3 soft = skyOn(up, light.y);
@@ -293,15 +300,6 @@ vec4 shadeWater(vec3 waterColor, vec3 n, vec3 relative, vec2 light, bool fromBel
         behind = textureLod(sceneDepth, bentUv, 0.0).r;
     }
     vec3 background = textureLod(litColor, bentUv, 0.0).rgb;
-
-    if (fromBelow) {
-        vec3 t = refract(v, n, 1.333);
-        if (dot(t, t) == 0.0) {
-            return vec4(scatter, 0.0);
-        }
-        fresnel = 0.02 + 0.98 * pow(1.0 - clamp(dot(t, -n), 0.0, 1.0), 5.0);
-        return vec4(mix(background, scatter, fresnel), 1.0 - fresnel);
-    }
 
     float thickness = behind > 0.0 ? max(length(viewRelativePosition(bentUv, behind)) - length(relative), 0.0) : 64.0;
     // a little of the water's own colour even where it is shallow, so the surface is never invisible

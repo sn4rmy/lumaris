@@ -27,6 +27,12 @@ struct AirNow {
     vec4 haze;     // xy: hazeMedium()
     vec4 sea;      // xyz: fogSea()
     vec4 dim;      // for dimLift: x: how bright open ground is at noon, y: how much brighter it is now, both as powers of 2
+    // under water (water.glsl)
+    vec4 water;      // rgb: what it takes of light per block, a: how far the surface is above the camera
+    vec4 waterDark;  // rgb: the same per block of depth
+    vec4 waterSky;   // rgb: the light of the sky that it scatters, just below the surface, a: how much of the sky the camera sees, 0..1
+    vec4 waterSun;   // rgb: that of the sun, a: how far its light goes for each block of depth
+    vec4 waterSeen;  // for the next frame: x: 1 under water, y: the surface over the sea level, z: how much of the sky the water around sees
 };
 
 #ifdef READS_NOW
