@@ -41,9 +41,10 @@ final class GameState {
 	private static final List<String> CATEGORIES = List.of("NONE", "TAIGA", "EXTREME_HILLS", "JUNGLE", "MESA", "PLAINS", "SAVANNA", "ICY", "THE_END", "BEACH", "FOREST", "OCEAN",
 		"DESERT", "RIVER", "SWAMP", "MUSHROOM", "NETHER");
 	private static final List<String> PRECIPITATION = List.of("NONE", "RAIN", "SNOW");
-	private static final Map<TagKey<Biome>, String> BY_TAG = Map.ofEntries(Map.entry(BiomeTags.IS_TAIGA, "TAIGA"), Map.entry(BiomeTags.IS_JUNGLE, "JUNGLE"),
-		Map.entry(BiomeTags.IS_BADLANDS, "MESA"), Map.entry(BiomeTags.IS_SAVANNA, "SAVANNA"), Map.entry(BiomeTags.IS_END, "THE_END"), Map.entry(BiomeTags.IS_BEACH, "BEACH"),
-		Map.entry(BiomeTags.IS_FOREST, "FOREST"), Map.entry(BiomeTags.IS_OCEAN, "OCEAN"), Map.entry(BiomeTags.IS_RIVER, "RIVER"), Map.entry(BiomeTags.IS_NETHER, "NETHER"),
+	/** Biomes of mods can have several of these tags. The first one counts: dimensions and water, then climates, then what only says how the land looks. */
+	private static final List<Map.Entry<TagKey<Biome>, String>> BY_TAG = List.of(Map.entry(BiomeTags.IS_NETHER, "NETHER"), Map.entry(BiomeTags.IS_END, "THE_END"),
+		Map.entry(BiomeTags.IS_OCEAN, "OCEAN"), Map.entry(BiomeTags.IS_RIVER, "RIVER"), Map.entry(BiomeTags.IS_BEACH, "BEACH"), Map.entry(BiomeTags.IS_BADLANDS, "MESA"),
+		Map.entry(BiomeTags.IS_SAVANNA, "SAVANNA"), Map.entry(BiomeTags.IS_JUNGLE, "JUNGLE"), Map.entry(BiomeTags.IS_TAIGA, "TAIGA"), Map.entry(BiomeTags.IS_FOREST, "FOREST"),
 		Map.entry(BiomeTags.IS_MOUNTAIN, "EXTREME_HILLS"));
 	/** Numbers of biomes, given out as names come up: only that they differ counts. */
 	private static final Map<String, Integer> BIOMES = new HashMap<>();
@@ -221,7 +222,7 @@ final class GameState {
 		String category = name.contains("swamp") ? "SWAMP" : name.contains("mushroom") ? "MUSHROOM" : name.equals("desert") ? "DESERT"
 			: name.equals("snowy_plains") || name.equals("ice_spikes") ? "ICY" : name.contains("plains") || name.equals("meadow") ? "PLAINS" : null;
 		if (category == null) {
-			category = BY_TAG.entrySet().stream().filter(entry -> biome.is(entry.getKey())).map(Map.Entry::getValue).findFirst().orElse("NONE");
+			category = BY_TAG.stream().filter(entry -> biome.is(entry.getKey())).map(Map.Entry::getValue).findFirst().orElse("NONE");
 		}
 		return CATEGORIES.indexOf(category);
 	}

@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
@@ -89,8 +90,9 @@ final class Translator {
 		Map.entry("mc_Entity", new String[] {"vec4", P + "entity"}), Map.entry("mc_midTexCoord", new String[] {"vec4", P + "MultiTexCoord3"}),
 		Map.entry("at_tangent", new String[] {"vec4", P + "tangent"}), Map.entry("at_midBlock", new String[] {"vec4", P + "midBlock"}),
 		Map.entry("at_velocity", new String[] {"vec3", "vec3(0.0)"}), Map.entry("mc_chunkFade", new String[] {"float", P + "fade"}));
-	/** Those a pack may use without declaring them, with the type they have in the game. */
-	private static final Map<String, String> ASSUMED = Map.of("vaPosition", "vec3", "vaNormal", "vec3", "vaColor", "vec4", "vaUV0", "vec2", "vaUV1", "ivec2", "vaUV2", "ivec2", "mc_chunkFade", "float");
+	/** Those a pack may use without declaring them, with the type they have in the game. In order, so that a shader is the same text in every run. */
+	private static final Map<String, String> ASSUMED = new TreeMap<>(Map.of("vaPosition", "vec3", "vaNormal", "vec3", "vaColor", "vec4", "vaUV0", "vec2", "vaUV1", "ivec2", "vaUV2", "ivec2",
+		"mc_chunkFade", "float"));
 	/** What our code fills before the pack's runs, with its type. */
 	private static final Map<String, String> FILLED = new LinkedHashMap<>();
 
