@@ -360,6 +360,7 @@ final class FrameValues implements FrameData.Extra {
 		this.handView.set(frame.view);
 		this.handView.invert(this.handViewInverse);
 		openGl(frame.handProjection, this.handProjection);
+		this.handProjection.scaleLocal(1.0F, 1.0F, (float) FramePlan.HAND_DEPTH);
 		this.handProjection.invert(this.handProjectionInverse);
 		this.camera.set(frame.cameraX, frame.cameraY, frame.cameraZ);
 		if (jumped) {

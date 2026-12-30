@@ -237,7 +237,8 @@ final class Translator {
 				.append(")) - gl_Position.w;\n");
 		}
 		boolean turned = this.use.kind.world() && !this.use.kind.shadow();
-		body.append("    gl_Position.z = (gl_Position.w ").append(turned ? "-" : "+").append(" gl_Position.z) * 0.5;\n");
+		body.append("    gl_Position.z = (gl_Position.w ").append(turned ? "-" : "+").append(" gl_Position.z").append(this.use.kind == Kind.HAND ? " / " + FramePlan.HAND_DEPTH : "")
+			.append(") * 0.5;\n");
 	}
 
 	private static double[] part(String viewport) {
@@ -400,8 +401,7 @@ final class Translator {
 		if (f.uses(P + "FragCoord")) {
 			if (this.use.kind.world()) {
 				// at once: globals of the pack may be worked out from it
-				declared.append("vec4 ").append(P).append("FragCoord = vec4(gl_FragCoord.xy, ").append(this.use.kind.shadow() ? "gl_FragCoord.z" : "1.0 - gl_FragCoord.z")
-					.append(", gl_FragCoord.w);\n");
+				declared.append("vec4 ").append(P).append("FragCoord = vec4(gl_FragCoord.xy, ").append(depth()).append(", gl_FragCoord.w);\n");
 			} else {
 				declared.append("#define ").append(P).append("FragCoord gl_FragCoord\n");
 			}
@@ -452,9 +452,10 @@ final class Translator {
 		}
 		if (f.uses(P + "FragDepth")) {
 			declared.append("float ").append(P).append("FragDepth;\n");
-			boolean turned = this.use.kind.world() && !this.use.kind.shadow();
-			main.append("    ").append(P).append("FragDepth = ").append(turned ? "1.0 - gl_FragCoord.z" : "gl_FragCoord.z").append(";\n");
-			after.append("    gl_FragDepth = ").append(turned ? "1.0 - " : "").append(P).append("FragDepth;\n");
+			String written = P + "FragDepth";
+			main.append("    ").append(written).append(" = ").append(depth()).append(";\n");
+			after.append("    gl_FragDepth = ").append(this.use.kind == Kind.HAND ? "0.5 - (" + written + " - 0.5) / " + FramePlan.HAND_DEPTH
+				: this.use.kind.world() && !this.use.kind.shadow() ? "1.0 - " + written : written).append(";\n");
 		}
 		if (this.use.hidden != null) {
 			main.append("    if (").append(this.use.hidden).append(") {\n        discard;\n    }\n");
@@ -464,6 +465,12 @@ final class Translator {
 			main.append("    if (").append(this.use.alphaTest.test.replace("alpha()", first + ".a")).append(") {\n        discard;\n    }\n");
 		}
 		return assemble(f, before.toString(), declared.toString(), "void main() {\n", main.append(after).append("}\n").toString());
+	}
+
+	/** The depth of a pixel as OpenGL had it. That of the hand is squeezed around the middle, and packs count on it. */
+	private String depth() {
+		return this.use.kind == Kind.HAND ? "0.5 + " + FramePlan.HAND_DEPTH + " * (0.5 - gl_FragCoord.z)"
+			: this.use.kind.world() && !this.use.kind.shadow() ? "1.0 - gl_FragCoord.z" : "gl_FragCoord.z";
 	}
 
 	// ---------------------------------------------------------------- both

@@ -8,7 +8,7 @@ Sodium may be installed or not, the picture is the same. The upscaling of Lumari
 
 ## Packs that were tried
 
-Tried means: loaded with its default settings on an RTX 3060, drawn in a scene with blocks, water, glass, mobs and a hand, and compared with Iris in the same place. It does not mean that every setting of every pack was switched on once.
+Tried means: loaded with its default settings on an RTX 3060, drawn in a scene with blocks, water, glass, mobs and a hand, and compared with Iris 1.12.5 on Vulkan in the same place. It does not mean that every setting of every pack was switched on once.
 
 | Pack | Version | Remarks |
 |---|---|---|
@@ -17,7 +17,7 @@ Tried means: loaded with its default settings on an RTX 3060, drawn in a scene w
 | Aurora's Shaders | newest | fine |
 | Bliss | 2.1.2 | fine |
 | Bloop Shaders | newest | Iris crashes with it on Vulkan, nothing to compare with |
-| Body Camera Shader | newest | fine |
+| Body Camera Shader | newest | does not load in Iris on Vulkan, nothing to compare with |
 | BSL Shaders | 10.1.10 | fine |
 | BSL Shaders Classic | newest | fine |
 | Clarity Shader | newest | fine |
@@ -29,18 +29,18 @@ Tried means: loaded with its default settings on an RTX 3060, drawn in a scene w
 | I Like Vanilla | newest | fine |
 | Insanity Shader | newest | the ground is lit; in Iris on Vulkan it is black, because the pack uses a value it never set |
 | Kappa Shader | newest | fine |
-| Lite Shaders | newest | fine |
+| Lite Shaders | newest | shaded sides are lit by the sky; in Iris on Vulkan they are black |
 | Lux | 1 | fine |
 | MakeUp - Ultra Fast | 9.6c | fine |
 | Mellow | 3.5.1 | fine |
 | Miniature Shader | 2.19 | fine |
-| Noble | newest | fine |
+| Noble | newest | does not load in Iris on Vulkan, nothing to compare with |
 | Nostalgia | 5.1 | fine |
 | Pastel Shaders | newest | fine |
 | Pegasus | newest | fine |
 | Photon | 1.4 | fine |
 | Potato Shaders | newest | fine |
-| RedHat Shaders | newest | fine |
+| RedHat Shaders | newest | draws its own clouds and says `clouds=false`; Iris does not know that word and adds those of the game |
 | RenderPearl | newest | does not load in Iris on Vulkan, nothing to compare with |
 | Rethinking Voxels | newest | fine |
 | Shrimple | newest | fine |
