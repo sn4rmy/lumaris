@@ -9,6 +9,7 @@ import io.github.sn4rmy.lumaris.pack.PackDefinition.Setting;
 import io.github.sn4rmy.lumaris.pack.PackDefinition.VoxelVolume;
 import io.github.sn4rmy.lumaris.shader.OwnShaders;
 import io.github.sn4rmy.lumaris.vk.GpuFeatures;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -60,8 +61,9 @@ final class WorldParser {
 			return this.voxels;
 		}
 		Set<Integer> excluded = new TreeSet<>();
+		Map<String, Integer> names = numbers(groups);
 		for (Json.Value item : this.lightExclude) {
-			excluded.add(group(item, "world_voxels.lights.exclude", groups));
+			excluded.add(group(item, "world_voxels.lights.exclude", names));
 		}
 		return this.voxels.excluding(List.copyOf(excluded));
 	}
@@ -73,8 +75,9 @@ final class WorldParser {
 		}
 		String field = "world_rays.moving";
 		Set<Integer> ids = new TreeSet<>();
+		Map<String, Integer> names = numbers(groups);
 		for (Json.Value item : this.movingBlocks instanceof Json.Arr several ? several.items() : List.of(this.movingBlocks)) {
-			ids.add(group(item, field, groups));
+			ids.add(group(item, field, names));
 		}
 		if (ids.isEmpty()) {
 			throw err(this.movingBlocks, field + " needs a block group");
@@ -92,14 +95,22 @@ final class WorldParser {
 		return new RayVolume(this.rays.distance(), this.rays.entities(), new RayVolume.Moving(this.rays.moving().distance(), List.copyOf(ids)));
 	}
 
-	private static int group(Json.Value item, String field, List<BlockGroup> groups) throws PackError {
-		String name = string(item, field);
+	/** The number shaders know each block group by. */
+	private static Map<String, Integer> numbers(List<BlockGroup> groups) {
+		Map<String, Integer> numbers = new HashMap<>();
 		for (int i = 0; i < groups.size(); i++) {
-			if (groups.get(i).name().equals(name)) {
-				return i + 1;
-			}
+			numbers.putIfAbsent(groups.get(i).name(), i + 1);
 		}
-		throw err(item, field + ": '" + name + "' is not a block group of this pack");
+		return numbers;
+	}
+
+	private static int group(Json.Value item, String field, Map<String, Integer> numbers) throws PackError {
+		String name = string(item, field);
+		Integer number = numbers.get(name);
+		if (number == null) {
+			throw err(item, field + ": '" + name + "' is not a block group of this pack");
+		}
+		return number;
 	}
 
 	/** The pack has a scene for rays, but the player or the GPU does without. */
