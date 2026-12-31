@@ -53,7 +53,7 @@ struct Surface {
 
 // What all lamps together give a surface.
 struct Lamplight {
-    vec3 sum;        // in the three channels, without shadows
+    vec3 sum;        // red, green and blue, without shadows
     vec3 expected;   // the part of it that should arrive
     float strength;  // of the sum, as one number
     float weights;   // the sum as the choice of a lamp sees it (channelWeights)
@@ -173,7 +173,7 @@ Surface surfaceAt(vec3 relative, vec3 n, int group, bool onEntity) {
     return s;
 }
 
-// How much a channel weighs in the choice of a lamp. One weak soul lantern among many torches has a channel of its own: chosen by its light
+// How much a channel weighs in the choice of a lamp. The blue of one weak soul lantern among many torches comes from it alone: chosen by its light
 // it would hardly ever get a ray, and what a rare ray corrects is cut off at 0 and 1. So no channel gets less than a fifth of the rays or
 // so. The last frame knows the shares, about: where it is wrong there is a little more noise.
 vec3 channelWeights(vec3 lastLight) {

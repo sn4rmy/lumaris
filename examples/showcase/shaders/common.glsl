@@ -12,13 +12,15 @@ vec3 linearToSrgb(vec3 c) {
 
 const vec3 TORCH_COLOUR = vec3(1.0, 0.72, 0.45);  // of the game's block light
 
-// The kinds of light by their colour: fire, soul fire and what leads to the End, and portals to the Nether. The first two are as
-// strong as each other (LAMP_STRENGTH in lamp_gain.glsl), violet a little stronger: it looks darker than it is.
-const int LIGHT_WARM = 0, LIGHT_COOL = 1, LIGHT_VIOLET = 2;
-const vec3 LIGHT_COLOUR[3] = vec3[](vec3(1.0, 0.54, 0.25), vec3(0.16, 0.72, 1.0), vec3(0.75, 0.27, 1.15));
+// The kinds of light by their colour: fire, soul fire and what leads to the End, portals to the Nether, and redstone torches. The first two
+// are as strong as each other (LAMP_STRENGTH in lamp_gain.glsl), violet a little stronger: it looks darker than it is. No channel over 1.2
+// (LAMP_COLOURS in lamps.glsl).
+const int LIGHT_WARM = 0, LIGHT_COOL = 1, LIGHT_VIOLET = 2, LIGHT_RED = 3;
+const vec3 LIGHT_COLOUR[4] = vec3[](vec3(1.0, 0.54, 0.25), vec3(0.16, 0.72, 1.0), vec3(0.75, 0.27, 1.15), vec3(1.2, 0.16, 0.08));
 
 int lightKind(int group) {
-    return group == block_azure || group == block_end_portal ? LIGHT_COOL : group == block_nether_portal ? LIGHT_VIOLET : LIGHT_WARM;
+    return group == block_azure || group == block_end_portal ? LIGHT_COOL : group == block_nether_portal ? LIGHT_VIOLET
+        : group == block_redstone ? LIGHT_RED : LIGHT_WARM;
 }
 
 float luminance(vec3 c) {

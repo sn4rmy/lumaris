@@ -140,7 +140,7 @@ vec3 lampsOn(vec3 relative, vec3 n, float blockLight, vec2 u) {
     float open = beforeLamp(block, p, d, reach);
     WorldHit hit;
     bool seen = open <= 0.0 || !traceWorldShapes(p - camera, d, open, VOXEL_BLOCK, hit) || all(equal(hit.block, block.xyz + worldVoxelOrigin()));
-    return seen ? light + lampColour(colour * (all_ * lampGain(sum))) * frame.options.block_light_strength : light;
+    return seen ? light + colour * (all_ * lampGain(sum)) * frame.options.block_light_strength : light;
 }
 
 // How much of the light of the sky and the sun is left at a depth of water.

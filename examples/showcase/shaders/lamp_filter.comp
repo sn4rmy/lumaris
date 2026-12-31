@@ -7,7 +7,7 @@ layout(local_size_x = 8, local_size_y = 8) in;
 uniform sampler2D seen;   // lamp_history
 uniform sampler2D guide;  // lamp_guide
 uniform sampler2D light;  // lamp_sum
-uniform writeonly image2D lamp_lit;  // rgb: the light that arrives, in the channels of lamps.glsl, a: how much of the game's light the lamps explain
+uniform writeonly image2D lamp_lit;  // rgb: the light that arrives, a: how much of the game's light the lamps explain
 #include "shaders/lamp_gain.glsl"
 #include "shaders/lamp_images.glsl"
 

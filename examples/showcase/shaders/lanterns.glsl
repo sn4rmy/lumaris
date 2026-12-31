@@ -18,7 +18,7 @@ uniform sampler3D lastGlass;
 uniform writeonly image3D glow_glass;  // a: how bright the light would be here without glass, rgb: that times the colour of the block light
 #endif
 layout(std430) readonly buffer glow_list { uint brickCount; uint bricks[]; };
-shared ivec4 carriers[16];  // entity lights inside this brick: cell, level (+16: LIGHT_COOL)
+shared ivec4 carriers[16];  // entity lights inside this brick: cell, level + 16 * kind
 shared int carried;
 
 // The shape of the block the light comes from. A full block holds light only when it is a lamp, and then lets it out.
@@ -76,7 +76,7 @@ void main() {
             kind = carriers[i].w >> 4;
         }
     }
-    const vec3 TINT[3] = vec3[](vec3(1.0, 0.40, 0.095), vec3(0.12, 0.8, 1.0), vec3(0.5, 0.13, 1.0));
+    const vec3 TINT[4] = vec3[](vec3(1.0, 0.40, 0.095), vec3(0.12, 0.8, 1.0), vec3(0.5, 0.13, 1.0), vec3(1.0, 0.08, 0.03));
     vec3 tint = TINT[kind];
     vec3 light = tint * power * power * 2.5;
 #ifdef AMBER_GLASS

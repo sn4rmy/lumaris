@@ -24,6 +24,7 @@ void main() {
         if (v.emission < 7u) return;
         int kind = lightKind(int(v.groupId));
         if (kind == LIGHT_COOL) tint = vec3(0.18, 1.8, 3.1);
+        if (kind == LIGHT_RED) tint = vec3(2.8, 0.25, 0.10);
         if (kind == LIGHT_VIOLET) {
             // a portal has many blocks and dust of its own
             if (((b.x + b.z) & 1) != 0 || (b.y & 1) != 0) return;

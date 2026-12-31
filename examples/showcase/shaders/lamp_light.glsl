@@ -63,7 +63,7 @@ float lampOn(int i, LampNow lamp, vec3 p, vec3 n, bool thin) {
     return lamp.at.w * window * window * ndl / (1.0 + 0.12 * r2);
 }
 
-// The part of its light at p in each of the three channels.
+// The colour of its light at p.
 vec3 lampColours(int i, LampNow lamp, vec3 p) {
     if ((lamp.colour & LAMP_STAINED) != 0u) {
         // from the three sides of its block that p can see, each as much as it faces p; a closed one gives nothing
@@ -76,11 +76,6 @@ vec3 lampColours(int i, LampNow lamp, vec3 p) {
         if (sum.a > 0.0) return sum.rgb / sum.a;
     }
     return unpackUnorm4x8(lamp.colour).rgb / LAMP_COLOURS;
-}
-
-// The colour of light given in those channels, and how strong it is.
-vec3 lampColour(vec3 channels) {
-    return glass_light == glass_light_off ? mat3(LIGHT_COLOUR[0], LIGHT_COLOUR[1], LIGHT_COLOUR[2]) * channels : channels;
 }
 
 // How much of the game's block light at p comes from the lamps of that cell and the carried ones, or from lamps like them: that light loses

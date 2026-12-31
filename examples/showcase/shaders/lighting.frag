@@ -34,7 +34,7 @@ uniform readonly image2D rainGround;  // rain_ground
 uniform readonly image2D sunShadow;  // sun_shadow: how much of the sun the rays saw
 #endif
 
-uniform readonly image2D lampLit;    // lamp_lit: the light of the lamps with their shadows, in the channels of lamps.glsl
+uniform readonly image2D lampLit;    // lamp_lit: the light of the lamps with their shadows
 uniform readonly image2D lampSum;    // lamp_sum: the same without shadows
 uniform readonly image2D lampGuide;  // lamp_guide: normal and distance of the pixels these were made for
 
@@ -91,7 +91,7 @@ const float LAMP_KEPT = 0.3;     // the same where bounced light tells what the 
 vec4 lampLight(ivec2 pixel, vec3 relative, vec3 n, bool thin, float blockLight) {
     if (lampGroups[0] == 0u) return vec4(0.0);  // no lamps: the passes for them did not run, their images are old
     float dist = length(relative);
-    vec4 lit;  // rgb: the channels, a: how much of the block light they explain
+    vec4 lit;  // rgb: the light, a: how much of the block light they explain
     if (lamp_shadow_step == 1) {
         lit = imageLoad(lampLit, pixel);
     } else {
@@ -137,7 +137,7 @@ vec4 lampLight(ivec2 pixel, vec3 relative, vec3 n, bool thin, float blockLight) 
             lit = vec4(sum.rgb * arrives * lampGain(sum.rgb), sum.a);
         }
     }
-    return vec4(lampColour(lit.rgb) * frame.options.block_light_strength, lit.a);
+    return vec4(lit.rgb * frame.options.block_light_strength, lit.a);
 }
 
 // The game's block light, which knows nothing of glass, in the colour that the voxel light has from the glass on its way.
@@ -146,12 +146,13 @@ vec3 glassTorchLight(float blockLight, vec4 glass, float fade) {
     return glass.a > 0.0 ? mix(torch, glass.rgb * (mean3(torch) / glass.a), fade) : torch;
 }
 
-// The same without glass_light. The game's light is orange whatever gives it: around soul fire and portals it takes the colour of the voxel
+// The same without glass_light. The game's light is orange whatever gives it: around soul fire, portals and redstone it takes the colour of the voxel
 // light.
 vec3 colouredTorchLight(float blockLight, vec3 near, float fade) {
     vec3 torch = torchLight(blockLight);
     float cool = smoothstep(0.15, 0.5, near.b / max(near.r + near.b, 1e-4));
-    return mix(torch, near * (mean3(torch) / max(mean3(near), 1e-4)), cool * fade);
+    float red = smoothstep(0.65, 0.9, (near.r - near.g) / max(near.r, 1e-4));
+    return mix(torch, near * (mean3(torch) / max(mean3(near), 1e-4)), max(cool, red) * fade);
 }
 
 // How deep a surface lies under water (0: not under water), from the voxels: the water block in front of it and those above.

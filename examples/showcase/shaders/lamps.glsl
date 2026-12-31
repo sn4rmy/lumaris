@@ -10,8 +10,7 @@
 // seen from where, lamp_resolve and lamp_filter average the answers, and lamp_filter multiplies the light the lamps would give without
 // shadows (lamp_light.glsl) by the part that arrives, for the lighting pass.
 //
-// All of that has three channels. With glass_light they are the red, green and blue of the light, so between a lamp behind red glass and
-// one behind blue a post has a blue and a red shadow. With it off they are the warm lamps, the cool ones and the violet portals.
+// All of that goes by the red, green and blue of the light, so between a torch and a soul torch a post has a blue and an orange shadow.
 //
 // Positions of lamps are in blocks from worldVoxelOrigin(), so what is worked out once stays right while the camera moves.
 
@@ -61,7 +60,7 @@ layout(std430) buffer lamp_cells { uvec4 lampCell[]; };
 struct LampNow {
     vec4 at;      // the middle of its light; w: how bright it is, less near the edge of the volume
     float range;  // 1 / the squared distance its light reaches
-    uint colour;  // how much it gives in each of the three channels (packUnorm4x8 of LAMP_COLOURS times that), from bit 24 on its level and the bits below
+    uint colour;  // its colour (packUnorm4x8 of LAMP_COLOURS times that), from bit 24 on its level and the bits below
     uint bodies;  // which bodies of lamp_casters its light meets, a bit each (lamp_sight)
     uint mark;    // its block, for lamp_memory
 };

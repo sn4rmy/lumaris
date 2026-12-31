@@ -89,10 +89,9 @@ void main() {
             carriedEntity[lamp] = id;
             bool burning = (e.flags & ENTITY_ON_FIRE) != 0u;
             uint group = entityMainHandLight(e) >= entityOffHandLight(e) ? e.mainHand : e.offHand;
-            bool cool = !burning && int(group) == block_azure;
             vec3 at = lightOf(e) + cameraInVolume();
             float level = float(entityLight(e));
-            carriedLight[lamp] = vec4(at, packLamp(level, cool ? LIGHT_COOL : LIGHT_WARM, false, false));
+            carriedLight[lamp] = vec4(at, packLamp(level, burning ? LIGHT_WARM : lightKind(int(group)), false, false));
             if (distance(carriedAt[lamp].xyz, at) > 0.002) atomicOr(carriedMoved, 1u << lamp);
             carriedAt[lamp] = carriedLight[lamp];
             carriedBlock[lamp] = ivec4(floor(at), burning ? 77 : 26);
@@ -143,12 +142,10 @@ void main() {
         }
         bodiesNear[i] = mask;
         float level = lampLevel(lamp.w), power = level / 15.0;
-        int kind = lampKind(lamp.w);
-        vec3 gives = glass_light == glass_light_off ? vec3(kind == LIGHT_WARM, kind == LIGHT_COOL, kind == LIGHT_VIOLET) : LIGHT_COLOUR[kind];
         uint bits = uint(level) << 24 | (isPortal(lamp.w) ? LAMP_IS_PORTAL : 0u) | (!isCarried && isStained(lamp.w) ? LAMP_STAINED : 0u)
             | (!isCarried && (lampBlock[i].w & (LAMP_WHOLE | LAMP_PORTAL)) != 0 ? LAMP_WIDE : 0u);
         uvec3 b = uvec3((isCarried ? ivec3(floor(lamp.xyz)) : lampBlock[i].xyz) + worldVoxelOrigin());
         lampNow[i] = LampNow(vec4(lamp.xyz, power * power * lampFade(lamp.xyz, camera)), 1.0 / (0.72 * level * level),
-            packUnorm4x8(vec4(LAMP_COLOURS * gives, 0.0)) | bits, 0u, b.x * 73856093u + b.y * 19349663u + b.z * 83492791u);
+            packUnorm4x8(vec4(LAMP_COLOURS * LIGHT_COLOUR[lampKind(lamp.w)], 0.0)) | bits, 0u, b.x * 73856093u + b.y * 19349663u + b.z * 83492791u);
     }
 }
