@@ -43,19 +43,25 @@ uniform readonly uimage2D surfaceImage;  // gbuffer_surface
 const float MAP_GLOW = 3.0;
 
 // How much more or less of the lamps a bump gets than the flat face it is on: the passes for them know only the face.
-float lampsOnBump(vec3 relative, vec3 n, vec3 bump) {
-    if (lampGroups[0] == 0u) return 1.0;
-    vec3 p = relative + cameraInVolume() + n * (0.02 + 0.001 * length(relative));
-    int near = lampsNear(p);
-    uint left = lampsFacing(near, n);
-    float plain = 0.0, bent = 0.0;
-    for (int k = -1, i; (i = nextLamp(near, left, k)) >= 0;) {
-        float w = lampOn(i, lampNow[i], p, n, false);
-        if (w <= 0.0) continue;
-        plain += w;
-        bent += lampOn(i, lampNow[i], p, bump, false);
+uniform readonly uimage2D lampWay;  // lamp_way
+#include "shaders/lamp_way.glsl"
+float lampsOnBump(ivec2 pixel, float dist, vec3 n, vec3 bump) {
+    vec2 q = (vec2(pixel) - float(WAY_STEP / 2)) / float(WAY_STEP), f = fract(q);
+    ivec2 last = imageSize(lampWay) - 1;
+    vec4 sum = vec4(0.0);
+    for (int i = 0; i < 4; i++) {
+        ivec2 o = ivec2(i & 1, i >> 1);
+        uvec2 t = imageLoad(lampWay, clamp(ivec2(floor(q)) + o, ivec2(0), last)).xy;
+        // of the same surface
+        if (t.y == 0u || dot(faceOf(t.y), n) < 0.9) continue;
+        float w = (cornerWeight(o, f) + 1e-3) * exp(-abs(distanceOf(t.y) - dist) / (0.03 * dist + 0.02));
+        sum += w * vec4(wayOf(t.x), 1.0);
     }
-    return plain > 0.0 ? min(bent / plain, 2.0) : 1.0;
+    if (sum.w < 1e-4) return 1.0;
+    sum.xyz /= sum.w;
+    // a single lamp gives the bump exactly this (lampOn); of light from all sides every bump gets the same
+    float together = length(sum.xyz), onFace = dot(sum.xyz, n);
+    return onFace > 0.0 ? mix(1.0, min(sqrt(max(dot(sum.xyz, bump), 0.0) / onFace), 2.0), together) : 1.0;
 }
 #endif
 
@@ -74,13 +80,13 @@ float openAt(ivec2 pixel, vec3 relative, vec3 n) {
     return dot(vec4(up.xz, down.xz), w) / dot(w, vec4(1.0));
 }
 
+const float HELD_LIGHT = 0.45;
 const float CORNERS = 1.7, CORNERS_IN_LEAVES = 0.8;  // how dark corners get: the power of how open they are
 const vec3 LEAF_COLOUR = vec3(1.15, 1.25, 0.6);     // what a leaf makes of the light that falls through it
 const float LAMP_BOUNCE = 0.35;  // what the walls and the air pass on: the part of the old, shadowless lamplight that stays
 const float LAMP_KEPT = 0.3;     // the same where bounced light tells what the walls pass on; less where that is a lot
 
 // Light of the lamps with their shadows (rgb) and how much of the game's block light here comes from them (a); the rest is from lamps
-const float HELD_LIGHT = 0.45;
 // this pack does not follow: lava, lamps beyond the volume or past the length of the list.
 vec4 lampLight(ivec2 pixel, vec3 relative, vec3 n, bool thin, float blockLight) {
     if (lampGroups[0] == 0u) return vec4(0.0);  // no lamps: the passes for them did not run, their images are old
@@ -200,12 +206,6 @@ vec3 wetColour(vec3 base, float wet, float puddle, bool soaks) {
     return mix(c, 0.42 * mix(c, vec3(luminance(c)), 0.35), puddle);
 }
 
-in vec2 uv;
-
-vec3 clearSkyAt(ivec2 pixel) {
-    return packSky(imageLoad(skyImage, pixel), viewRay(uv));
-}
-
 // Is this point of the hand part of a lamp it holds? The two hands are told apart by their side of the picture; what the other one swings may
 // come a little over the middle.
 bool lampInHand(vec3 relative) {
@@ -224,6 +224,12 @@ vec3 heldLight(vec3 relative, vec3 n) {
         sum += LIGHT_COLOUR[lightKind(frame.heldLight[i + 2])] * (level * level * (0.65 + 0.35 * dot(n, to)));
     }
     return sum * (HELD_LIGHT * frame.options.block_light_strength);
+}
+
+in vec2 uv;
+
+vec3 clearSkyAt(ivec2 pixel) {
+    return packSky(imageLoad(skyImage, pixel), viewRay(uv));
 }
 
 out vec4 outColor;  // rgb: linear colour, a: how much water stands on the ground, for the puddles pass
@@ -391,7 +397,7 @@ void main() {
         // the lamps themselves stay as bright as they are
         spread = blockId == block_emissive || blockId == block_azure ? 1.0 : mix(1.0, mix(LAMP_BOUNCE, LAMP_KEPT / (1.0 + 3.0 * luminance(soft)), cells), lamps_.a);
 #ifdef AMBER_MAPS
-        lamps_.rgb *= lampsOnBump(relative, n, bump) * open;
+        lamps_.rgb *= lampsOnBump(pixel, length(relative), n, bump) * open;
 #endif
         lit += base * lamps_.rgb * mix(vec3(1.0), aoTint, 0.6) * beside;
     }

@@ -1,0 +1,38 @@
+#version 460
+#include <lumaris.glsl>
+#include "shaders/gbuffer.glsl"
+#include "shaders/view.glsl"
+#include "shaders/lamp_light.glsl"
+#include "shaders/lamp_way.glsl"
+// Bumps of a resource pack want to know where the lamplight comes from. Going through the lamps for that at every pixel took as long as all
+// the rest of the light together, and from pixel to pixel the answer hardly changes.
+layout(local_size_x = 8, local_size_y = 8) in;
+uniform sampler2D sceneDepth;
+uniform sampler2D handDepth;
+uniform sampler2D gbufferAlbedo;
+uniform sampler2D gbufferNormal;
+uniform writeonly uimage2D lamp_way;
+
+void main() {
+    ivec2 cell = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(cell, imageSize(lamp_way)))) return;
+    ivec2 pixel = min(cell * WAY_STEP + WAY_STEP / 2, ivec2(frame.screenSize.xy) - 1);
+    float depth = texelFetch(sceneDepth, pixel, 0).r;
+    uvec2 found = uvec2(0u);
+    if (lampGroups[0] != 0u && depth > 0.0 && surfaceId(texelFetch(gbufferAlbedo, pixel, 0).a) >= 0 && texelFetch(handDepth, pixel, 0).r == 0.0) {
+        vec3 relative = pointAt((vec2(pixel) + 0.5 - frame.jitter.xy) * frame.screenSize.zw, depth);
+        vec3 n = unpackNormal(texelFetch(gbufferNormal, pixel, 0).xyz);
+        float dist = length(relative);
+        vec3 p = relative + cameraInVolume() + n * (0.02 + 0.001 * dist);
+        int near = lampsNear(p);
+        uint left = lampsFacing(near, n);
+        vec4 sum = vec4(0.0);
+        for (int k = -1, i; (i = nextLamp(near, left, k)) >= 0;) {
+            float w = lampOn(i, lampNow[i], p, n, false);
+            if (w > 0.0) sum += w * vec4(normalize(lampNow[i].at.xyz - p), 1.0);
+        }
+        float together = length(sum.xyz);
+        if (together > 0.0) found = packWay(sum.xyz / together, together / sum.w, dist, n);
+    }
+    imageStore(lamp_way, cell, uvec4(found, 0u, 0u));
+}

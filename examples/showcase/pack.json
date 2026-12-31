@@ -188,6 +188,8 @@
 		"rain_ground": { "format": "rg8", "size": [1024, 1024] },
 		"rain_draw": { "buffer": 16, "clear": true },
 		"rain_list": { "buffer": 32768 },
+		// where lamplight comes from, for the bumps of a resource pack (lamp_way.glsl)
+		"lamp_way": { "format": "rg32ui", "scale": 0.25 },
 		"lamp_lit": { "format": "rgba16f", "scale": "local_light * lamp_shadows / lamp_shadow_step" },
 		// shadows of the sun by rays (sun_rays.glsl)
 		"sun_rays": "r8",
@@ -338,6 +340,17 @@
 			"inputs": { "seen": "lamp_history", "guide": "lamp_guide", "light": "lamp_sum" },
 			"outputs": ["lamp_lit"],
 			"workgroups": { "buffer": "lamp_casters", "max": [2048, 2048, 1] }
+		},
+		"lamp_way": {
+			"enabled": "local_light && lamp_shadows && material_maps && (feature.normal_maps || feature.specular_maps)",
+			"inputs": {
+				"sceneDepth": "scene_depth",
+				"handDepth": "hand_depth",
+				"gbufferAlbedo": { "resource": "gbuffer_albedo", "filter": "nearest" },
+				"gbufferNormal": { "resource": "gbuffer_normal", "filter": "nearest" }
+			},
+			"storage": [{ "resource": "world_voxels", "access": "read" }, { "resource": "lamps", "access": "read" }, { "resource": "lamp_cells", "access": "read" }, { "resource": "lamp_casters", "access": "read" }],
+			"outputs": ["lamp_way"]
 		},
 		// falling leaves: compute moves them and starts new ones under leaf blocks it finds in the voxels; the terrain and shadow passes
 		// draw the live ones with their `generated` programs, as many as the compute pass counted
@@ -550,6 +563,7 @@
 		"lighting": {
 			"storage": [
 				{ "resource": "gbuffer_surface", "access": "read", "as": "surfaceImage", "enabled": "material_maps && (feature.normal_maps || feature.specular_maps)" },
+				{ "resource": "lamp_way", "access": "read", "as": "lampWay", "enabled": "material_maps && (feature.normal_maps || feature.specular_maps)" },
 				"world_rays", { "resource": "sun_shadow", "access": "read", "as": "sunShadow" },
 				{ "resource": "bounce", "access": "read" }, { "resource": "sky_now", "access": "read" },
 				{ "resource": "world_voxels", "access": "read" }, { "resource": "bolt", "access": "read" },
