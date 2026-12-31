@@ -36,7 +36,7 @@
 - Light bounces: a patch of sun or a single lantern lights up the whole room, in the colour of its walls
 - Gold, copper, ice and polished stone shine and mirror the room around them
 - Water that reflects the sky, the shore and even blocks that are off the screen
-- Under water the distance sinks into turquoise, sun shafts sway around you, and above you there is the sky
+- Under water the distance sinks into turquoise, sun shafts sway around you, and above you there is the sky behind a rippling surface
 - Grass, flowers, crops and leaves move in the wind, more in rain and storms
 - Rain leaves wet ground and puddles behind, splashes, and drips from roofs and leaves
 - Lightning branches out of the clouds and lights up the land around it for a moment

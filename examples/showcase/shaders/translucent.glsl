@@ -263,13 +263,83 @@ vec4 waterReflection(vec3 relative, vec3 r, float skyLight, float lift, float re
     return mix(other, vec4(found.rgb, 0.0), found.a);
 }
 
-// The surface from below shows the world above, bent by the waves. Real water does so only inside a cone and is a mirror beyond it: that looks
-// like a hole one has to peep through.
+// The surface from below: a film with waves on it, through which one sees the world above. Real water shows that only inside a cone and is a mirror
+// beyond it, which looks like a hole one has to peep through; so nothing here may depend on the angle alone, only on the waves.
+const float FILM_BEND = 1.3;   // how far the waves bend the view, times their slope (0.33 for real water, seen from right below)
+const float FILM_BLUR = 0.011; // the ripples too small to be drawn blur it
+const float FILM_OWN = 0.28;   // how much of the light comes from the water itself, mirrored by the surface
+const int FILM_TAPS = 5;
+
+// Ripples of half a block and less, over those of waves.glsl: from right below, the waves alone are too long to be seen. Numbers as there.
+const vec4 RIPPLES[4] = vec4[](vec4(1590.0, -1180.0, 3440.0, 0.034), vec4(-780.0, -2390.0, 3870.0, 0.032), vec4(3010.0, 1040.0, 4350.0, 0.028), vec4(-2690.0, 2980.0, 4890.0, 0.024));
+
+// xy: the slope they add, z: how much the surface bulges there, about -1..1
+vec3 ripplesAt(vec2 p, float dist) {
+    float t = frame.time * TURN / 3600.0;
+    vec2 k = p * (TURN / 1024.0);
+    p += vec2(sin(k.y * 311.0 + t * 1500.0) + 0.6 * sin(k.x * 523.0 - t * 1930.0), sin(k.x * 283.0 - t * 1420.0) + 0.6 * sin(k.y * 571.0 + t * 2010.0)) * 0.13;
+    vec3 sum = vec3(0.0);
+    for (int i = 0; i < 4; i++) {
+        float per = length(RIPPLES[i].xy), fades = 1.0 - smoothstep(5000.0, 24000.0, dist * per);
+        float phase = TURN * dot(p, RIPPLES[i].xy) / 1024.0 - RIPPLES[i].z * t;
+        sum += vec3(RIPPLES[i].xy / per * (RIPPLES[i].w * cos(phase)), -0.4 * sin(phase)) * fades;
+    }
+    return sum;
+}
+
+// Where a point above the water is on the screen. Beyond the edge: back into it, there is no picture outside.
+vec2 filmPlace(vec3 p, vec2 st) {
+    vec4 at = onScreen(vec4(p, 1.0));
+    return at.w < 0.05 ? st : 1.0 - abs(1.0 - abs(at.xy / at.w));
+}
+
+// How far behind the surface the world is at a place on the screen, up to `most`; -1: in front of it.
+float filmBehind(vec2 st, float near, float most) {
+    float depth = textureLod(sceneDepth, st, 0.0).r;
+    return depth > gl_FragCoord.z ? -1.0 : depth > 0.0 ? clamp(length(viewRelativePosition(st, depth)) - near, 0.0, most) : most;
+}
+
 vec4 seenFromBelow(vec3 n, vec3 relative) {
     vec2 st = screenPoint();
-    vec2 bent = st + n.xz * 0.03 / max(1.0, length(relative) * 0.15);
-    if (textureLod(sceneDepth, bent, 0.0).r > gl_FragCoord.z) bent = st;
-    return vec4(textureLod(litColor, bent, 0.0).rgb, 1.0);
+    if (!underWater()) {
+        // from a glass tunnel: the light goes through two surfaces of the water, and what they change adds up, so only a little
+        vec2 bent = st + n.xz * 0.03 / max(1.0, length(relative) * 0.15);
+        if (textureLod(sceneDepth, bent, 0.0).r > gl_FragCoord.z) bent = st;
+        return vec4(textureLod(litColor, bent, 0.0).rgb, 1.0);
+    }
+    float near = length(relative);
+    vec3 v = relative / near;
+    vec2 at = wrappedPoint(relative);
+    vec3 ripples = ripplesAt(at, near);
+    vec2 slope = n.xz / max(-n.y, 0.2) + ripples.xy;  // of the height of the surface, along x and z
+    float along = dot(slope, v.xz);
+    // rays leave the water away from the slope; looking along the surface it is their height that changes
+    vec3 way = v + vec3(slope.x, 1.5 * along, slope.y) * FILM_BEND;
+    way.y = max(way.y, 0.01);
+    // things right above the water hardly move, neither those behind this pixel nor those the bent ray would land on
+    float behind = max(filmBehind(st, near, 400.0), 0.0), far = behind;
+    float there = filmBehind(filmPlace(relative + normalize(way) * far, st), near, far);
+    if (there >= 0.0) far = there;
+    float turn = TURN * pixelNoise();
+    vec3 seen = vec3(0.0);
+    for (int i = 0; i < FILM_TAPS; i++) {
+        float r = FILM_BLUR * sqrt((float(i) + 0.5) / float(FILM_TAPS)), a = turn + 2.399963 * float(i);
+        vec2 q = filmPlace(relative + normalize(way + vec3(cos(a), 0.0, sin(a)) * r) * far, st);
+        if (textureLod(sceneDepth, q, 0.0).r > gl_FragCoord.z) q = st;
+        seen += textureLod(litColor, q, 0.0).rgb;
+    }
+    seen /= float(FILM_TAPS);
+    // The sides of the waves that lean towards the eye mirror the water, the others let more of the world through. None on what lies on
+    // the water: the game leaves out the surface under the middle of a raft.
+    float bulge = clamp(waveCurvature(at, near) * 5.0 + ripples.z, -1.0, 1.0);
+    float touches = smoothstep(0.2, 1.5, behind);
+    float own = clamp(FILM_OWN * (1.0 + 0.9 * bulge + 7.0 * along), 0.05, 0.7) * touches;
+    vec3 left;
+    vec3 front = waterInFront(v, near, sunInAir(mist, st, v), left);
+    vec3 down = normalize(vec3(v.x - 2.0 * slope.x, -max(v.y, 0.15), v.z - 2.0 * slope.y));
+    vec3 film = front + left * waterLight(down, 0.0, WATER_REACH, 1.0);
+    seen = front + max(seen - front, vec3(0.0)) * (1.0 - 0.22 * bulge * touches);  // a wave gathers the light of the sky, or spreads it
+    return vec4(mix(seen, film, own), 1.0 - own);
 }
 
 // Water: what is behind it (bent by the waves, absorbed with depth), the world and the sky reflected at grazing angles, the sun's
