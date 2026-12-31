@@ -100,7 +100,7 @@ public final class PackParser {
 		this.shorthand = new PackShorthand(source);
 		this.root = this.shorthand.expand(file);
 		allowFields(this.root, "format_version", "min_lumaris", "name", "description", "options", "profiles", "resources", "passes", "final", "jitter", "block_groups", "entity_groups", "particle_groups", "item_groups", "hide",
-			"requires", "dimensions", "biome_groups", "pages", "option_macros", "sun_tilt", "fog_culling", "directional_shade", "wetness_time", "world_voxels", "world_entities", "world_particles", "world_changes", "world_rays", "mod_materials");
+			"requires", "dimensions", "biome_groups", "pages", "option_macros", "sun_tilt", "fog_culling", "directional_shade", "wetness_time", "hand_light", "world_voxels", "world_entities", "world_particles", "world_changes", "world_rays", "mod_materials");
 	}
 
 	public static PackDefinition parse(PackSource source) throws PackError {
@@ -157,6 +157,7 @@ public final class PackParser {
 		PackDefinition.RayVolume rays = world.rays(blockGroups, passes.passes.stream().filter(p -> p.type() == PassType.TERRAIN).findFirst().orElse(null));
 		List<BiomeGroup> biomeGroups = section("biome_groups", value -> GroupsParser.biomes(value, this.names));
 		Setting sunTilt = this.root.has("sun_tilt") ? numbers.setting(this.root.get("sun_tilt"), "sun_tilt", 0.0, -MAX_SUN_TILT, MAX_SUN_TILT, false) : null;
+		boolean handLight = this.root.has("hand_light") && conditions.test(this.root.get("hand_light"), "hand_light");
 		Set<String> hide = hide(conditions, particleGroups);
 		List<String> requires = requires();
 
@@ -190,7 +191,7 @@ public final class PackParser {
 			List.copyOf(resources.images.values()), List.copyOf(all), graph.schedule(), graph.unused(), finalResource, jitter, List.copyOf(blockGroups),
 			List.copyOf(entityGroups), List.copyOf(particleGroups), List.copyOf(itemGroups), hide, graph.worldSlot(), requires, List.copyOf(resources.buffers.values()), voxels, rays,
 			modMaterials, bool(this.root, "directional_shade", true), bool(this.root, "fog_culling", false), wetnessTime(this.root.get("wetness_time")),
-			List.copyOf(biomeGroups), sunTilt, List.copyOf(dimensions), dimension, List.copyOf(passes.disabled), unwritten, pages, upscales, upscaler, displaySized, null);
+			List.copyOf(biomeGroups), sunTilt, handLight, List.copyOf(dimensions), dimension, List.copyOf(passes.disabled), unwritten, pages, upscales, upscaler, displaySized, null);
 	}
 
 	private interface Section<T> {

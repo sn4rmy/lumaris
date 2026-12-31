@@ -1,5 +1,6 @@
 #version 460
 #include <lumaris.glsl>
+#include <lumaris_player.glsl>
 #include "shaders/common.glsl"
 #include "shaders/gbuffer.glsl"
 #include "shaders/maps.glsl"
@@ -79,6 +80,7 @@ const float LAMP_BOUNCE = 0.35;  // what the walls and the air pass on: the part
 const float LAMP_KEPT = 0.3;     // the same where bounced light tells what the walls pass on; less where that is a lot
 
 // Light of the lamps with their shadows (rgb) and how much of the game's block light here comes from them (a); the rest is from lamps
+const float HELD_LIGHT = 0.45;
 // this pack does not follow: lava, lamps beyond the volume or past the length of the list.
 vec4 lampLight(ivec2 pixel, vec3 relative, vec3 n, bool thin, float blockLight) {
     if (lampGroups[0] == 0u) return vec4(0.0);  // no lamps: the passes for them did not run, their images are old
@@ -202,6 +204,26 @@ in vec2 uv;
 
 vec3 clearSkyAt(ivec2 pixel) {
     return packSky(imageLoad(skyImage, pixel), viewRay(uv));
+}
+
+// Is this point of the hand part of a lamp it holds? The two hands are told apart by their side of the picture; what the other one swings may
+// come a little over the middle.
+bool lampInHand(vec3 relative) {
+    float side = dot(relative, frame.viewMatrixInverse[0].xyz) * (playerIs(PLAYER_LEFT_HANDED) ? -1.0 : 1.0);
+    return side > 0.1 && isLamp(frame.heldLight.z) || side < -0.1 && isLamp(frame.heldLight.w);
+}
+
+// What lamps in the hands give the hands and all they hold, over the game's light (hand_light in pack.json), which has no direction.
+vec3 heldLight(vec3 relative, vec3 n) {
+    vec3 sum = vec3(0.0);
+    for (int i = 0; i < 2; i++) {
+        float level = float(frame.heldLight[i]) / 15.0;
+        if (level == 0.0) continue;
+        float side = (i == 0) == playerIs(PLAYER_LEFT_HANDED) ? -1.0 : 1.0;
+        vec3 to = normalize(mat3(frame.viewMatrixInverse) * vec3(0.5 * side, -0.15, -0.8) - relative);
+        sum += LIGHT_COLOUR[lightKind(frame.heldLight[i + 2])] * (level * level * (0.65 + 0.35 * dot(n, to)));
+    }
+    return sum * (HELD_LIGHT * frame.options.block_light_strength);
 }
 
 out vec4 outColor;  // rgb: linear colour, a: how much water stands on the ground, for the puddles pass
@@ -376,7 +398,8 @@ void main() {
     lit += base * (aoTint * torchHere * spread * beside - ao * torch);
     LumarisMaterial surface = blockMaterial(blockId);
     lit += base * surface.emission;
-    if (isLamp(blockId) && mapOf.a == 0.0) lit += base * 1.5;
+    if (mapOf.a == 0.0 && (isLamp(blockId) || hand > 0.0 && lampInHand(relative))) lit += base * 1.5;
+    if (local_light && hand > 0.0) lit += base * (heldLight(relative, bump) * open * beside);
 #ifdef AMBER_MAPS
     if (mapOf.a < GLOWS_ELSEWHERE) lit += base * (MAP_GLOW * mapOf.a);
 #endif

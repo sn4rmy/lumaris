@@ -13,6 +13,7 @@ import io.github.sn4rmy.lumaris.terrain.TerrainCapture;
 import net.minecraft.client.renderer.FirstPersonHandsAndItemsRenderer;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.SubmitNodeStorage;
+import net.minecraft.client.renderer.entity.state.AvatarRenderState;
 import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
 import net.minecraft.client.renderer.state.level.FirstPersonHandsAndItemsRenderState;
 import net.minecraft.client.renderer.state.level.PlayerRenderState;
@@ -56,22 +57,34 @@ abstract class GameRendererMixin {
 		return frame;
 	}
 
-	/** With a hand program, first-person hands and held items carry the player's entity id (docs/FORMAT.md §4.5–4.7). */
+	/**
+	 * With a hand program, first-person hands and held items carry the player's entity id (docs/FORMAT.md §4.5–4.7). With hand_light the
+	 * blocks in them light them, also what the game draws, such as enchanted items.
+	 */
 	@WrapOperation(
 		method = "renderItemInHand",
 		at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/FirstPersonHandsAndItemsRenderer;submitHandsWithItems(FLcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;Lnet/minecraft/client/renderer/state/level/PlayerRenderState;Lnet/minecraft/client/renderer/state/level/FirstPersonHandsAndItemsRenderState;)V")
 	)
 	private void lumaris$tagHand(FirstPersonHandsAndItemsRenderer renderer, float partialTicks, PoseStack poseStack, SubmitNodeCollector collector,
 		PlayerRenderState playerState, FirstPersonHandsAndItemsRenderState state, Operation<Void> original) {
-		if (!EntityTags.active() || !LumarisRenderer.drawsHand() || playerState.avatarRenderState == null) {
+		AvatarRenderState avatar = playerState.avatarRenderState;
+		if (avatar == null) {
 			original.call(renderer, partialTicks, poseStack, collector, playerState, state);
 			return;
 		}
-		EntityTags.beginEntity(playerState.avatarRenderState.entityType, LumarisRenderer.handTakes());
+		int light = avatar.lightCoords;
+		avatar.lightCoords = LumarisRenderer.handLight(light, state.mainHandItem, state.offHandItem);
+		boolean tagged = EntityTags.active() && LumarisRenderer.drawsHand();
+		if (tagged) {
+			EntityTags.beginEntity(avatar.entityType, LumarisRenderer.handTakes());
+		}
 		try {
 			original.call(renderer, partialTicks, poseStack, collector, playerState, state);
 		} finally {
-			EntityTags.end();
+			avatar.lightCoords = light;
+			if (tagged) {
+				EntityTags.end();
+			}
 		}
 	}
 

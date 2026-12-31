@@ -114,6 +114,7 @@ This complete manifest expects a fragment shader at `shaders/grade.frag`. The [g
 | `fog_culling` | bool | no | Default `false`: with a terrain pass, all chunks in view are there for the pack, also those the game's fog would hide (in the Nether, under water). `true` lets Sodium leave those out, which is faster: for packs whose fog is at least as dense as the game's (`fogRange`, §7). Without Sodium nothing is left out either way. |
 | `directional_shade` | bool | no | Default `true`: `TerrainVertex.shade` (§6.1) is the game's ambient occlusion times its fixed darkening of block sides (0.8 north and south, 0.6 west and east, 0.5 below). `false`: ambient occlusion alone, for packs that light the faces themselves. It is baked into the chunk meshes, so it also changes what the game still draws of the terrain, and switching between packs that differ in it rebuilds the chunks. Only with a terrain pass. Like `separateAo` of OptiFine. |
 | `wetness_time` | array of 2 numbers | no | Default `[60, 30]`: seconds `frame.wetness` (§7) needs to get close to `frame.rain` when it starts to rain, and when it stops (two thirds of the way in that time). Like `wetnessHalflife` and `drynessHalflife` in OptiFine and Iris, which count half of the way in tenths of a second: multiply those by 0.144. |
+| `hand_light` | bool or string | no | Default `false`. `true`, or a condition (§4.11): a light in the player's hand lights the hands and what they hold, §4.7 (v1 draft). |
 | `dimensions` | object | no | Named groups of dimensions that need their own passes or shaders, §4.11. |
 
 Unknown fields are an error, so typos are caught.
@@ -1306,6 +1307,11 @@ The program uses `<lumaris_entity.glsl>` (§6.3) exactly like the entity program
 - `EntityVertex.position` and `normal` are still relative to the camera in world axes (view bobbing included), as if the hand were in the world right in front of the camera, so it can be lit with the same lights and shadow map as the world.
 - Skins are drawn as cutout (`entityAlphaCutout` 0.1): semi-transparent skin pixels become opaque or vanish.
 - Models carry the id of the player's entity type (§4.6), so `entity_groups` can give the hand a material.
+
+**A light in the hand (v1 draft).** The game does not know that a held torch gives light: in a dark room `EntityVertex.light` of the hand is dark too, however bright the pack makes the
+room with `frame.heldLight` (§7). With `"hand_light": true` in `pack.json` the block light of both hands and of what they hold is at least that of the brighter block in them. It
+goes for all of the hand, also for what the game draws itself, such as enchanted items, and without a `hand` program. A condition ties it to the pack's own held light:
+`"hand_light": "held_lights"`. That the torch itself glows is up to the pack: `frame.heldLight` has the block groups of both hands.
 
 In the passes after the frame, hand pixels are those with `hand_depth > 0`. Their world-relative position comes from the hand's projection, not the world's:
 

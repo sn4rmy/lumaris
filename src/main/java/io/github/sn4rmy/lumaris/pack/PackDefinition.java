@@ -28,6 +28,7 @@ import org.jspecify.annotations.Nullable;
  * @param fogCulling chunks hidden by the game's fog may be left out (a chunk renderer such as Sodium does that)
  * @param wetnessTime seconds in which {@code frame.wetness} follows rain that starts, and rain that stops
  * @param sunTilt degrees by which the path of sun and moon is tilted, null for none
+ * @param handLight the first-person hand gets the light of the blocks in it (docs/FORMAT.md §4.7)
  * @param dimensions named groups of dimensions (docs/FORMAT.md §2); every other dimension is {@code default}
  * @param dimension name of the group the pack was parsed for
  * @param disabled passes that {@code "enabled"} turned off: not among {@code passes}
@@ -67,6 +68,7 @@ public record PackDefinition(
 	float[] wetnessTime,
 	List<BiomeGroup> biomeGroups,
 	@Nullable Setting sunTilt,
+	boolean handLight,
 	List<DimensionGroup> dimensions,
 	String dimension,
 	List<Pass> disabled,
@@ -87,13 +89,13 @@ public record PackDefinition(
 		display.add(output.name);
 		return new PackDefinition(id, name, description, options, profiles, List.copyOf(images), passes, List.copyOf(steps), unusedPasses,
 			output.name, jitter, blockGroups, entityGroups, particleGroups, itemGroups, hide, worldSlot, requires, buffers, voxels, rays, modMaterials, directionalShade, fogCulling, wetnessTime,
-			biomeGroups, sunTilt, dimensions, dimension, disabled, unwritten, pages, upscales, upscaler, Set.copyOf(display), foreign);
+			biomeGroups, sunTilt, handLight, dimensions, dimension, disabled, unwritten, pages, upscales, upscaler, Set.copyOf(display), foreign);
 	}
 
 	/** Of a pack of another format only what the list of packs and the options screen need. */
 	public static PackDefinition settings(String id, String name, List<Option> options, List<Profile> profiles, List<Page> pages) {
 		return new PackDefinition(id, name, "", List.copyOf(options), List.copyOf(profiles), List.of(), List.of(), List.of(), List.of(), SCENE_COLOR, null, List.of(), List.of(), List.of(),
-			List.of(), Set.of(), Set.of(), List.of(), List.of(), null, null, false, true, true, DEFAULT_WETNESS_TIME, List.of(), null, List.of(), DEFAULT_DIMENSION, List.of(), Set.of(),
+			List.of(), Set.of(), Set.of(), List.of(), List.of(), null, null, false, true, true, DEFAULT_WETNESS_TIME, List.of(), null, false, List.of(), DEFAULT_DIMENSION, List.of(), Set.of(),
 			List.copyOf(pages), false, null, Set.of(), new Foreign(0, null, Map.of()));
 	}
 

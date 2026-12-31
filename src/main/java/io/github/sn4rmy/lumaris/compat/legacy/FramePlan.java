@@ -1363,7 +1363,7 @@ final class FramePlan {
 		}
 		return new PackDefinition(id, name, "", List.of(), List.of(), List.copyOf(this.resources.values()), List.copyOf(passes), List.copyOf(passes), List.of(), SCREEN, null, blocks,
 			entities, List.of(), List.of(), Set.copyOf(hide), Set.copyOf(worldSlot), List.of(), List.copyOf(this.buffers.values()), null, null, false, "true".equals(property("oldLighting")), false,
-			PackDefinition.DEFAULT_WETNESS_TIME, List.of(), new Setting(tilt(), null),
+			PackDefinition.DEFAULT_WETNESS_TIME, List.of(), new Setting(tilt(), null), false,
 			dimensions, dimension, passes.stream().anyMatch(pass -> pass.type() == PassType.SHADOW) ? List.of() : List.of(noShadows()), Set.copyOf(this.unwritten), List.of(), false, null, Set.of(), foreign.get());
 	}
 

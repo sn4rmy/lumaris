@@ -6,6 +6,8 @@
 	"sun_tilt": -30,
 	// puddles take a minute or two to fill, and longer to dry up in the sun after the rain
 	"wetness_time": [40, 120],
+	// a torch in one hand lights what is in the other
+	"hand_light": "local_light",
 	"options": "options.json",
 	"profiles": {
 		"low": { "shadow_cascades": 1, "shadow_resolution": 1024, "shadow_distance": 96, "bloom": false, "shafts": false, "ambient_occlusion": false, "bounced_light": false, "local_light": false, "cloud_quality": "low", "cloud_cycle": 4, "water_reflections": "sky", "water_caustics": false, "wet_ground": "wet", "block_reflections": false, "rain_splashes": false, "block_chips": false, "hot_sparks": false, "soft_smoke": false },

@@ -185,8 +185,14 @@ public final class WorldFrame {
 		frame.effects.set(nightVision, player.getEffectBlendFactor(MobEffects.BLINDNESS, partial), darkness, pulse);
 		BlockState main = heldBlock(player.getMainHandItem());
 		BlockState off = heldBlock(player.getOffhandItem());
-		frame.heldLight.set(main != null ? main.getLightEmission() : 0, off != null ? off.getLightEmission() : 0, main != null ? BlockIds.idOf(main) : 0,
+		frame.heldLight.set(heldLight(player.getMainHandItem()), heldLight(player.getOffhandItem()), main != null ? BlockIds.idOf(main) : 0,
 			off != null ? BlockIds.idOf(off) : 0);
+	}
+
+	/** Light of the block that {@code stack} places, 0 for other items. */
+	static int heldLight(ItemStack stack) {
+		BlockState block = heldBlock(stack);
+		return block != null ? block.getLightEmission() : 0;
 	}
 
 	private static BlockState heldBlock(ItemStack stack) {

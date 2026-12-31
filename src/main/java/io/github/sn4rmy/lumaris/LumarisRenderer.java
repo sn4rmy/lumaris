@@ -68,6 +68,8 @@ import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.client.renderer.state.level.LevelRenderState;
 import net.minecraft.client.renderer.state.level.SkyRenderState;
+import net.minecraft.util.LightCoordsUtil;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.dimension.DimensionType;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
@@ -381,6 +383,16 @@ public final class LumarisRenderer {
 	public static boolean hides(String element) {
 		PackRuntime active = runtime;
 		return active != null && active.pack().hide().contains(element);
+	}
+
+	/** The light of the first-person hand, for the game too: with the loaded pack's hand_light at least that of the blocks it holds. */
+	public static int handLight(int lightCoords, ItemStack mainHand, ItemStack offHand) {
+		PackRuntime active = runtime;
+		if (active == null || !active.pack().handLight()) {
+			return lightCoords;
+		}
+		int held = Math.max(WorldFrame.heldLight(mainHand), WorldFrame.heldLight(offHand));
+		return LightCoordsUtil.withBlock(lightCoords, Math.max(LightCoordsUtil.block(lightCoords), held));
 	}
 
 	/** Id of the loaded pack, or null when none is loaded (none selected, or disabled by an error). */

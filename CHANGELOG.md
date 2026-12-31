@@ -71,6 +71,7 @@ The short version: Amber Hour has a new look, from the sky to the Nether, with b
 - `pack.name` and `pack.description` in the language files (§5.2) translate the name and the description in the list of packs.
 - `end_portals` in the terrain pass (§4.5): a program of the pack's own for the starry surfaces of End portals and gateways, which only the game could draw before.
 - `<lumaris_player.glsl>` (§7.1): health, hunger, air, armour, damage, where the player looks and which block they aim at, whether they sneak, swim, glide and so on, and whether the interface is hidden.
+- `hand_light` (§4.7): a light in the player's hand lights the hands and what they hold, enchanted items too, which the game draws itself.
 - `item_groups` (§4.6): shaders can tell what the player holds in each hand, not only blocks.
 - `eyes` in the translucent pass and `beams` in the terrain and the translucent pass (§4.5): programs of the pack's own for the glowing eyes of mobs and for beacon beams, which only the game could draw before.
 - `motion_vectors` can be written by `fullscreen` passes (§3.7), to add the motion of what a vertex shader moves, like plants in the wind. Anti-aliasing over time and FSR see it then, and it no longer smears.
@@ -101,6 +102,7 @@ The short version: Amber Hour has a new look, from the sky to the Nether, with b
 - New GPU features (§6.5): `float16`, `int8`, `storage_16bit`, `storage_8bit` and `subgroup_extended_types`, for small number types in shaders and storage buffers.
 
 ### Amber Hour
+- A torch or lantern in the hand glows, and lights the other hand and what is in it. Until now they stayed dark in a room that the torch lit.
 - LabPBR resource packs: blocks, mobs, armour and items get bumps, metal and polish that mirror the world, and texels that glow, as the resource pack says. Near blocks have real relief: their texels stand out, hide each other and cast small shadows. "Materials of the resource pack" and "Relief" are on the page "Light". Without such a resource pack nothing changes, neither the picture nor the speed.
 - Under water it looks like under water: the distance sinks into a pale turquoise, it gets darker and bluer further down, sun shafts sway through the water, and above you there is the sky with its clouds. Swamps are murky green, warm oceans bright. The picture sways a little. "Murky water" and "Swaying under water" on the page "Water" set how much of it there is.
 - Grass, flowers, crops, vines and leaves move in the wind, their shadows with them. Gusts run over the meadows the way the clouds go, rain and thunder make them stronger, and under a roof or in a cave everything stands still. "Waving plants" and "Wind" are on the page "Wind and particles", on in all profiles.
