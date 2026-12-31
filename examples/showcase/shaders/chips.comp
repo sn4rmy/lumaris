@@ -21,10 +21,10 @@ bool isFlake(uint look) {
 bool startChip(WorldParticle p, uint seed, inout Chip chip) {
     if ((p.flags & PARTICLE_BLOCK_ATLAS) == 0u || length(p.position) > 40.0) return false;
     uint state = hash(seed);
-    // a broken block makes 64 crumbs at once: half of them are enough, and lie for a while. The few from steps and hits are soon gone, or
-    // a run would leave a trail.
+    // a broken block makes 64 crumbs at once: a third of them is enough, and lies for a while. The few from steps and hits are soon gone,
+    // or a run would leave a trail.
     bool burst = worldParticleCount >= 16;
-    if (burst && random(state) < 0.5) return false;
+    if (burst && random(state) < 0.67) return false;
     ivec3 block;
     vec3 offset;
     debrisPlace(p.position, block, offset);
