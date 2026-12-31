@@ -26,6 +26,7 @@
 		"LevelProjectionMixin",
 		"LevelRendererAccessor",
 		"LevelRendererMixin",
+		"LightningBoltRendererMixin",
 		"ParticleAccessor",
 		"ParticleEngineMixin",
 		"ParticleMixin",

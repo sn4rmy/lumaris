@@ -113,7 +113,7 @@ public record PackDefinition(
 	public static final String DEFAULT_DIMENSION = "default";
 
 	/** Game elements a pack can turn off with {@code hide}, besides its particle groups ({@link #HIDE_PARTICLES} and the name). */
-	public static final Set<String> HIDEABLE = Set.of("entity_shadows", "clouds", "weather", "vignette", "water_overlay");
+	public static final Set<String> HIDEABLE = Set.of("entity_shadows", "clouds", "weather", "vignette", "water_overlay", "lightning");
 	public static final String HIDE_PARTICLES = "particle_";
 
 	public static final String MOTION = "motion_vectors";

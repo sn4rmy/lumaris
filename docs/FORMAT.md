@@ -107,7 +107,7 @@ This complete manifest expects a fragment shader at `shaders/grade.frag`. The [g
 | `entity_groups` | object | no | Named groups of entity and block entity types whose id entity shaders can read, §4.6. |
 | `particle_groups` | object | no | Named groups of kinds of particles, which shaders can tell apart and `hide` can turn off, §4.9. |
 | `item_groups` | object | no | Named groups of items, by which shaders recognise what the player holds, §4.6. |
-| `hide` | array of strings or object | no | Game elements the pack replaces and the game should not draw, as a list or with a condition (§4.11) for each: `"hide": { "clouds": "clouds != game", "entity_shadows": true }`. There are `"entity_shadows"` (the round shadow under mobs), `"clouds"`, `"weather"` (rain and snow), `"vignette"` (the dark corners the game puts over the picture in dark places; its red warning at the world border stays), `"water_overlay"` (the water texture over the screen while the camera is under water), and `"particle_<name>"` for a group in `particle_groups` (§4.9). |
+| `hide` | array of strings or object | no | Game elements the pack replaces and the game should not draw, as a list or with a condition (§4.11) for each: `"hide": { "clouds": "clouds != game", "entity_shadows": true }`. There are `"entity_shadows"` (the round shadow under mobs), `"clouds"`, `"weather"` (rain and snow), `"vignette"` (the dark corners the game puts over the picture in dark places; its red warning at the world border stays), `"water_overlay"` (the water texture over the screen while the camera is under water), `"lightning"` (lightning bolts; the flash in the sky, `frame.lightningFlash`, and the thunder stay), and `"particle_<name>"` for a group in `particle_groups` (§4.9). |
 | `requires` | array of strings | no | Optional GPU features (§6.5) the pack cannot do without. On a GPU that lacks one, the pack is refused with a message naming it. |
 | `biome_groups` | object | no | Named groups of biomes whose share at the camera shaders can read, §4.12. |
 | `sun_tilt` | number or string | no | Degrees (-90 to 90, or an `int`/`float` option) by which the path of the sun, the moon and the stars is tilted, so that the noon sun is not straight above and shadows get a direction. Moves `sunDirection`, `moonDirection`, the shadow light and the sun and moon the game draws. Like `sunPathRotation` in OptiFine, with the same sign. Default 0. |
@@ -529,7 +529,7 @@ above. The two functions cost about the same in the open; where a ray crosses pa
 Add `"world_entities": 128` at the top level (1–1024) and list `"world_entities"` by its own name anywhere in
 `storage`. The snapshot is read-only and costs nothing without a scheduled reader. It works with or without voxels,
 entity draws and shadows. Each frame it selects the closest loaded entities by distance from the camera to the current
-entity position, breaking ties by instance ID. It includes off-screen entities and skips removed entities, spectators and
+entity position, breaking ties by instance ID. Lightning bolts come first whatever their distance, so that a crowd of mobs never pushes one out. It includes off-screen entities and skips removed entities, spectators and
 block entities. Invisible entities are skipped too, so that no pack gives them away, except for the one the camera follows: the
 game still draws what an invisible player holds.
 

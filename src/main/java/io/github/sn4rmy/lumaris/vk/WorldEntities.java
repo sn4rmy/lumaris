@@ -11,6 +11,7 @@ import java.util.PriorityQueue;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LightningBolt;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.player.Player;
@@ -45,8 +46,13 @@ final class WorldEntities {
 		this.buffer = buffer;
 		this.data = ByteBuffer.allocateDirect(bytes).order(ByteOrder.nativeOrder());
 		this.limit = (bytes - ENTITY_HEADER_BYTES) / ENTITY_STRIDE;
-		this.nearest = new PriorityQueue<>(limit, Comparator.comparingDouble((Entity e) -> e.distanceToSqr(x, y, z))
+		this.nearest = new PriorityQueue<>(limit, Comparator.comparingDouble(this::order)
 			.thenComparingInt(Entity::getId).reversed());
+	}
+
+	/** Lightning comes before everything else: it lights up the land from far away, and a farm next to the player must not push it out. */
+	private double order(Entity entity) {
+		return entity instanceof LightningBolt ? -1.0 : entity.distanceToSqr(x, y, z);
 	}
 
 	void update(VkCommandBuffer cmd, FrameData frame) {
