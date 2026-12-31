@@ -10,6 +10,10 @@
   put the mod in, pick the pack in the video settings and go watch a sunset.
 </p>
 
+<p align="center">
+  <a href="https://discord.gg/xudBDkeGUP"><img src="https://img.shields.io/badge/Discord-join-5865F2?style=for-the-badge&amp;logo=discord&amp;logoColor=white" alt="Join the Discord server"></a>
+</p>
+
 ![Sunrise over a misty valley, seen from a cliff with cherry trees](docs/images/sunrise.jpg)
 
 > **This is an alpha.** It works, but I can only test it on one PC (RTX 3060, Windows 11). One player has it running on Linux with a GTX 1650. If you have an AMD or Intel card, or play on Linux, please tell me how it went. A plain "works for me" helps too.
