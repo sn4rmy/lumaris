@@ -1,6 +1,7 @@
 package io.github.sn4rmy.lumaris.mixin;
 
 import com.mojang.renderpearl.api.textures.GpuSampler;
+import it.unimi.dsi.fastutil.objects.ObjectArrayList;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.ViewArea;
 import net.minecraft.client.renderer.chunk.SectionRenderDispatcher;
@@ -11,6 +12,10 @@ import org.spongepowered.asm.mixin.gen.Invoker;
 
 @Mixin(LevelRenderer.class)
 public interface LevelRendererAccessor {
+	/** What the game wants to draw in this frame, whether its mesh is there yet or not. */
+	@Accessor("visibleSections")
+	ObjectArrayList<SectionRenderDispatcher.RenderSection> lumaris$visibleSections();
+
 	@Accessor("viewArea")
 	@Nullable ViewArea lumaris$viewArea();
 

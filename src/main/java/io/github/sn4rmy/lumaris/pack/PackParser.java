@@ -242,7 +242,7 @@ public final class PackParser {
 		Program program = new Program(null, null, null, null, PackDefinition.MOTION_PASS, null, Map.of());
 		return new Pass(PackDefinition.MOTION_PASS, PassType.FULLSCREEN, program, null,
 			List.of(Input.unfiltered(PackDefinition.SCENE_DEPTH), Input.unfiltered(PackDefinition.HAND_DEPTH)), List.of(PackDefinition.MOTION), List.of(), null, false,
-			null, null, null, Map.of(), Map.of(), new Names(List.of(PackDefinition.SCENE_DEPTH, PackDefinition.HAND_DEPTH), List.of(PackDefinition.MOTION), List.of()),
+			null, null, null, null, Map.of(), Map.of(), new Names(List.of(PackDefinition.SCENE_DEPTH, PackDefinition.HAND_DEPTH), List.of(PackDefinition.MOTION), List.of()),
 			Draw.TRIANGLE, null, Map.of(), 1, null, null, null);
 	}
 
@@ -303,6 +303,9 @@ public final class PackParser {
 			String id = string(entry, "requires entry");
 			if (!GpuFeatures.known(id)) {
 				throw err(entry, "unknown GPU feature '" + id + "' (known: " + String.join(", ", Environment.DEFAULT.features()) + ")");
+			}
+			if (id.equals(PackDefinition.FAR_TERRAIN)) {
+				throw err(entry, "'" + id + "' depends on the player's mods, a pack cannot require it: test 'feature." + id + "' in a condition");
 			}
 			if (id.endsWith("_maps")) {
 				throw err(entry, "'" + id + "' depends on the player's resource packs, a pack cannot require it: test 'feature." + id + "' in a condition");

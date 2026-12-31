@@ -2,6 +2,7 @@ package io.github.sn4rmy.lumaris;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.vertex.SectionBufferBuilder;
+import io.github.sn4rmy.lumaris.compat.distanthorizons.DhSupport;
 import io.github.sn4rmy.lumaris.compat.sodium.SodiumSupport;
 import io.github.sn4rmy.lumaris.compat.sodium.SodiumTerrain;
 import io.github.sn4rmy.lumaris.entity.EntityTags;
@@ -83,6 +84,7 @@ public class LumarisClient implements ClientModInitializer {
 		if (SodiumSupport.supported()) {
 			SodiumTerrain.init();
 		}
+		DhSupport.init();
 		SodiumSupport.problem().ifPresent(TerrainSupport::unavailable);
 		// loads the class, so that the mixin plugin has checked the block id hooks before the first pack loads
 		LOGGER.debug("[Lumaris] Block ids are written by {}", SectionBufferBuilder.class.getName());

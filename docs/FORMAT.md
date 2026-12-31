@@ -15,6 +15,7 @@ For a pack that lights the world itself, read these first, in this order, and lo
 | Find lights, obstacles and moving objects | [Light sources](#light-sources), [block shapes](#block-shapes), [tracing blocks](#tracing-blocks), [nearby entities](#nearby-entities), [what changed in the world](#what-changed-in-the-world) |
 | Tell smoke from sparks, or replace the game's particles with my own | [Kinds of particles](#kinds-of-particles-v1-draft), [new particles](#new-particles) |
 | Get exact shadows and reflections on graphics cards that trace rays | [Ray tracing in hardware](#39-ray-tracing-in-hardware-v1-draft) |
+| Show the land beyond the render distance | [Far terrain](#419-far-terrain-v1-draft) |
 | Draw grass or particles | [Drawing geometry from compute buffers](#415-drawing-geometry-from-compute-buffers-v1-draft), [generated geometry in the world passes](#generated-geometry-in-the-world-passes) |
 | Spend less GPU time | [Drawing the world smaller than the window](#418-upscaling-v1-draft), [passes that do not run every frame](#417-passes-that-do-not-run-every-frame-v1-draft), [counts from the GPU](#416-counts-from-the-gpu-v1-draft) |
 | Know what an update can change | [Changes within version 1](#22-changes-within-version-1) |
@@ -892,6 +893,7 @@ Draws the world's opaque terrain (the solid and cutout layers: everything except
 | `fragment` | Fragment shader path. `outputs[i]` is `layout(location = i) out vec4`, or goes by name (§6). |
 | `entities` | Optional `{ "vertex": ..., "fragment": ... }` or the path of the fragment shader: the entity program, §4.5. It draws entities, block entities and items in the world into the same outputs, after the terrain. |
 | `hand` | Optional, like `entities`: the hand program, §4.7. It draws the first-person hand and held items into the same outputs, later in the frame. |
+| `far` | Optional, `true` or like `entities`: the land beyond the chunks, for players with Distant Horizons, §4.19. |
 | `end_portals` | Optional, like `entities`: draws the starry surfaces of End portals and End gateways into the same outputs, §4.5 "End portals". |
 | `beams` | Optional, like `entities`: draws the solid middle of beacon beams into the same outputs, §4.5 "Glowing eyes and beams". |
 | `cracks` | Optional, like `entities`: draws the cracks of blocks being broken into the same outputs, §4.5 "Cracks". |
@@ -1861,6 +1863,40 @@ pack that loads in one mode loads in all.
 
 Iris has no upscaling. Packs that bring their own render the world into a corner of the full image and change every shader for it.
 
+### 4.19 Far terrain (v1 draft)
+
+[Distant Horizons](https://modrinth.com/mod/distanthorizons) keeps a simplified version of the land the player cannot see chunks of, thousands of blocks far. One line in the terrain pass and one in the translucent pass draw it:
+
+```json
+"gbuffer":     { "type": "terrain", "vertex": "shaders/terrain.vert", "fragment": "shaders/terrain.frag", "far": true, "outputs": ["albedo", "surface"] },
+"translucent": { "type": "translucent", "fragment": "shaders/water.frag", "far": true, "outputs": ["translucent"] }
+```
+
+`true` runs the pass's own shaders over that land too. It goes into the same outputs and **the same depth** as the chunks, with the same projection: `scene_depth` holds the whole view, so lighting, fog, clouds, reflections, `motion_vectors` and everything else that starts from the depth work for it without a change. Nothing has to be blended or cut out: far land is left out exactly where a chunk is drawn, chunk section by chunk section, and stands in for chunks that are still loading.
+
+| Value of `far` | |
+|---|---|
+| `true` | The vertex and fragment shader of the pass, compiled once more with `LUMARIS_FAR` defined. Not with geometry or tessellation shaders. |
+| `"shaders/far.frag"` | Another fragment shader, with the built-in vertex shader (§6, Names). |
+| `{ "vertex": ..., "fragment": ..., "writes": ..., "blend": ..., "enabled": ... }` | A program of its own, like `entities`. No geometry or tessellation shaders. |
+
+The shaders include `<lumaris_terrain.glsl>` as for chunks, and the fragment shader has to, even if it uses nothing of it: the header keeps the land out of the chunks. `terrainVertex()` gives the same fields:
+
+- `blockId` is that of `block_groups`, as in chunks. So water, leaves and lamps are told apart in the same way.
+- `tint` is the average colour of the block, with its biome's. `terrainSampleAtlas(uv)` says how much a texel differs from that average, around 1. Their product is the colour of the surface, as it is for chunks. Its alpha is 1, 0 in the gaps of plants, and in the translucent pass the opacity of the block.
+- `uv` counts blocks and goes on from block to block, because one quad covers many of them. Use it with `terrainSampleAtlas` only: `terrainAtlas` is another texture here, and `atlas_normals` and `atlas_specular` know nothing of this land.
+- `light` is that of the land. `shade` is 1 and `visibility` is 1, `terrainBlockLight()` is 0. `normal`, `terrainTangent()` and `terrainBlockCenter()` work.
+
+**What else changes** while a pack draws far land:
+
+- `frame.farDistance` is how far it reaches, 0 otherwise. `frame.farPlane` and the projection reach that far too; the precision of the depth near the camera stays as it is.
+- `frame.fogRange.xy`, the fog at the render distance, moves to the end of the far land. A pack with that fog needs nothing else. Haze that was made for a few hundred blocks may want another look: `frame.farDistance > 0.0` tells.
+- The mod's own clouds, fog and ambient occlusion are not drawn. The shadow map and `world_rays` hold chunks only.
+
+`feature.far_terrain` in conditions and `LUMARIS_FEATURE_FAR_TERRAIN` in shaders say whether the player has such land. Without it `far` costs nothing, not even the time to compile its shaders. In a pack that draws the world but has no `far` in its terrain pass, the mod draws nothing: its picture would lie over the pack's. Packs that only work on the finished picture get it with that land in it, as the mod draws it.
+
+With Sodium the picture is the same. In Iris a pack draws this land with programs of its own (`dh_terrain`, `dh_water`) into a second depth with another projection, and every pass that reads the depth has to join the two.
+
 ## 5. Options
 
 ```json
@@ -2379,6 +2415,7 @@ Some things a pack may want are optional in Vulkan. Lumaris asks the game to tur
 | `subgroup_extended_types` | Subgroup operations on 8, 16 and 64-bit types. |
 | `ray_query` | Ray tracing in hardware, §3.9: `world_rays` and `<lumaris_rays.glsl>`. Only where the GPU has room for the textures of the scene (129, with 2 samplers) next to 16 `inputs`. |
 | `normal_maps`, `specular_maps` | Not the GPU but the player's resource packs: they have such maps (§3.3). A pack cannot require them. |
+| `far_terrain` | Not the GPU but the player's mods: there is land beyond the chunks (§4.19). A pack cannot require it. |
 | `fsr` | FSR 3.1, one of the upscalers of the `upscale` pass (§4.18), can run. It says nothing about whether the player turned it on: that is the condition `temporal_upscaling`. |
 
 - Every shader has `#define LUMARIS_FEATURE_<NAME>` (upper case: `LUMARIS_FEATURE_FRAGMENT_STORES`) for each feature that is on, so a pack can keep a path for GPUs without it.
@@ -2504,6 +2541,7 @@ layout(set = 0, binding = 0, std140) uniform LumarisFrame {
     vec4  displaySize;             // the window: width, height, 1/width, 1/height; the same as screenSize without upscaling
     vec4  ambientLight;            // rgb: the light the game gives every place in this dimension and biome, with no sky and no lamp near:
                                    // next to nothing in the Overworld, more in the Nether and the End (sRGB-encoded), a = 1
+    float farDistance;             // how far the land beyond the chunks reaches, in blocks; 0 while the pack draws none (§4.19)
     // Optional fields supplied by the built-in header.
     // vec4 entityMotion[512] when entity motion is enabled (reserved for the runtime)
     // LumarisOptions options when dynamic settings are present (§5)

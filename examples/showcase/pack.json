@@ -457,6 +457,7 @@
 			"type": "terrain",
 			"vertex": "shaders/gbuffer_terrain.vert",
 			"fragment": "shaders/gbuffer_terrain.frag",
+			"far": true,
 			"entities": { "vertex": "shaders/gbuffer_entity.vert", "fragment": "shaders/gbuffer_entity.frag" },
 			"hand": { "vertex": "shaders/gbuffer_entity.vert", "fragment": "shaders/gbuffer_entity.frag" },
 			"end_portals": "shaders/end_portal.frag",
@@ -598,6 +599,7 @@
 		"translucent": {
 			"type": "translucent",
 			"fragment": "shaders/translucent_terrain.frag",
+			"far": true,
 			"entities": "shaders/translucent_entity.frag",
 			"hand": "shaders/translucent_hand.frag",
 			"cracks": { "vertex": "shaders/cracks.vert", "fragment": "shaders/cracks_glass.frag", "writes": ["translucent"] },

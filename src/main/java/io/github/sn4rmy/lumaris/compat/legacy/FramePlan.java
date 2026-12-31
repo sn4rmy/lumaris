@@ -134,7 +134,7 @@ final class FramePlan {
 			@Nullable Program entities, @Nullable Program hand, Map<ModelPart, Program> parts, Map<GameCategory, Program> game, PackDefinition.@Nullable Indirect indirect,
 			PackDefinition.@Nullable Update update) {
 			return new Pass(this.name, this.type, program, compute, List.copyOf(this.inputs), List.copyOf(this.outputs), List.copyOf(this.storage), invocations, workgroups, shadow,
-				entities, hand, parts, game, new PackDefinition.Names(List.copyOf(this.inputNames), List.copyOf(this.outputs), List.copyOf(this.storageNames)),
+				entities, hand, null, parts, game, new PackDefinition.Names(List.copyOf(this.inputNames), List.copyOf(this.outputs), List.copyOf(this.storageNames)),
 				this.type == PassType.FULLSCREEN ? QUAD : Draw.TRIANGLE, null, Map.of(), 1, indirect, null, update);
 		}
 	}

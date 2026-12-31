@@ -117,6 +117,29 @@ final class ProgramParser {
 		return new Program(program.vertex(), program.tessControl(), program.tessEvaluation(), program.geometry(), program.fragment(), program.writes(), Map.copyOf(blend));
 	}
 
+	/**
+	 * {@code "far"}, the land beyond the chunks: {@code true} for the pass's own shaders once more ({@code own}), or shaders for it alone.
+	 * Null as well for a player who has no mod with such land.
+	 */
+	@Nullable Program far(Json.Obj pass, Program own) throws PackError {
+		Json.Value value = pass.get("far");
+		boolean there = this.conditions.feature(PackDefinition.FAR_TERRAIN);
+		Program program;
+		if (value instanceof Json.Bool same && same.value()) {
+			if (own.geometry() != null || own.tessControl() != null) {
+				throw error(value, "the far land cannot use shaders with a geometry or tessellation stage: give 'far' a vertex and a fragment shader of its own");
+			}
+			// another object: the same files are compiled in another way
+			program = new Program(own.vertex(), null, null, null, own.fragment(), own.writes(), own.blend());
+		} else {
+			program = inside(value, "far", OwnShaders.TERRAIN_VERTEX, null, false);
+			if (program != null && program.geometry() != null) {
+				throw error(value, "far cannot have a geometry shader");
+			}
+		}
+		return there ? program : null;
+	}
+
 	/** {@code "entities"} of a shadow pass, which can do without a fragment shader. */
 	@Nullable Program shadowEntities(Json.Obj pass) throws PackError {
 		return inside(pass.get("entities"), "shadow entities", OwnShaders.ENTITY_VERTEX, OwnShaders.ENTITY_SHADOW, true);

@@ -56,6 +56,7 @@
 	"lumaris.options.needs.ray_query": "видеокарта с аппаратной трассировкой лучей",
 	"lumaris.options.needs.normal_maps": "ресурспак с картами неровностей (LabPBR)",
 	"lumaris.options.needs.specular_maps": "ресурспак с картами блеска (LabPBR)",
+	"lumaris.options.needs.far_terrain": "мод Distant Horizons",
 	"lumaris.options.needs.feature": "видеокарта с возможностью %s",
 	"lumaris.options.needs.no_feature": "видеокарта без возможности %s",
 	"lumaris.options.reset": "Сбросить"

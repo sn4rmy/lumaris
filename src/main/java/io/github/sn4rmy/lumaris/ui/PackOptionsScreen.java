@@ -204,8 +204,8 @@ public final class PackOptionsScreen extends OptionsSubScreen {
 			}
 			case Condition.HasFeature has -> !wanted ? Component.translatable("lumaris.options.needs.no_feature", has.id())
 				: has.id().equals("ray_query") ? Component.translatable("lumaris.options.needs.ray_query")
-				// not the graphics card but the resource pack
-				: has.id().endsWith("_maps") ? Component.translatable("lumaris.options.needs." + has.id())
+				// not the graphics card but the resource pack or another mod
+				: has.id().endsWith("_maps") || has.id().equals(PackDefinition.FAR_TERRAIN) ? Component.translatable("lumaris.options.needs." + has.id())
 				: Component.translatable("lumaris.options.needs.feature", has.id());
 			case Condition.Upscales upscales -> {
 				List<Optional<Upscaler>> choices = new ArrayList<>(List.of(Optional.empty()));

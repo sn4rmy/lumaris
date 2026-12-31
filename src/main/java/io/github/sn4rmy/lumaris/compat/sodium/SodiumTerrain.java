@@ -4,6 +4,7 @@ import io.github.sn4rmy.lumaris.LumarisClient;
 import io.github.sn4rmy.lumaris.compat.sodium.mixin.SodiumWorldRendererAccessor;
 import io.github.sn4rmy.lumaris.shader.OwnShaders;
 import io.github.sn4rmy.lumaris.shadow.ShadowVolume;
+import io.github.sn4rmy.lumaris.terrain.DrawnSections;
 import io.github.sn4rmy.lumaris.terrain.ExternalTerrain;
 import io.github.sn4rmy.lumaris.terrain.SectionMeshes;
 import io.github.sn4rmy.lumaris.vk.VkBridge;
@@ -60,6 +61,7 @@ public final class SodiumTerrain implements ExternalTerrain {
 
 	public static void init() {
 		ExternalTerrain.install(new SodiumTerrain());
+		DrawnSections.source(SodiumSectionMeshes.DRAWN);
 		LumarisClient.LOGGER.info("[Lumaris] Sodium {} found: terrain and shadow passes draw from Sodium's chunk meshes",
 			SodiumSupport.installedVersion().orElse("?"));
 	}

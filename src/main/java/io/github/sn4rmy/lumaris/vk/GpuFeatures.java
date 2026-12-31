@@ -7,6 +7,7 @@ import com.mojang.renderpearl.backend.vulkan.init.VulkanFeature;
 import com.mojang.renderpearl.backend.vulkan.init.VulkanPNextStruct;
 import io.github.sn4rmy.lumaris.LumarisClient;
 import io.github.sn4rmy.lumaris.mixin.VulkanDeviceAccessor;
+import io.github.sn4rmy.lumaris.pack.PackDefinition;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.EnumSet;
@@ -26,7 +27,7 @@ import org.lwjgl.vulkan.VkPhysicalDeviceRayQueryFeaturesKHR;
 public final class GpuFeatures {
 	/** A feature of the GPU, or "fsr", which is on where the upscaler can run ({@link Fsr#supported}), or material maps in the resource packs. */
 	public static boolean known(String id) {
-		return Feature.byId(id) != null || id.equals(Fsr.FEATURE) || MaterialMaps.Layer.byFeature(id) != null;
+		return Feature.byId(id) != null || id.equals(Fsr.FEATURE) || id.equals(PackDefinition.FAR_TERRAIN) || MaterialMaps.Layer.byFeature(id) != null;
 	}
 
 	public enum Feature {

@@ -98,9 +98,9 @@ public final class OwnShaders {
 	/**
 	 * The parts of {@code <lumaris_terrain.glsl>} every terrain renderer shares: bindings 1..3 of set 2, {@code TerrainVertex}, the clip
 	 * transform and the atlas and lightmap helpers. {@code vertexPart} declares the renderer's vertex inputs and {@code terrainVertex()}.
-	 * The file has a {@code %s} where each of the two goes.
+	 * The file has a {@code %s} where each of the two goes, and between and after them for the land beyond the chunks.
 	 */
 	public static String terrainHeader(String defines, String vertexPart) {
-		return file(TERRAIN_HEADER).formatted(defines, vertexPart);
+		return file(TERRAIN_HEADER).formatted(defines, file("far_vertex.glsl"), vertexPart, file("far_fragment.glsl"));
 	}
 }

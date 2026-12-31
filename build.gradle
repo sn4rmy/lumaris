@@ -10,7 +10,7 @@ base {
 }
 
 repositories {
-	// Sodium, compiled against for the optional compatibility path (not bundled, not required at runtime)
+	// Sodium and the API of Distant Horizons, compiled against for the optional compatibility paths (not bundled, not required at runtime)
 	exclusiveContent {
 		forRepository {
 			maven {
@@ -36,6 +36,7 @@ dependencies {
 	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
 	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
 	compileOnly "maven.modrinth:sodium:${project.sodium_version}"
+	compileOnly "maven.modrinth:distanthorizonsapi:${project.distant_horizons_api_version}"
 }
 
 // Amber Hour comes with the mod: a folder under shaderpacks/ in the jar is a built-in pack (PackCatalog)

@@ -62,6 +62,8 @@ public final class ShaderNames {
 	final boolean repeated;
 	/** The next program is a generated program of a world pass (docs/FORMAT.md §4.15): its shaders see LUMARIS_GENERATED. */
 	boolean generated;
+	/** The next program draws the land beyond the chunks: its shaders see LUMARIS_FAR and decode that land in terrainVertex(). */
+	boolean far;
 	/** The vertex shader is not going to draw, but to say where blocks are for rays: it sees LUMARIS_RAY_GEOMETRY. */
 	boolean rayGeometry;
 	private final List<Bound> samplers = new ArrayList<>();
@@ -106,6 +108,10 @@ public final class ShaderNames {
 
 	public void generated(boolean generated) {
 		this.generated = generated;
+	}
+
+	public void far(boolean far) {
+		this.far = far;
 	}
 
 	public void rayGeometry(boolean rayGeometry) {

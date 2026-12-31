@@ -35,6 +35,7 @@ import io.github.sn4rmy.lumaris.shadow.ShadowEntities;
 import io.github.sn4rmy.lumaris.shadow.ShadowSections;
 import io.github.sn4rmy.lumaris.terrain.BlockIds;
 import io.github.sn4rmy.lumaris.terrain.ExternalTerrain;
+import io.github.sn4rmy.lumaris.terrain.FarTerrain;
 import io.github.sn4rmy.lumaris.terrain.TerrainCapture;
 import io.github.sn4rmy.lumaris.terrain.TerrainSupport;
 import io.github.sn4rmy.lumaris.terrain.UnseenSections;
@@ -94,7 +95,12 @@ public final class LumarisRenderer {
 	private static @Nullable String crashedPack;
 
 	private static final FrameData frame = new FrameData();
+	private static final float NEAR_PLANE = 0.05F;
 	private static final Matrix4f capturedProjection = new Matrix4f();
+	/** Of {@link #capturedProjection}. */
+	private static float farPlane;
+	/** How far the land beyond the chunks reaches, 0 while the pack does not draw it. */
+	private static float farDistance;
 	private static final Matrix4f drawnProjection = new Matrix4f();
 	private static final Projection handProjection = new Projection();
 	/** The player's choice the loaded pack was read with. */
@@ -205,7 +211,7 @@ public final class LumarisRenderer {
 			NewParticles.clear();
 			return;
 		}
-		if (active.mapsChanged()) {
+		if (active.surroundingsChanged()) {
 			load(false);
 			return;
 		}
@@ -254,6 +260,9 @@ public final class LumarisRenderer {
 				features.add(Fsr.FEATURE);
 			}
 			features.addAll(MaterialMaps.features());
+			if (PackRuntime.farFeature()) {
+				features.add(PackDefinition.FAR_TERRAIN);
+			}
 		}
 		return features;
 	}
@@ -439,6 +448,12 @@ public final class LumarisRenderer {
 
 	/** Remembers the world projection for the frame uniforms and returns the projection the world is drawn with. */
 	public static Matrix4f captureProjection(Matrix4f projection) {
+		farPlane = Minecraft.getInstance().gameRenderer.gameRenderState().levelRenderState.cameraRenderState.depthFar;
+		farDistance = 0.0F;
+		if (runtime != null && runtime.drawsFar()) {
+			farDistance = FarTerrain.active().distance();
+			projection = reachingTo(projection, Math.max(farPlane, farDistance * 1.5F + 512.0F));
+		}
 		capturedProjection.set(projection);
 		drawnProjection.set(projection);
 		jitterX = 0.0F;
@@ -462,6 +477,17 @@ public final class LumarisRenderer {
 	public static @Nullable Matrix4f handProjection(Projection projection) {
 		PackRuntime active = runtime;
 		return active != null && active.fsr() ? jitter.mul(projection.getMatrix(new Matrix4f()), new Matrix4f()) : null;
+	}
+
+	/**
+	 * The projection with its far plane further away. The game's depth is reversed (0 is the far plane) and in floats, which are finest near 0: near
+	 * things keep their precision. Works in clip space, after whatever the view bobbing has added.
+	 */
+	private static Matrix4f reachingTo(Matrix4f projection, float to) {
+		float scale = to / (to - NEAR_PLANE) / (farPlane / (farPlane - NEAR_PLANE));
+		float lean = scale * NEAR_PLANE / (farPlane - NEAR_PLANE) - NEAR_PLANE / (to - NEAR_PLANE);
+		farPlane = to;
+		return new Matrix4f().m22(scale).m32(lean).mul(projection);
 	}
 
 	private static float halton(int index, int base) {
@@ -556,6 +582,8 @@ public final class LumarisRenderer {
 			UnseenSections.install(loaded.meshDistance());
 			WorldFrame.install(pack.biomeGroups(), pack.wetnessTime());
 			PlayerState.install(pack.itemGroups());
+			// a pack that draws the world covers what another mod puts into the game's picture
+			useFar(loaded.drawsFar() ? FarTerrain.Use.DRAWS : pack.worldMode() ? FarTerrain.Use.HIDES : FarTerrain.Use.LEAVES);
 			runtime = loaded;
 			upscaling = config.upscaling();
 			upscaler = chosen;
@@ -641,14 +669,28 @@ public final class LumarisRenderer {
 		ParticleIds.install(List.of(), Set.of(), false);
 		NewParticles.install(false);
 		UnseenSections.install(0.0F);
+		useFar(FarTerrain.Use.LEAVES);
 	}
+
+	/** The land beyond the chunks carries the block ids the last {@link #installMeshData} set. */
+	private static void useFar(FarTerrain.Use use) {
+		FarTerrain far = FarTerrain.active();
+		if (far != null) {
+			far.use(use, blockIdsChanged);
+		}
+		blockIdsChanged = false;
+	}
+
+	private static boolean blockIdsChanged;
 
 	/**
 	 * Block ids, the shade of block faces and, with another chunk renderer, the extended vertex format are baked into chunk meshes: a
 	 * change means rebuilding them.
 	 */
 	private static void installMeshData(List<PackDefinition.BlockGroup> groups, boolean drawsTerrain, boolean shadeFaces) {
-		boolean rebuild = BlockIds.install(groups) | directionalShade != shadeFaces;
+		boolean ids = BlockIds.install(groups);
+		blockIdsChanged |= ids;
+		boolean rebuild = ids | directionalShade != shadeFaces;
 		directionalShade = shadeFaces;
 		ExternalTerrain external = ExternalTerrain.active();
 		if (external != null && external.requestExtendedMeshes(drawsTerrain)) {
@@ -711,6 +753,9 @@ public final class LumarisRenderer {
 			TextureTarget sky = active.skyTarget(scene.width, scene.height);
 			if (sky != null || active.drawsSky()) {
 				drawGameSky(levelRenderer, sky, active.drawsSky());
+			}
+			if (active.drawsFar()) {
+				FarTerrain.active().prepare(frame);
 			}
 			active.models().level(EntityCapture.record(features, active.worldTakes()));
 			active.models().skins(active.drawsShadowEntities() ? EntityCapture.record(features, PLAYER_SKINS) : List.of());
@@ -978,8 +1023,9 @@ public final class LumarisRenderer {
 		frame.rain = hasSun ? Math.clamp(1.0F - sky.rainBrightness, 0.0F, 1.0F) : 0.0F;
 		float t = Math.clamp((frame.sunDirection.y + 0.1F) / 0.2F, 0.0F, 1.0F);
 		frame.dayFactor = t * t * (3.0F - 2.0F * t);
-		frame.nearPlane = 0.05F;
-		frame.farPlane = camera.depthFar;
+		frame.nearPlane = NEAR_PLANE;
+		frame.farPlane = farPlane;
+		frame.farDistance = farDistance;
 
 		frame.thunder = hasSun && mc.level != null ? mc.level.getThunderLevel(level.worldPartialTicks) : 0.0F;
 		frame.moonPhase = hasSun ? sky.moonPhase.index() : 0;
@@ -1000,6 +1046,11 @@ public final class LumarisRenderer {
 		frame.drawHandProjection.set(active != null && active.fsr() ? jitter.mul(frame.handProjection, new Matrix4f()) : frame.handProjection);
 		frame.fogRange.set(camera.fogData.renderDistanceStart, camera.fogData.renderDistanceEnd, camera.fogData.environmentalStart,
 			camera.fogData.environmentalEnd);
+		if (farDistance > 0.0F) {
+			// the fog at the end of the world the player sees; the mod turns the game's off
+			frame.fogRange.x = farDistance * 0.9F;
+			frame.fogRange.y = farDistance;
+		}
 		frame.fogEnd.set(camera.fogData.skyEnd, camera.fogData.cloudEnd, 0.0F, 0.0F);
 		WorldFrame.update(frame, mc, level, jumped);
 	}

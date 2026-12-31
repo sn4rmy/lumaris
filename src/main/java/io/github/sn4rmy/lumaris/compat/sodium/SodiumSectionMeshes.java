@@ -1,5 +1,6 @@
 package io.github.sn4rmy.lumaris.compat.sodium;
 
+import io.github.sn4rmy.lumaris.terrain.DrawnSections;
 import io.github.sn4rmy.lumaris.terrain.SectionMeshes;
 import io.github.sn4rmy.lumaris.vk.VkBridge;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
@@ -11,6 +12,8 @@ import net.caffeinemc.mods.sodium.client.render.chunk.RenderSectionManager;
 import net.caffeinemc.mods.sodium.client.render.chunk.data.SectionRenderDataStorage;
 import net.caffeinemc.mods.sodium.client.render.chunk.data.SectionRenderDataUnsafe;
 import net.caffeinemc.mods.sodium.client.render.chunk.region.RenderRegion;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.SectionPos;
 
 /** Meshes in Sodium's region buffers, in {@link ExtendedChunkVertex}: four vertices for each quad, all facings of a layer in one run. */
@@ -27,6 +30,7 @@ public final class SodiumSectionMeshes implements SectionMeshes {
 
 	/** Sodium has put another mesh into a section, or taken it out. */
 	public static void changed(RenderRegion region, int index) {
+		DrawnSections.changed(region.getChunkX() + LocalSectionIndex.unpackX(index), region.getChunkZ() + LocalSectionIndex.unpackZ(index));
 		if (INSTANCE.following) {
 			INSTANCE.changed.add(place(region, index));
 		}
@@ -86,6 +90,32 @@ public final class SodiumSectionMeshes implements SectionMeshes {
 		RenderRegion region = manager != null ? manager.regions.getForChunk(x, y, z) : null;
 		return region != null && (region.getSectionFlags(index(x, y, z)) & RenderSectionFlags.MASK_HAS_BLOCK_GEOMETRY) != 0;
 	}
+
+	/** For the land beyond the chunks. Sodium builds sections in all directions, so a chunk is complete when all of it is built. */
+	static final DrawnSections.Source DRAWN = new DrawnSections.Source() {
+		@Override
+		public boolean drawn(int x, int y, int z) {
+			RenderSectionManager manager = SodiumTerrain.manager();
+			RenderRegion region = manager != null ? manager.regions.getForChunk(x, y, z) : null;
+			return region != null && (region.getSectionFlags(index(x, y, z)) & RenderSectionFlags.MASK_IS_BUILT) != 0;
+		}
+
+		@Override
+		public float viewBlocks() {
+			return Minecraft.getInstance().options.getEffectiveRenderDistance() * 16.0F;
+		}
+
+		@Override
+		public boolean complete(int x, int z) {
+			ClientLevel level = Minecraft.getInstance().level;
+			for (int y = level.getMinSectionY(); y <= level.getMaxSectionY(); y++) {
+				if (!drawn(x, y, z)) {
+					return false;
+				}
+			}
+			return true;
+		}
+	};
 
 	private static int index(int x, int y, int z) {
 		return LocalSectionIndex.pack(x & RenderRegion.REGION_WIDTH - 1, y & RenderRegion.REGION_HEIGHT - 1, z & RenderRegion.REGION_LENGTH - 1);

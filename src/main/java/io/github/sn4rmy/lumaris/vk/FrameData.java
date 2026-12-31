@@ -17,7 +17,7 @@ public final class FrameData {
 	public static final int DIMENSION_SUN = 4;
 	public static final int DIMENSION_END_SKY = 8;
 	public static final int DIMENSION_FIXED_TIME = 16;
-	public static final int SIZE = 10 * 64 + 14 * 16 + 8 * 4 + 16 + MAX_CASCADES * 64 + 3 * 16 + 17 * 16;
+	public static final int SIZE = 10 * 64 + 14 * 16 + 8 * 4 + 16 + MAX_CASCADES * 64 + 3 * 16 + 18 * 16;
 
 	public final Matrix4f view = new Matrix4f();
 	public final Matrix4f projection = new Matrix4f();
@@ -111,6 +111,8 @@ public final class FrameData {
 	public final Vector4f ambientLight = new Vector4f(0.0F, 0.0F, 0.0F, 1.0F);
 	/** How much of each of the pack's biome groups the camera is in, faded over time. */
 	public final float[] biomeWeights = new float[MAX_BIOME_GROUPS];
+	/** How far the land beyond the chunks reaches in blocks, 0 without any. */
+	public float farDistance;
 
 	// not part of the uniform block
 	/** The view has jumped (a teleport, another world): nothing of earlier frames fits this one. */
@@ -249,5 +251,6 @@ public final class FrameData {
 		new Vector4f(displayWidth, displayHeight, 1.0F / displayWidth, 1.0F / displayHeight).get(o, buffer);
 		o += 16;
 		this.ambientLight.get(o, buffer);
+		buffer.putFloat(o + 16, this.farDistance);
 	}
 }

@@ -54,6 +54,7 @@ final class PassParser {
 	private @Nullable Program program;
 	private @Nullable Program entities;
 	private @Nullable Program hand;
+	private @Nullable Program far;
 	private final Map<ModelPart, Program> parts = new EnumMap<>(ModelPart.class);
 	private final Map<GameCategory, Program> game = new EnumMap<>(GameCategory.class);
 	private @Nullable Generated generated;
@@ -102,9 +103,9 @@ final class PassParser {
 			case FULLSCREEN -> new String[] {"type", "enabled", "bypass", "vertex", "fragment", "blend", "inputs", "outputs", "storage", "repeat", "draw", "update"};
 			case COMPUTE -> new String[] {"type", "enabled", "bypass", "compute", "inputs", "outputs", "storage", "invocations", "workgroups", "repeat", "update"};
 			case TERRAIN -> new String[] {"type", "enabled", "bypass", "vertex", "tess_control", "tess_evaluation", "geometry", "fragment", "writes", "blend",
-				"entities", "hand", "end_portals", "beams", "cracks", "generated", "inputs", "outputs", "storage"};
+				"entities", "hand", "far", "end_portals", "beams", "cracks", "generated", "inputs", "outputs", "storage"};
 			case TRANSLUCENT -> new String[] {"type", "enabled", "bypass", "vertex", "tess_control", "tess_evaluation", "geometry", "fragment", "writes", "blend",
-				"entities", "hand", "eyes", "beams", "cracks", "particles", "weather", "clouds", "outline", "generated", "inputs", "outputs", "storage"};
+				"entities", "hand", "far", "eyes", "beams", "cracks", "particles", "weather", "clouds", "outline", "generated", "inputs", "outputs", "storage"};
 			case SKY -> new String[] {"type", "enabled", "bypass", "vertex", "geometry", "fragment", "writes", "blend", "inputs", "outputs", "storage"};
 			case SHADOW -> new String[] {"type", "enabled", "bypass", "vertex", "tess_control", "tess_evaluation", "geometry", "fragment", "writes", "blend",
 				"entities", "generated", "inputs", "outputs", "storage", "resolution", "distance", "light_step",
@@ -141,7 +142,7 @@ final class PassParser {
 			throw error(this.pass, "writes nothing: it has no outputs and no storage it may write");
 		}
 		Pass pass = new Pass(this.name, this.type, this.program, this.compute, List.copyOf(this.access.inputs), List.copyOf(this.access.outputs),
-			List.copyOf(this.access.storage), this.invocations != null ? List.copyOf(this.invocations) : null, this.workgroups, this.shadow, this.entities, this.hand,
+			List.copyOf(this.access.storage), this.invocations != null ? List.copyOf(this.invocations) : null, this.workgroups, this.shadow, this.entities, this.hand, this.far,
 			Map.copyOf(this.parts), Map.copyOf(this.game), this.access.names(), this.draw, this.repeat, Map.copyOf(this.access.outputMips), this.pass.line(), this.indirect, this.generated,
 			update(this.pass.get("update")));
 		checkBlending(pass);
@@ -197,6 +198,7 @@ final class PassParser {
 		this.program = this.programs.read(this.pass, OwnShaders.TERRAIN_VERTEX, null);
 		this.entities = this.programs.models(this.pass, "entities");
 		this.hand = this.programs.models(this.pass, "hand");
+		this.far = this.programs.far(this.pass, this.program);
 		for (ModelPart part : ModelPart.values()) {
 			Program program = this.programs.models(this.pass, part.key);
 			if (program != null) {

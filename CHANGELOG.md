@@ -9,6 +9,7 @@ The short version: Amber Hour has a new look, from the sky to the Nether, with b
 
 ### For players
 - Shader packs made for OptiFine and Iris run in Lumaris: put them into the folder as they are and pick one from the list. Their own profiles, settings, pages and languages are there too. `docs/LEGACY_COMPAT.md` says which packs were tried and what is still missing.
+- Distant Horizons 3.5 or newer works with Lumaris: the land it shows thousands of blocks away is drawn by the shader pack, with its light, water, fog and clouds, and there is no line where the chunks end. Amber Hour does it; other packs need to be made for it, and packs for OptiFine and Iris show the world without that land for now.
 - All packs live in `.minecraft/shaderpacks/` now, like everywhere else. The folder `lumarispacks` of the first alpha is no longer read: move your packs over.
 - Upscaling, on the pack's options screen: the world is drawn smaller than the window and enlarged, for more frames per second. There are two upscalers to choose from: AMD FSR 3.1, sharper, and a simple stretch, faster and softer. The interface and outlines stay sharp. Off by default, and only for packs that support it; Amber Hour does. Works on graphics cards of any brand.
 - A block of another mod whose colour cannot be worked out no longer turns the pack off: it counts as grey, and the log names it.
@@ -44,6 +45,7 @@ The short version: Amber Hour has a new look, from the sky to the Nether, with b
   - `null` for `final`, `jitter` or a program is an error: leave the field out.
   - `feature.dlss`, `feature.bindless`, `feature.async_compute` and `feature.mesh_shaders` are gone. They were always false.
 - Sizes that follow the window: `screen_width`, `screen_height`, `display_width` and `display_height` in calculations for `buffer`, `invocations`, `workgroups` and `max` (§5.4), and `ceil()` and `floor()` in all calculations. A list of screen tiles no longer has to be sized for one resolution.
+- `far` in the terrain and translucent passes (§4.19): the land of Distant Horizons goes through the pack's own shaders into the same images and the same depth as the chunks. `true` is enough for most packs. `frame.farDistance` says how far it reaches, `feature.far_terrain` whether the player has it.
 - The `upscale` pass (`docs/FORMAT.md` §4.18) and `frame.displaySize`. Resources written after the pass have the window's size on their own. The condition `upscaling` and the macro `LUMARIS_UPSCALING` tell a pack that it is on, `temporal_upscaling` and `LUMARIS_TEMPORAL_UPSCALING` that the upscaler (FSR) averages frames in place of the pack's own anti-aliasing, and the pack can give the pass a `reactive` mask of what moves on its own and `motion` vectors of its own, for glass or leaves that sway.
 - `particle_groups` (§4.9): shaders can tell kinds of particles apart, and which block a crumb is from, and `hide` can turn off one kind.
 - `world_particles` (§3.5): a list of the particles the game has just made, for compute shaders that move and draw their own.

@@ -34,6 +34,7 @@ import io.github.sn4rmy.lumaris.vk.StorageBuffers.StorageBuffer;
 import io.github.sn4rmy.lumaris.entity.EntityCapture;
 import io.github.sn4rmy.lumaris.entity.EntityPipelines.Kind;
 import io.github.sn4rmy.lumaris.entity.EntityPipelines.Takes;
+import io.github.sn4rmy.lumaris.terrain.FarTerrain;
 import java.nio.ByteBuffer;
 import java.nio.LongBuffer;
 import java.util.ArrayList;
@@ -85,6 +86,10 @@ public final class PackRuntime {
 	/** What the upscale pass runs; null without one, and when it is a plain stretch. */
 	private @Nullable Fsr fsr;
 	private @Nullable TerrainDraw terrain;
+	/** The land beyond the chunks, opaque and translucent. */
+	private FarDraw.@Nullable Sections farSections;
+	private @Nullable FarDraw far;
+	private @Nullable FarDraw farTranslucent;
 	private final ShadowMap shadow;
 	/** Entity program of the terrain pass. */
 	private @Nullable EntityDraw entities;
@@ -135,6 +140,7 @@ public final class PackRuntime {
 	/** Optional GPU features the game's device has turned on (docs/FORMAT.md §6.5). */
 	private final Set<GpuFeatures.Feature> features;
 	private final List<String> mapFeatures = MaterialMaps.features();
+	private final boolean farFeature = farFeature();
 	private final @Nullable Object mapVersion = MaterialMaps.version();
 	private final boolean readsMaps;
 	private final long samplerLinear;
@@ -300,6 +306,7 @@ public final class PackRuntime {
 				} else if (pass.type() == PassType.TERRAIN) {
 					this.terrain = createTerrain(objects, TerrainDraw.Mode.TERRAIN, depthFormat, compiler, builds);
 					this.terrainObjects = objects;
+					this.far = createFar(objects, compiler, builds);
 					if (this.rays != null && pack.rays().moving() != null) {
 						this.rays.mover(this.terrain.createMover(objects, compiler, passInterface(pass), this.frameSet.layout, this.constants, builds, this.staticDestroyers));
 					}
@@ -322,6 +329,7 @@ public final class PackRuntime {
 					}
 					this.translucentTerrain = createTerrain(objects, TerrainDraw.Mode.TRANSLUCENT, depthFormat, compiler, builds);
 					this.translucentObjects = objects;
+					this.farTranslucent = createFar(objects, compiler, builds);
 					if (pass.entities() != null || !pass.parts().isEmpty()) {
 						this.translucentEntities = createEntities(objects, EntityDraw.Mode.TRANSLUCENT, pass.entities(), compiler, builds);
 					}
@@ -408,6 +416,11 @@ public final class PackRuntime {
 	/** World mode: the pack draws the opaque world before the game's main pass (docs/FORMAT.md §4.3). */
 	public boolean worldMode() {
 		return this.pack.worldMode();
+	}
+
+	/** The pack draws the land beyond the chunks. */
+	public boolean drawsFar() {
+		return this.far != null;
 	}
 
 	/** True if the pack has passes that run before the game's main pass (terrain, shadow). */
@@ -668,7 +681,8 @@ public final class PackRuntime {
 
 	private boolean hasFeature(String id) {
 		GpuFeatures.Feature feature = GpuFeatures.Feature.byId(id);
-		return feature != null ? this.features.contains(feature) : id.equals(Fsr.FEATURE) ? Fsr.supported(this.device) : this.mapFeatures.contains(id);
+		return feature != null ? this.features.contains(feature) : id.equals(Fsr.FEATURE) ? Fsr.supported(this.device)
+			: id.equals(PackDefinition.FAR_TERRAIN) ? this.farFeature : this.mapFeatures.contains(id);
 	}
 
 	private void checkRequired() throws PackError {
@@ -689,9 +703,15 @@ public final class PackRuntime {
 		return this.readsMaps;
 	}
 
-	/** The resource packs have changed, and with them the maps this pack was loaded with. */
-	public boolean mapsChanged() {
-		return !MaterialMaps.features().equals(this.mapFeatures) || this.readsMaps && MaterialMaps.version() != this.mapVersion;
+	/** Another mod has land beyond the chunks, and the player has not turned it off there. */
+	public static boolean farFeature() {
+		FarTerrain far = FarTerrain.active();
+		return far != null && far.enabled();
+	}
+
+	/** The resource packs have changed, and with them the maps this pack was loaded with, or the land beyond the chunks came or went. */
+	public boolean surroundingsChanged() {
+		return farFeature() != this.farFeature || !MaterialMaps.features().equals(this.mapFeatures) || this.readsMaps && MaterialMaps.version() != this.mapVersion;
 	}
 
 	private long createSetLayout(int type, int count, int stages) {
@@ -973,6 +993,19 @@ public final class PackRuntime {
 		objects.renderPass = RenderPasses.create(this.vk, this.staticDestroyers, colorFormats(pass, VK_FORMAT_UNDEFINED), cleared(pass), depthFormat,
 			mode != TerrainDraw.Mode.TRANSLUCENT);
 		draw.createPipelines(pass, compiler, passInterface(pass), objects.pipelineLayout, objects.renderPass, this.constants, builds);
+		return draw;
+	}
+
+	private @Nullable FarDraw createFar(PassObjects objects, ShaderCompiler compiler, PipelineBuilds builds) throws PackError {
+		if (objects.def.far() == null || FarTerrain.active() == null) {
+			return null;
+		}
+		if (this.farSections == null) {
+			this.farSections = new FarDraw.Sections(this.device, this.staticDestroyers);
+		}
+		FarDraw draw = new FarDraw(this.device, this.staticDestroyers, objects.def.type() == PassType.TRANSLUCENT, this.farSections, this.frameSet.layout,
+			objects.inputSetLayout, objects.storageSetLayout);
+		draw.createPipelines(objects.def, compiler, passInterface(objects.def), objects.renderPass, this.constants, builds);
 		return draw;
 	}
 
@@ -1286,6 +1319,9 @@ public final class PackRuntime {
 			}
 			if (this.terrain != null) {
 				this.terrain.updateUniforms(cmd, frame.drawProjection, frame.view, frame);
+			}
+			if (this.farSections != null) {
+				this.farSections.update(cmd, frame);
 			}
 			this.shadow.updateUniforms(cmd, frame);
 			if (this.hand != null) {
@@ -1630,6 +1666,9 @@ public final class PackRuntime {
 		switch (p.def.type()) {
 			case TERRAIN -> {
 				this.terrain.storageSet = set;
+				if (this.far != null) {
+					this.far.storageSet = set;
+				}
 				if (this.entities != null) {
 					this.entities.storageSet = set;
 				}
@@ -1650,6 +1689,9 @@ public final class PackRuntime {
 			}
 			case TRANSLUCENT -> {
 				this.translucentTerrain.storageSet = set;
+				if (this.farTranslucent != null) {
+					this.farTranslucent.storageSet = set;
+				}
 				if (this.translucentEntities != null) {
 					this.translucentEntities.storageSet = set;
 				}
@@ -1701,6 +1743,8 @@ public final class PackRuntime {
 		if (translucentTerrain && this.translucentTerrain.usesExternal()) {
 			preparedExternal = this.translucentTerrain.prepareExternal(frame, null);
 		}
+		FarDraw far = terrainPass ? this.far : translucentPass ? this.farTranslucent : null;
+		boolean drawsFar = far != null && far.prepare(frame);
 		VkClearValue.Buffer clear = null;
 		if (terrainPass || translucentPass) {
 			// terrain targets start empty every frame (0 means "no terrain here"), and so does the game's depth (0 is the far plane);
@@ -1732,6 +1776,10 @@ public final class PackRuntime {
 				this.entitiesDrawn = this.pack.drawsEntities();
 			}
 			this.terrain.drawGenerated(cmd, stack, p, this.frameSet.handle(), b.inputSet[parity], this.samplerLinear, 0, indirectBuffer());
+			if (drawsFar) {
+				// after everything that hides it
+				far.draw(cmd, stack, this.frameSet.handle(), b.inputSet[parity], this.terrain.uniformBuffer, this.samplerLinear);
+			}
 			if (this.modelDepth != null) {
 				this.modelDepth.draw(cmd, stack, this.models.translucent, this.frameSet.handle(), b.inputSet[parity], this.terrain.uniformBuffer,
 					this.samplerLinear, this.samplerNearest);
@@ -1745,6 +1793,9 @@ public final class PackRuntime {
 			// the outline of a block before or after the terrain, as the block is opaque or translucent
 			if (coversHand()) {
 				this.handCover.cover(cmd, stack, this.handCoverSet);
+			}
+			if (drawsFar) {
+				far.draw(cmd, stack, this.frameSet.handle(), b.inputSet[parity], this.translucentTerrain.uniformBuffer, this.samplerLinear);
 			}
 			List<GameCapture.Draw> particles = GameCapture.draws(GameCategory.PARTICLES);
 			GameDraw particleDraw = this.gameDraws.get(GameCategory.PARTICLES);

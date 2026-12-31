@@ -6,6 +6,7 @@ import com.mojang.renderpearl.api.pipeline.IndexType;
 import io.github.sn4rmy.lumaris.mixin.LevelRendererAccessor;
 import io.github.sn4rmy.lumaris.mixin.SectionRenderDispatcherAccessor;
 import io.github.sn4rmy.lumaris.mixin.SectionUberBuffersAccessor;
+import io.github.sn4rmy.lumaris.terrain.DrawnSections;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap;
 import java.util.ArrayList;
@@ -20,6 +21,7 @@ import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
 import net.minecraft.client.renderer.chunk.SectionMesh;
 import net.minecraft.client.renderer.chunk.SectionRenderDispatcher;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.SectionPos;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -100,6 +102,8 @@ public final class ShadowSections {
 		SectionRenderDispatcher.RenderSection section;
 		// taken out before looking at the mesh: a later change puts the section in again
 		while ((section = CHANGED.poll()) != null) {
+			long node = section.getSectionNode();
+			DrawnSections.changed(SectionPos.x(node), SectionPos.z(node));
 			int slot = SLOTS.getInt(section);
 			boolean hasMesh = section.getSectionMesh().hasRenderableLayers();
 			if (listener != null) {

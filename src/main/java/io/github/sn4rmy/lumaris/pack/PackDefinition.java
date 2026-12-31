@@ -118,6 +118,8 @@ public record PackDefinition(
 	public static final Set<String> HIDEABLE = Set.of("entity_shadows", "clouds", "weather", "vignette", "water_overlay", "lightning");
 	public static final String HIDE_PARTICLES = "particle_";
 
+	/** The feature a player has with a mod that draws land beyond the chunks. */
+	public static final String FAR_TERRAIN = "far_terrain";
 	public static final String MOTION = "motion_vectors";
 	public static final String MOTION_PASS = "<lumaris:motion>";
 	public static final String SCENE_COLOR = "scene_color";
@@ -778,6 +780,8 @@ public record PackDefinition(
 		@Nullable ShadowSettings shadow,
 		@Nullable Program entities,
 		@Nullable Program hand,
+		/** For the land beyond the chunks, from another mod; null when the pack has none or there is no such mod. */
+		@Nullable Program far,
 		Map<ModelPart, Program> parts,
 		Map<GameCategory, Program> gamePrograms,
 		Names names,
@@ -804,7 +808,7 @@ public record PackDefinition(
 
 		public Pass withInputs(List<Input> inputs) {
 			return new Pass(this.name, this.type, this.program, this.compute, List.copyOf(inputs), this.outputs, this.storage, this.invocations, this.workgroups, this.shadow,
-				this.entities, this.hand, this.parts, this.gamePrograms, this.names, this.draw, this.repeat, this.outputMips, this.line, this.indirect, this.generated, this.update);
+				this.entities, this.hand, this.far, this.parts, this.gamePrograms, this.names, this.draw, this.repeat, this.outputMips, this.line, this.indirect, this.generated, this.update);
 		}
 
 		/** The pass without the storage named {@code resource}. */
@@ -818,7 +822,7 @@ public record PackDefinition(
 				}
 			}
 			return kept.size() == this.storage.size() ? this : new Pass(this.name, this.type, this.program, this.compute, this.inputs, this.outputs, List.copyOf(kept),
-				this.invocations, this.workgroups, this.shadow, this.entities, this.hand, this.parts, this.gamePrograms,
+				this.invocations, this.workgroups, this.shadow, this.entities, this.hand, this.far, this.parts, this.gamePrograms,
 				new Names(this.names.inputs(), this.names.outputs(), List.copyOf(shaderNames)), this.draw, this.repeat, this.outputMips, this.line, this.indirect,
 				this.generated, this.update);
 		}
@@ -862,6 +866,9 @@ public record PackDefinition(
 			}
 			if (this.hand != null) {
 				out.add(new PassProgram("hand", this.hand, blends));
+			}
+			if (this.far != null) {
+				out.add(new PassProgram("far", this.far, blends));
 			}
 			this.parts.forEach((part, p) -> out.add(new PassProgram(part.key, p, blends)));
 			this.gamePrograms.forEach((category, p) -> out.add(new PassProgram(category.key, p, blends)));
@@ -979,6 +986,12 @@ public record PackDefinition(
 
 	public boolean hasTerrain() {
 		return scheduled(PassType.TERRAIN) != null;
+	}
+
+	/** The pack draws the land beyond the chunks ({@code "far"} of its terrain pass). */
+	public boolean drawsFar() {
+		Pass pass = scheduled(PassType.TERRAIN);
+		return pass != null && pass.far() != null;
 	}
 
 	/**

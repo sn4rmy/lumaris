@@ -62,6 +62,20 @@ public final class ShaderCompiler {
 	private static final Pattern PREAMBLE_CONSTANT = Pattern.compile("(?:layout\\(constant_id = \\d+\\) )?const \\w+ (\\w+) = .*;");
 	private static final Pattern WORD = Pattern.compile("[A-Za-z_]\\w*");
 
+	/** After a fragment shader for the land beyond the chunks: where the chunks are drawn there is none of it. */
+	private static final String FAR_MAIN = """
+
+		#ifdef LUMARIS_TERRAIN_GLSL
+		#undef main
+		void main() {
+		    lumaris_leaveToChunks();
+		    lumaris_packMain();
+		}
+		#else
+		#error "a 'far' program needs #include <lumaris_terrain.glsl> in its fragment shader"
+		#endif
+		""";
+
 	private static final int MAX_INCLUDE_DEPTH = 32;
 	private static final int MAX_INCLUDES = 4096;
 	private static final long MAX_INCLUDED_CHARACTERS = 16L << 20;
@@ -201,6 +215,7 @@ public final class ShaderCompiler {
 			}
 			for (PackDefinition.PassProgram used : pass.programs()) {
 				names.program(used.program()).generated(pass.generated() != null && used.program() == pass.generated().program());
+				names.far(used.program() == pass.far());
 				for (Stage stage : Stage.values()) {
 					String path = used.program().shader(stage);
 					if (path != null) {
@@ -281,12 +296,19 @@ public final class ShaderCompiler {
 		if (names.rayGeometry) {
 			out.append("#define LUMARIS_RAY_GEOMETRY 1\n");
 		}
+		if (names.far) {
+			out.append("#define LUMARIS_FAR 1\n");
+		}
 		out.append(this.preamble);
 		if (names.repeated) {
 			out.append("layout(push_constant) uniform LumarisRepeat { int lumaris_iteration; int lumaris_repeat; };\n");
 		}
 		out.append("#line ").append(line + 1).append('\n');
 		out.append(text, Math.min(end + 1, text.length()), text.length());
+		if (names.far && stage == Stage.FRAGMENT) {
+			// the header has renamed the pack's main
+			out.append(FAR_MAIN);
+		}
 		return out.toString();
 	}
 

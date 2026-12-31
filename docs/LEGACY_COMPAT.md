@@ -73,7 +73,7 @@ Not done yet:
 - `voxelizeLightBlocks`, `beacon.beam.depth`, `rain.depth`, `frustum.culling`, `occlusion.culling`, `oldHandLight` and `separateEntityDraws` in `shaders.properties`
 - `previousEndFlashIntensity`
 
-Distant Horizons and Voxy do not work with Lumaris yet, so the programs for them (`dh_*`, `voxy_*`) are not used.
+The land of Distant Horizons is drawn only by packs made for Lumaris so far. The programs old packs have for it, and for Voxy (`dh_*`, `voxy_*`), are not used: while such a pack is on, that land is not shown.
 
 ## For pack authors
 

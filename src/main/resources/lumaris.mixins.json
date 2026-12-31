@@ -53,6 +53,8 @@
 		"ScreenEffectRendererMixin",
 		"SectionBufferBuilderMixin",
 		"SectionCompilerMixin",
+		"SectionOcclusionGraphAccessor",
+		"SectionOcclusionGraphMixin",
 		"SectionRenderDispatcherAccessor",
 		"SectionUberBuffersAccessor",
 		"SectionUpdateTrackerMixin",

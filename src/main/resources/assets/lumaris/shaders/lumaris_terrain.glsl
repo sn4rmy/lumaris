@@ -123,6 +123,8 @@ void lumaris_moveTo(vec3 position) {
         moved.at[second + 2] = p.z;
     }
 }
+#elif defined(LUMARIS_FAR)
+%s
 #elif !defined(LUMARIS_GENERATED)
 %s
 #endif
@@ -136,7 +138,9 @@ vec4 terrainClipPosition(vec3 position) {
     return terrain.projection * terrain.modelView * vec4(position, 1.0);
 }
 
-#ifdef LUMARIS_FRAGMENT_SHADER
+#if defined(LUMARIS_FRAGMENT_SHADER) && defined(LUMARIS_FAR)
+%s
+#elif defined(LUMARIS_FRAGMENT_SHADER)
 // The block atlas as the game shows it: each texel flat, only the border between two texels blended over about one
 // screen pixel, mipmaps when minified. The atlas sampler filters linearly, so plain texture() blurs magnified blocks.
 vec4 terrainSampleAtlas(vec2 uv) {

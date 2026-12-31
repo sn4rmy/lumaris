@@ -1,0 +1,51 @@
+#define main lumaris_packMain
+flat in uvec3 lumaris_farTile;
+in vec3 lumaris_farInside;
+// true for the pieces of land that reach to where the chunks are
+layout(constant_id = 1001) const bool lumaris_farMeetsChunks = true;
+layout(set = 2, binding = 5, std430) readonly buffer LumarisDrawnSections {
+    ivec4 camera;    // the chunk section the camera is in; w: the lowest section of the world
+    ivec4 size;      // x: sections along a side, a power of two, y: height of the world in sections, z: view distance in chunks
+    vec4  offset;    // xyz: the camera's block from the corner of its section; w: view distance in blocks if that is what counts, or 0
+    uint  bits[];
+} lumaris_drawn;
+
+// Whether the chunk renderer draws the section with this point, given from the block the camera is in.
+bool lumaris_chunkDrawn(vec3 point) {
+    ivec3 away = ivec3(floor((point + lumaris_drawn.offset.xyz) / 16.0));
+    ivec3 section = away + lumaris_drawn.camera.xyz;
+    int y = section.y - lumaris_drawn.camera.w;
+    int view = lumaris_drawn.size.z;
+    if (any(greaterThan(abs(away), ivec3(view + 1))) || y < 0 || y >= lumaris_drawn.size.y) return false;
+    if (lumaris_drawn.offset.w > 0.0) {
+        // the nearest point of the section with a block around it, from the camera
+        vec3 low = vec3(away) * 16.0 - lumaris_drawn.offset.xyz;
+        vec3 near = clamp(vec3(0.0), low - 1.0, low + 17.0) + terrain.cameraOffset.xyz;
+        if (dot(near.xz, near.xz) >= lumaris_drawn.offset.w * lumaris_drawn.offset.w || abs(near.y) >= lumaris_drawn.offset.w) return false;
+    } else {
+        ivec2 d = max(abs(away.xz) - 1, ivec2(0));
+        if (d.x * d.x + d.y * d.y >= view * view || abs(away.y) > view) return false;
+    }
+    int width = lumaris_drawn.size.x;
+    int bit = ((section.z & width - 1) * width + (section.x & width - 1)) * lumaris_drawn.size.y + y;
+    return (lumaris_drawn.bits[bit >> 5] >> (bit & 31) & 1u) != 0u;
+}
+
+void lumaris_leaveToChunks() {
+    if (lumaris_farMeetsChunks && lumaris_chunkDrawn(lumaris_farInside)) discard;
+}
+
+// How the texture differs from the average colour of the block, which is in the tint; how opaque it is.
+vec4 terrainSampleAtlas(vec2 uv) {
+    float opacity = float(lumaris_farTile.z) / 255.0;
+    if (lumaris_farTile.x == 0u) return vec4(vec3(1.0), opacity);
+    vec2 atlas = vec2(textureSize(terrainAtlas, 0));
+    vec2 corner = vec2(lumaris_farTile.x & 255u, lumaris_farTile.x >> 8u) * 16.0;
+    bool model = lumaris_farTile.y != 0u;
+    vec2 at = model ? clamp(uv, 0.0, 0.999) : fract(uv);
+    vec4 tile = textureGrad(terrainAtlas, (corner + at * 16.0) / atlas, dFdx(uv) * 16.0 / atlas, dFdy(uv) * 16.0 / atlas);
+    // the gaps in plants
+    float there = model && texelFetch(terrainAtlas, ivec2(corner + at * 16.0), 0).a == 0.0 ? 0.0 : 1.0;
+    // the tile of a translucent block holds its opacity
+    return vec4(mix(vec3(1.0), tile.rgb * 2.0, tile.a), there * (lumaris_farTile.z < 255u ? tile.a : 1.0));
+}
