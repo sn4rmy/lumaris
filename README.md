@@ -12,7 +12,9 @@
 
 ![Sunrise over a misty valley, seen from a cliff with cherry trees](docs/images/sunrise.jpg)
 
-> **This is an alpha.** It works, but I can only test it on one PC (RTX 3060, Windows 11). One player has it running on Linux with a GTX 1650. If you have an AMD or Intel card, or play on Linux, please [say how it went](https://github.com/sn4rmy/lumaris/issues/new/choose). A plain "works for me" helps too.
+> **This is an alpha.** It works, but I can only test it on one PC (RTX 3060, Windows 11). One player has it running on Linux with a GTX 1650. If you have an AMD or Intel card, or play on Linux, please tell me how it went. A plain "works for me" helps too.
+>
+> Questions, bugs, or a screenshot to show? Come to [Discord](https://discord.gg/xudBDkeGUP). If you prefer GitHub, [open an issue](https://github.com/sn4rmy/lumaris/issues/new/choose).
 
 ## Amber Hour
 
@@ -84,7 +86,7 @@ No. An error turns the pack off, the game keeps going, and the chat shows the fi
 No, it is client only.
 
 **Something looks wrong.**
-Please [open an issue](https://github.com/sn4rmy/lumaris/issues/new/choose), best with a screenshot and your graphics card. There is a form for it, so it takes a minute.
+Tell me on [Discord](https://discord.gg/xudBDkeGUP) or [open an issue](https://github.com/sn4rmy/lumaris/issues/new/choose), best with a screenshot and your graphics card. The form on GitHub takes a minute.
 
 ## Making your own pack
 
