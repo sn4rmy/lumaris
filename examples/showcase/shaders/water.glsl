@@ -9,7 +9,10 @@
 // The sun shafts are the one part that needs samples: scattering.frag tells which share of the sunlight along a ray is really there.
 
 const vec3 WATER_HUE = vec3(0.055, 0.290, 0.360);  // what it makes of white light, in the open sea
-const float WATER_CLEAR = 4.2;   // how much of it (optical depth) lies in front of what the game's fog just hides
+const float WATER_CLEAR = 2.2;   // how much of it (optical depth) lies in front of what the game's fog just hides
+const float WATER_FAR = 96.0;    // where that is in the open sea, once the eye is used to the water
+const float WATER_SURFACE = 0.4; // how much of the murk there is right under the surface, or the picture jumps on the way in and out
+const float WATER_FULL = 4.0;    // and how deep down all of it
 const float WATER_DARK = 0.026;  // optical depth per block of depth
 const float WATER_SKY = 1.5, WATER_SUN = 0.75;  // how much of either it scatters
 const float WATER_REACH = 400.0;

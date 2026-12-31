@@ -43,7 +43,10 @@ void lookUp() {
     vec3 hue = waterHue();
     // the colours it does not show are those it takes
     vec3 takes = pow(max(hue.r, max(hue.g, hue.b)) / hue, vec3(0.42)) * frame.options.water_murk;
-    airNow.water = vec4(takes * (WATER_CLEAR / clamp(frame.fogRange.w, 1.0, 192.0) * (1.0 - 0.4 * frame.effects.x)), top);
+    // the game's fog starts at a quarter of its distance and takes half a minute to clear: a quarter of that is enough
+    float far = WATER_FAR * pow(clamp(frame.fogRange.w, 1.0, 192.0) / WATER_FAR, 0.25);
+    float murk = WATER_CLEAR / far * mix(WATER_SURFACE, 1.0, smoothstep(0.0, WATER_FULL, top)) * (1.0 - 0.4 * frame.effects.x);
+    airNow.water = vec4(takes * murk, top);
     airNow.waterDark = vec4(takes * WATER_DARK, 0.0);
     float low = smoothstep(0.45, 0.08, frame.sunDirection.y) * smoothstep(-0.1, 0.0, frame.sunDirection.y);  // the golden hour
     airNow.waterSky = vec4(hue * ((skyAmbient() + 0.25 * skyGlow()) * (WATER_SKY * (1.0 - 0.25 * low) * open * open) + 0.012 + 0.25 * frame.effects.x) * sees, open);
