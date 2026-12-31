@@ -295,6 +295,8 @@ vec4 airInFront(vec3 relative, float open, vec3 sky, vec4 clouds, vec2 st, float
     vec3 light = t < 1.0 || fog.x > 0.0 ? hazeLight(relative / max(length(relative), 1e-3), sunlit) : vec3(0.0);
     if (forked_lightning && t < 1.0) light += flashInAir(relative);
     vec4 air = vec4(light * (1.0 - t), t);
+    vec4 farAir = farAirInFront(relative, open, sunlit);
+    air = air * farAir.a + vec4(farAir.rgb, 0.0);
     air = mix(air, vec4(light, 0.0), fog.x);
     air = mix(air, vec4(sky, 0.0), fog.y);
     float cover = clouds.a > 0.0 ? cloudCover(relative, st) : 0.0;

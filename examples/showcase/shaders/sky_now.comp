@@ -65,6 +65,7 @@ void main() {
     airNow.way = vec4(skyGlowWay(), hazeActive() ? 1.0 : 0.0, lampsLessByDay());
     airNow.haze = vec4(hazeMedium(), 0.0, 0.0);
     airNow.sea = vec4(fogSea(), 0.0);
+    airNow.farAir = farMedium();
     float noon = luminance(SKY_NOON) * frame.options.ambient_strength + 1e-4;
     airNow.dim = vec4(log2(noon), log2((luminance(skyAmbient()) + 1e-4) / noon), 0.0, 0.0);
     lookUp();

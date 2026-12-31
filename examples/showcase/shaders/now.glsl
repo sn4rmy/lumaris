@@ -33,6 +33,7 @@ struct AirNow {
     vec4 waterSky;   // rgb: the light of the sky that it scatters, just below the surface, a: how much of the sky the camera sees, 0..1
     vec4 waterSun;   // rgb: that of the sun, a: how far its light goes for each block of depth
     vec4 waterSeen;  // for the next frame: x: 1 under water, y: the surface over the sea level, z: how much of the sky the water around sees
+    vec4 farAir;     // the air over far land, 0 without such land (farMedium): x, y: thin air, z, w: mist that lies low
 };
 
 #ifdef READS_NOW

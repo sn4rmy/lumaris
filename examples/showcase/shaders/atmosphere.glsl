@@ -213,17 +213,21 @@ float fogSeaBetween(vec3 dir, float a, float b) {
     return sea.x * sea.z * (fogSeaColumn(u0) - fogSeaColumn(u1)) / (y1 - y0) * (b - a);
 }
 
-// Optical depth of the air along direction `dir` (unit) between distances a and b from the camera. Below 24 blocks under sea level
-// the air stops getting denser, so deep ravines do not fill up.
-float hazeDepthBetween(vec3 dir, float a, float b) {
-    if (b <= a) return 0.0;
-    vec2 medium = hazeMedium();
+// Optical depth along direction `dir` (unit) between distances a and b from the camera of air that thins out with height (medium as in
+// hazeMedium). Below 24 blocks under sea level it stops getting denser, so deep ravines do not fill up.
+float airBetween(vec2 medium, vec3 dir, float a, float b) {
     float sea = float(frame.worldBounds.z);
     float y0 = max(frame.cameraPosition.y + dir.y * a, sea - 24.0);
     float y1 = max(frame.cameraPosition.y + dir.y * b, sea - 24.0);
     float k = medium.y * (y1 - y0);
     float shape = abs(k) < 1e-3 ? 1.0 - 0.5 * k : (1.0 - exp(-k)) / k;
-    return medium.x * (b - a) * exp(-medium.y * (y0 - sea)) * shape + (fog == fog_volumetric || fog == fog_dawn ? fogSeaBetween(dir, a, b) : 0.0);
+    return medium.x * (b - a) * exp(-medium.y * (y0 - sea)) * shape;
+}
+
+// The same for the haze, with the sea of fog in it.
+float hazeDepthBetween(vec3 dir, float a, float b) {
+    if (b <= a) return 0.0;
+    return airBetween(hazeMedium(), dir, a, b) + (fog == fog_volumetric || fog == fog_dawn ? fogSeaBetween(dir, a, b) : 0.0);
 }
 
 bool hazeActive() {
@@ -232,6 +236,35 @@ bool hazeActive() {
 #else
     return fog != fog_off && (fog != fog_dawn || morningMist() > 0.0) && (frame.dimensionFlags & DIMENSION_SUN) != 0 && frame.cameraFluid == FLUID_NONE && frame.options.mist_strength > 0.0;
 #endif
+}
+
+// ---- The air over far land ----
+// Land beyond the chunks (Distant Horizons) is seen for thousands of blocks, and the haze above is made for a few hundred. So there is more
+// air, from FAR_AIR_FROM blocks on, in two layers (farAirInFront, sky_light.glsl): thin air everywhere, in which one hill after the other
+// goes pale until the last is gone before the land ends, and mist that lies low, in valleys and on water.
+
+const float FAR_AIR_FROM = 150.0;
+const float FAR_AIR_SOFT = 150.0;  // blocks it takes to begin
+const float FAR_AIR_ENDS = 2.4;    // optical depth at sea level over the whole of the land
+
+// Extinction per block at sea level and 1 / scale height as in hazeMedium, xy of the thin air, zw of the mist.
+vec4 farMedium() {
+    if (frame.farDistance <= 0.0 || (frame.dimensionFlags & DIMENSION_SUN) == 0 || frame.cameraFluid != FLUID_NONE) return vec4(0.0);
+    float wet = max(frame.rain, 0.5 * frame.wetness);
+    float e = frame.sunDirection.y;
+    // the mist comes in the evening, stays for the night and lifts in the morning
+    float low = 1.0 - smoothstep(0.10, 0.55, e);
+    float mist = fog == fog_dawn ? mix(0.0055, 0.0140, low) * (1.0 + wet) * frame.options.mist_strength : 0.0;
+    // from the shore one looks through it lengthwise
+    mist *= mix(0.6, 1.0, smoothstep(8.0, 70.0, frame.cameraPosition.y - float(frame.worldBounds.z)));
+    return vec4(FAR_AIR_ENDS / frame.farDistance * (1.0 + wet), 1.0 / 250.0, mist, 1.0 / 22.0);
+}
+
+// Optical depth of both up to a distance.
+vec2 farAirDepth(vec4 medium, vec3 dir, float dist) {
+    float way = dist - FAR_AIR_FROM;
+    if (way <= 0.0) return vec2(0.0);
+    return way / (way + FAR_AIR_SOFT) * vec2(airBetween(medium.xy, dir, FAR_AIR_FROM, dist), airBetween(medium.zw, dir, FAR_AIR_FROM, dist));
 }
 
 // ---- Volumetric fog ----

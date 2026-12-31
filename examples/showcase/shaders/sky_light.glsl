@@ -63,6 +63,28 @@ vec3 hazeLight(vec3 dir, float sunlit) {
 }
 
 #ifdef READS_NOW
+bool inFarAir(float dist) {
+    return airNow.farAir.x > 0.0 && dist > FAR_AIR_FROM;
+}
+
+// The air over far land in front of a point: rgb the light it adds, a: how much of the point still shows. `open` as in hazeTransmittance:
+// it counts only for a camera that is in a cave itself.
+vec4 farAirInFront(vec3 relative, float open, float sunlit) {
+    float dist = length(relative);
+    if (!inFarAir(dist)) return vec4(0.0, 0.0, 0.0, 1.0);
+    vec3 dir = relative / dist;
+    vec2 depth = farAirDepth(airNow.farAir, dir, dist) * max(open, smoothstep(0.0, 0.2, frame.cameraLight.w));
+    float all_ = depth.x + depth.y;
+    float t = exp(-all_);
+    // the thin air has the light of the sky behind it. The shadow of a hill near by does not reach far into it
+    vec3 sky = skyLightAt(dir, max(dir.y, 0.0), mix(sunlit, 1.0, smoothstep(300.0, 1200.0, dist)));
+    // drops of water scatter all colours alike, so by day the mist is whiter than the sky; where the land ends it has to look like the sky
+    vec3 mist = sunColor() * (0.09 * fogPhase(dot(dir, frame.shadowLightDirection.xyz)) * mix(0.5, 1.0, frame.dayFactor)) + 0.75 * sky;
+    mist = mix(mist, vec3(luminance(mist)), 0.6 * smoothstep(0.10, 0.45, frame.sunDirection.y));
+    mist = mix(mist, sky, smoothstep(0.3, 0.8, dist / frame.farDistance));
+    return vec4(mix(sky, mist, depth.y / max(all_, 1e-6)) * (1.0 - t), t);
+}
+
 // That part in front of a surface, under water with the beams in it: `scattering` has it from the shadow map. Without it a guess: what is seen
 // right beside the sun hides it from the air in front.
 float sunInAir(sampler2D scattered, vec2 st, vec3 dir) {

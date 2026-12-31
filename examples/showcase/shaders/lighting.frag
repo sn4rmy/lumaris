@@ -437,6 +437,10 @@ void main() {
             lit += film * skyLight * skyLight * (0.03 + 0.36 * grazing * grazing) * clearSky;
         }
         surfaceColor = mix(air, lit, haze);
+        if (inFarAir(dist)) {
+            vec4 farAir = farAirInFront(relative, smoothstep(0.0, 0.6, skyLight), sunInAir(mist, uv, dir));
+            surfaceColor = surfaceColor * farAir.a + farAir.rgb;
+        }
         if (shafts && shadows && fog != fog_volumetric) {
             surfaceColor += sunThroughAir(max(frame.sunDirection.y, 0.0), 0.85) * textureLod(mist, uv, 0.0).r * frame.options.mist_strength;
         }

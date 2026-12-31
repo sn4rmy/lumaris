@@ -115,7 +115,7 @@
 		"atlas_specular": { "atlas": "specular" },
 		"sky": "rgba16f",
 		// what the sky looks like this frame (sky_now.glsl), and the Milky Way (milky_way.glsl)
-		"sky_now": { "buffer": 400 },
+		"sky_now": { "buffer": 416 },
 		"milky_way": { "format": "r8", "size": [1024, 160] },
 		// the veils in the sky of the End (end_veils.glsl)
 		"end_veils": { "format": "rg8", "size": [1024, 512] },
