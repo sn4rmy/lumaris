@@ -32,6 +32,11 @@ vec3 unpackNormal(vec3 c) {
     return normalize(round(c * 1023.0) - 512.0);
 }
 
+// Blocks that glow by themselves without a resource pack that says so.
+bool isLamp(int id) {
+    return id == block_emissive || id == block_azure;
+}
+
 // How far the sun shines into a crown or a tuft, in blocks: the leaves in front cast no shadow so near. Otherwise trees are black inside.
 float throughLeaves(int id) {
     return id == block_leaves ? 1.1 : isPlant(id) ? 0.35 : 0.0;

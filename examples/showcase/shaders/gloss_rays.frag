@@ -9,12 +9,16 @@
 uniform sampler2D gbufferAlbedo;
 uniform sampler2D gbufferNormal;
 uniform sampler2D gbufferMaterial;
+#ifdef AMBER_MAPS
+uniform readonly uimage2D surfaceImage;  // gbuffer_surface
+uniform sampler2D handDepth;
+#endif
 out vec4 ray;  // rgb: the light from there, a: how far away it is, 0 where no ray went out
 
 const float SKY_AWAY = 1000.0;
 
-// The way of the ray: a rough surface is made of small mirrors that point here and there.
-vec3 mirrorWay(vec3 v, vec3 n, float rough) {
+// The way of the ray: a rough surface is made of small mirrors that point here and there. face: the normal without bumps.
+vec3 mirrorWay(vec3 v, vec3 n, vec3 face, float rough) {
     vec3 h = n;
     if (taa) {
         vec2 p = gl_FragCoord.xy + 5.588238 * float(frame.frameIndex & 63);
@@ -23,7 +27,7 @@ vec3 mirrorWay(vec3 v, vec3 n, float rough) {
         h = normalize(n + rough * rough * sqrt(u / (1.0 - u)) * (cos(turn) * x + sin(turn) * y));
     }
     vec3 r = reflect(v, h);
-    return r - 2.0 * min(dot(r, n), 0.0) * n;
+    return r - 2.0 * min(dot(r, face), 0.0) * face;
 }
 
 // What the picture does not show there: the blocks in the voxels, or the sky.
@@ -45,17 +49,28 @@ void main() {
     ivec2 pixel = glossPixel(ivec2(gl_FragCoord.xy));
     vec4 albedo = texelFetch(gbufferAlbedo, pixel, 0);
     int group = surfaceId(albedo.a);
-    if (!shines(group)) return;
-    vec3 relative = viewRelativePosition(screenPoint(), texelFetch(sceneDepth, pixel, 0).r);
     vec3 n = unpackNormal(texelFetch(gbufferNormal, pixel, 0).xyz);
-    vec3 v = normalize(relative);
+#ifdef AMBER_MAPS
+    if (group < 0) return;
+    Surface surface = unpackSurface(imageLoad(surfaceImage, pixel).xy);
+    if (!shines(group, surface)) return;
+    float hand = texelFetch(handDepth, pixel, 0).r;
+    vec3 relative = hand > 0.0 ? handRelativePosition(screenPoint(), hand) : viewRelativePosition(screenPoint(), texelFetch(sceneDepth, pixel, 0).r);
+    vec3 v = normalize(relative), bump = bumpInView(surface.n, -v);
+    Gloss gloss = glossAt(group, srgbToLinear(albedo.rgb), surface);
+#else
+    if (!shines(group)) return;
+    const float hand = 0.0;
+    vec3 relative = viewRelativePosition(screenPoint(), texelFetch(sceneDepth, pixel, 0).r);
+    vec3 v = normalize(relative), bump = n;
     Gloss gloss = glossAt(group, srgbToLinear(albedo.rgb));
-    if (mirrorShare(gloss, dot(-v, n)) < 0.01) return;
+#endif
+    if (mirrorShare(gloss, dot(-v, bump)) < 0.01) return;
 
-    vec3 r = mirrorWay(v, n, gloss.rough);
+    vec3 r = mirrorWay(v, bump, n, gloss.rough);
     // a ray that comes back towards the camera sees the far sides of things, and those are not in the picture
     float away = 0.0;
-    vec4 found = water_reflections != water_reflections_sky && dot(r, v) > -0.2 ? screenReflection(relative + 0.01 * n, r, pixelNoise(), 5, away) : vec4(0.0);
+    vec4 found = water_reflections != water_reflections_sky && hand == 0.0 && dot(r, v) > -0.2 ? screenReflection(relative + 0.01 * n, r, pixelNoise(), 5, away) : vec4(0.0);
     ray = vec4(found.rgb, away);
     if (found.a >= 1.0) return;
 

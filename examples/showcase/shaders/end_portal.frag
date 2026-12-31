@@ -4,6 +4,7 @@
 #include <lumaris_voxels.glsl>
 #include "shaders/common.glsl"
 #include "shaders/gbuffer.glsl"
+#include "shaders/maps.glsl"
 // The surface of portals to the End and of gateways: a window onto stars that hang behind it, each layer deeper than the last, in a
 // slowly turning blue mist. It is brightest along the frame. The lighting pass lets nothing shine on it and makes it glow.
 
@@ -12,6 +13,9 @@ in vec3 position;
 out vec4 outAlbedo;
 out vec4 outNormal;
 out vec4 outMaterial;
+#ifdef AMBER_MAPS
+out uvec2 outSurface;
+#endif
 
 const int LAYERS = 7;
 
@@ -88,4 +92,7 @@ void main() {
     outAlbedo = vec4(linearToSrgb(min(colour, vec3(1.0))), packId(block_end_portal));
     outNormal = vec4(packNormal(n), SURFACE_TERRAIN);
     outMaterial = vec4(0.0, 0.0, 1.0, 0.0);
+#ifdef AMBER_MAPS
+    outSurface = bareSurface(n);
+#endif
 }

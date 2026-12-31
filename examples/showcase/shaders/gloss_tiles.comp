@@ -6,12 +6,26 @@ layout(local_size_x = 8, local_size_y = 8) in;
 uniform sampler2D gbufferAlbedo;
 layout(std430) buffer gloss_tiles { uint vertexCount; uint tileCount; uint tiles[]; };
 shared uint found;
+#ifdef AMBER_MAPS
+uniform readonly uimage2D surfaceImage;  // gbuffer_surface
+
+bool shinesAt(ivec2 pixel, float id) {
+    int group = surfaceId(id);
+    return group >= 0 && shines(group, unpackSurface(imageLoad(surfaceImage, pixel).xy));
+}
+#endif
 
 void main() {
     if (gl_LocalInvocationIndex == 0u) found = 0u;
     barrier();
     vec4 ids = textureGather(gbufferAlbedo, (vec2(2u * gl_GlobalInvocationID.xy) + 1.0) * frame.screenSize.zw, 3);
+#ifdef AMBER_MAPS
+    // in the order of textureGather
+    ivec2 p = 2 * ivec2(gl_GlobalInvocationID.xy);
+    if (shinesAt(p + ivec2(0, 1), ids.x) || shinesAt(p + 1, ids.y) || shinesAt(p + ivec2(1, 0), ids.z) || shinesAt(p, ids.w)) atomicOr(found, 1u);
+#else
     if (shines(surfaceId(ids.x)) || shines(surfaceId(ids.y)) || shines(surfaceId(ids.z)) || shines(surfaceId(ids.w))) atomicOr(found, 1u);
+#endif
     barrier();
     if (gl_LocalInvocationIndex != 0u) return;
     if (gl_WorkGroupID.xy == uvec2(0)) vertexCount = 6u;

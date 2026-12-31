@@ -4,6 +4,7 @@
 // a block, gloss_rays finds what they mirror, one ray for 2x2 pixels, and gloss puts it on the blocks, each pixel with the rays around it (after
 // Stachowiak, "Stochastic Screen-Space Reflections", 2015).
 #include "shaders/gbuffer.glsl"
+#include "shaders/maps.glsl"
 
 const int GLOSS_TILE = 16;  // pixels
 
@@ -44,6 +45,22 @@ Gloss glossAt(int group, vec3 base) {
     }
     return g;
 }
+
+#ifdef AMBER_MAPS
+// By the maps of the resource pack where it has some, else by the group of the block.
+Gloss glossAt(int group, vec3 base, Surface surface) {
+    if (!labKnown(surface.specular)) return shines(group) ? glossAt(group, base) : Gloss(0.0, 0.0, 1.0);
+    float rough = 1.0 - surface.specular.r;
+    // the rays of a rough surface go everywhere: what they find is the light it has already
+    float keen = 1.0 - smoothstep(0.45, 0.7, rough);
+    bool metal = surface.specular.g > 229.5 / 255.0;
+    return Gloss(metal ? 0.8 * keen : 0.0, metal ? 0.0 : surface.specular.g * keen, max(rough, 0.05));
+}
+
+bool shines(int group, Surface surface) {
+    return labKnown(surface.specular) ? surface.specular.r > 0.3 && surface.specular.g > 0.0 : shines(group);
+}
+#endif
 
 // How much of its light is mirrored, seen from this angle (Schlick, and less of it on a rough surface). cosine: 1 straight from the front.
 float mirrorShare(Gloss g, float cosine) {

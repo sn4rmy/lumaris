@@ -77,6 +77,11 @@ The short version: Amber Hour has a new look, from the sky to the Nether, with b
 - `cracks` in the terrain and the translucent pass (§4.5) and `outline` in the translucent pass (§4.9): programs of the pack's own for the cracks of a block being broken and for the outline of the block you aim at. Both know the block and its light, so they can follow a block that the pack moves.
 - `moving` in `world_rays` (§3.9): rays meet plants and other blocks where the pack's vertex shader has moved them, so shadows and reflections by rays sway along. The pack names the block groups and writes no extra shader.
 - `"lightning"` in `hide` (§2): the game leaves out its lightning bolts, for packs that draw their own. Bolts come first in `world_entities` (§3.5), so a crowd of mobs near the player no longer pushes them out of the list.
+- Normal and specular maps of resource packs (LabPBR) work on mobs, items, armour, chests and other models too: `entityNormalMap` and `entitySpecularMap` in entity and hand programs (§6.3). Until now only blocks had them.
+- These maps (§3.3) have proper smaller copies for the distance, move along with animated textures, and may have another size than the texture. They are read in the background and stay when the pack is loaded again.
+- `feature.normal_maps` and `feature.specular_maps` (§6.5): whether the player's resource packs have such maps. A pack does nothing extra for players without them.
+- `<lumaris_labpbr.glsl>` (§6.6): what the numbers in the maps mean, with the metals of the standard.
+- `"enabled"` on single entries of `inputs`, `outputs` and `storage` (§4.11), so that an effect can bring its own buffer along without a second copy of the pass.
 - `frame.ambientLight` (§7): the light the game gives every place in a dimension or biome, with no sky and no lamp near. With it a pack can light the Nether, the End and dimensions of mods without knowing their names.
 - For mods: `LumarisApi.packActive()` tells whether a shader pack is on (`docs/MOD_API.md`).
 - `terrainAtlas` (§6.1) has linear filtering with Sodium too, and `blockId` and the normals of slanted faces (§6.2) are the same with and without it.
@@ -96,6 +101,7 @@ The short version: Amber Hour has a new look, from the sky to the Nether, with b
 - New GPU features (§6.5): `float16`, `int8`, `storage_16bit`, `storage_8bit` and `subgroup_extended_types`, for small number types in shaders and storage buffers.
 
 ### Amber Hour
+- LabPBR resource packs: blocks, mobs, armour and items get bumps, metal and polish that mirror the world, and texels that glow, as the resource pack says. Near blocks have real relief: their texels stand out, hide each other and cast small shadows. "Materials of the resource pack" and "Relief" are on the page "Light". Without such a resource pack nothing changes, neither the picture nor the speed.
 - Under water it looks like under water: the distance sinks into a pale turquoise, it gets darker and bluer further down, sun shafts sway through the water, and above you there is the sky with its clouds. Swamps are murky green, warm oceans bright. The picture sways a little. "Murky water" and "Swaying under water" on the page "Water" set how much of it there is.
 - Grass, flowers, crops, vines and leaves move in the wind, their shadows with them. Gusts run over the meadows the way the clouds go, rain and thunder make them stronger, and under a roof or in a cave everything stands still. "Waving plants" and "Wind" are on the page "Wind and particles", on in all profiles.
 - The picture is calmer: days are less bright, lamps no longer turn walls and paths yellow and white, and shade keeps the colours of earth, grass and snow instead of turning turquoise. Nights and caves are about as bright as before.

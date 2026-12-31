@@ -2,6 +2,7 @@
 #include <lumaris.glsl>
 #include <lumaris_terrain.glsl>
 #include "shaders/gbuffer.glsl"
+#include "shaders/maps.glsl"
 // Falling leaves and chips of blocks in the gbuffer (litter.glsl).
 in vec3 normal;
 in vec2 light;
@@ -12,8 +13,14 @@ flat in float flying;
 out vec4 outAlbedo;
 out vec4 outNormal;
 out vec4 outMaterial;
+#ifdef AMBER_MAPS
+out uvec2 outSurface;
+#endif
 
 void main() {
+#ifdef AMBER_MAPS
+    outSurface = bareSurface(gl_FrontFacing ? normal : -normal);
+#endif
     if (blockId < 0) {
         // like a foliage block: the colour of the tree it fell from, a darker vein down the middle
         outAlbedo = vec4(colour * (0.82 + 0.18 * smoothstep(0.0, 0.06, abs(local.x))), packId(block_foliage));

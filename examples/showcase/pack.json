@@ -16,7 +16,7 @@
 	// first what players change most, then a page per subject; what is only for tuning has a page of its own at the end
 	"pages": {
 		"main": "palette exposure [light] [shadows] [sky] [air] [water] [rain] [particles] [camera] [advanced]",
-		"light": "sun_strength ambient_strength ambient_occlusion bounced_light block_light_strength lantern_glow local_light glass_light block_reflections",
+		"light": "sun_strength ambient_strength ambient_occlusion bounced_light block_light_strength lantern_glow local_light glass_light block_reflections material_maps relief",
 		"shadows": "shadows ray_shadows shadow_softness shadow_resolution shadow_distance lamp_shadows lamp_shadow_step",
 		"sky": "cloud_quality cloud_weather cloud_cycle forked_lightning sky_sun_brightness",
 		"air": "fog shafts mist_strength ground_fog fog_glow",
@@ -105,6 +105,10 @@
 		"gbuffer_albedo": "rgba8",
 		"gbuffer_normal": "rgb10a2",
 		"gbuffer_material": "rgb10a2",
+		// what the maps of a LabPBR resource pack say (maps.glsl), and those maps; nothing of it is there without such a resource pack
+		"gbuffer_surface": "rg32ui",
+		"atlas_normals": { "atlas": "normal" },
+		"atlas_specular": { "atlas": "specular" },
 		"sky": "rgba16f",
 		// what the sky looks like this frame (sky_now.glsl), and the Milky Way (milky_way.glsl)
 		"sky_now": { "buffer": 400 },
@@ -436,13 +440,20 @@
 			"type": "terrain",
 			"vertex": "shaders/gbuffer_terrain.vert",
 			"fragment": "shaders/gbuffer_terrain.frag",
-			"entities": "shaders/gbuffer_entity.frag",
-			"hand": "shaders/gbuffer_entity.frag",
+			"entities": { "vertex": "shaders/gbuffer_entity.vert", "fragment": "shaders/gbuffer_entity.frag" },
+			"hand": { "vertex": "shaders/gbuffer_entity.vert", "fragment": "shaders/gbuffer_entity.frag" },
 			"end_portals": "shaders/end_portal.frag",
 			"cracks": { "vertex": "shaders/cracks.vert", "fragment": "shaders/cracks.frag", "writes": ["gbuffer_albedo"] },
 			"storage": [{ "resource": "world_voxels", "access": "read" }, { "resource": "leaf_list", "access": "read" }, { "resource": "chips", "access": "read" }, { "resource": "chip_list", "access": "read" }],
 			"generated": { "enabled": "falling_leaves || block_chips", "vertex": "shaders/litter.vert", "fragment": "shaders/litter.frag", "draw": { "buffer": "leaf_draw", "max": [6, 7168] } },
-			"outputs": { "outAlbedo": "gbuffer_albedo", "outNormal": "gbuffer_normal", "outMaterial": "gbuffer_material" }
+			"inputs": {
+				"atlasNormals": { "resource": "atlas_normals", "filter": "nearest", "enabled": "material_maps && (feature.normal_maps || feature.specular_maps)" },
+				"atlasSpecular": { "resource": "atlas_specular", "filter": "nearest", "enabled": "material_maps && (feature.normal_maps || feature.specular_maps)" }
+			},
+			"outputs": {
+				"outAlbedo": "gbuffer_albedo", "outNormal": "gbuffer_normal", "outMaterial": "gbuffer_material",
+				"outSurface": { "resource": "gbuffer_surface", "enabled": "material_maps && (feature.normal_maps || feature.specular_maps)" }
+			}
 		},
 		// motion_vectors know the camera and models, but not what a vertex shader moves: plants in the wind add theirs
 		"plant_motion": {
@@ -536,6 +547,7 @@
 		},
 		"lighting": {
 			"storage": [
+				{ "resource": "gbuffer_surface", "access": "read", "as": "surfaceImage", "enabled": "material_maps && (feature.normal_maps || feature.specular_maps)" },
 				"world_rays", { "resource": "sun_shadow", "access": "read", "as": "sunShadow" },
 				{ "resource": "bounce", "access": "read" }, { "resource": "sky_now", "access": "read" },
 				{ "resource": "world_voxels", "access": "read" }, { "resource": "bolt", "access": "read" },
@@ -627,7 +639,7 @@
 			"enabled": "block_reflections",
 			"invocations": ["ceil(screen_width / 2)", "ceil(screen_height / 2)"],
 			"inputs": { "gbufferAlbedo": { "resource": "gbuffer_albedo", "filter": "nearest" } },
-			"storage": ["gloss_tiles"]
+			"storage": ["gloss_tiles", { "resource": "gbuffer_surface", "access": "read", "as": "surfaceImage", "enabled": "material_maps && (feature.normal_maps || feature.specular_maps)" }]
 		},
 		"gloss_rays": {
 			"enabled": "block_reflections",
@@ -635,11 +647,13 @@
 			"fragment": "shaders/gloss_rays.frag",
 			"draw": { "buffer": "gloss_tiles", "max": [6, "ceil(screen_width / 16) * ceil(screen_height / 16)"] },
 			"storage": [
+				{ "resource": "gbuffer_surface", "access": "read", "as": "surfaceImage", "enabled": "material_maps && (feature.normal_maps || feature.specular_maps)" },
 				"world_rays", { "resource": "gloss_tiles", "access": "read" },
 				{ "resource": "world_voxels", "access": "read" }, { "resource": "bolt", "access": "read" }, { "resource": "bounce", "access": "read" }, { "resource": "sky_now", "access": "read" },
 				{ "resource": "rain_map", "access": "read", "as": "rainMap" }, { "resource": "rain_ground", "access": "read", "as": "rainGround" }
 			],
 			"inputs": {
+				"handDepth": { "resource": "hand_depth", "enabled": "material_maps && (feature.normal_maps || feature.specular_maps)" },
 				"gbufferAlbedo": { "resource": "gbuffer_albedo", "filter": "nearest" },
 				"gbufferNormal": { "resource": "gbuffer_normal", "filter": "nearest" },
 				"gbufferMaterial": { "resource": "gbuffer_material", "filter": "nearest" },
@@ -662,10 +676,12 @@
 			"enabled": "block_reflections",
 			"draw": { "buffer": "gloss_tiles", "max": [6, "ceil(screen_width / 16) * ceil(screen_height / 16)"] },
 			"storage": [
+				{ "resource": "gbuffer_surface", "access": "read", "as": "surfaceImage", "enabled": "material_maps && (feature.normal_maps || feature.specular_maps)" },
 				{ "resource": "gloss_tiles", "access": "read" },
 				{ "resource": "world_voxels", "access": "read" }, { "resource": "bolt", "access": "read" }, { "resource": "bounce", "access": "read" }, { "resource": "sky_now", "access": "read" }
 			],
 			"inputs": {
+				"handDepth": { "resource": "hand_depth", "enabled": "material_maps && (feature.normal_maps || feature.specular_maps)" },
 				"gbufferAlbedo": { "resource": "gbuffer_albedo", "filter": "nearest" },
 				"gbufferNormal": { "resource": "gbuffer_normal", "filter": "nearest" },
 				"gbufferMaterial": { "resource": "gbuffer_material", "filter": "nearest" },

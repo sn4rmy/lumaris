@@ -2,6 +2,7 @@
 #include <lumaris.glsl>
 #include "shaders/common.glsl"
 #include "shaders/gbuffer.glsl"
+#include "shaders/maps.glsl"
 
 // Deferred lighting of the gbuffer (terrain, entities, the hand), over the sky pass's sky. The pack has a terrain pass, so it is in
 // world mode: what the game still draws (particles, glint...) is an overlay in scene_color, put on top by the taa pass after the
@@ -35,6 +36,27 @@ uniform readonly image2D sunShadow;  // sun_shadow: how much of the sun the rays
 uniform readonly image2D lampLit;    // lamp_lit: the light of the lamps with their shadows, in the channels of lamps.glsl
 uniform readonly image2D lampSum;    // lamp_sum: the same without shadows
 uniform readonly image2D lampGuide;  // lamp_guide: normal and distance of the pixels these were made for
+
+#ifdef AMBER_MAPS
+uniform readonly uimage2D surfaceImage;  // gbuffer_surface
+const float MAP_GLOW = 3.0;
+
+// How much more or less of the lamps a bump gets than the flat face it is on: the passes for them know only the face.
+float lampsOnBump(vec3 relative, vec3 n, vec3 bump) {
+    if (lampGroups[0] == 0u) return 1.0;
+    vec3 p = relative + cameraInVolume() + n * (0.02 + 0.001 * length(relative));
+    int near = lampsNear(p);
+    uint left = lampsFacing(near, n);
+    float plain = 0.0, bent = 0.0;
+    for (int k = -1, i; (i = nextLamp(near, left, k)) >= 0;) {
+        float w = lampOn(i, lampNow[i], p, n, false);
+        if (w <= 0.0) continue;
+        plain += w;
+        bent += lampOn(i, lampNow[i], p, bump, false);
+    }
+    return plain > 0.0 ? min(bent / plain, 2.0) : 1.0;
+}
+#endif
 
 uniform readonly image2D aoImage;    // ao: how open a surface is, and its depth
 #include "shaders/ao.glsl"
@@ -197,13 +219,23 @@ void main() {
     }
     vec4 normal = texelFetch(gbufferNormal, pixel, 0);
     vec3 n = unpackNormal(normal.xyz);
+    vec3 bump = n;  // the normal with the bumps of the resource pack
+    float open = 1.0;
+    vec4 mapOf = vec4(0.0);
+#ifdef AMBER_MAPS
+    Surface mapped = unpackSurface(imageLoad(surfaceImage, pixel).xy);
+    bump = mapped.n;
+    open = mapped.open;
+    mapOf = mapped.specular;
+#endif
     vec3 material = texelFetch(gbufferMaterial, pixel, 0).rgb;
     float blockLight = material.r;
     float skyLight = material.g;
     float ao = material.b;
 
     if (debug_view == debug_view_albedo) { outColor = vec4(srgbToLinear(albedo.rgb), 1.0); return; }
-    if (debug_view == debug_view_normal) { outColor = vec4(srgbToLinear(n * 0.5 + 0.5), 1.0); return; }
+    if (debug_view == debug_view_normal) { outColor = vec4(srgbToLinear(bump * 0.5 + 0.5), 1.0); return; }
+    if (debug_view == debug_view_maps) { outColor = vec4(srgbToLinear(mapOf.rga), 1.0); return; }
     if (debug_view == debug_view_light) { outColor = vec4(srgbToLinear(vec3(blockLight, skyLight, ao)), 1.0); return; }
     if (debug_view == debug_view_block_id) {
         vec3 c = blockId == 0 ? vec3(0.2) : fract(vec3(0.62, 0.38, 0.77) * float(blockId) * 3.1);
@@ -240,7 +272,11 @@ void main() {
     }
     if (debug_view == debug_view_ao) { outColor = vec4(srgbToLinear(vec3(ao)), 1.0); return; }
 
-    float ndl = max(dot(n, lightDir), 0.0);
+    float ndl = max(dot(bump, lightDir), 0.0);
+#ifdef AMBER_MAPS
+    // a bump cannot catch the sun on a face that is turned away from it
+    ndl *= smoothstep(0.0, 0.05, dot(n, lightDir)) * mapped.sun;
+#endif
     float shine = 0.0;  // how much of the light comes through from behind
     if (isPlant(blockId) || blockId == block_leaves) {
         // thin leaves and grass let light through: soften the falloff, and glow against the sun
@@ -297,13 +333,13 @@ void main() {
             if (glass_light != glass_light_off) nearGlass = textureLod(glowGlass, p / 64.0 + 0.5, 0.0);
         }
     }
-    vec3 soft = skyOn(n, skyLight);
+    vec3 soft = skyOn(bump, skyLight);
     float cells = 0.0;
     if (bounced_light) {
         // blades of grass and flowers stand in the light of the ground they grow on
-        vec3 way = isPlant(blockId) && hand == 0.0 ? vec3(0.0, 1.0, 0.0) : n;
-        vec3 at = frame.cameraFract.xyz + (hand == 0.0 ? relative + 0.5 * way : vec3(0.0));
-        vec4 bounced = softLight(at, way, skyOn(n, skyLight), skyLight, 1.0, hand == 0.0 ? bounceFade(relative) : 1.0);
+        bool grass = isPlant(blockId) && hand == 0.0;
+        vec3 at = frame.cameraFract.xyz + (hand == 0.0 ? relative + 0.5 * (grass ? vec3(0.0, 1.0, 0.0) : n) : vec3(0.0));
+        vec4 bounced = softLight(at, grass ? vec3(0.0, 1.0, 0.0) : bump, skyOn(bump, skyLight), skyLight, 1.0, hand == 0.0 ? bounceFade(relative) : 1.0);
         soft = bounced.rgb;
         cells = bounced.a;
         if (debug_view == debug_view_bounced) { outColor = vec4(soft, 1.0); return; }
@@ -315,7 +351,12 @@ void main() {
     }
     vec3 flash = flashOn(relative, isPlant(blockId) ? vec3(0.0, 1.0, 0.0) : n, skySeen);
     if (drowned) flash *= skyThroughWater(deep);
-    soft = (soft * noonFill(n, skyLight) + endFlashOn(n, skyLight) + flash) * aoTint;
+    soft = (soft * noonFill(n, skyLight) + endFlashOn(n, skyLight) + flash) * aoTint * open;
+#ifdef AMBER_MAPS
+    // light without a direction shows no bumps; most of it comes from above and past the viewer
+    vec3 most = normalize(vec3(0.0, 1.0, 0.0) - normalize(relative));
+    soft *= (1.0 + 0.5 * dot(bump, most)) / (1.0 + 0.5 * dot(n, most));
+#endif
     float beside = lampsBeside(skyLight);
     if (blockId == block_leaves) soft *= 1.35;  // the light of the sky comes through them too
     vec3 lit = base * incomingLight(n, ndl, visibility, soft, blockLight, ao);
@@ -327,14 +368,18 @@ void main() {
         vec4 lamps_ = lampLight(pixel, relative, n, isPlant(blockId) || blockId == block_leaves, blockLight);
         // the lamps themselves stay as bright as they are
         spread = blockId == block_emissive || blockId == block_azure ? 1.0 : mix(1.0, mix(LAMP_BOUNCE, LAMP_KEPT / (1.0 + 3.0 * luminance(soft)), cells), lamps_.a);
+#ifdef AMBER_MAPS
+        lamps_.rgb *= lampsOnBump(relative, n, bump) * open;
+#endif
         lit += base * lamps_.rgb * mix(vec3(1.0), aoTint, 0.6) * beside;
     }
     lit += base * (aoTint * torchHere * spread * beside - ao * torch);
     LumarisMaterial surface = blockMaterial(blockId);
     lit += base * surface.emission;
-    if (blockId == block_emissive || blockId == block_azure) {
-        lit += base * 1.5;
-    }
+    if (isLamp(blockId) && mapOf.a == 0.0) lit += base * 1.5;
+#ifdef AMBER_MAPS
+    if (mapOf.a < GLOWS_ELSEWHERE) lit += base * (MAP_GLOW * mapOf.a);
+#endif
     if (blockId == block_end_portal && hand == 0.0) {
         // a window, not a surface: nothing shines on it (end_portal.frag)
         lit = base * (1.0 + 5.0 * luminance(base));
@@ -352,7 +397,7 @@ void main() {
     vec3 clearSky = gameFog.y > 0.0 ? clearSkyAt(pixel) : wet > 0.0 ? skyLightAt(dir, max(dir.y, 0.0), 1.0) : vec3(0.0);
     if (hand == 0.0) {
         lit += near * (base + 0.07) * frame.options.lantern_glow * 0.5 * nearFade * spread * beside;
-        float glint = pow(max(0.0, dot(reflect(dir, n), lightDir)), 48.0);
+        float glint = pow(max(0.0, dot(reflect(dir, bump), lightDir)), 48.0);
         // a wet surface shines too: a film of water mirrors the horizon at a flat angle, and the sun when it is back
         float film = wet * (1.0 - puddle) * (blockId == block_soil ? 0.22 : 1.0) * mix(0.3, 1.0, max(n.y, 0.0));
         lit += ((block_reflections ? 0.0 : surface.reflectivity) + 0.3 * film * (1.0 - frame.rain)) * glint * visibility * sunColor();
