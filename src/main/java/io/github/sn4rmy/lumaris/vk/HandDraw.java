@@ -78,6 +78,11 @@ final class HandDraw {
 		destroyers.add(() -> vkDestroyPipeline(this.vk, this.clearPipeline, null));
 	}
 
+	/** Its shaders read the material maps of the textures. */
+	boolean readsMaps() {
+		return this.entities.readsMaps();
+	}
+
 	/** A full-screen triangle at the far plane that passes the depth test only where the hand is (reverse-Z: hand depth > 0). */
 	private long createClearPipeline() throws PackError {
 		try (ProgramStages stages = ProgramStages.builtIn(this.vk, "<lumaris:hand_clear.vert>", CLEAR_VERTEX, "<lumaris:hand_clear.frag>", CLEAR_FRAGMENT);

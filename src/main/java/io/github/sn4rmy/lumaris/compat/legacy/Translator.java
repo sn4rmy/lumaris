@@ -74,6 +74,10 @@ final class Translator {
 	private static final Set<String> SMALL_TYPES = Set.of("GL_NV_gpu_shader5", "GL_AMD_gpu_shader_int16", "GL_AMD_gpu_shader_half_float", "GL_ARB_gpu_shader_int64");
 	/** Names of the texture of what is drawn. */
 	static final Set<String> BASE_TEXTURE = Set.of(P + "texture", "tex", "gtexture");
+	/** What Lumaris calls the maps of a model's texture ... */
+	static final Map<String, String> MATERIAL_MAPS = Map.of("normals", "entityNormalMap", "specular", "entitySpecularMap");
+	/** ... stands in {@link Use#names} for a sampler that is one of them. */
+	static final String MATERIAL = P + "material";
 	/** What {@link Use#names} says of other samplers that read it. */
 	static final String DRAWN = "";
 	/** Uniforms that change from draw to draw, with their type. */
@@ -536,7 +540,8 @@ final class Translator {
 		}
 		if (this.use.kind.world() && o.type().equals("sampler2D")) {
 			String base = this.use.kind.terrain() ? "terrain" : this.use.kind.entities() ? "entity" : "game";
-			String ours = BASE_TEXTURE.contains(o.name()) || DRAWN.equals(this.use.names.get(o.name())) ? base + (this.use.kind.terrain() ? "Atlas" : "Texture") : o.name().equals("lightmap") ? base + "Lightmap" : null;
+			String ours = BASE_TEXTURE.contains(o.name()) || DRAWN.equals(this.use.names.get(o.name())) ? base + (this.use.kind.terrain() ? "Atlas" : "Texture") : o.name().equals("lightmap") ? base + "Lightmap"
+				: MATERIAL.equals(this.use.names.get(o.name())) ? MATERIAL_MAPS.get(o.name()) : null;
 			if (ours != null) {
 				this.out.append("#define ").append(o.name()).append(' ').append(ours).append('\n');
 				return;

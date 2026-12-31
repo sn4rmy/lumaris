@@ -16,7 +16,10 @@ import io.github.sn4rmy.lumaris.shader.ShaderCompiler;
 import io.github.sn4rmy.lumaris.shader.ShaderInterface;
 import java.nio.ByteBuffer;
 import java.nio.LongBuffer;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -92,11 +95,22 @@ final class EntityDraw {
 	private final VulkanDevice device;
 	private final Mode mode;
 	private final boolean shadow;
-	private final long setLayout;
-	private final long pipelineLayout;
+	private final List<Runnable> destroyers;
+	private final long frameSetLayout;
+	private final long inputSetLayout;
+	private final long storageSetLayout;
+	/** Both made by {@link #layout}, once the shaders are known. */
+	private long setLayout;
+	private long pipelineLayout;
 	/** The binding of the game's vertex buffer, for programs that ask for the other corners of a face. */
 	private static final int VERTICES = 5;
 	private boolean readsVertices;
+	/** The bindings of the material maps of the texture ({@link MaterialMaps}). */
+	private static final int NORMAL_MAP = 6;
+	private static final int SPECULAR_MAP = 7;
+	private boolean readsNormals;
+	private boolean readsSpecular;
+	private long mapSampler;
 	/** What a vertex format lacks, read with stride 0: overlay coordinates, normal, colour, light, texture coordinates (4, 4, 4, 4, 8 bytes). */
 	private final long constantBuffer;
 	private static final int CONSTANTS = 24;
@@ -114,11 +128,10 @@ final class EntityDraw {
 		this.vk = device.vkDevice();
 		this.mode = mode;
 		this.shadow = mode == Mode.SHADOW;
-		this.setLayout = Descriptors.setLayout(this.vk, destroyers, VK_SHADER_STAGE_ALL_GRAPHICS, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-			VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
-			VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER);
-		this.pipelineLayout = Descriptors.pipelineLayout(this.vk, destroyers, 0, 0,
-			Descriptors.drawSetLayouts(frameSetLayout, inputSetLayout, this.setLayout, storageSetLayout));
+		this.destroyers = destroyers;
+		this.frameSetLayout = frameSetLayout;
+		this.inputSetLayout = inputSetLayout;
+		this.storageSetLayout = storageSetLayout;
 		PackBuffer constants = PackBuffer.host(device, CONSTANTS, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_UNIFORM_TEXEL_BUFFER_BIT).until(destroyers);
 		ByteBuffer data = constants.data(0, CONSTANTS);
 		MemoryUtil.memSet(data, 0);
@@ -127,6 +140,21 @@ final class EntityDraw {
 		data.putShort(12, FULL_LIGHT).putShort(14, FULL_LIGHT);
 		constants.flush(0, CONSTANTS);
 		this.constantBuffer = constants.handle();
+	}
+
+	/** Two textures fewer without maps: some GPUs allow a pass only 16. */
+	private void layout(boolean maps) {
+		int[] types = {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+			VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER,
+			VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER};
+		this.setLayout = Descriptors.setLayout(this.vk, this.destroyers, VK_SHADER_STAGE_ALL_GRAPHICS, maps ? types : Arrays.copyOf(types, NORMAL_MAP));
+		this.pipelineLayout = Descriptors.pipelineLayout(this.vk, this.destroyers, 0, 0,
+			Descriptors.drawSetLayouts(this.frameSetLayout, this.inputSetLayout, this.setLayout, this.storageSetLayout));
+	}
+
+	/** Its shaders read the maps of the models' textures. */
+	boolean readsMaps() {
+		return this.readsNormals || this.readsSpecular;
 	}
 
 	void createPipelines(Pass pass, Program program, ShaderCompiler compiler, ShaderInterface shaders, long renderPass, OptionConstants options, PipelineBuilds builds) throws PackError {
@@ -138,25 +166,46 @@ final class EntityDraw {
 		OptionConstants options, PipelineBuilds builds) throws PackError {
 		shaders.texture(2, 0, "the entity texture").texture(2, 1, "the overlay texture").texture(2, 2, "the lightmap")
 			.uniforms(2, 3, "the entity pass uniforms", TerrainDraw.UNIFORM_SIZE).uniforms(2, 4, "the entity draw uniforms", 64)
-			.texelBuffer(2, VERTICES, "the vertices of the models", "usamplerBuffer", true);
+			.texelBuffer(2, VERTICES, "the vertices of the models", "usamplerBuffer", true)
+			.texture(2, NORMAL_MAP, "the normal map").texture(2, SPECULAR_MAP, "the specular map");
 		attributes(shaders);
+		List<Program> programs = new ArrayList<>(parts.values());
+		Program blockEntities = program == null ? null : program.others().get(Program.BLOCK_ENTITIES);
 		if (program != null) {
-			createPipelines(pass, program, builds.stages(program, compiler, shaders), renderPass, options, builds, this.pipelines);
-			Program blockEntities = program.others().get(Program.BLOCK_ENTITIES);
-			if (blockEntities != null) {
-				createPipelines(pass, blockEntities, builds.stages(blockEntities, compiler, shaders), renderPass, options, builds, this.blockEntityPipelines);
+			programs.add(program);
+		}
+		if (blockEntities != null) {
+			programs.add(blockEntities);
+		}
+		Map<Program, ProgramStages> compiled = new IdentityHashMap<>();
+		for (Program one : programs) {
+			if (!compiled.containsKey(one)) {
+				compiled.put(one, builds.stages(one, compiler, shaders));
 			}
+		}
+		this.readsVertices = shaders.used(2, VERTICES);
+		this.readsNormals = shaders.used(2, NORMAL_MAP);
+		this.readsSpecular = shaders.used(2, SPECULAR_MAP);
+		layout(readsMaps());
+		if (readsMaps()) {
+			this.mapSampler = VkBridge.createSampler(this.vk, true, VK_SAMPLER_ADDRESS_MODE_REPEAT, VK_LOD_CLAMP_NONE);
+			this.destroyers.add(() -> vkDestroySampler(this.vk, this.mapSampler, null));
+		}
+		if (program != null) {
+			createPipelines(pass, program, compiled.get(program), renderPass, options, builds, this.pipelines);
+		}
+		if (blockEntities != null) {
+			createPipelines(pass, blockEntities, compiled.get(blockEntities), renderPass, options, builds, this.blockEntityPipelines);
 		}
 		for (Map.Entry<ModelPart, Program> part : parts.entrySet()) {
 			Program own = part.getValue();
-			ProgramStages stages = builds.stages(own, compiler, shaders);
+			ProgramStages stages = compiled.get(own);
 			for (Kind kind : kinds) {
 				if (kind.part == part.getKey() && kind.translucent == this.mode.blended()) {
 					builds.add(() -> createPipeline(pass, own, kind, stages, renderPass, options), pipeline -> this.pipelines[kind.ordinal()] = pipeline);
 				}
 			}
 		}
-		this.readsVertices = shaders.used(2, VERTICES);
 	}
 
 	private void createPipelines(Pass pass, Program program, ProgramStages stages, long renderPass, OptionConstants options, PipelineBuilds builds, long[] into) {
@@ -239,6 +288,7 @@ final class EntityDraw {
 	 * camera, so the translucent pass's own draws of these models still pass the depth test.
 	 */
 	void createDepthPipelines(long renderPass, int colorCount, List<Runnable> destroyers) throws PackError {
+		layout(false);
 		try (ProgramStages stages = ProgramStages.builtIn(this.vk, "<lumaris:model_depth.vert>", DEPTH_VERTEX, "<lumaris:model_depth.frag>", DEPTH_FRAGMENT)) {
 			for (Kind kind : Kind.values()) {
 				if (!kind.translucent || kind.onlyForRays() || kind.part != null || kind == Kind.PATTERN) {
@@ -306,7 +356,7 @@ final class EntityDraw {
 		if (draws.isEmpty()) {
 			return;
 		}
-		long pool = Descriptors.framePool(this.device, draws.size(), VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 3 * draws.size(),
+		long pool = Descriptors.framePool(this.device, draws.size(), VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, (readsMaps() ? 5 : 3) * draws.size(),
 			VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 2 * draws.size(), VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER, draws.size());
 		Map<Long, Long> vertexViews = new HashMap<>();
 
@@ -324,7 +374,7 @@ final class EntityDraw {
 					vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, this.pipelines[boundKind]);
 				}
 				long set = Descriptors.allocate(this.vk, pool, this.setLayout);
-				VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(this.readsVertices ? 6 : 5, frame);
+				VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(5 + (this.readsVertices ? 1 : 0) + (readsMaps() ? 2 : 0), frame);
 				Descriptors.texture(frame, writes.get(0), set, 0, draw.textureView(), draw.textureSampler() != 0L ? draw.textureSampler() : nearestSampler);
 				Descriptors.texture(frame, writes.get(1), set, 1, draw.overlayView(), draw.overlaySampler() != 0L ? draw.overlaySampler() : nearestSampler);
 				Descriptors.texture(frame, writes.get(2), set, 2, draw.lightmapView(), draw.lightmapSampler() != 0L ? draw.lightmapSampler() : linearSampler);
@@ -334,6 +384,12 @@ final class EntityDraw {
 					long buffer = draw.readable() ? draw.vertexBuffer() : this.constantBuffer;
 					writes.get(5).sType$Default().dstSet(set).dstBinding(VERTICES).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER).descriptorCount(1)
 						.pTexelBufferView(frame.longs(vertexViews.computeIfAbsent(buffer, this::bufferView)));
+				}
+				if (readsMaps()) {
+					int next = this.readsVertices ? 6 : 5;
+					Descriptors.texture(frame, writes.get(next), set, NORMAL_MAP, MaterialMaps.view(this.readsNormals ? draw.texture() : null, MaterialMaps.Layer.NORMAL), this.mapSampler);
+					Descriptors.texture(frame, writes.get(next + 1), set, SPECULAR_MAP, MaterialMaps.view(this.readsSpecular ? draw.texture() : null, MaterialMaps.Layer.SPECULAR),
+						this.mapSampler);
 				}
 				vkUpdateDescriptorSets(this.vk, writes, null);
 				Descriptors.bindDrawSets(cmd, frame, this.pipelineLayout, set, this.storageSet);

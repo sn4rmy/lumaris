@@ -72,7 +72,6 @@ Not done yet:
 - `particles.ordering` and `particles.before.deferred`
 - `voxelizeLightBlocks`, `beacon.beam.depth`, `rain.depth`, `frustum.culling`, `occlusion.culling`, `oldHandLight` and `separateEntityDraws` in `shaders.properties`
 - `previousEndFlashIntensity`
-- normal and specular maps of resource packs have no smaller versions for the distance, so they can shimmer there
 
 Distant Horizons and Voxy do not work with Lumaris yet, so the programs for them (`dh_*`, `voxy_*`) are not used.
 

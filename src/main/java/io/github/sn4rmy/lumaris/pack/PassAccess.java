@@ -33,6 +33,7 @@ final class PassAccess {
 	private final @Nullable Integer repeat;
 	private final int count;
 	private final ResourcesParser resources;
+	private final Conditions conditions;
 
 	final List<Input> inputs = new ArrayList<>();
 	final List<String> outputs = new ArrayList<>();
@@ -43,13 +44,14 @@ final class PassAccess {
 	private final List<String> outputNames = new ArrayList<>();
 	private final List<String> storageNames = new ArrayList<>();
 
-	PassAccess(String pass, PassType type, String typeName, @Nullable Integer repeat, ResourcesParser resources) {
+	PassAccess(String pass, PassType type, String typeName, @Nullable Integer repeat, ResourcesParser resources, Conditions conditions) {
 		this.pass = pass;
 		this.type = type;
 		this.typeName = typeName;
 		this.repeat = repeat;
 		this.count = repeat == null ? 1 : repeat;
 		this.resources = resources;
+		this.conditions = conditions;
 	}
 
 	Names names() {
@@ -66,6 +68,10 @@ final class PassAccess {
 			Input input = input(at);
 			this.inputNames.add(entry.name() != null ? entry.name() : input.resource().replace(':', '_'));
 			input = checked(at, input);
+			if (at instanceof Json.Obj o && !this.conditions.test(o.get("enabled"))) {
+				this.inputNames.removeLast();
+				continue;
+			}
 			if (this.inputs.contains(input)) {
 				throw error(at, "input '" + input.resource() + "' listed twice with the same filter, wrap, compare and mip");
 			}
@@ -78,7 +84,7 @@ final class PassAccess {
 			return new Input(s.value(), false, false, Wrap.CLAMP);
 		}
 		Json.Obj o = object(value, "input");
-		allowFields(o, "resource", "filter", "compare", "wrap", "mip", "as");
+		allowFields(o, "resource", "filter", "compare", "wrap", "mip", "as", "enabled");
 		String resource = string(required(o, "resource"), "resource");
 		boolean nearest = false;
 		if (o.has("filter")) {
@@ -144,7 +150,7 @@ final class PassAccess {
 			String name;
 			Mip level = Mip.BASE;
 			if (at instanceof Json.Obj target) {
-				allowFields(target, "resource", "mip", "as");
+				allowFields(target, "resource", "mip", "as", "enabled");
 				name = string(required(target, "resource"), "resource");
 				if (target.has("mip")) {
 					Json.Value mip = target.get("mip");
@@ -154,6 +160,10 @@ final class PassAccess {
 					level = mip(mip);
 					this.resources.checkMip(mip, name, level, this.count, true);
 					this.outputMips.put(name, level);
+				}
+				if (!this.conditions.test(target.get("enabled"))) {
+					checkOutput(at, name);
+					continue;
 				}
 			} else {
 				name = string(at, "output");
@@ -237,10 +247,12 @@ final class PassAccess {
 			// what Lumaris fills is there to be read
 			String name = item instanceof Json.Str s ? s.value() : null;
 			boolean write = !PackDefinition.isWorldBuffer(name != null ? name : "");
+			boolean on = true;
 			Mip level = Mip.BASE;
 			if (name == null) {
 				Json.Obj o = object(item, "storage");
-				allowFields(o, "resource", "access", "mip", "as");
+				allowFields(o, "resource", "access", "mip", "as", "enabled");
+				on = this.conditions.test(o.get("enabled"));
 				name = string(required(o, "resource"), "resource");
 				write = !PackDefinition.isWorldBuffer(name);
 				if (o.has("access")) {
@@ -257,6 +269,9 @@ final class PassAccess {
 				}
 			}
 			checkStorage(item, name, entry.name(), write);
+			if (!on) {
+				continue;
+			}
 			if (!seen.add(name) || reads(name, level) || this.outputs.contains(name)) {
 				throw error(item, "'" + name + "' is listed twice among its inputs, outputs and storage");
 			}

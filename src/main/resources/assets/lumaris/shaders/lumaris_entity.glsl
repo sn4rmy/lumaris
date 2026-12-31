@@ -11,6 +11,9 @@ layout(constant_id = 1001) const int lumaris_entityLayout = 0;
 layout(set = 2, binding = 0) uniform sampler2D entityTexture;
 layout(set = 2, binding = 1) uniform sampler2D entityOverlayTexture;
 layout(set = 2, binding = 2) uniform sampler2D entityLightmap;
+// The maps of entityTexture from the player's resource pack, read with the same coordinates; flat and dull where there are none (lumaris_labpbr.glsl).
+layout(set = 2, binding = 6) uniform sampler2D entityNormalMap;
+layout(set = 2, binding = 7) uniform sampler2D entitySpecularMap;
 layout(set = 2, binding = 3, std140) uniform LumarisEntityPass {
     mat4  projection;           // the projection the game draws the world with this frame (jitter included); shadow pass: shadow projection; hand program: the hand's
     mat4  modelView;            // camera rotation; shadow pass: shadow view

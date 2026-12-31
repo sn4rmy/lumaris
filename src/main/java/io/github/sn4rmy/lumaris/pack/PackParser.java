@@ -303,6 +303,9 @@ public final class PackParser {
 			if (!GpuFeatures.known(id)) {
 				throw err(entry, "unknown GPU feature '" + id + "' (known: " + String.join(", ", Environment.DEFAULT.features()) + ")");
 			}
+			if (id.endsWith("_maps")) {
+				throw err(entry, "'" + id + "' depends on the player's resource packs, a pack cannot require it: test 'feature." + id + "' in a condition");
+			}
 			if (!requires.contains(id)) {
 				requires.add(id);
 			}

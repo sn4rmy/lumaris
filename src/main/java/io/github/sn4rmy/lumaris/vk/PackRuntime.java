@@ -134,6 +134,9 @@ public final class PackRuntime {
 	private final GpuLimits limits;
 	/** Optional GPU features the game's device has turned on (docs/FORMAT.md §6.5). */
 	private final Set<GpuFeatures.Feature> features;
+	private final List<String> mapFeatures = MaterialMaps.features();
+	private final @Nullable Object mapVersion = MaterialMaps.version();
+	private final boolean readsMaps;
 	private final long samplerLinear;
 	private final long samplerNearest;
 	/** Depth comparison sampler for {@code compare} inputs of shadow_depth. */
@@ -372,6 +375,12 @@ public final class PackRuntime {
 				setCount++;
 				samplerCount++;
 			}
+			boolean models = this.hand != null && this.hand.readsMaps() || this.translucentHand != null && this.translucentHand.readsMaps();
+			for (EntityDraw draw : new EntityDraw[] {this.entities, this.translucentEntities, this.shadow.entities}) {
+				models |= draw != null && draw.readsMaps();
+			}
+			MaterialMaps.readModels(models);
+			this.readsMaps = models || this.images.readsMaps();
 			createIndirect(device);
 			resolveCounts(new PackDefinition.Screen(sceneTarget.width, sceneTarget.height, sceneTarget.width, sceneTarget.height));
 			this.descriptorPool = Descriptors.pool(this.vk, this.staticDestroyers, setCount, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, FrameSet.UNIFORM_BLOCKS,
@@ -659,7 +668,7 @@ public final class PackRuntime {
 
 	private boolean hasFeature(String id) {
 		GpuFeatures.Feature feature = GpuFeatures.Feature.byId(id);
-		return feature != null ? this.features.contains(feature) : id.equals(Fsr.FEATURE) && Fsr.supported(this.device);
+		return feature != null ? this.features.contains(feature) : id.equals(Fsr.FEATURE) ? Fsr.supported(this.device) : this.mapFeatures.contains(id);
 	}
 
 	private void checkRequired() throws PackError {
@@ -675,8 +684,14 @@ public final class PackRuntime {
 		}
 	}
 
-	public boolean atlasChanged() {
-		return this.images.atlasChanged();
+	/** The pack uses material maps from the resource packs. */
+	public boolean readsMaps() {
+		return this.readsMaps;
+	}
+
+	/** The resource packs have changed, and with them the maps this pack was loaded with. */
+	public boolean mapsChanged() {
+		return !MaterialMaps.features().equals(this.mapFeatures) || this.readsMaps && MaterialMaps.version() != this.mapVersion;
 	}
 
 	private long createSetLayout(int type, int count, int stages) {
@@ -1225,6 +1240,9 @@ public final class PackRuntime {
 		try (MemoryStack stack = MemoryStack.stackPush()) {
 			// waits for the game's work so far and for our own work of the previous frames
 			VkBridge.fullBarrier(cmd);
+			if (this.readsMaps) {
+				MaterialMaps.update(this.device, cmd);
+			}
 			if (frame.historyReset) {
 				// what earlier frames left is about another place: prev: starts from zeros again
 				this.needsInit = true;

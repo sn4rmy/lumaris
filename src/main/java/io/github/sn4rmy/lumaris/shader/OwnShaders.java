@@ -44,6 +44,8 @@ public final class OwnShaders {
 			"lumaris_changes.glsl",
 			// finding a point in the shadow cascades (docs/FORMAT.md §4, `shadow`, Cascades); sampling stays with the pack
 			"lumaris_shadow.glsl",
+			// what the material maps of resource packs mean (docs/FORMAT.md §6.6)
+			"lumaris_labpbr.glsl",
 			// the game's entity vertices (its ENTITY layout; formats without a normal or overlay get zeros from a constant binding) and the
 			// textures of the draw; the entity id rides in the overlay coordinates above their low 4 bits
 			"lumaris_entity.glsl",

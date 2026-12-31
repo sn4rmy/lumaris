@@ -24,9 +24,9 @@ import org.lwjgl.vulkan.VkPhysicalDeviceRayQueryFeaturesKHR;
  * the game's optional feature sets, so the game turns on those the GPU has, and packs are told which ones they got.
  */
 public final class GpuFeatures {
-	/** A feature of the GPU, or "fsr", which is on where the upscaler can run ({@link Fsr#supported}). */
+	/** A feature of the GPU, or "fsr", which is on where the upscaler can run ({@link Fsr#supported}), or material maps in the resource packs. */
 	public static boolean known(String id) {
-		return Feature.byId(id) != null || id.equals(Fsr.FEATURE);
+		return Feature.byId(id) != null || id.equals(Fsr.FEATURE) || MaterialMaps.Layer.byFeature(id) != null;
 	}
 
 	public enum Feature {

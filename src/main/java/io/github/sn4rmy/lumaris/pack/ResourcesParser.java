@@ -76,6 +76,10 @@ final class ResourcesParser {
 		List<Double> clear = clear(o.get("clear"), format);
 		boolean history = bool(o, "history", false);
 		Mipmaps mipmaps = mipmaps(o.get("mipmaps"), name, format, file);
+		if (file != null && file.kind() == FileKind.ATLAS) {
+			// as many levels as the game's atlas has, whatever the pack says
+			mipmaps = Mipmaps.AUTO;
+		}
 		List<Setting> size = null;
 		boolean shadowSize = false;
 		if (o.has("size")) {

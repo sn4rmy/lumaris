@@ -1,6 +1,7 @@
 package io.github.sn4rmy.lumaris.entity;
 
 import io.github.sn4rmy.lumaris.entity.EntityPipelines.Takes;
+import io.github.sn4rmy.lumaris.vk.MaterialMaps;
 import io.github.sn4rmy.lumaris.vk.VkBridge;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
@@ -21,6 +22,7 @@ import net.minecraft.client.renderer.RenderPassLayouts;
 import net.minecraft.client.renderer.StagedVertexBuffer;
 import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
 import net.minecraft.client.renderer.rendertype.PreparedRenderType;
+import net.minecraft.resources.Identifier;
 import org.jspecify.annotations.Nullable;
 
 import static org.lwjgl.vulkan.VK10.VK_INDEX_TYPE_UINT16;
@@ -35,11 +37,11 @@ public final class EntityCapture {
 	/**
 	 * One indexed draw of the game's staged feature buffers, as Vulkan handles. The textures are the draw's own (entity texture,
 	 * overlay, lightmap); {@code transforms*} is its DynamicTransforms uniform slice. {@code copyable}: the vertices can be copied, {@code readable}: shaders
-	 * can read them as a texel buffer.
+	 * can read them as a texel buffer. {@code texture}: its name, for the material maps, null while no pack reads them.
 	 */
 	public record Draw(EntityPipelines.Kind kind, long vertexBuffer, int baseVertex, long indexBuffer, int vkIndexType, int firstIndex, int indexCount,
 		long textureView, long textureSampler, long overlayView, long overlaySampler, long lightmapView, long lightmapSampler,
-		long transformsBuffer, long transformsOffset, long transformsSize, boolean copyable, boolean readable) {}
+		long transformsBuffer, long transformsOffset, long transformsSize, boolean copyable, boolean readable, @Nullable Identifier texture) {}
 
 	private static final RenderPass RECORDING_PASS = (RenderPass) Proxy.newProxyInstance(EntityCapture.class.getClassLoader(),
 		new Class<?>[]{RenderPass.class}, (proxy, method, args) -> {
@@ -237,7 +239,8 @@ public final class EntityCapture {
 			VkBridge.vkView(texture), VkBridge.vkSampler(textureSampler), VkBridge.vkView(overlay), VkBridge.vkSampler(overlaySampler),
 			VkBridge.vkView(lightmap), VkBridge.vkSampler(lightmapSampler),
 			VkBridge.vkBuffer(type.dynamicTransforms().buffer()), type.dynamicTransforms().offset(), type.dynamicTransforms().length(),
-			(info.vertexBuffer().usage() & GpuBuffer.USAGE_COPY_SRC) != 0, (info.vertexBuffer().usage() & GpuBuffer.USAGE_UNIFORM_TEXEL_BUFFER) != 0);
+			(info.vertexBuffer().usage() & GpuBuffer.USAGE_COPY_SRC) != 0, (info.vertexBuffer().usage() & GpuBuffer.USAGE_UNIFORM_TEXEL_BUFFER) != 0,
+			MaterialMaps.nameOf(texture));
 	}
 
 }

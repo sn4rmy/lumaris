@@ -24,7 +24,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.ToDoubleFunction;
-import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import org.jspecify.annotations.Nullable;
 import org.lwjgl.system.MemoryStack;
 import org.lwjgl.system.MemoryUtil;
@@ -62,8 +61,7 @@ final class PackImages {
 	private boolean hasHistory;
 	/** Resources loaded from the pack's files, uploaded once when the pack loads. */
 	private final Map<String, GpuImage> fileImages = new HashMap<>();
-	private @Nullable TextureAtlasSprite atlasMarker;
-	private boolean usesAtlas;
+	private boolean readsMaps;
 
 	/** Chooses formats and sizes. {@code values}: what a setting comes to with the pack's options. */
 	PackImages(VulkanDevice device, PackDefinition pack, GpuLimits limits, ToDoubleFunction<Setting> values, int screenWidth, int screenHeight)
@@ -208,9 +206,9 @@ final class PackImages {
 		this.texels.add(name);
 	}
 
-	/** The game's block atlas is another one than the pack's files were loaded with. */
-	boolean atlasChanged() {
-		return this.usesAtlas && this.atlasMarker != MaterialAtlas.marker();
+	/** The pack reads the material maps of the block atlas. */
+	boolean readsMaps() {
+		return this.readsMaps;
 	}
 
 	/** Loads the resources with a file; {@code destroyers} free them with the pack. */
@@ -222,14 +220,12 @@ final class PackImages {
 			if (compiler.source() == null) {
 				throw new PackError(PackParser.PACK_JSON, r.line(), "resource '" + r.name() + "': no pack files to load it from");
 			}
-			TextureFiles.Texels texels;
 			if (r.file().kind() == PackDefinition.FileKind.ATLAS) {
-				this.usesAtlas = true;
-				this.atlasMarker = MaterialAtlas.marker();
-				texels = MaterialAtlas.read(r.file().path());
-			} else {
-				texels = TextureFiles.read(compiler.source(), r);
+				this.readsMaps = true;
+				this.fileImages.put(r.name(), MaterialMaps.blocks(r.file().path().equals("normal") ? MaterialMaps.Layer.NORMAL : MaterialMaps.Layer.SPECULAR));
+				continue;
 			}
+			TextureFiles.Texels texels = TextureFiles.read(compiler.source(), r);
 			try {
 				int w = texels.width();
 				int h = texels.height();

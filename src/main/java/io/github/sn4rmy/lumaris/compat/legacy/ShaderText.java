@@ -38,7 +38,7 @@ final class ShaderText {
 	private static final Pattern VULKAN_TYPE = Pattern.compile("[iu]?texture([123]D|Cube|Buffer)(MS)?(Array)?");
 	/** Names at the top level of Lumaris's own headers. */
 	private static final Set<String> OURS = Set.of("frame", "terrain", "terrainVertex", "terrainAtlas", "terrainLightmap", "terrainAlphaCutout", "entityTexture", "entityOverlayTexture",
-		"entityLightmap", "entityPass", "entityVertex", "entityAlphaCutout", "gameTexture", "gameLightmap", "gamePass", "gameDraw", "gameVertex", "gameElement", "gameHas", "biomeWeight");
+		"entityLightmap", "entityNormalMap", "entitySpecularMap", "entityPass", "entityVertex", "entityAlphaCutout", "gameTexture", "gameLightmap", "gamePass", "gameDraw", "gameVertex", "gameElement", "gameHas", "biomeWeight");
 	private static final Map<String, String> FUNCTIONS = Map.ofEntries(Map.entry("texture2D", "texture"), Map.entry("texture3D", "texture"), Map.entry("texture1D", "texture"),
 		Map.entry("texture2DLod", "textureLod"), Map.entry("texture3DLod", "textureLod"), Map.entry("texture2DLodEXT", "textureLod"), Map.entry("texture2DGrad", "textureGrad"),
 		Map.entry("texture2DGradARB", "textureGrad"), Map.entry("texture2DGradEXT", "textureGrad"), Map.entry("texture2DProj", "textureProj"),

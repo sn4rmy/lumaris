@@ -12,10 +12,12 @@ import io.github.sn4rmy.lumaris.pack.PackError;
 import io.github.sn4rmy.lumaris.pack.PackParser;
 import io.github.sn4rmy.lumaris.pack.PackSource;
 import io.github.sn4rmy.lumaris.vk.FrameData;
+import io.github.sn4rmy.lumaris.vk.MaterialMaps;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import net.minecraft.SharedConstants;
@@ -82,7 +84,15 @@ public final class OldPacks {
 		// without a game, when packs are checked, any card will do
 		var device = RenderSystem.tryGetDevice();
 		String card = device == null ? "NVIDIA" : device.getDeviceInfo().vendorName() + " " + device.getDeviceInfo().name();
-		return Macros.standard(version(SharedConstants.getCurrentVersion().name()), card, features);
+		Map<String, String> macros = Macros.standard(version(SharedConstants.getCurrentVersion().name()), card, features);
+		String maps = device == null ? null : MaterialMaps.format();
+		if (maps != null) {
+			// "lab-pbr/1.3": one macro for the format, one for its version
+			String name = "MC_TEXTURE_FORMAT_" + maps.strip().toUpperCase(Locale.ROOT).replaceAll("[^A-Z0-9/]", "_");
+			macros.put(name.split("/")[0], "");
+			macros.put(name.replace('/', '_'), "");
+		}
+		return macros;
 	}
 
 	/** 26.4.1 is 260401. */

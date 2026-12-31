@@ -89,7 +89,7 @@ final class PassParser {
 		this.enabled = (this.type == PassType.UPSCALE ? conditions.whileUpscaling() : conditions).test(pass.get("enabled"));
 		this.repeat = pass.has("repeat") ? (Integer) numbers.whole(pass.get("repeat"), "repeat", 1, MAX_REPEAT) : null;
 		this.programs = new ProgramParser(this.name, pass.get("outputs"), source, conditions);
-		this.access = new PassAccess(this.name, this.type, this.typeName, this.repeat, resources);
+		this.access = new PassAccess(this.name, this.type, this.typeName, this.repeat, resources, conditions);
 	}
 
 	private PackError error(Json.Value at, String message) {

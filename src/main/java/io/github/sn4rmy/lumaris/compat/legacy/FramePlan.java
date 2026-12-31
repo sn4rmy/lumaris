@@ -319,7 +319,8 @@ final class FramePlan {
 	}
 
 	/** Makes the inputs and the storage of a step hold everything a shader reads; returns new names for those whose name means something else in this pass. */
-	private Map<String, String> bind(Step step, ShaderText shader, boolean world, boolean terrain) throws PackError {
+	private Map<String, String> bind(Step step, ShaderText shader, Translator.Kind kind) throws PackError {
+		boolean world = kind.world();
 		Map<String, String> renamed = new HashMap<>();
 		if (shader.uniforms.containsKey("centerDepthSmooth") && shader.uses("centerDepthSmooth")) {
 			this.depths.add(CENTER_DEPTH);
@@ -344,7 +345,11 @@ final class FramePlan {
 				renamed.put(variable.name(), Translator.DRAWN);
 				continue;
 			}
-			addInput(step, variable.name(), sampler(step, shader, variable, terrain), renamed);
+			if (kind.entities() && type.equals("sampler2D") && Translator.MATERIAL_MAPS.containsKey(variable.name()) && customTexture(step.group, variable.name(), type) == null) {
+				renamed.put(variable.name(), Translator.MATERIAL);
+				continue;
+			}
+			addInput(step, variable.name(), sampler(step, shader, variable, kind.terrain()), renamed);
 		}
 		for (ShaderText.Block block : shader.buffers) {
 			String resource = "buffer_" + block.binding();
@@ -506,7 +511,7 @@ final class FramePlan {
 		return input(resource, false, Wrap.CLAMP, false);
 	}
 
-	/** The maps of a resource pack for blocks; models have none yet, theirs are flat and dull. */
+	/** The maps of a resource pack for blocks. Models have theirs from the header, particles and what else the game draws has none: flat and dull. */
 	private Input material(String name, boolean terrain) {
 		boolean normals = name.equals("normals");
 		String resource = terrain ? "atlas_" + name : "flat_" + name;
@@ -884,8 +889,8 @@ final class FramePlan {
 			ShaderText vertex = text(Stage.VERTEX, program.vertex());
 			ShaderText fragment = text(Stage.FRAGMENT, program.fragment());
 			Step step = new Step(program.name(), PassType.FULLSCREEN, group(program.name()), phase);
-			Map<String, String> names = new HashMap<>(bind(step, vertex, false, false));
-			names.putAll(bind(step, fragment, false, false));
+			Map<String, String> names = new HashMap<>(bind(step, vertex, Translator.Kind.FULLSCREEN));
+			names.putAll(bind(step, fragment, Translator.Kind.FULLSCREEN));
 			Map<Integer, Integer> locations = new HashMap<>();
 			Set<Integer> opaque = new HashSet<>();
 			Map<String, Blend> blend = new HashMap<>();
@@ -938,7 +943,7 @@ final class FramePlan {
 			ShaderText text = text(Stage.COMPUTE, path);
 			String name = path.substring(path.lastIndexOf('/') + 1, path.length() - ".csh".length());
 			Step step = new Step(name + "_compute", PassType.COMPUTE, group(program.name()), phase);
-			Map<String, String> names = bind(step, text, false, false);
+			Map<String, String> names = bind(step, text, Translator.Kind.FULLSCREEN);
 			if (!step.writesStorage()) {
 				continue;
 			}
@@ -985,8 +990,8 @@ final class FramePlan {
 			ShaderText vertex = text(Stage.VERTEX, program.vertex());
 			ShaderText fragment = text(Stage.FRAGMENT, program.fragment());
 			Step step = new Step("final", PassType.FULLSCREEN, "composite", Phase.AFTER);
-			Map<String, String> names = new HashMap<>(bind(step, vertex, false, false));
-			names.putAll(bind(step, fragment, false, false));
+			Map<String, String> names = new HashMap<>(bind(step, vertex, Translator.Kind.FULLSCREEN));
+			names.putAll(bind(step, fragment, Translator.Kind.FULLSCREEN));
 			step.outputs.add(SCREEN);
 			step.finish = () -> step.pass(translate(program, vertex, fragment, "", new Translator.Use(Translator.Kind.FULLSCREEN, Map.of(0, 0), null, "0", 1.0, Translator.Models.ALL, null, names,
 				Set.of(0), property("scale.final"), List.of()), null, Map.of()), null, null, false, null, null, null, Map.of(), Map.of(), null, null);
@@ -1113,11 +1118,11 @@ final class FramePlan {
 			vertex = DefaultShaders.vertex();
 			fragment = DefaultShaders.fragment(textured);
 		}
-		Map<String, String> names = new HashMap<>(bind(step, vertex, true, part.kind.terrain()));
+		Map<String, String> names = new HashMap<>(bind(step, vertex, part.kind));
 		if (geometry != null) {
-			names.putAll(bind(step, geometry, true, part.kind.terrain()));
+			names.putAll(bind(step, geometry, part.kind));
 		}
-		names.putAll(bind(step, fragment, true, part.kind.terrain()));
+		names.putAll(bind(step, fragment, part.kind));
 		Map<Integer, Buffer> targets = targets(fragment, shadow);
 		targets.values().forEach(buffer -> {
 			if (!step.outputs.contains(buffer.now())) {

@@ -304,16 +304,28 @@ A resource with `file` holds the contents of a file of the pack: noise, a lookup
 - `"mipmaps": true` builds the mip chain once after loading.
 - Inputs read it like any resource; `"wrap": "repeat"` tiles noise. Files may be up to 256 MB. The GPU must support the format for sampling: no substitute is used (§3), because the file's texels are in that format. The formats every GPU samples are listed in §3.
 
-**Material maps from resource packs.** Use the UV coordinates of the block atlas for these read-only RGBA8 textures.
+**Material maps from resource packs (v1 draft).** Many resource packs bring normal and specular maps, the files `<name>_n.png` and `<name>_s.png` next to a texture, nearly always in the LabPBR format. These read-only RGBA8 textures hold those of all blocks. Use the UV coordinates of the block atlas for them, and `"filter": "nearest"`:
 
 ```json
-"surface_n": { "atlas": "normal", "mipmaps": true },
-"surface_s": { "atlas": "specular", "mipmaps": true }
+"surface_n": { "atlas": "normal" },
+"surface_s": { "atlas": "specular" }
 ```
 
-The loader looks for `textures/block/<name>_n.png` and `_s.png` in each namespace and matches the corresponding block sprite. A map must match its base sprite in pixels. A vertical strip contributes its first frame. Each file and decoded sprite sheet is limited to 16 MiB. The atlas limit is 256 MiB per layer before mip generation. Lumaris copies the channels as stored and extends edge pixels into sprite padding. The shader decodes the material convention.
+```json
+"gbuffer": {
+  "type": "terrain", "fragment": "shaders/gbuffer.frag", "outputs": ["gbuffer_albedo"],
+  "inputs": { "normals": { "resource": "surface_n", "filter": "nearest", "enabled": "feature.normal_maps" } }
+}
+```
 
-Missing maps use RGBA bytes (128, 128, 255, 255) for normals and zeros for specular. An entirely missing layer is a single texel, so sample with normalized UVs. Replacing the game's block atlas reloads packs using these layers. Entity and item textures have their own coordinates and are outside these layers.
+- `feature.normal_maps` and `feature.specular_maps` say whether the player's resource packs have such maps at all, in conditions (§4.11), in `needs` (§5) and as macros (`LUMARIS_FEATURE_NORMAL_MAPS`). With them a pack does its extra work only for players who see something of it. When the player changes resource packs, the pack is loaded again.
+- `<lumaris_labpbr.glsl>` (§6.6) says what the numbers mean. Level 0 has the channels as they are stored, so other formats can be decoded too.
+- The maps have as many mip levels as the block atlas, made sprite by sprite by the rules of LabPBR: metals and other materials, porosity and scattering are never mixed, 255 in the alpha of a specular map (no glow) counts as 0, and bumps that get lost in a smaller copy make it rougher, so distant metal does not glitter.
+- A map of another size than its texture is made to fit. Maps with an animation move along with the texture.
+- Without a map a texture has (128, 128, 255, 255) for normals and zeros for specular. If no block has one, the whole image is a single texel, so sample with normalized UVs. An atlas above 256 MiB is stored at half its size.
+- Files are read in the background when the pack loads; for a few frames everything has the values without maps.
+
+Mobs, items, armour and other models have maps of their own textures: `entityNormalMap` and `entitySpecularMap`, §6.3.
 
 ### 3.4 Storage buffers
 
@@ -1487,6 +1499,15 @@ Treating the outputs of one program differently needs the GPU feature `independe
 | `temporal_upscaling` | the same, and the upscaler averages frames itself, so the pack's own temporal anti-aliasing should not (§4.18) |
 | `!a`, `a && b`, `a \|\| b`, `( )` | not, and, or; `&&` binds tighter than `\|\|` |
 
+An entry of `inputs`, `outputs` or `storage` that is written as an object takes `"enabled"` too. While it is false the pass does without it, so the shader must not declare it (use a macro). A resource that nothing reads or writes then takes no memory:
+
+```json
+"gbuffer": {
+  "type": "terrain", "fragment": "shaders/gbuffer.frag",
+  "outputs": { "albedo": "gbuffer_albedo", "surface": { "resource": "gbuffer_surface", "enabled": "feature.specular_maps" } }
+}
+```
+
 Conditions are evaluated at load time. Changing an option used in a condition reloads the pack. Dynamic options are invalid in conditions. Disabled passes are removed before scheduling and their shaders are skipped. The parser still checks the complete manifest. A pack may have several `terrain`, `shadow`, `translucent` or `sky` passes as long as at most one of each is enabled at a time.
 
 A pass that reads the output of a disabled pass still runs. If another enabled pass writes the same resource, it reads that. Otherwise it gets the first of these that applies:
@@ -2258,6 +2279,7 @@ and in both stages:
 | Name | Meaning |
 |---|---|
 | `entityTexture` | `sampler2D`, the texture of the current draw (a mob skin, the item or block atlas...) with the game's sampler. |
+| `entityNormalMap`, `entitySpecularMap` | v1 draft: `sampler2D`, the maps of `entityTexture` from the player's resource pack, read with the same `uv`, texel by texel. (128, 128, 255, 255) and zeros where there are none. See §3.3 and `<lumaris_labpbr.glsl>` (§6.6). A program that does not use them pays nothing for them. |
 | `entityOverlayTexture`, `entityOverlayColor(ivec2)` | The game's overlay: red while a mob is hurt, white while a creeper is about to explode. Apply it like the game: `albedo.rgb = mix(o.rgb, albedo.rgb, o.a)`. |
 | `entityLightmap`, `entityLightmapColor(vec2 light)` | The game's lightmap, as for terrain. |
 | `entityAlphaCutout` | `float` specialization constant: 0 for solid models, the game's threshold (0.1, 0.5 for carried blocks, 0.004 for the patterns of banners) otherwise. Discard below it. |
@@ -2350,6 +2372,7 @@ Some things a pack may want are optional in Vulkan. Lumaris asks the game to tur
 | `storage_16bit`, `storage_8bit` | Such types as members of storage buffers. |
 | `subgroup_extended_types` | Subgroup operations on 8, 16 and 64-bit types. |
 | `ray_query` | Ray tracing in hardware, §3.9: `world_rays` and `<lumaris_rays.glsl>`. Only where the GPU has room for the textures of the scene (129, with 2 samplers) next to 16 `inputs`. |
+| `normal_maps`, `specular_maps` | Not the GPU but the player's resource packs: they have such maps (§3.3). A pack cannot require them. |
 | `fsr` | FSR 3.1, one of the upscalers of the `upscale` pass (§4.18), can run. It says nothing about whether the player turned it on: that is the condition `temporal_upscaling`. |
 
 - Every shader has `#define LUMARIS_FEATURE_<NAME>` (upper case: `LUMARIS_FEATURE_FRAGMENT_STORES`) for each feature that is on, so a pack can keep a path for GPUs without it.
@@ -2358,7 +2381,39 @@ Some things a pack may want are optional in Vulkan. Lumaris asks the game to tur
 
 Most desktop GPUs have the first five; which of the others are there varies (Apple GPUs through MoltenVK have no geometry shaders, some GPUs have no 64-bit floats). Test the macros rather than assuming a feature.
 
-### 6.6 Descriptor sets (v1 draft)
+### 6.6 Material maps (v1 draft)
+
+`<lumaris_labpbr.glsl>` decodes the maps of resource packs (§3.3, §6.3) by [LabPBR 1.3](https://shaderlabs.org/wiki/LabPBR_Material_Standard), in every stage:
+
+```glsl
+struct LabMaterial {
+    vec3  f0;          // how much it mirrors of what is straight in front of it; of a metal in the metal's colour
+    float roughness;   // 0 a mirror, 1 dull: the "alpha" of GGX, (1 - smoothness)^2
+    bool  metal;       // no light of its own colour, only what it mirrors
+    float porosity;    // how much water it soaks up, 0..1
+    float scattering;  // how much light goes through and around in it, 0..1
+    float emission;    // how much it glows, 0..1
+};
+
+LabMaterial labMaterial(vec4 specular, vec3 albedo);  // albedo: linear
+bool  labKnown(vec4 specular);     // false for zeros: the resource pack says nothing about this texel
+vec3  labNormal(vec4 normal);      // in the space of the texture: x along u, y along v, z out of the surface
+float labOcclusion(vec4 normal);   // how open the texel is, 0..1
+float labDepth(vec4 normal);       // how deep it lies below the surface, 0..0.25 widths of the texture
+```
+
+From the texture into the world, with `t` from `terrainTangent()` or `entityTangent()` and `n` the normal of the face:
+
+```glsl
+#include <lumaris_labpbr.glsl>
+vec3 bumpedNormal(vec3 n, vec4 t, vec4 normalTexel) {
+    return mat3(t.xyz, cross(t.xyz, n) * t.w, n) * labNormal(normalTexel);
+}
+```
+
+The eight metals of the standard get their `f0` from the measured values it lists, others take the colour of the texture. Do not average specular texels in the shader: green and blue are numbers with several meanings.
+
+### 6.7 Descriptor sets (v1 draft)
 
 Set 0 binding 0 is the frame. Set 0 bindings 1 and 2 are the scene for rays and the block atlas while rays are on (§3.9), and have no descriptor otherwise. Binding 5 is the state of the player (§7.1).
 Set 1 holds sampled inputs and set 2 is pass-specific. Set 3 holds storage buffers and images in the order of `storage`.

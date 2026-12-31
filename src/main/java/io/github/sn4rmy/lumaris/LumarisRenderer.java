@@ -41,6 +41,7 @@ import io.github.sn4rmy.lumaris.terrain.UnseenSections;
 import io.github.sn4rmy.lumaris.vk.FrameData;
 import io.github.sn4rmy.lumaris.vk.Fsr;
 import io.github.sn4rmy.lumaris.vk.GpuFeatures;
+import io.github.sn4rmy.lumaris.vk.MaterialMaps;
 import io.github.sn4rmy.lumaris.vk.PackRuntime;
 import io.github.sn4rmy.lumaris.vk.RayScene;
 import io.github.sn4rmy.lumaris.vk.Pipelines;
@@ -202,7 +203,7 @@ public final class LumarisRenderer {
 			NewParticles.clear();
 			return;
 		}
-		if (active.atlasChanged()) {
+		if (active.mapsChanged()) {
 			load(false);
 			return;
 		}
@@ -241,7 +242,7 @@ public final class LumarisRenderer {
 		return isActive() && runtime.pack().upscales() ? upscaling : Upscaling.OFF;
 	}
 
-	/** Ids of the optional GPU features that packs can use here (docs/FORMAT.md §6.5). */
+	/** Ids of the optional GPU features that packs can use here, and which maps the resource packs have (docs/FORMAT.md §6.5). */
 	public static List<String> features() {
 		VulkanDevice device = VkBridge.device();
 		List<String> features = new ArrayList<>();
@@ -250,6 +251,7 @@ public final class LumarisRenderer {
 			if (canFsr()) {
 				features.add(Fsr.FEATURE);
 			}
+			features.addAll(MaterialMaps.features());
 		}
 		return features;
 	}
@@ -563,6 +565,9 @@ public final class LumarisRenderer {
 			discard(loaded);
 			fail(id, VkBridge.packError("unexpected error while loading", e));
 		} finally {
+			if (runtime == null || !runtime.readsMaps()) {
+				MaterialMaps.free();
+			}
 			updateRunningMarker();
 		}
 	}
@@ -585,6 +590,7 @@ public final class LumarisRenderer {
 		}
 		GameCapture.install(Set.of());
 		RenderScale.free();
+		MaterialMaps.close();
 		GpuProfiler.close();
 		Pipelines.destroyCache();
 		markRunning(null);
@@ -608,6 +614,7 @@ public final class LumarisRenderer {
 		runtime = null;
 		EntityCapture.abandon(EntityTags.takes());
 		VkBridge.encoder(device).queueForDestroy(failed::destroy);
+		MaterialMaps.free();
 		uninstall();
 		fail(failed.pack().id(), VkBridge.packError("error while rendering", e));
 	}

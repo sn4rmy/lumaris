@@ -66,6 +66,8 @@ public final class Bench implements ClientModInitializer {
 	private final String name;
 	private final String renderer = SodiumSupport.installedVersion().isPresent() ? "sodium" : "game";
 	private final List<String> rows = new ArrayList<>();
+	private @Nullable String resources;
+	private java.util.concurrent.CompletableFuture<?> reloading = java.util.concurrent.CompletableFuture.completedFuture(null);
 	private final DoubleArrayList frames = new DoubleArrayList();
 	private final Map<String, double[]> gpu = new LinkedHashMap<>();
 	/** The half seconds of a trial, logged after the measurement: writing to the console can take longer than ten frames. */
@@ -179,7 +181,7 @@ public final class Bench implements ClientModInitializer {
 				}
 			}
 			case START -> {
-				if (seconds >= 1.0) {
+				if (seconds >= 1.0 && resources(mc)) {
 					resize(mc);
 				}
 			}
@@ -314,6 +316,24 @@ public final class Bench implements ClientModInitializer {
 		System.gc();
 		enter(State.WARMUP);
 		this.moveStart = this.stateStart;
+	}
+
+	/** Puts the step's resource pack on; true once the game has it. */
+	private boolean resources(Minecraft mc) {
+		String wanted = this.steps.get(this.step).pack().resources();
+		if (!java.util.Objects.equals(wanted, this.resources)) {
+			var packs = mc.getResourcePackRepository();
+			packs.reload();
+			List<String> selected = new ArrayList<>(packs.getSelectedIds());
+			selected.remove("file/" + this.resources);
+			if (wanted != null) {
+				selected.add("file/" + wanted);
+			}
+			packs.setSelected(selected);
+			this.resources = wanted;
+			this.reloading = mc.reloadResourcePacks();
+		}
+		return this.reloading.isDone() && mc.gui.overlay() == null;
 	}
 
 	private void resize(Minecraft mc) {

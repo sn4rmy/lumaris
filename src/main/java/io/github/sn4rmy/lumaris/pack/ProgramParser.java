@@ -21,21 +21,28 @@ final class ProgramParser {
 	private final String pass;
 	private final PackSource source;
 	private final Conditions conditions;
-	/** The names in the pass's {@code outputs} that are colour attachments, before the outputs themselves are checked. */
+	/** The names in the pass's {@code outputs} that are colour attachments and not turned off, before the outputs themselves are checked. */
 	private final List<String> colors = new ArrayList<>();
 
-	ProgramParser(String pass, Json.@Nullable Value outputs, PackSource source, Conditions conditions) {
+	ProgramParser(String pass, Json.@Nullable Value outputs, PackSource source, Conditions conditions) throws PackError {
 		this.pass = pass;
 		this.source = source;
 		this.conditions = conditions;
 		if (outputs instanceof Json.Arr list) {
-			list.items().forEach(this::color);
+			for (Json.Value output : list.items()) {
+				color(output);
+			}
 		} else if (outputs instanceof Json.Obj named) {
-			named.fields().values().forEach(this::color);
+			for (Json.Value output : named.fields().values()) {
+				color(output);
+			}
 		}
 	}
 
-	private void color(Json.Value output) {
+	private void color(Json.Value output) throws PackError {
+		if (output instanceof Json.Obj target && !this.conditions.test(target.get("enabled"))) {
+			return;
+		}
 		if ((output instanceof Json.Obj target ? target.get("resource") : output) instanceof Json.Str s && !s.value().equals(PackDefinition.TRANSLUCENT_DEPTH)
 			&& !s.value().equals(PackDefinition.SHADOW_DEPTH) && !s.value().equals(PackDefinition.SHADOW_DEPTH_TRANSLUCENT)) {
 			this.colors.add(s.value());
