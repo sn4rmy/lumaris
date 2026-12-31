@@ -1,5 +1,5 @@
 name: It works on my graphics card
-description: Lumaris has been tested on one card so far, so this helps too
+description: Lumaris has been tested on very few cards so far, so this helps too
 body:
   - type: input
     id: gpu

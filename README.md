@@ -12,7 +12,7 @@
 
 ![Sunrise over a misty valley, seen from a cliff with cherry trees](docs/images/sunrise.jpg)
 
-> **This is an alpha.** It works, but it has only been tested on one PC so far (RTX 3060, Windows 11). If you have an AMD or Intel card, or play on Linux, please [say how it went](https://github.com/sn4rmy/lumaris/issues/new/choose). A plain "works for me" helps too.
+> **This is an alpha.** It works, but I can only test it on one PC (RTX 3060, Windows 11). One player has it running on Linux with a GTX 1650. If you have an AMD or Intel card, or play on Linux, please [say how it went](https://github.com/sn4rmy/lumaris/issues/new/choose). A plain "works for me" helps too.
 
 ## Amber Hour
 
@@ -29,6 +29,8 @@
 - Light bounces: a patch of sun or a single lantern lights up the whole room, in the colour of its walls
 - Gold, copper, ice and polished stone shine and mirror the room around them
 - Water that reflects the sky, the shore and even blocks that are off the screen
+- Under water the distance sinks into turquoise, sun shafts sway around you, and above you there is the sky
+- Grass, flowers, crops and leaves move in the wind, more in rain and storms
 - Rain leaves wet ground and puddles behind, splashes, and drips from roofs and leaves
 - Broken blocks fall apart into little pieces, lava and fireworks throw sparks, and smoke finds its way out through the chimney
 - The Nether and the End have a mood of their own, and portals light up the room they stand in
