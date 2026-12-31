@@ -14,6 +14,10 @@
 #endif
 #include "shaders/cloud_field.glsl"  // nearestCloud
 
+const vec2 FADES_BELOW = vec2(-0.06, 0.03);  // up to which height over the horizon (sine) land fades: all of it, nothing
+const float FADES_HAZE = 0.6, FADES_LAST = 10.0;  // how far it goes into the haze, and in how many blocks it is gone at the end of the world
+const float FADES_HIGH = 24.0;  // blocks above the sea from which land counts as a mountain
+
 uniform sampler2D cloudLayer;  // cloud_light: premultiplied clouds at half resolution
 uniform sampler2D cloudRange;  // cloud_range: x first, y mean distance of the clouds
 uniform sampler3D fogVolume;   // fog_volume: per slice of the fog grid, the light gathered from the camera (rgb) and what shows through (a)
@@ -74,14 +78,44 @@ vec3 skyBehindClouds(vec3 sky, vec3 sun, vec4 clouds) {
     return max(behindClouds(sky, clouds) - sun * (t - t4 * t4), vec3(0.0));
 }
 
+// Does the game draw the chunk this many chunks away from the camera's? A circle, one chunk wider than the render distance.
+bool chunkDrawn(vec2 chunk) {
+    vec2 d = max(abs(chunk) - 1.0, 0.0);
+    return dot(d, d) * 256.0 < frame.fogRange.y * frame.fogRange.y;
+}
+
+// How near a point is to the last chunk there is: 1 right at its end, 0 from FADES_LAST blocks before it.
+float worldEnds(vec3 relative) {
+    vec2 p = relative.xz + vec2(frame.cameraBlock.xz & 15) + frame.cameraFract.xz;
+    vec2 chunk = floor(p / 16.0), out_ = sign(relative.xz);
+    vec2 left = mix(p - chunk * 16.0, chunk * 16.0 + 16.0 - p, step(0.0, out_));  // to the borders of the chunk, away from the camera
+    float end = FADES_LAST;
+    if (!chunkDrawn(chunk + vec2(out_.x, 0.0))) end = min(end, left.x);
+    if (!chunkDrawn(chunk + vec2(0.0, out_.y))) end = min(end, left.y);
+    if (!chunkDrawn(chunk + out_)) end = min(end, length(left));
+    return chunkDrawn(chunk) ? 1.0 - smoothstep(0.0, FADES_LAST, end) : 1.0;
+}
+
+// How far a surface has faded into the sky at the end of the render distance, 0..1. Low land fades by distance alone, so new chunks never show
+// up at a jump. What stands above the horizon stays up to the last chunk, or a mountain is a ghost of itself with the clouds showing through.
+// The rest of a mountain only goes into a haze before its last blocks, or its top floats when seen from high up.
+float farFade(vec3 relative) {
+    float reach = max(length(relative.xz), abs(relative.y));
+    float fade = clamp((reach - frame.fogRange.x) / max(frame.fogRange.y - frame.fogRange.x, 1e-3), 0.0, 1.0);
+    if (fade <= 0.0 || withoutSun()) return fade;
+    float low = 1.0 - smoothstep(FADES_BELOW.x, FADES_BELOW.y, relative.y / length(relative));
+    float high = smoothstep(0.0, FADES_HIGH, relative.y + frame.cameraPosition.y - float(frame.worldBounds.z));
+    return low > 0.0 ? low * mix(fade, mix(FADES_HAZE * fade, 1.0, worldEnds(relative)), high) : 0.0;
+}
+
 // How much of the clouds at this pixel are in front of a surface at `relative`: those nearer than it, and beyond the render
 // distance (where the surface fades into the sky) all of them.
 float cloudCover(vec3 relative, vec2 st) {
     float first = nearestCloud(textureGather(cloudRange, st, 0));
     float mean = nearestCloud(textureGather(cloudRange, st, 1));
     float cover = mean > 0.0 ? smoothstep(first, max(mean, first + 2.0), length(relative)) : 0.0;
-    float farFog = smoothstep(frame.fogRange.x, frame.fogRange.y, max(length(relative.xz), abs(relative.y)));
-    return max(cover, farFog);
+    float far = farFade(relative);
+    return max(cover, far * far * (3.0 - 2.0 * far));
 }
 
 // The sky pass's output over the air, for what the game leaves empty: where it draws no sky, as in blindness and in the Nether.
@@ -207,9 +241,8 @@ vec3 incomingLight(vec3 n, float ndl, vec3 visibility, vec3 soft, float blockLig
 // fog into the sky behind. Under water both are the water's (water.glsl), but for the sky over it.
 vec2 fogAmounts(vec3 relative) {
     float spherical = length(relative);
-    float cylindrical = max(length(relative.xz), abs(relative.y));
     float environmental = clamp((spherical - frame.fogRange.z) / max(frame.fogRange.w - frame.fogRange.z, 1e-3), 0.0, 1.0);
-    float distance = clamp((cylindrical - frame.fogRange.x) / max(frame.fogRange.y - frame.fogRange.x, 1e-3), 0.0, 1.0);
+    float distance = farFade(relative);
     if (underWater()) return vec2(0.0, relative.y > airNow.water.a ? distance : 0.0);
     environmental *= frame.fogColor.a;
     if (inTheEnd()) environmental = max(environmental, 1.0 - exp(-spherical / END_HAZE));

@@ -128,6 +128,9 @@ The short version: Amber Hour has a new look, from the sky to the Nether, with b
 - Ultra is faster and takes 336 MB less video memory: its shadow map is a little smaller, but no longer spent on land out of sight. The old size is still there as "Resolution" on the page "Shadows".
 - The setting "Cloud tiling" is gone: turning it off only made clouds slower. On 5K screens the finest clouds no longer miss a part of the sky.
 - No more black dots on water on some graphics cards.
+- Mountains no longer turn into ghosts at the end of the render distance: what stands above the horizon stays, and only the land at its foot goes into a haze.
+- Maps, signs and enchanted armour behind glass or water are behind it, no longer on top.
+- The markings of horses no longer stand out black from the haze.
 - Lamps near lakes of lava, so nearly everywhere in the Nether, keep their light and their shadows.
 - The waves no longer change all at once at some places in the world and once an hour.
 - Bounced light: the light of the sky, the sun, lamps and lava bounces off the blocks around you and takes their colour. A patch of sun or a lantern lights up a room and the shadows in it, a green wall gives a green glow, the shade under autumn trees is warm. What you hold, water, glass and smoke get it too. On in High and Ultra, off in Low and Medium; the switch is on the page "Light".
