@@ -76,6 +76,7 @@ The short version: Amber Hour has a new look, from the sky to the Nether, with b
 - `motion_vectors` can be written by `fullscreen` passes (§3.7), to add the motion of what a vertex shader moves, like plants in the wind. Anti-aliasing over time and FSR see it then, and it no longer smears.
 - `cracks` in the terrain and the translucent pass (§4.5) and `outline` in the translucent pass (§4.9): programs of the pack's own for the cracks of a block being broken and for the outline of the block you aim at. Both know the block and its light, so they can follow a block that the pack moves.
 - `moving` in `world_rays` (§3.9): rays meet plants and other blocks where the pack's vertex shader has moved them, so shadows and reflections by rays sway along. The pack names the block groups and writes no extra shader.
+- `"lightning"` in `hide` (§2): the game leaves out its lightning bolts, for packs that draw their own. Bolts come first in `world_entities` (§3.5), so a crowd of mobs near the player no longer pushes them out of the list.
 - `frame.ambientLight` (§7): the light the game gives every place in a dimension or biome, with no sky and no lamp near. With it a pack can light the Nether, the End and dimensions of mods without knowing their names.
 - For mods: `LumarisApi.packActive()` tells whether a shader pack is on (`docs/MOD_API.md`).
 - `terrainAtlas` (§6.1) has linear filtering with Sodium too, and `blockId` and the normals of slanted faces (§6.2) are the same with and without it.
@@ -147,6 +148,7 @@ The short version: Amber Hour has a new look, from the sky to the Nether, with b
 - Smoke of campfires, fire, torches and explosions comes in soft puffs that the sun, the sky and the lamps light. It spreads under ceilings, finds the way out through a hole or a chimney, stops at walls and glass and drifts off in the wind.
 - Explosions are a ball of fire that turns into dark smoke and fills the room or the tunnel it happens in.
 - All three can be turned off on the settings page "Particles" (Leaves and Embers before). Low keeps the game's own particles. They cost next to nothing while nothing flies.
+- Lightning is a thin, jagged channel with branches that comes out of the clouds, flickers once or twice and lights up the land, the rain and the air around it. With the game's "Hide Lightning Flashes" there is only the channel, without flicker and flash. "Forked lightning" on the sky page turns it off.
 - Drops of water have the colour of the light around them in any weather, and blue flames no longer turn pale in the rain.
 - The torch in your hand keeps shining after a potion of invisibility.
 - The cracks of a block you are breaking darken it as they do without shaders. They were plain black.

@@ -32,6 +32,7 @@
 - Under water the distance sinks into turquoise, sun shafts sway around you, and above you there is the sky
 - Grass, flowers, crops and leaves move in the wind, more in rain and storms
 - Rain leaves wet ground and puddles behind, splashes, and drips from roofs and leaves
+- Lightning branches out of the clouds and lights up the land around it for a moment
 - Broken blocks fall apart into little pieces, lava and fireworks throw sparks, and smoke finds its way out through the chimney
 - The Nether and the End have a mood of their own, and portals light up the room they stand in
 - Your eyes get used to the dark: a cave slowly gets brighter, and on the way out the sun dazzles you for a moment
