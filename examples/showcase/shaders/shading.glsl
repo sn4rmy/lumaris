@@ -22,6 +22,37 @@ uniform sampler2D cloudLayer;  // cloud_light: premultiplied clouds at half reso
 uniform sampler2D cloudRange;  // cloud_range: x first, y mean distance of the clouds
 uniform sampler3D fogVolume;   // fog_volume: per slice of the fog grid, the light gathered from the camera (rgb) and what shows through (a)
 
+layout(std430) readonly buffer bolt { vec4 boltAt; float boltFlash; };  // where lightning struck, and how bright it is (lightning.comp)
+const vec3 FLASH_COLOUR = vec3(0.9, 1.0, 1.3);
+
+// How bright a flash of lightning is now, 0..1.
+float flashNow() {
+    return forked_lightning ? boltFlash : frame.lightningFlash;
+}
+
+// What the air on the way to a point has of the flash: more where the way goes past the channel.
+vec3 flashInAir(vec3 relative) {
+    float flash = 0.35 * flashNow();
+    if (forked_lightning && flash > 0.0) {
+        vec2 way = relative.xz;
+        vec2 past = boltAt.xz - way * clamp(dot(boltAt.xz, way) / max(dot(way, way), 1e-3), 0.0, 1.0);
+        flash *= 0.15 + 1.6 / (1.0 + dot(past, past) / 1600.0);
+    }
+    return flash * FLASH_COLOUR;
+}
+
+// The light of a flash on a surface (forked_lightning): from the channel, which stands there like a lamp as tall as the sky, and from the
+// clouds above it. It has no shadows: a place that sees the sky is taken to see the channel too.
+vec3 flashOn(vec3 relative, vec3 n, float skyLight) {
+    if (!forked_lightning || boltFlash <= 0.0 || skyLight <= 0.0) return vec3(0.0);
+    vec2 away = boltAt.xz - relative.xz;
+    float far = length(away);
+    // the middle of what a surface sees of the channel is somewhere up in the air
+    float channel = max(dot(n, normalize(vec3(away.x, 0.6 * far + 6.0, away.y))), 0.0) / (1.0 + far * far / 2500.0);
+    float clouds = (0.6 + 0.4 * n.y) * exp(-far / 180.0);
+    return FLASH_COLOUR * (boltFlash * skyLight * skyLight * (2.2 * channel + 0.35 * clouds));
+}
+
 // The fog grid between the camera and a point at `relative` (the whole grid with `sky`), at screen point st: rgb the light it adds,
 // a how much of the point still shows. A lightning flash lights all of the fog at once, so it is added here, not in the grid, where
 // last frames' values would smear it.
@@ -31,17 +62,15 @@ vec4 fogInFront(vec3 relative, vec2 st, bool sky) {
     // slice s of fog_volume holds the fog up to the far end of the slice
     float w = sky ? 1.0 : sqrt(max(fogViewDepth(relative), 0.0) / FOG_FAR);
     vec4 f = textureLod(fogVolume, vec3(st - frame.jitter.xy * frame.screenSize.zw, clamp(w - edge, edge, 1.0 - edge)), 0.0);
-    f.rgb += frame.lightningFlash * vec3(0.9, 1.0, 1.3) * 0.35 * (1.0 - f.a);
+    f.rgb += flashInAir(sky ? viewRay(st) * FOG_FAR : relative) * (1.0 - f.a);
     return f;
 }
-
-layout(std430) readonly buffer bolt { vec4 boltAt; };  // where lightning struck (lightning.comp)
 
 // The light of a lightning flash on the clouds at a screen point: the cloud above the strike glows from inside, brightest around the
 // channel and fading over a hundred blocks or so (after the internal glow of Guerrilla's superstorms, Nubis 2022); the rest of the sky
 // flickers dimly. Without a known strike nearby (beyond the entities the pack sees), all clouds light up as before.
 vec3 lightningOnClouds(vec2 st) {
-    float flash = frame.lightningFlash;
+    float flash = flashNow();
     vec4 strike = boltAt;
     if (flash <= 0.0) return vec3(0.0);
     float glow = 1.0;
@@ -52,7 +81,7 @@ vec3 lightningOnClouds(vec2 st) {
         float off = length(at.xz - strike.xz);
         glow = mix(1.0, 0.015 + 0.6 * exp(-off / 50.0) + 0.08 * exp(-off / 180.0), strike.w);
     }
-    return flash * glow * vec3(0.9, 1.0, 1.3);
+    return flash * glow * FLASH_COLOUR;
 }
 
 // The clouds at a point of the screen, smoothed over the half-resolution texels around it, with the lightning that lights them.
@@ -264,6 +293,7 @@ vec4 airInFront(vec3 relative, float open, vec3 sky, vec4 clouds, vec2 st, float
     float t = hazeTransmittance(relative, open);
     vec2 fog = fogAmounts(relative);
     vec3 light = t < 1.0 || fog.x > 0.0 ? hazeLight(relative / max(length(relative), 1e-3), sunlit) : vec3(0.0);
+    if (forked_lightning && t < 1.0) light += flashInAir(relative);
     vec4 air = vec4(light * (1.0 - t), t);
     air = mix(air, vec4(light, 0.0), fog.x);
     air = mix(air, vec4(sky, 0.0), fog.y);

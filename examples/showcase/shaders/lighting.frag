@@ -313,7 +313,9 @@ void main() {
         vec3 own = skyOn(n, skySeen) * skyThroughWater(deep);
         soft = bounced_light ? mix(soft, own, smoothstep(3.0, 12.0, deep)) : own;
     }
-    soft = (soft * noonFill(n, skyLight) + endFlashOn(n, skyLight)) * aoTint;
+    vec3 flash = flashOn(relative, isPlant(blockId) ? vec3(0.0, 1.0, 0.0) : n, skySeen);
+    if (drowned) flash *= skyThroughWater(deep);
+    soft = (soft * noonFill(n, skyLight) + endFlashOn(n, skyLight) + flash) * aoTint;
     float beside = lampsBeside(skyLight);
     if (blockId == block_leaves) soft *= 1.35;  // the light of the sky comes through them too
     vec3 lit = base * incomingLight(n, ndl, visibility, soft, blockLight, ao);
@@ -345,6 +347,7 @@ void main() {
     float haze = hand == 0.0 ? hazeTransmittance(relative, smoothstep(0.0, 0.6, skyLight)) : 1.0;
     vec2 gameFog = fogAmounts(relative);
     vec3 air = haze < 1.0 || gameFog.x > 0.0 ? hazeLight(dir, hand == 0.0 ? sunInAir(mist, uv, dir) : 1.0) : vec3(0.0);
+    if (forked_lightning && haze < 1.0) air += flashInAir(relative);
     // the sky pass leaves out what near blocks hide; a wet surface still mirrors it
     vec3 clearSky = gameFog.y > 0.0 ? clearSkyAt(pixel) : wet > 0.0 ? skyLightAt(dir, max(dir.y, 0.0), 1.0) : vec3(0.0);
     if (hand == 0.0) {

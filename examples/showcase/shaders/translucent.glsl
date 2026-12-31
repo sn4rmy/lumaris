@@ -61,7 +61,7 @@ vec3 shaftsBefore(vec3 relative) {
 // them, so they are lit from both sides (like the foliage in the lighting pass), not only on the side facing the sun.
 vec4 shadeTranslucent(vec3 base, float alpha, vec3 n, vec3 relative, vec2 light, vec3 soft) {
     float ndl = 0.5 + 0.5 * abs(dot(n, frame.shadowLightDirection.xyz));
-    vec3 c = base * incomingLight(n, ndl, sunVisibility(relative, n, light.y), soft, light.x, 1.0) * alpha;
+    vec3 c = base * (incomingLight(n, ndl, sunVisibility(relative, n, light.y), soft, light.x, 1.0) + flashOn(relative, n, light.y)) * alpha;
     if (underWater() && relative.y < airNow.water.a) c *= skyThroughWater(waterDepthAt(relative));
     c = throughAir(c, alpha, airHere(relative, light.y)) + shaftsBefore(relative) * alpha;
     return vec4(c, alpha);
@@ -299,7 +299,7 @@ vec4 shadeWater(vec3 waterColor, vec3 n, vec3 relative, vec2 light, bool fromBel
     vec3 up = vec3(0.0, 1.0, 0.0);
     vec3 soft = skyOn(up, light.y);
     if (bounced_light) soft = softLight(relative + frame.cameraFract.xyz + 0.5 * up, up, soft, light.y, 1.0, bounceFade(relative)).rgb;
-    vec3 scatter = waterColor * incomingLight(up, 0.5, visibility, soft, light.x, 1.0) * 0.3;
+    vec3 scatter = waterColor * (incomingLight(up, 0.5, visibility, soft, light.x, 1.0) + flashOn(relative, up, light.y)) * 0.3;
 
     vec2 bentUv = screenUv + n.xz * 0.03 / max(1.0, length(relative) * 0.15);
     float behind = textureLod(sceneDepth, bentUv, 0.0).r;

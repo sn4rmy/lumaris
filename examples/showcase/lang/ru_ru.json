@@ -79,6 +79,8 @@
 	"value.cloud_weather.storm": "Гроза",
 	"option.cloud_cycle": "Сборка облаков",
 	"option.cloud_cycle.description": "1: каждый пиксель облаков считается каждый кадр, 2 и 4: один из 2×2 или 4×4. Больше: быстрее, но облака чуть позже реагируют на изменения.",
+	"option.forked_lightning": "Ветвистая молния",
+	"option.forked_lightning.description": "Тонкая молния с ветками бьёт из облаков и на миг освещает землю вокруг. Выключено: молния игры.",
 	"option.sky_sun_brightness": "Солнечный диск",
 	"option.sky_sun_brightness.description": "Насколько ярок диск солнца на небе.",
 

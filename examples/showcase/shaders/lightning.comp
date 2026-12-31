@@ -1,13 +1,123 @@
 #version 460
 #include <lumaris.glsl>
 #include <lumaris_world_entities.glsl>
-// Where lightning struck: the nearest lightning bolt among the entities around the camera (entity group `lightning`), so that while
-// the sky flashes the clouds above the strike light up from inside (shading.glsl, cloudsAt). xyz: the strike relative to the camera,
-// w: 1 when it struck, fading over half a second after the bolt is gone; the place stays where it was in the world meanwhile.
+#include "shaders/random.glsl"
+#include "shaders/lightning.glsl"
+#define CLOUD_LAYER_ONLY
+#include "shaders/cloud_field.glsl"  // floorY
+// Where lightning struck: the lightning bolts among the entities around the camera (entity group `lightning`).
+//
+// `bolt` is for the light of the flash (shading.glsl), so that the clouds above the strike light up from inside, and the land around it.
+// boltAt: the strike relative to the camera, w: 1 when it struck, fading over half a second after the bolt is gone; the place stays where
+// it was in the world meanwhile. boltFlash: how bright the flash is.
+//
+// `strikes` is for the bolts the pack draws itself (forked_lightning). The game shows a bolt for a few ticks, with a new shape each time it
+// flickers; here a strike keeps its shape, lives by its own clock and fades after the entity is gone.
 layout(local_size_x = 1) in;
-layout(std430) buffer bolt { vec4 boltAt; };
+layout(std430) buffer bolt { vec4 boltAt; float boltFlash; };
+layout(std430) buffer strikes { Strike struck[STRIKES]; };
+layout(std430) buffer strike_draw { uint vertexCount; uint instanceCount; };
+
+// How bright a flash is `t` seconds after the strike: a stroke at once and one or two weaker ones down the same channel, each gone in a tenth
+// of a second. Never more than three: that is as many flashes in a second as are safe to look at.
+float strokes(float t, uint seed) {
+    uint state = hash(seed);
+    float second = 0.14 + 0.12 * random(state);
+    float third = second + 0.18 + 0.2 * random(state);
+    vec3 since = t - vec3(0.0, second, third);
+    vec3 power = vec3(1.0, 0.45 + 0.4 * random(state), random(state) < 0.6 ? 0.3 + 0.3 * random(state) : 0.0);
+    return min(dot(step(0.0, since) * exp(-max(since, 0.0) / 0.085), power), 1.0);
+}
+
+// Where it is kept.
+int newStrike(WorldEntity e) {
+    int place = 0;
+    for (int k = 0; k < STRIKES; k++) {
+        if (struck[k].seed == 0u) { place = k; break; }
+        if (struck[k].at.w > struck[place].at.w) place = k;  // none is free: the oldest goes
+    }
+    Strike s;
+    s.at = vec4(0.5 * (e.boundsMin + e.boundsMax), -1.0);
+    s.seed = uint(e.id) + 1u;
+    s.flashes = 0u;
+    s.shine = s.branches = 0.0;
+    float ground = s.at.y + frame.cameraPosition.y;
+    s.top = max(floorY + 24.0 - ground, 90.0);
+    struck[place] = s;
+    return place;
+}
+
+void ownStrikes() {
+    for (int k = 0; k < STRIKES; k++) {
+        if (struck[k].seed == 0u) continue;
+        struck[k].at.xyz -= frame.cameraMotion.xyz;
+        if (struck[k].at.w >= 0.0) struck[k].at.w += frame.deltaTime;
+    }
+    bool there[STRIKES];
+    for (int k = 0; k < STRIKES; k++) there[k] = false;
+    // lightning comes first in the list
+    for (int i = 0; i < worldEntityCount && int(worldEntities[i].groupId) == entity_lightning; i++) {
+        WorldEntity e = worldEntities[i];
+        int found = -1;
+        for (int k = 0; k < STRIKES; k++) if (struck[k].seed == uint(e.id) + 1u) found = k;
+        if (found < 0) {
+            if (e.age >= 4.0) continue;  // five at once: it has been here already, and another one took its place
+            found = newStrike(e);
+        }
+        there[found] = true;
+        // the game lights up the sky in the first tick of a bolt, if the player wants flashes at all
+        if (struck[found].at.w < 0.0 && (frame.lightningFlash > 0.0 || e.age >= 1.5)) {
+            struck[found].at.w = 0.0;
+            struck[found].flashes = frame.lightningFlash > 0.0 ? 1u : 0u;
+        }
+    }
+
+    float most = 0.0;
+    int last = 0;
+    boltFlash = 0.0;
+    for (int k = 0; k < STRIKES; k++) {
+        Strike s = struck[k];
+        float t = s.at.w;
+        bool over = t > STRIKE_LASTS;
+        if (s.seed == 0u || !there[k] && (over || t < 0.0)) {
+            struck[k].seed = 0u;
+            struck[k].shine = struck[k].branches = 0.0;
+            continue;
+        }
+        float shine = 0.0, branches = 0.0;
+        if (t >= 0.0 && !over) {
+            float after = exp(-t / 0.3) * (1.0 - smoothstep(0.7 * STRIKE_LASTS, STRIKE_LASTS, t));
+            if (s.flashes != 0u) {
+                float light = strokes(t, s.seed);
+                shine = light + 0.25 * after;
+                branches = exp(-t / 0.12) + 0.12 * after;
+                // of several at once the nearest one counts, the light falls off with distance
+                float flash = min(light + 0.12 * after, 1.0);
+                float counts = flash / (1.0 + dot(s.at.xz, s.at.xz) / 6400.0);
+                if (counts > most) {
+                    most = counts;
+                    boltAt = vec4(s.at.xyz, 1.0);
+                    boltFlash = flash;
+                }
+            } else {
+                // no flicker: it comes and goes softly
+                shine = 0.6 * after * smoothstep(0.0, 0.1, t);
+                branches = 0.6 * shine;
+            }
+        }
+        struck[k].shine = shine;
+        struck[k].branches = branches;
+        if (shine > 0.0) last = k + 1;
+    }
+    vertexCount = 6u;
+    instanceCount = uint(last * STRIKE_PARTS);
+}
 
 void main() {
+    if (forked_lightning) {
+        ownStrikes();
+        return;
+    }
     vec4 found = vec4(0.0);
     float nearest = 1e12;
     for (int i = 0; i < worldEntityCount; ++i) {
@@ -22,4 +132,5 @@ void main() {
     }
     vec4 last = boltAt;
     boltAt = found.w > 0.0 ? found : vec4(last.xyz - frame.cameraMotion.xyz, max(last.w - 2.0 * frame.deltaTime, 0.0));
+    boltFlash = frame.lightningFlash;
 }

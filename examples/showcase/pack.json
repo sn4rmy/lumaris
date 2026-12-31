@@ -18,7 +18,7 @@
 		"main": "palette exposure [light] [shadows] [sky] [air] [water] [rain] [particles] [camera] [advanced]",
 		"light": "sun_strength ambient_strength ambient_occlusion bounced_light block_light_strength lantern_glow local_light glass_light block_reflections",
 		"shadows": "shadows ray_shadows shadow_softness shadow_resolution shadow_distance lamp_shadows lamp_shadow_step",
-		"sky": "cloud_quality cloud_weather cloud_cycle sky_sun_brightness",
+		"sky": "cloud_quality cloud_weather cloud_cycle forked_lightning sky_sun_brightness",
 		"air": "fog shafts mist_strength ground_fog fog_glow",
 		"water": "water_reflections water_caustics water_murk water_sway",
 		"rain": "wet_ground puddle_amount rain_splashes",
@@ -97,7 +97,7 @@
 		"floating": "underwater",
 		"drops": "rain splash falling_water dripping_water falling_dripstone_water dripping_dripstone_water"
 	},
-	"hide": { "entity_shadows": true, "clouds": true, "water_overlay": true, "particle_crumbs": "block_chips", "particle_lava": "hot_sparks", "particle_smoke": "soft_smoke", "particle_campfire": "soft_smoke", "particle_explosion": "soft_smoke" },
+	"hide": { "entity_shadows": true, "clouds": true, "water_overlay": true, "lightning": "forked_lightning", "particle_crumbs": "block_chips", "particle_lava": "hot_sparks", "particle_smoke": "soft_smoke", "particle_campfire": "soft_smoke", "particle_explosion": "soft_smoke" },
 	// no sun there: the shadow map has nothing to show
 	"dimensions": { "nether": "the_nether" },
 	"resources": {
@@ -126,8 +126,11 @@
 		"cloud_shadow": { "format": "r16f", "size": [192, 192] },
 		// how much cloud lies towards the light and above, per 64 x 64 blocks of one repeat of the layer and 24 slices of its height
 		"cloud_optics": { "format": "rg16f", "size": [64, 64, 24] },
-		// where lightning struck: the nearest bolt, for the clouds above it to glow
-		"bolt": { "buffer": 16 },
+		// where lightning struck and how bright it is, for the clouds above it, the land and the air
+		"bolt": { "buffer": 32 },
+		// the last strikes (lightning.glsl), and how many pieces of them to draw
+		"strikes": { "buffer": 192 },
+		"strike_draw": { "buffer": 8, "clear": true },
 		// one texel per cloud_cycle x cloud_cycle block of cloud_light, a little more so that odd sizes are covered
 		"cloud_trace": { "format": "rgba16f", "scale": "0.5 / cloud_cycle + 0.004" },
 		"cloud_trace_range": { "format": "rg16f", "scale": "0.5 / cloud_cycle + 0.004" },
@@ -218,9 +221,9 @@
 			"update": { "sun": 0.25 }
 		},
 		"lightning": {
-			"enabled": "cloud_quality != off",
+			"enabled": "cloud_quality != off || forked_lightning",
 			"invocations": [1],
-			"storage": [{ "resource": "world_entities", "access": "read" }, "bolt"]
+			"storage": [{ "resource": "world_entities", "access": "read" }, "bolt", "strikes", "strike_draw"]
 		},
 		"cloud_shadow": {
 			"enabled": "cloud_quality != off",
@@ -725,6 +728,17 @@
 			"enabled": "(local_light && embers) || hot_sparks", "draw": { "buffer": "spark_draw", "max": [6, 2368] },
 			"storage": [{ "resource": "sparks", "access": "read" }],
 			"inputs": ["translucent_depth", "hand_depth"], "outputs": { "light": "translucent", "mask": "translucent_mask" }, "blend": "add"
+		},
+		// the pack's own lightning: the vertex shader gives each strike its shape
+		"bolts": {
+			"enabled": "forked_lightning",
+			"vertex": "shaders/lightning.vert",
+			"fragment": "shaders/lightning.frag",
+			"draw": { "buffer": "strike_draw", "max": [6, 2912] },
+			"storage": [{ "resource": "strikes", "access": "read" }, { "resource": "sky_now", "access": "read" }],
+			"inputs": { "translucent_depth": "translucent_depth", "hand_depth": "hand_depth", "cloudLayer": "cloud_light", "cloudRange": "cloud_range" },
+			"outputs": { "light": "translucent", "mask": "translucent_mask" },
+			"blend": "add"
 		},
 		"taa": {
 			"enabled": "!temporal_upscaling",

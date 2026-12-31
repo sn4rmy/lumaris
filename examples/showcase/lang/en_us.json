@@ -77,6 +77,8 @@
 	"value.cloud_weather.storm": "Storm",
 	"option.cloud_cycle": "Cloud rebuild",
 	"option.cloud_cycle.description": "1: every pixel of the clouds is computed each frame, 2 and 4: one in 2×2 or 4×4. Higher is faster, but reacts a little later to changes.",
+	"option.forked_lightning": "Forked lightning",
+	"option.forked_lightning.description": "Thin lightning with branches comes out of the clouds and lights up the land around it for a moment. Off: the game's own bolt.",
 	"option.sky_sun_brightness": "Sun disc",
 	"option.sky_sun_brightness.description": "How bright the sun's disc is in the sky.",
 

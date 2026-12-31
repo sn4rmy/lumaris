@@ -223,7 +223,7 @@ void main() {
         for (int axis = 0; axis < 3; axis++) skySides[axis] *= lift;
     }
     // what is thin from the start has no firm shape either
-    look.lamp = vec4(sky + placeLight(vec3(0.0, 1.0, 0.0)) + 0.6 * torchLight(blockLight) + lampsAt(relative), puff.shape.z < 0.5 ? 0.6 + 0.4 * t : t);
+    look.lamp = vec4(sky + placeLight(vec3(0.0, 1.0, 0.0)) + 0.6 * torchLight(blockLight) + lampsAt(relative) + flashOn(relative, vec3(0.0, 1.0, 0.0), skyLight), puff.shape.z < 0.5 ? 0.6 + 0.4 * t : t);
     look.sunSides = vec4(0.0);
     for (int axis = 0; axis < 3; axis++) {
         vec3 side = 0.6 * radius * vec3(axis == 0, axis == 1, axis == 2);
