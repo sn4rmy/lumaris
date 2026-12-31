@@ -44,7 +44,7 @@ void main() {
     ivec2 corner = ivec2(gl_WorkGroupID.xy) * ivec2(16, 8) - 1;
     for (int i = int(gl_LocalInvocationIndex); i < TILE_W * TILE_H; i += 128) {
         ivec2 p = clamp(corner + ivec2(i % TILE_W, i / TILE_W), ivec2(0), size - 1);
-        tileColor[i] = rgbToYCoCg(frameColor(p));
+        tileColor[i] = rgbToYCoCg(frameColor(p, opaqueDepth, sceneDepth));
         tileDepth[i] = texelFetch(sceneDepth, p, 0).r;
         tileHand[i] = texelFetch(handDepth, p, 0).r > 0.0 || texelFetch(translucentMask, p, 0).r > 0.5;
     }

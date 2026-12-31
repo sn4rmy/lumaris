@@ -31,7 +31,7 @@ vec2 surfaceMotion(float depth) {
 
 void main() {
     ivec2 p = ivec2(gl_FragCoord.xy);
-    color = frameColor(p);
+    color = frameColor(p, sceneDepth, translucentDepth);
 
     vec4 layer = texelFetch(translucentLayer, p, 0);
     vec2 mask = texelFetch(translucentMask, p, 0).rg;
