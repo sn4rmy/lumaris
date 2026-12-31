@@ -9,7 +9,7 @@
 #include "shaders/view.glsl"
 
 // Sun shafts: light the air scatters towards the camera, where the shadow map (and the clouds' shadow) lets the sun through. Up to
-// eight samples per half-resolution pixel along the first 84 blocks of the ray, placed differently in every pixel and frame: the taa
+// eight samples per half-resolution pixel along the first SHAFTS_REACH blocks of the ray, placed differently in every pixel and frame: the taa
 // pass averages them. A near wall needs fewer, and so does the air away from the sun, which glows much less. g: the part of that way on
 // which the sun reaches the air at all, for the glow of the haze (sunInAir).
 // Under water only g: how much of the sunlight along the ray is really there, with the beams that the waves make of it (water.glsl).
@@ -66,7 +66,7 @@ void main() {
     vec3 relative = pointAt(uv - frame.jitter.xy * frame.screenSize.zw, texture(depth, uv).r);
     float reach = length(relative);
     vec3 dir = relative / reach;
-    float extent = min(reach, 84.0);
+    float extent = min(reach, SHAFTS_REACH);
     float angle = max(dot(dir, frame.sunDirection.xyz), 0.0);
     float shift = fract(gradientNoise(gl_FragCoord.xy) + 0.618034 * float(frame.frameIndex & 31));
     float glow = pow(angle, 6.0);
@@ -83,7 +83,7 @@ void main() {
             float sun = texture(shadowMap, vec4(s.xy, float(c), s.z));
             lit += sun;
             known += 1.0;
-            sum += exp(-0.018 * d) * sun * cloudSun(p);
+            sum += exp(-SHAFTS_FADE * d) * sun * cloudSun(p);
         }
     }
     // the morning mist catches the low sun

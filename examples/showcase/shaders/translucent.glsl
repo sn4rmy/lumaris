@@ -48,13 +48,22 @@ vec4 airHere(vec3 relative, float skyLight) {
     return airInFront(relative, smoothstep(0.0, 0.6, skyLight), sky, clouds, st, sunInAir(mist, st, normalize(relative)));
 }
 
+// The sun shafts in front of a point, as the lighting pass adds them to the opaque world: scattering has them up to the surface behind.
+vec3 shaftsBefore(vec3 relative) {
+    if (!shafts || !shadows || fog == fog_volumetric) return vec3(0.0);
+    vec2 st = screenPoint();
+    float behind = length(viewRelativePosition(st, max(texelFetch(sceneDepth, ivec2(AMBER_PIXEL), 0).r, 1e-6)));
+    vec2 part = 1.0 - exp(-SHAFTS_FADE * min(vec2(length(relative), behind), SHAFTS_REACH));
+    return sunThroughAir(max(frame.sunDirection.y, 0.0), 0.85) * (textureLod(mist, st, 0.0).r * frame.options.mist_strength * min(part.x / max(part.y, 1e-3), 1.0));
+}
+
 // Glass, ice, slime, translucent mobs, particles and rain, blended over the world. Most of their colour is light passing through
 // them, so they are lit from both sides (like the foliage in the lighting pass), not only on the side facing the sun.
 vec4 shadeTranslucent(vec3 base, float alpha, vec3 n, vec3 relative, vec2 light, vec3 soft) {
     float ndl = 0.5 + 0.5 * abs(dot(n, frame.shadowLightDirection.xyz));
     vec3 c = base * incomingLight(n, ndl, sunVisibility(relative, n, light.y), soft, light.x, 1.0) * alpha;
     if (underWater() && relative.y < airNow.water.a) c *= skyThroughWater(waterDepthAt(relative));
-    c = throughAir(c, alpha, airHere(relative, light.y));
+    c = throughAir(c, alpha, airHere(relative, light.y)) + shaftsBefore(relative) * alpha;
     return vec4(c, alpha);
 }
 

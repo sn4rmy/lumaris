@@ -266,6 +266,9 @@ float fogViewDepth(vec3 relative) {
     return -(mat3(frame.viewMatrix) * relative).z;
 }
 
+// Sun shafts (scattering.frag): how far they are looked for, and how soon they fade with distance.
+const float SHAFTS_REACH = 84.0, SHAFTS_FADE = 0.018;
+
 // How far along direction `dir` (unit) the closed-form haze starts: where the fog grid ends, or at the camera without the grid.
 float hazeStart(vec3 dir) {
     if (!fogActive()) return 0.0;
