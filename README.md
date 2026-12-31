@@ -32,6 +32,7 @@
 - Big volumetric clouds that follow the weather and throw shadows on the ground
 - Light that changes with the height of the sun, with soft shadows and sun shafts, and nights that are blue instead of black
 - Torches, lanterns, campfires and the light in your hand cast real shadows: fences, mobs, you
+- Stained glass around a lamp colours its light
 - Light bounces: a patch of sun or a single lantern lights up the whole room, in the colour of its walls
 - Gold, copper, ice and polished stone shine and mirror the room around them
 - Water that reflects the sky, the shore and even blocks that are off the screen
@@ -43,7 +44,7 @@
 - The Nether and the End have a mood of their own, and portals light up the room they stand in
 - Your eyes get used to the dark: a cave slowly gets brighter, and on the way out the sun dazzles you for a moment
 - Mist in the valleys at dawn, leaves falling in the colour of their tree, embers around fires
-- Off by default, try them: volumetric fog, stained glass that tints lamp light and, with a graphics card that can do it (GeForce RTX, Radeon RX 6000, Arc or newer), ray traced shadows and reflections
+- Off by default, try them: volumetric fog and, with a graphics card that can do it (GeForce RTX, Radeon RX 6000, Arc or newer), ray traced shadows and reflections
 
 There are four profiles, from Low to Ultra, and nearly everything can be changed in the game. Some effects are only on in the higher profiles. The pictures here were taken in the game on Ultra, with no other setting of the pack changed and a render distance of up to 32 chunks.
 

@@ -9,7 +9,7 @@
 	"ambient_occlusion": true,
 	"bounced_light": true,
 	"local_light": true,
-	"glass_light": { "values": ["off", "glass", "glass_lamp"], "needs": "local_light" },
+	"glass_light": { "values": ["off", "glass", "glass_lamp"], "default": "glass", "needs": "local_light" },
 	"lamp_shadows": { "default": true, "needs": "local_light" },
 	"lamp_shadow_step": { "values": [1, 2], "default": 2, "needs": "local_light && lamp_shadows" },
 	"embers": { "default": true, "needs": "local_light" },

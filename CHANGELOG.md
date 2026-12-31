@@ -103,6 +103,7 @@ The short version: Amber Hour has a new look, from the sky to the Nether, with b
 
 ### Amber Hour
 - A torch or lantern in the hand glows, and lights the other hand and what is in it. Until now they stayed dark in a room that the torch lit.
+- Stained glass right beside a lamp colours its light by default ("Light through glass").
 - Redstone torches give red light, as weak as before, also in the hand.
 - LabPBR resource packs: blocks, mobs, armour and items get bumps, metal and polish that mirror the world, and texels that glow, as the resource pack says. Near blocks have real relief: their texels stand out, hide each other and cast small shadows. "Materials of the resource pack" and "Relief" are on the page "Light". Without such a resource pack nothing changes, neither the picture nor the speed.
 - Under water it looks like under water: the distance sinks into a pale turquoise, it gets darker and bluer further down, sun shafts sway through the water, and above you there is the sky with its clouds. Swamps are murky green, warm oceans bright. The picture sways a little. "Murky water" and "Swaying under water" on the page "Water" set how much of it there is.
