@@ -54,6 +54,8 @@
 	"lumaris.options.needs": "Changes nothing now. Needed: %s",
 	"lumaris.options.needs.or": "%s or %s",
 	"lumaris.options.needs.ray_query": "a graphics card with hardware ray tracing",
+	"lumaris.options.needs.normal_maps": "a resource pack with bump maps (LabPBR)",
+	"lumaris.options.needs.specular_maps": "a resource pack with shine maps (LabPBR)",
 	"lumaris.options.needs.feature": "a graphics card with the feature %s",
 	"lumaris.options.needs.no_feature": "a graphics card without the feature %s",
 	"lumaris.options.reset": "Reset to Defaults"

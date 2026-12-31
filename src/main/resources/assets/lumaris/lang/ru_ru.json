@@ -54,6 +54,8 @@
 	"lumaris.options.needs": "Сейчас ничего не меняет. Нужно: %s",
 	"lumaris.options.needs.or": "%s или %s",
 	"lumaris.options.needs.ray_query": "видеокарта с аппаратной трассировкой лучей",
+	"lumaris.options.needs.normal_maps": "ресурспак с картами неровностей (LabPBR)",
+	"lumaris.options.needs.specular_maps": "ресурспак с картами блеска (LabPBR)",
 	"lumaris.options.needs.feature": "видеокарта с возможностью %s",
 	"lumaris.options.needs.no_feature": "видеокарта без возможности %s",
 	"lumaris.options.reset": "Сбросить"
