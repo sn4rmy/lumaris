@@ -11,7 +11,8 @@
 </p>
 
 <p align="center">
-  <a href="https://discord.gg/xudBDkeGUP"><img src="https://img.shields.io/badge/Discord-join-5865F2?style=for-the-badge&amp;logo=discord&amp;logoColor=white" alt="Join the Discord server"></a>
+  <a href="https://www.curseforge.com/minecraft/mc-mods/lumaris-shaders"><img src="docs/images/curseforge.svg" height="40" alt="CurseForge Page"></a>
+  <a href="https://discord.gg/xudBDkeGUP"><img src="docs/images/discord.svg" height="40" alt="Discord Server"></a>
 </p>
 
 ![A town on a river at sunrise: a castle with green roofs, cherry trees, lanterns along the quay](docs/images/sunrise.jpg)
