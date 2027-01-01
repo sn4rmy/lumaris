@@ -1,12 +1,22 @@
 # Lumaris pack format
 
-**Experimental.** Set `format_version` to `0`, including for features marked as part of the v1 draft.
+**Experimental.** Set `format_version` to `0`, even if your pack uses features marked as part of the v1 draft.
 
-A Lumaris pack is a set of GLSL shaders plus a `pack.json` that describes the textures the pack needs and the passes that run every frame. Packs run on the Vulkan backend only.
+A Lumaris pack is a set of GLSL shaders and a file called `pack.json`. That file, the manifest, describes the textures your pack needs and the passes that run every frame. A pass is one step of making the picture, such as drawing the terrain or blurring the bloom. Packs run on the Vulkan backend only.
 
-Start with [your first pack](GUIDE.md), then [a pack that draws the world](GUIDE_WORLD.md), or copy [`starter/`](../starter), which is free to use. To move an existing pack, see [porting from OptiFine](PORTING.md). Use the following sections for field definitions and shader interfaces.
+This page is the reference: every field and every function you can call from a shader. You do not have to read it from top to bottom.
 
-For a pack that lights the world itself, read these first, in this order, and look up the rest when you need it: [short forms](#21-short-forms), [world mode and the game's image](#43-world-mode-and-the-games-image), [`terrain`](#terrain) and [`shadow`](#shadow) in §4, [the hand](#47-the-hand), [names in shaders](#names) and [frame uniforms](#7-frame-uniforms). [A big pack's frame](#a-big-packs-frame) shows how the passes of such a pack fit together, and [common traps](#common-traps) what is easy to miss.
+- **New here?** Start with [your first pack](GUIDE.md), then [a pack that draws the world](GUIDE_WORLD.md). Or copy [`starter/`](../starter), which is free to use.
+- **You have a pack already?** See [porting from OptiFine](PORTING.md).
+- **Your pack lights the world itself?** Read these first, in this order, and look up the rest when you need it:
+  1. [short forms](#21-short-forms)
+  2. [world mode and the game's image](#43-world-mode-and-the-games-image)
+  3. [`terrain`](#terrain) and [`shadow`](#shadow) in §4
+  4. [the hand](#47-the-hand)
+  5. [names in shaders](#names)
+  6. [frame uniforms](#7-frame-uniforms)
+
+[A big pack's frame](#a-big-packs-frame) shows how the passes of such a pack fit together. [Common traps](#common-traps) lists what is easy to miss.
 
 | Task | Reference |
 |---|---|
@@ -27,22 +37,47 @@ For a pack that lights the world itself, read these first, in this order, and lo
 
 ## 1. Location and layout
 
-Packs live in `.minecraft/shaderpacks/`. A pack is either
+Packs live in `.minecraft/shaderpacks/`. A pack is one of these:
 
-- a folder `shaderpacks/<id>/` with `pack.json` at its root, or
-- a zip `shaderpacks/<id>.zip` with `pack.json` at the root of the archive.
+- a folder `shaderpacks/<id>/` with `pack.json` at its root
+- a zip `shaderpacks/<id>.zip` with `pack.json` at the root of the archive
 
-One folder around the pack does no harm: when there is no `pack.json` at the root and exactly one folder directly inside has one, that folder is the pack root. "Download ZIP" on GitHub makes such archives. `<id>` is still the name of the outer folder or zip.
+The name of the folder, or of the file without `.zip`, is the pack's `<id>`. Lumaris tells packs apart by it.
 
-Amber Hour is inside the mod's jar, with the id `amber-hour`. A pack of the player with the same id is used instead of it.
+An extra folder around the pack is fine. GitHub's "Download ZIP" makes archives like that. If there is no `pack.json` at the root, but exactly one folder directly inside has one, Lumaris uses that folder. The pack's `<id>` is still the name of the outer folder or zip.
 
-Limits: text files up to 4 MB each, zips up to 10000 files, `pack.json` up to 64 levels of nesting and 1000 entries in each of `options`, `profiles`, `pages`, `resources` and `passes`, in the `values` of an option and in the `inputs`, `outputs` and `storage` of a pass. Files the pack does not use are never read, whatever their size.
+Amber Hour is inside the mod's jar and has the id `amber-hour`. If the player has a pack with the same id, that one is used instead.
 
-`<id>` (the folder or file name without `.zip`) identifies the pack. All paths inside `pack.json` and in `#include` are relative to the pack root, use `/`, and may not leave the pack (`..` and links that lead out of it are rejected). Names must match the files exactly, also in capital and small letters: Windows would not mind, but a zip and Linux do. Names may contain spaces, but not at their start or end, and none of `< > : " | ? *`: Windows does not allow them, and a pack should work the same on every system. Keep to Latin letters in names the pack refers to: some programs, Windows Explorer among them, may write others into a zip in a way nobody else can read. Files the pack does not use may be called anything.
+Packs for OptiFine and Iris go into the same folder and run too. Lumaris translates them, so they need no `pack.json`, and nothing on this page concerns them ([what works](LEGACY_COMPAT.md)). A pack with a `pack.json` is always read as a Lumaris pack, whatever else is in it.
 
-Packs for OptiFine and Iris go into the same folder and run too: Lumaris translates them, they need no `pack.json` and nothing in this document concerns them ([what works](LEGACY_COMPAT.md)). A pack with a `pack.json` is always read as one of this format, whatever else is in it.
+### Paths and file names
 
-The active pack is chosen in the game: **Options → Video Settings → Shader Pack** (with Sodium, the **Lumaris** page of its video settings) lists the packs found in `shaderpacks/`, and **Pack Options…** there edits the pack's options (§5). Both are saved to `config/lumaris.json`, which can also be edited by hand:
+All paths inside `pack.json` and in `#include` are relative to the root of the pack and use `/`. They may not leave the pack: `..` and links that lead out of it are rejected.
+
+These rules are for the files your pack uses. Other files in it can be called anything.
+
+- Write the name exactly as the file has it, capital and small letters included. Windows would not mind a difference, but a zip and Linux do.
+- Spaces are fine, but not at the start or the end.
+- None of `< > : " | ? *`. Windows does not allow them, and a pack should work the same on every system.
+- Keep to Latin letters. Some programs, Windows Explorer among them, may write others into a zip in a way nobody else can read.
+
+### How big a pack can be
+
+| What | At most |
+|---|---|
+| A text file | 4 MB |
+| Files in a zip | 10000 |
+| Levels of nesting in `pack.json` | 64 |
+| Entries in each of `options`, `profiles`, `pages`, `resources` and `passes` | 1000 |
+| Entries in the `values` of an option, and in the `inputs`, `outputs` and `storage` of a pass | 1000 |
+
+Lumaris never reads files the pack does not use, whatever their size.
+
+### Picking a pack
+
+The player picks the pack in the game: **Options → Video Settings → Shader Pack** lists what is in `shaderpacks/`. With Sodium, the list is on the **Lumaris** page of its video settings. **Pack Options…** in the same place edits the options of the pack (§5).
+
+Lumaris saves both to `config/lumaris.json`. You can edit that file by hand too:
 
 ```json
 {
@@ -53,22 +88,37 @@ The active pack is chosen in the game: **Options → Video Settings → Shader P
 }
 ```
 
-`"pack": null` (or no config file) means no pack: the game renders exactly as vanilla. `options` holds per-pack overrides of option defaults (see §5). The options screen also writes the profile the player chose, `"profiles": { "amber-hour": "low" }` (§5.1), and then only the values that differ from it; without a profile, those that differ from the defaults.
-`upscaling` (`off`, `quality`, `balanced`, `performance` or `ultra_performance`) and `upscaler` (`fsr` or `simple`) are the same for every pack (§4.18).
+- **`pack`** is the active pack. `"pack": null`, or no config file at all, means no pack: the game renders exactly as vanilla.
+- **`options`** holds, for each pack, the values that differ from the defaults (§5).
+- **`profiles`** is written by the options screen when the player picks a profile: `"profiles": { "amber-hour": "low" }` (§5.1). From then on, `options` has only the values that differ from that profile.
+- **`upscaling`** is `off`, `quality`, `balanced`, `performance` or `ultra_performance`, and **`upscaler`** is `fsr` or `simple`. Both are the same for every pack (§4.18).
 
-Press **F6** (rebindable, category *Lumaris*) to reload the config and the active pack from disk.
+While the list of packs is open, it follows changes in the folder. Packs dropped into the window are copied there. The search field finds packs by a part of their display name or ID, in capital or small letters.
 
-The list of packs has a key too, *Shader packs*, with no button assigned. While the list is open it follows changes in the folder, and packs dropped into the window are copied there.
+To give your pack an icon, put a square `icon.png` next to `pack.json`, up to 256 × 256 pixels and 1 MiB. The list shows it at 16 × 16 GUI units. An invalid icon is ignored.
 
-The search field matches part of a pack's display name or ID, ignoring case. Put an optional square `icon.png` next to
-`pack.json` (up to 256 × 256 pixels and 1 MiB). The list shows it at 16 × 16 GUI units. An invalid icon is ignored.
+### Keys
 
-Press **F7** (rebindable) to show the timings overlay: FPS, frame time on the CPU, and GPU times from timestamp queries, averaged over half a second: the whole frame, the game's part (world and hand, and its opaque terrain inside that), the pack's world and hand slots, the pack in total and each of its passes, and what the game draws after the pack: its post effects and the GUI. Pass times are measured from the end of the previous pass, so passes the GPU runs side by side share their time.
-The passes are listed from the slowest to the fastest. Those that do not fit on the screen share the last line, with their number and the time they take together.
+All of them can be changed in the game's controls, category *Lumaris*.
+
+- **F6** reloads the config and the active pack from disk.
+- **F7** shows the timings overlay.
+- **F8** shows the resources of the pack (§3.6).
+- *Shader packs* opens the list of packs. It has no button until the player assigns one.
+
+The overlay on F7 shows values averaged over half a second. The GPU times come from timestamp queries.
+
+- FPS, and the frame time on the CPU
+- the GPU time of the whole frame
+- the game's part: the world and the hand, and inside that its opaque terrain
+- the pack's part: its world and hand slots, the pack in total and each of its passes
+- what the game draws after the pack: its post effects and the GUI
+
+Passes are listed from the slowest to the fastest. Those that do not fit on the screen share the last line, with their number and the time they take together. The time of a pass is measured from the end of the previous one, so passes that the GPU runs side by side share their time.
 
 ## 2. `pack.json`
 
-This complete manifest expects a fragment shader at `shaders/grade.frag`. The [guide](GUIDE.md) includes a runnable two-pass example.
+This is a complete manifest. It expects a fragment shader at `shaders/grade.frag`. The [guide](GUIDE.md) has an example with two passes that you can run.
 
 ```json
 {
@@ -82,47 +132,77 @@ This complete manifest expects a fragment shader at `shaders/grade.frag`. The [g
 }
 ```
 
-`pack.json` may have comments (`//` and `/* */`) and a comma after the last entry, and so may the other JSON files of a pack.
+`pack.json` may have comments (`//` and `/* */`) and a comma after the last entry. So may the other JSON files of a pack.
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
-| `format_version` | int | yes | Must be `0`. This and `min_lumaris` are checked before anything else, so a pack that is too new says "update Lumaris", whatever else is new in it. |
-| `min_lumaris` | string | no | The oldest Lumaris that has everything the pack uses, like `"0.6"` or `"1.2.0"`. An older Lumaris refuses the pack with "this pack needs Lumaris 0.6 or newer, this is 0.5: update Lumaris" instead of an error about something it does not know. Set it when the pack uses something added after the version it was first written for ([the list of changes](FORMAT_CHANGES.md) says when each thing came). It also turns on names that newer versions add to the headers, §2.2. |
+| `format_version` | int | yes | Must be `0`. |
+| `min_lumaris` | string | no | The oldest Lumaris that has everything the pack uses, like `"0.6"` or `"1.2.0"`. [More below](#fields-that-need-more-words). |
 | `name` | string | yes | Display name. |
 | `description` | string | no | Free text. |
-| `options` | object | no | User options, §5. |
+| `options` | object | no | What the player can change, §5. |
 | `option_macros` | bool | no | Default `false`. `true`: every option that is not `dynamic` is a macro too, as if it had `"preprocessor": true` (§5). |
 | `profiles` | object | no | Presets of option values, §5.1. |
 | `pages` | object | no | Pages of the options screen, §5.3. |
-| `resources` | object | no | Images and storage buffers owned by the pack, §3. |
-| `passes` | object | yes | Passes, §4. The order in which they run is derived from their inputs and outputs (§4.1). |
-| `final` | string | no | A resource whose contents are copied into `scene_color` after all passes. Use it when the last pass cannot write `scene_color` directly (for example because it also reads it). |
+| `resources` | object | no | Images and storage buffers of the pack, §3. |
+| `passes` | object | yes | Passes, §4. Their inputs and outputs decide the order in which they run (§4.1). |
+| `final` | string | no | A resource that is copied into `scene_color` after all passes. Use it when the last pass cannot write `scene_color` directly, for example because it also reads it. |
 | `jitter` | bool or string | no | Sub-pixel jitter of the world for temporal anti-aliasing, §4.2. `true`, `false` (default) or the id of a `bool` option that turns it on. |
 | `world_voxels` | object | no | Half extents of the streamed world volume, §3.5. |
-| `world_entities` | number or string | no | Maximum number of nearby entities to expose, or an option or a calculation (§5.4), §3.5. |
-| `world_particles` | number or string | no | Maximum number of new particles to list each frame, or an option or a calculation (§5.4), §3.5. |
-| `world_changes` | int | no | How many block changes inside `world_voxels` to remember, a power of two from 64 to 65536 (a plain number), §3.5. |
-| `world_rays` | object, number or string | no | How far the blocks around the camera are kept for ray tracing in hardware, §3.9. |
+| `world_entities` | number or string | no | How many nearby entities to list at most: a number, an option or a calculation (§5.4). See §3.5. |
+| `world_particles` | number or string | no | How many new particles to list at most each frame: a number, an option or a calculation (§5.4). See §3.5. |
+| `world_changes` | int | no | How many block changes inside `world_voxels` to remember: a plain number, a power of two from 64 to 65536. See §3.5. |
+| `world_rays` | object, number or string | no | How far from the camera blocks are kept for ray tracing in hardware, §3.9. |
 | `mod_materials` | bool | no | Append materials registered by client mods, §3.8. |
-| `block_groups` | object | no | Named groups of blocks whose id terrain shaders can read, §4.4. |
-| `entity_groups` | object | no | Named groups of entity and block entity types whose id entity shaders can read, §4.6. |
-| `particle_groups` | object | no | Named groups of kinds of particles, which shaders can tell apart and `hide` can turn off, §4.9. |
-| `item_groups` | object | no | Named groups of items, by which shaders recognise what the player holds, §4.6. |
-| `hide` | array of strings or object | no | Game elements the pack replaces and the game should not draw, as a list or with a condition (§4.11) for each: `"hide": { "clouds": "clouds != game", "entity_shadows": true }`. There are `"entity_shadows"` (the round shadow under mobs), `"clouds"`, `"weather"` (rain and snow), `"vignette"` (the dark corners the game puts over the picture in dark places; its red warning at the world border stays), `"water_overlay"` (the water texture over the screen while the camera is under water), `"lightning"` (lightning bolts; the flash in the sky, `frame.lightningFlash`, and the thunder stay), and `"particle_<name>"` for a group in `particle_groups` (§4.9). |
+| `block_groups` | object | no | Named groups of blocks. Terrain shaders can read the id of the group, §4.4. |
+| `entity_groups` | object | no | Named groups of entity and block entity types. Entity shaders can read the id of the group, §4.6. |
+| `particle_groups` | object | no | Named groups of kinds of particles. Shaders can tell them apart, and `hide` can turn them off, §4.9. |
+| `item_groups` | object | no | Named groups of items. Shaders recognise by them what the player holds, §4.6. |
+| `biome_groups` | object | no | Named groups of biomes. Shaders can read the share of each at the camera, §4.12. |
+| `hide` | array of strings or object | no | Things the game should not draw because the pack replaces them. [The list is below](#fields-that-need-more-words). |
 | `requires` | array of strings | no | Optional GPU features (§6.5) the pack cannot do without. On a GPU that lacks one, the pack is refused with a message naming it. |
-| `biome_groups` | object | no | Named groups of biomes whose share at the camera shaders can read, §4.12. |
-| `sun_tilt` | number or string | no | Degrees (-90 to 90, or an `int`/`float` option) by which the path of the sun, the moon and the stars is tilted, so that the noon sun is not straight above and shadows get a direction. Moves `sunDirection`, `moonDirection`, the shadow light and the sun and moon the game draws. Like `sunPathRotation` in OptiFine, with the same sign. Default 0. |
-| `fog_culling` | bool | no | Default `false`: with a terrain pass, all chunks in view are there for the pack, also those the game's fog would hide (in the Nether, under water). `true` lets Sodium leave those out, which is faster: for packs whose fog is at least as dense as the game's (`fogRange`, §7). Without Sodium nothing is left out either way. |
-| `directional_shade` | bool | no | Default `true`: `TerrainVertex.shade` (§6.1) is the game's ambient occlusion times its fixed darkening of block sides (0.8 north and south, 0.6 west and east, 0.5 below). `false`: ambient occlusion alone, for packs that light the faces themselves. It is baked into the chunk meshes, so it also changes what the game still draws of the terrain, and switching between packs that differ in it rebuilds the chunks. Only with a terrain pass. Like `separateAo` of OptiFine. |
-| `wetness_time` | array of 2 numbers | no | Default `[60, 30]`: seconds `frame.wetness` (§7) needs to get close to `frame.rain` when it starts to rain, and when it stops (two thirds of the way in that time). Like `wetnessHalflife` and `drynessHalflife` in OptiFine and Iris, which count half of the way in tenths of a second: multiply those by 0.144. |
+| `sun_tilt` | number or string | no | Tilts the path of the sun, the moon and the stars. Degrees from -90 to 90, or an `int`/`float` option. Default 0. [More below](#fields-that-need-more-words). |
+| `fog_culling` | bool | no | Default `false`. `true` lets Sodium leave out chunks that the game's fog would hide. [More below](#fields-that-need-more-words). |
+| `directional_shade` | bool | no | Default `true`. `false` takes the game's fixed darkening of block sides out of `TerrainVertex.shade` (§6.1). [More below](#fields-that-need-more-words). |
+| `wetness_time` | array of 2 numbers | no | Default `[60, 30]`. How many seconds the world takes to get wet and to dry. [More below](#fields-that-need-more-words). |
 | `hand_light` | bool or string | no | Default `false`. `true`, or a condition (§4.11): a light in the player's hand lights the hands and what they hold, §4.7 (v1 draft). |
 | `dimensions` | object | no | Named groups of dimensions that need their own passes or shaders, §4.11. |
 
 Unknown fields are an error, so typos are caught.
 
+### Fields that need more words
+
+**`min_lumaris`.** An older Lumaris refuses the pack with "this pack needs Lumaris 0.6 or newer, this is 0.5: update Lumaris". Without the field, the player would get an error about something that Lumaris does not know. Set it when your pack uses something added after the version it was first written for. [The list of changes](FORMAT_CHANGES.md) says when each thing came. The field also turns on names that newer versions add to the headers, §2.2.
+
+Lumaris checks `format_version` and `min_lumaris` before anything else. So a pack that is too new always says "update Lumaris", whatever else is new in it.
+
+**`hide`.** Write a list, or an object with a condition (§4.11) for each thing: `"hide": { "clouds": "clouds != game", "entity_shadows": true }`. You can hide:
+
+- `"entity_shadows"`: the round shadow under mobs
+- `"clouds"`
+- `"weather"`: rain and snow
+- `"vignette"`: the dark corners the game puts over the picture in dark places. Its red warning at the world border stays.
+- `"water_overlay"`: the water texture over the screen while the camera is under water
+- `"lightning"`: lightning bolts. The flash in the sky, `frame.lightningFlash`, and the thunder stay.
+- `"particle_<name>"`: the particles of a group in `particle_groups` (§4.9)
+
+**`sun_tilt`.** With a tilt, the noon sun is not straight above, and shadows get a direction. It moves `sunDirection`, `moonDirection`, the shadow light and the sun and moon the game draws. It is like `sunPathRotation` in OptiFine, with the same sign.
+
+**`fog_culling`.** With a terrain pass, your pack gets all chunks in view, also those the game's fog would hide (in the Nether, under water). With `true`, Sodium leaves those out, which is faster. Use it if the fog of your pack is at least as dense as the game's (`fogRange`, §7). Without Sodium nothing is left out either way.
+
+**`directional_shade`.** By default, `TerrainVertex.shade` is the game's ambient occlusion times its fixed darkening of block sides: 0.8 north and south, 0.6 west and east, 0.5 below. With `false` it is ambient occlusion alone, for packs that light the faces themselves. Like `separateAo` of OptiFine.
+
+The shade is baked into the chunk meshes. So the field also changes what the game still draws of the terrain, and the chunks are rebuilt when the player switches between packs that differ in it. It works only with a terrain pass.
+
+**`wetness_time`.** Two times in seconds: how long `frame.wetness` (§7) needs to get close to `frame.rain` when it starts to rain, and when it stops. In that time it goes two thirds of the way. OptiFine and Iris have `wetnessHalflife` and `drynessHalflife` for this, but those count half of the way, in tenths of a second. Multiply them by 0.144.
+
 ### 2.1 Short forms
 
-Sections of named things are objects: the key in front of an entry is its name, or the `id` of an option or profile. This reference often shows single entries without the section around them. The order of the entries counts: options and profiles are shown in it, groups are numbered in it.
+Sections of named things are objects. The key in front of an entry is its name, or the `id` of an option or profile. This reference often shows single entries without the section around them.
+
+The order of the entries counts: options and profiles are shown in it, and groups are numbered in it.
+
+Many entries have a short form:
 
 | Entry | Short | Long |
 |---|---|---|
@@ -137,40 +217,42 @@ Sections of named things are objects: the key in front of an entry is its name, 
 | Profile | `"low": { "bloom": false }` | `"low": { "options": { "bloom": false } }` |
 | Program inside a pass | `"hand": "shaders/hand.frag"` | `"hand": { "fragment": "shaders/hand.frag" }` |
 
-- The type of an option follows from its values. A number is an `int` when none of its three values has a decimal point, else a `float`: write `[1.0, 0.0, 4.0]` for a float.
-- Ids are separated by spaces, in one string or a list of strings. Without a namespace they are the game's.
-- A pass without `type` is `compute` if it has a `compute` shader (or there is a file `shaders/<name>.comp`), else `fullscreen`.
-- A pass without any shader path uses `shaders/<name>.frag`, and `shaders/<name>.vert` if there is one, or `shaders/<name>.comp`.
-- `options`, `profiles`, `pages`, `block_groups`, `entity_groups`, `particle_groups`, `item_groups` and `biome_groups` may be the path of a JSON file in the pack that holds the section: `"options": "options.json"`. Errors name that file and its line.
+- **Type of an option.** It follows from the values. A number is an `int` when none of its three values has a decimal point, else a `float`. For a float, write `[1.0, 0.0, 4.0]`.
+- **Ids.** Separate them with spaces, in one string or a list of strings. An id without a namespace is the game's.
+- **Type of a pass.** A pass without `type` is `compute` if it has a `compute` shader, or if there is a file `shaders/<name>.comp`. Otherwise it is `fullscreen`.
+- **Shaders of a pass.** A pass without any shader path uses `shaders/<name>.frag`, and `shaders/<name>.vert` if there is one, or `shaders/<name>.comp`.
+- **Sections in files of their own.** `options`, `profiles`, `pages`, `block_groups`, `entity_groups`, `particle_groups`, `item_groups` and `biome_groups` may be the path of a JSON file in the pack that holds the section: `"options": "options.json"`. Errors name that file and its line.
 
 ### 2.2 Changes within version 1
 
-`format_version` counts changes that break packs. These rules start when version 1 is frozen; until then the format may still change, and
-[the list of changes](FORMAT_CHANGES.md) says how.
+`format_version` counts changes that break packs. The rules below start when version 1 is frozen. Until then the format may still change, and [the list of changes](FORMAT_CHANGES.md) says how.
 
 A pack that follows this reference keeps working with every later Lumaris that reads version 1:
 
 - Fields, names, defaults, units, value ranges, image formats and the conventions for coordinates and depth keep their meaning.
 - New things are optional. A pack that does not use a new field gets what it got before.
-- A change that cannot keep to this gets a new `format_version`. Lumaris then still reads version 1 or says that the pack needs an update.
+- A change that cannot keep to this gets a new `format_version`. Lumaris then still reads version 1, or says that the pack needs an update.
 
-New versions add names, and a pack may already have used one of them for something of its own:
+New versions add names, and your pack may already use one of them for something of its own. This is what happens then:
 
-| What is new | A pack that has the name already |
+| What is new | If your pack has the name already |
 |---|---|
-| A built-in resource, a word in conditions or calculations | keeps its own resource or option and does not see the new thing. Only the names built in today are refused (§3). |
-| A member of `frame`, `feature`, `terrain` or a struct | cannot clash with it: it is only reached through its owner, as in `frame.time`. |
-| A function, variable, constant, type or macro in a header of today | cannot clash with it either: the name starts with `lumaris`, or only packs see it whose `min_lumaris` is at least the version that added it. |
-| A header | sees it only after including it. Its file name starts with `lumaris`. |
+| A built-in resource, a word in conditions or calculations | Your pack keeps its own resource or option and does not see the new thing. Only the names built in today are refused (§3). |
+| A member of `frame`, `feature`, `terrain` or a struct | They cannot clash. The new member is only reached through its owner, as in `frame.time`. |
+| A function, variable, constant, type or macro in a header of today | They cannot clash either. The new name starts with `lumaris`, or only packs see it whose `min_lumaris` is at least the version that added it. |
+| A header | Your pack sees it only after including it. Its file name starts with `lumaris`. |
 
-What a pack does in return:
+Your pack has to do two things in return:
 
-- Names that start with `lumaris`, in capitals or not, belong to Lumaris. `pack.json` refuses them for options, resources and names in
-  shaders, and `#include` for paths; keep them out of your functions and macros too.
+- Keep off names that start with `lumaris`, in capitals or not: they belong to Lumaris. `pack.json` refuses them for options, resources and names in shaders, and `#include` refuses them for paths. Keep them out of your functions and macros too.
 - Include the headers instead of copying them. Members can move inside the frame block and the world buffers, and the headers move along.
 
-What may change at any time: the game's own picture and models, which follow Minecraft; speed; messages, logs and the F7 and F8 screens;
-and what this reference forbids or does not mention. A mistake that happens to work today can become an error.
+These things may change at any time:
+
+- the game's own picture and models, which follow Minecraft
+- speed
+- messages, logs and the F7 and F8 screens
+- what this reference forbids or does not mention: a mistake that happens to work today can become an error
 
 ## 3. Resources
 
