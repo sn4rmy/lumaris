@@ -1,14 +1,16 @@
 # Your first Lumaris pack
 
-Build a two-pass colour filter for Minecraft Java Edition 26.4 or 26.4.1. One pass converts the game image to linear light. The other warms the highlights and cools the shadows. A slider lets you fade between the original and the graded image without reloading the pack.
+In this guide you write a small shader pack from scratch. It is a colour filter: it warms the bright parts of the picture and cools the shadows. A slider fades between the original and the filtered picture, without reloading the pack.
 
-Use a client with Fabric, Fabric API and Lumaris. Select Vulkan in the video settings. Close the game before changing the installed mods. Lumaris and Iris require separate installations.
+The pack has two passes, which are two steps that run one after the other. The first converts the game's image to linear light. The second changes the colours.
 
-The code in this guide is free to use in your own packs, without credit ([CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)).
+You need Minecraft Java Edition 26.4 or 26.4.1 with Fabric, Fabric API and Lumaris, and Vulkan selected in the video settings. Close the game before you add or remove mods. Lumaris and Iris cannot be installed together.
+
+You can use the code in this guide in your own packs, without credit ([CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)).
 
 ## 1. Make a folder
 
-Inside the game directory create `shaderpacks/daylight/`. Save the following three files as UTF-8 text. The file names are case sensitive in an archive.
+Create the folder `shaderpacks/daylight/` in your game directory. The next steps fill it with three files:
 
 ```text
 shaderpacks/
@@ -19,11 +21,13 @@ shaderpacks/
       grade.frag
 ```
 
-The directory name `daylight` is the pack ID used in the configuration. The display name comes from the manifest.
+Save them as UTF-8 text, and write the names exactly like this. Capital and small letters count.
+
+The folder name `daylight` is the pack's ID, which Lumaris uses in its config. The name that players see comes from `pack.json`.
 
 ## 2. Describe the two passes
 
-Save as **`pack.json`**.
+`pack.json` tells Lumaris what your pack consists of. Save this as **`pack.json`**.
 
 ```json
 {
@@ -45,13 +49,22 @@ Save as **`pack.json`**.
 }
 ```
 
-Read this as a chain. Minecraft supplies `scene_color`. The `decode` pass writes `linear_scene`, which `grade` reads. Lumaris schedules the writer first and displays the resource named in `final`. A pass runs the fragment shader that has its name, `shaders/decode.frag` and `shaders/grade.frag`. Neither needs a vertex shader because Lumaris supplies a fullscreen triangle.
+Read it as a chain:
 
-The current experimental loader accepts `format_version: 0`. This guide uses features of the v1 draft.
+1. The game supplies `scene_color`, its finished image.
+2. The pass `decode` reads it and writes `linear_scene`.
+3. The pass `grade` reads `linear_scene` and writes `display`.
+4. `final` names the image that goes on the screen.
+
+You never say which pass comes first. Lumaris sees that `grade` reads what `decode` writes, and runs `decode` before it.
+
+Each pass runs the fragment shader that has its name: `shaders/decode.frag` and `shaders/grade.frag`. Neither needs a vertex shader, because Lumaris supplies a triangle that covers the whole screen.
+
+`format_version` has to be 0. The pack format is still a draft of version 1, and this guide uses features of that draft.
 
 ## 3. Convert the game image
 
-Save as **`shaders/decode.frag`**.
+The numbers in the game's image are sRGB-encoded, which means made for a screen. Mixing colours works better with linear numbers, which are proportional to the amount of light. This pass converts one into the other. Save it as **`shaders/decode.frag`**.
 
 ```glsl
 #version 460
@@ -68,11 +81,13 @@ void main() {
 }
 ```
 
-Inputs and outputs go by the names in `pack.json`: `scene_color` is the game's sRGB-encoded image, `linear_scene` the resource this pass writes. `uv` comes from the built-in vertex shader. The floating-point texture keeps dark shades precise through the conversion. It cannot recover highlights already clipped by the game.
+- Inputs and outputs have the names from `pack.json`. `scene_color` is the game's image, `linear_scene` is the image this pass writes.
+- `uv` is the position on the screen. It comes from the built-in vertex shader.
+- `linear_scene` holds floating-point numbers (`rgba16f`), so dark shades stay precise through the conversion. Highlights that the game has already clipped cannot be brought back.
 
 ## 4. Grade and encode the result
 
-Save as **`shaders/grade.frag`**.
+This pass reads what the first one wrote, tints it and converts it back to sRGB for the screen. Save it as **`shaders/grade.frag`**.
 
 ```glsl
 #version 460
@@ -94,24 +109,27 @@ void main() {
 }
 ```
 
-This pass reads what the first one wrote. The built-in header declares `frame.options.grade_amount` from the manifest. The last conversion returns the colour to sRGB for display.
+`tint` is bluish for dark pixels and yellowish for bright ones. `frame.options.grade_amount` is the value of the slider from `pack.json`, and the built-in header `<lumaris.glsl>` declares it for you.
 
 ## 5. Check it in a world
 
-1. Open **Options → Video Settings → Shader Pack**. With Sodium, open **Lumaris → Shader Packs** in video settings. Search for **Daylight** and select it.
-2. Look for sunlit stone next to a shadow. Open **Pack Options**, set **Warm highlights** to zero and press **Done**. You should see the original colours, apart from rounding. At one the light side should look warmer and the shadow cooler. The interface retains its colours.
-3. Edit the second tint in `grade.frag` to `vec3(0.8, 1.15, 1.0)`. Save and press **F6** in the world. The highlights should shift towards green.
-4. Press **F7** and find `decode` and `grade` in the timing overlay. Press **F8** and preview `linear_scene`. It looks darker because this view shows the values before display encoding. Exit preview in F8 to return to the result.
+1. Open **Options → Video Settings → Shader Pack**. With Sodium, open **Lumaris → Shader Packs** in the video settings. Search for **Daylight** and select it.
+2. Find some sunlit stone next to a shadow. Open **Pack Options**, set **Warm highlights** to 0 and press **Done**. You should see the original colours, apart from rounding. At 1 the sunny side should look warmer and the shadow cooler. The interface keeps its colours.
+3. In `grade.frag`, change the second tint to `vec3(0.8, 1.15, 1.0)`. Save the file and press **F6** in the world. The highlights should turn greenish.
+4. Press **F7** and find `decode` and `grade` in the list of times. Then press **F8** and look at `linear_scene`. It is darker than the picture, because you see its numbers before they are converted for the screen. Leave the preview in F8 to get back to the result.
 
 ## If something goes wrong
 
-| Symptom | Check |
+| Symptom | What to check |
 |---|---|
-| No entry in the list | Clear the search field. Put `pack.json` directly in `daylight/` or at the root of `daylight.zip`; one folder in between also works, two do not. Check for a hidden `.txt` suffix. |
-| The pack turns off | Read the first file and line in chat or `logs/latest.log`. Fix it, save the file and press F6. JSON uses double quotes, and a comma between entries. |
-| The slider has no effect | Close the screen with Done. Check that the field after `frame.options.` matches the dynamic option ID. |
-| The image is too dark | Exit the resource viewer and check that `final` names `display`. Decode once and encode once. |
+| The pack is not in the list | Clear the search field. `pack.json` has to be directly in `daylight/` or at the root of `daylight.zip`. One folder in between also works, two do not. Look for a hidden `.txt` at the end of a file name. |
+| The pack turns off | Read the first file and line in the chat or in `logs/latest.log`. Fix it, save the file and press F6. JSON needs double quotes, and a comma between entries. |
+| The slider does nothing | Close the screen with Done. The name after `frame.options.` has to be the ID of the option in `pack.json`, and the option has to be `dynamic`. |
+| The image is too dark | Leave the preview in F8. Check that `final` names `display`. Decode only once and encode only once. |
 
-Next, [draw the world yourself](GUIDE_WORLD.md): blocks, sunlight, shadows and water.
+## What next
 
-To share your own pack, zip the manifest and the `shaders` folder together. For translated sliders and an icon, see [pack layout](FORMAT.md#1-location-and-layout) and [options](FORMAT.md#5-options). To move an existing effect, follow the [manual porting guide](PORTING.md).
+- [Draw the world yourself](GUIDE_WORLD.md): blocks, sunlight, shadows and water.
+- To share your pack, zip `pack.json` and the `shaders` folder together.
+- To add an icon or translate your slider, see [pack layout](FORMAT.md#1-location-and-layout) and [options](FORMAT.md#5-options).
+- To move an effect over from an OptiFine pack, follow the [porting guide](PORTING.md).
