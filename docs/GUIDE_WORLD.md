@@ -1,14 +1,18 @@
 # A pack that draws the world
 
-The [first guide](GUIDE.md) changes the finished picture. Here the pack draws the world itself: terrain, mobs and the hand, sunlight, shadows and water. It takes five steps, and each one runs. The result is the pack in [`starter/`](../starter), so you can also copy that folder and read along.
+In the [first guide](GUIDE.md) your pack changed the finished picture. In this one it draws the world itself: terrain, mobs and the hand, with sunlight, shadows and water.
 
-The code in this guide and in [`starter/`](../starter) is free to use: copy it, change it and publish it in your own packs, without credit ([CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)).
+There are five steps, and the pack runs after each of them. The result is the pack in [`starter/`](../starter), so you can also copy that folder and read along.
 
-Every file below is complete. Where a later step changes a file, replace the whole file; only the last step, three lines long, is written into the file you have. After each step press **F6** in the world.
+Every file below is complete. When a later step changes a file, replace the whole file. Only the last step is different: it is three lines long, and you write them into the `pack.json` you have. After each step, press **F6** in the world.
+
+You can use the code in this guide and in [`starter/`](../starter) in your own packs: copy it, change it and publish it, without credit ([CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)).
 
 ## How the frame is put together
 
-With a pass of type `terrain` the pack takes over the solid world. The game still draws what the pack leaves to it (particles, text, the glint on enchanted items) and hands it over in `scene_color`, with how much of each pixel it covers in alpha.
+Once your pack has a pass of type `terrain`, it takes over the solid world. The game still draws what the pack leaves to it, such as particles, text and the glint on enchanted items. You get all of that in one image, `scene_color`. Its alpha says how much of each pixel the game covered.
+
+These are the passes you will write, and what each of them makes:
 
 ```text
 world   -> albedo, surface_normal, surface_light     what is in each pixel
@@ -19,11 +23,11 @@ finish  -> picture                                   everything together
 upscale -> screen                                    the picture, as big as the window  (step 5)
 ```
 
-You do not write this order down. Lumaris finds it from what the passes read and write.
+You do not write this order down. Lumaris works it out from what the passes read and write.
 
 ## 1. The world without light
 
-Make a folder `shaderpacks/starter/` with a `shaders` folder in it.
+Make a folder `shaderpacks/starter/` with a folder `shaders` in it.
 
 **`pack.json`**
 
@@ -57,7 +61,9 @@ Make a folder `shaderpacks/starter/` with a `shaders` folder in it.
 }
 ```
 
-The pass `world` has no shader paths, so its fragment shader is `shaders/world.frag`. It has no vertex shader either: Lumaris's own hands over everything it knows about a vertex, and you take what you need by name. `directional_shade` off means that `shade` is the ambient occlusion alone, without the game's fixed darkening of block sides.
+- **The fragment shader.** The pass `world` does not say which shader draws the blocks. So Lumaris takes the one that has the name of the pass, `shaders/world.frag`.
+- **The vertex shader.** The pass has none, so Lumaris uses its own. That one hands over everything it knows about a vertex, and you take what you need by name.
+- **`directional_shade`.** The game darkens some sides of a block by a fixed amount. With `false` that is gone, and `shade` is only the ambient occlusion, the soft darkening in corners.
 
 **`shaders/world.frag`**
 
@@ -87,7 +93,7 @@ void main() {
 }
 ```
 
-Mobs, chests, dropped items and your own hand come as models. They have other data, so they have a shader of their own.
+Mobs, chests, dropped items and your own hand are models. They come with other data than blocks, so they have a shader of their own.
 
 **`shaders/entity.frag`**
 
@@ -150,11 +156,15 @@ void main() {
 }
 ```
 
-Select **Starter** and look around. Every block has its plain texture colour, day and night, and caves are as bright as fields. Water looks as usual: the game draws it. Press **F8** and look at `surface_normal` and `surface_light` to see what the next step works with.
+Select **Starter** and look around. Every block has the plain colour of its texture, day and night, and caves are as bright as fields. Water looks as usual, because the game draws it.
+
+Press **F8** and look at `surface_normal` and `surface_light`. The next step works with these two images.
 
 ## 2. Light
 
-Light adds up in linear colour, so this pass decodes the textures, lights them and keeps the result in a floating-point image. Add the pass `light`, the resource `lit` it writes, and an option for the strength of the sun.
+Light only adds up correctly in linear colours, where the numbers are proportional to the amount of light. So the new pass `light` decodes the textures first. Then it lights them and keeps the result in a floating-point image.
+
+`pack.json` gets the pass `light`, the resource `lit` that it writes, and an option for the strength of the sun.
 
 **`pack.json`**
 
@@ -198,7 +208,7 @@ Light adds up in linear colour, so this pass decodes the textures, lights them a
 }
 ```
 
-Two shaders will need the same functions later, so they go into files to include.
+Later, two shaders will need the same functions. So these go into files of their own, which a shader can include.
 
 **`shaders/lib.glsl`**
 
@@ -314,11 +324,13 @@ void main() {
 }
 ```
 
-The sides of hills that face the sun are bright now, the others blue from the sky, caves are dark and torches warm. **Pack Options** has the slider **Sun Strength**; it works without a reload because the option is `dynamic`. There are no shadows yet: the ground under a tree is as bright as the field.
+Now the sides of hills that face the sun are bright, and the others are blue from the sky. Caves are dark and torches are warm. There are no shadows yet: the ground under a tree is as bright as the field.
+
+**Pack Options** has a slider now, **Sun Strength**. It works without a reload because the option is `dynamic`.
 
 ## 3. Shadows
 
-The shadow pass draws the world once more as the sun sees it. It needs no shader: without one, Lumaris writes the depth and cuts out the gaps between leaves.
+The shadow pass draws the world once more, as the sun sees it. It needs no shader: without one, Lumaris writes the depth and cuts out the gaps between leaves.
 
 **`pack.json`**
 
@@ -377,7 +389,9 @@ The shadow pass draws the world once more as the sun sees it. It needs no shader
 }
 ```
 
-With `"compare": true` the shader does not read the depth, it asks whether a point is in front of it. Only `lighting.glsl` changes.
+The pass `light` reads `shadow_depth` with `"compare": true`. This way the shader does not get the depth itself. It asks whether a point is in front of it.
+
+Of the shaders, only `lighting.glsl` changes.
 
 **`shaders/lighting.glsl`**
 
@@ -415,11 +429,13 @@ vec3 lightSurface(vec3 base, vec3 position, vec3 normal, vec3 light) {
 }
 ```
 
-Trees, mobs and you cast shadows. The two new options are on a page of their own, **Shadows**. **F7** shows what the pass costs. For sharp shadows near the camera and far ones at the same time, read about [cascades](FORMAT.md#cascades).
+Trees, mobs and you cast shadows now. The two new options are on a page of their own, **Shadows**, and **F7** shows what the pass costs.
+
+If you want sharp shadows near the camera and far ones at the same time, read about [cascades](FORMAT.md#cascades).
 
 ## 4. Water and glass
 
-A pass of type `translucent` draws what you can see through, sorted and blended, into a layer of its own. The last pass puts the layer over the lit world.
+A pass of type `translucent` draws what you can see through, sorted and blended. It draws into a layer of its own, and the last pass puts that layer over the lit world.
 
 **`pack.json`**
 
@@ -582,11 +598,13 @@ void main() {
 }
 ```
 
-Stand at a shore. Deep water hides the ground, shallow water shows it, and the sky appears on it towards the horizon.
+Stand at a shore. Deep water hides the ground, and shallow water shows it. Towards the horizon, the sky appears on the water.
 
 ## 5. More frames per second
 
-With one more pass the player can have the world drawn smaller than the window and enlarged, by AMD FSR 3.1 or a plain stretch. Add three things to **`pack.json`**: a resource, the pass, and `screen` in place of `picture` as `final`.
+With one more pass, the player can have the world drawn smaller than the window and then enlarged, either by AMD FSR 3.1 or by a plain stretch.
+
+Add three things to **`pack.json`**: a resource, the pass, and `screen` in place of `picture` as `final`.
 
 ```json
 "resources": {
@@ -598,22 +616,24 @@ With one more pass the player can have the world drawn smaller than the window a
 "final": "screen"
 ```
 
-The pass has no shader. **Pack Options** now has a button **Upscaling**, off until the player turns it on, and **Mode** beside it for how much smaller the world is. While it is off the pass does not run, and `picture` goes to the screen as before. FSR also smooths the edges of blocks.
+The pass has no shader. **Pack Options** has two new buttons: **Upscaling**, which is off until the player turns it on, and next to it **Mode**, which says how much smaller the world is. While upscaling is off, the pass does not run, and `picture` goes to the screen as before. FSR also smooths the edges of blocks.
 
-Do not be surprised if this small pack gets no faster: FSR takes about 0.6 ms itself at 1920×1080 on an RTX 3060, more than there is to save here. It pays off as your pack grows, and on big screens. The plain stretch costs next to nothing.
+Do not be surprised if this small pack gets no faster. FSR itself takes about 0.6 ms at 1920×1080 on an RTX 3060, and that is more than there is to save here. It pays off as your pack grows, and on big screens. The plain stretch costs next to nothing.
 
-Put the glow and the colours your pack adds later behind this pass, so that they are worked out at the window's full size. What else a pack can do for FSR, such as keeping rain from leaving trails, is in [§4.18](FORMAT.md#418-upscaling-v1-draft).
+If you add glow or change colours later, put those passes behind this one. Then they work at the full size of the window. What else a pack can do for FSR, such as keeping rain from leaving trails, is in [§4.18](FORMAT.md#418-upscaling-v1-draft).
 
 ## What to try next
 
 | Idea | Where to start |
 |---|---|
-| Particles, rain and clouds in the pack's light | `particles`, `weather` and `clouds` of the translucent pass, [§4.9](FORMAT.md#49-the-games-sky-particles-weather-and-clouds) |
-| Waving leaves | a `vertex` shader of your own for `world` and `shadow`, [§6.1](FORMAT.md#61-terrain-shaders); with anti-aliasing over time their [motion](FORMAT.md#37-motion-vectors-v1-draft) too |
-| Light from lanterns in its own colour | [world voxels](FORMAT.md#35-world-voxels-v1-draft) |
-| Shadows from torches and lanterns | [light sources](FORMAT.md#light-sources), [block shapes](FORMAT.md#block-shapes) and `traceWorldShapes` |
+| Particles, rain and clouds in the light of your pack | `particles`, `weather` and `clouds` of the translucent pass, [§4.9](FORMAT.md#49-the-games-sky-particles-weather-and-clouds) |
+| Waving leaves | A `vertex` shader of your own for `world` and `shadow`, [§6.1](FORMAT.md#61-terrain-shaders). With anti-aliasing over time, the leaves need [motion vectors](FORMAT.md#37-motion-vectors-v1-draft) too |
+| Lanterns that shine in their own colour | [World voxels](FORMAT.md#35-world-voxels-v1-draft) |
+| Shadows from torches and lanterns | [Light sources](FORMAT.md#light-sources), [block shapes](FORMAT.md#block-shapes) and `traceWorldShapes` |
 | Exact shadows and reflections on graphics cards that trace rays, with the shadow map for all others | [`world_rays`](FORMAT.md#39-ray-tracing-in-hardware-v1-draft) |
-| Anti-aliasing over time | [history](FORMAT.md#31-history), [jitter](FORMAT.md#42-jitter) and [motion vectors](FORMAT.md#37-motion-vectors-v1-draft) |
-| Other light in the Nether and the End | [dimensions](FORMAT.md#411-passes-that-depend-on-options-and-dimensions) |
+| Anti-aliasing over time | [History](FORMAT.md#31-history), [jitter](FORMAT.md#42-jitter) and [motion vectors](FORMAT.md#37-motion-vectors-v1-draft) |
+| Other light in the Nether and the End | [Dimensions](FORMAT.md#411-passes-that-depend-on-options-and-dimensions) |
 
-If a shader does not compile, the message in chat names the file and line. If the picture is wrong but there is no message, look at the resources in the order of the diagram above with **F8**: the first one that looks wrong is the pass to fix.
+If a shader does not compile, the message in chat names the file and the line.
+
+If the picture is wrong but there is no message, press **F8** and look at the resources in the order of the diagram at the top. The first one that looks wrong comes from the pass you have to fix.
