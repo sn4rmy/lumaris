@@ -1,14 +1,18 @@
 # Packs made for OptiFine and Iris
 
-Lumaris runs shader packs that were written for OptiFine or Iris. Put the zip (or the folder) into `.minecraft/shaderpacks/`, open the list of packs and pick it. Nothing has to be unpacked or converted, and nothing in the pack is changed: Lumaris reads it, translates its programs for Vulkan and draws it with the same machinery its own packs use.
+Lumaris runs shader packs that were written for OptiFine or Iris. Put the zip or the folder into `.minecraft/shaderpacks/`, open the list of packs and pick it. You do not have to unpack or convert anything.
 
-What a pack brings along works too: its profiles, its settings with their pages, names and tooltips, its languages, and its folders for the Nether and the End. Your settings are saved in `config/lumaris.json`, not next to the pack. The `.txt` files that OptiFine and Iris keep there are not read.
+Lumaris does not change the pack either. It reads it, translates its programs for Vulkan and draws it with the same machinery as its own packs.
 
-Sodium may be installed or not, the picture is the same. The upscaling of Lumaris (FSR) is for its own packs: old packs do their own scaling, if they have any.
+What a pack brings along works too: its profiles, its settings with their pages, names and tooltips, its languages, and its folders for the Nether and the End.
+
+- **Your settings** are saved in `config/lumaris.json`, not next to the pack. Lumaris does not read the `.txt` files that OptiFine and Iris keep there.
+- **Sodium** may be installed or not, the picture is the same.
+- **Upscaling** with FSR is only for packs in Lumaris's own format. Old packs do their own scaling, if they have any.
 
 ## Packs that were tried
 
-Tried means: loaded with its default settings on an RTX 3060, drawn in a scene with blocks, water, glass, mobs and a hand, and compared with Iris 1.12.5 on Vulkan in the same place. It does not mean that every setting of every pack was switched on once.
+Each of these packs was loaded with its default settings on an RTX 3060, in a scene with blocks, water, glass, mobs and a hand. Then it was compared with Iris 1.12.5 on Vulkan in the same place. Not every setting of every pack was tried.
 
 | Pack | Version | Remarks |
 |---|---|---|
@@ -58,11 +62,17 @@ A pack that is not in the list will most likely run as well. If one does not, or
 
 ## When a pack does not load
 
-The game goes on without it. The chat and the list of packs say what was wrong and in which file and line, and the log has the rest. Packs with sloppy code are common, because drivers for OpenGL let a lot pass. Lumaris forgives the usual things, but surely not all of them.
+The game goes on without it. The chat and the list of packs say what was wrong, and in which file and line. The rest is in the log.
+
+Many packs have sloppy code, because OpenGL drivers let a lot pass. Lumaris forgives the usual mistakes, but surely not all of them.
 
 ## What is still missing
 
-Drawn by the game over the finished picture, not by the pack: the glint of enchanted things, name tags and the outline of the block you look at. They look like in the game without shaders.
+Some things are drawn by the game over the finished picture, not by the pack. They look like in the game without shaders:
+
+- the glint of enchanted things
+- name tags and leashes
+- the outline of the block you look at, and the cracks in a block you break
 
 Not done yet:
 
@@ -72,11 +82,20 @@ Not done yet:
 - `particles.ordering` and `particles.before.deferred`
 - `voxelizeLightBlocks`, `beacon.beam.depth`, `rain.depth`, `frustum.culling`, `occlusion.culling`, `oldHandLight` and `separateEntityDraws` in `shaders.properties`
 - `previousEndFlashIntensity`
+- the programs for Voxy (`voxy_*`)
 
-The land of Distant Horizons (3.5 or newer) goes through `dh_terrain` and `dh_water` of the pack, with the uniforms, macros and depth textures Iris has for it. Not used are `dh_shadow`, which packs have off by default, and `dh_generic`; the clouds and beacons the mod draws itself are not shown. The mod also switches the clouds of the game off when it starts; a pack that uses them needs them switched on again in the video settings. A pack without `dh_terrain` shows the world without that land. The programs for Voxy (`voxy_*`) are not used either.
+### Distant Horizons
+
+You need version 3.5 or newer. The far land goes through `dh_terrain` and `dh_water` of the pack, with the uniforms, macros and depth textures that Iris has for it. A pack without `dh_terrain` shows the world without that land.
+
+- `dh_generic` is not used. Neither is `dh_shadow`, which packs have off by default.
+- The clouds and beacons that Distant Horizons draws itself are not shown.
+- Distant Horizons switches the clouds of the game off when it starts. If your pack uses them, switch them on again in the video settings.
 
 ## For pack authors
 
-`IS_IRIS` is defined, because packs ask for it before they use compute shaders, images or storage buffers, and Lumaris has all of them. `MC_VERSION`, the `MC_GL_*` family and the macros for card and system are there too. To find out whether it is Lumaris: `#ifdef LUMARIS`.
+To find out whether your pack runs on Lumaris, use `#ifdef LUMARIS`.
+
+`IS_IRIS` is defined too. Packs ask for it before they use compute shaders, images or storage buffers, and Lumaris has all of them. `MC_VERSION`, the `MC_GL_*` family and the macros for card and system are there as well.
 
 If you are starting something new, have a look at the [format of Lumaris itself](FORMAT.md). There is a [guide](GUIDE.md) for the first pack and [a page](PORTING.md) for people who know the old format.
