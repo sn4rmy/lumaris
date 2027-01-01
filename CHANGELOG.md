@@ -46,7 +46,7 @@ Versions follow [Semantic Versioning](https://semver.org/). They stay at `0.x` w
 - Move your packs from `lumarispacks` to `shaderpacks`. The old folder is no longer read.
 - Packs made for Lumaris `0.1.0-alpha.1` may need a small edit. [Here is how](https://github.com/sn4rmy/lumaris/blob/main/docs/FORMAT_CHANGES.md).
 
-## [0.1.0-alpha.1] - unreleased
+## [0.1.0-alpha.1] - 2026-12-27
 
 The first public version, for Minecraft 26.4 and 26.4.1 on the Vulkan renderer.
 
