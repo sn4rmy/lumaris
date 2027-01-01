@@ -20,7 +20,9 @@ final class Translator {
 	/** What a program draws, and so where its vertices come from. */
 	enum Kind {
 		FULLSCREEN(null), COMPUTE(null), TERRAIN("lumaris_terrain.glsl"), ENTITIES("lumaris_entity.glsl"), HAND("lumaris_entity.glsl"), GAME("lumaris_game.glsl"),
-		SHADOW_TERRAIN("lumaris_terrain.glsl"), SHADOW_ENTITIES("lumaris_entity.glsl");
+		SHADOW_TERRAIN("lumaris_terrain.glsl"), SHADOW_ENTITIES("lumaris_entity.glsl"),
+		/** The land of Distant Horizons: a colour for each vertex and no texture, and a projection of its own. */
+		FAR("lumaris_terrain.glsl");
 
 		final @Nullable String header;
 
@@ -93,10 +95,11 @@ final class Translator {
 		Map.entry("vaUV2", new String[] {"vec4", P + "MultiTexCoord1"}), Map.entry("vaNormal", new String[] {"vec3", P + "Normal"}),
 		Map.entry("mc_Entity", new String[] {"vec4", P + "entity"}), Map.entry("mc_midTexCoord", new String[] {"vec4", P + "MultiTexCoord3"}),
 		Map.entry("at_tangent", new String[] {"vec4", P + "tangent"}), Map.entry("at_midBlock", new String[] {"vec4", P + "midBlock"}),
-		Map.entry("at_velocity", new String[] {"vec3", "vec3(0.0)"}), Map.entry("mc_chunkFade", new String[] {"float", P + "fade"}));
+		Map.entry("at_velocity", new String[] {"vec3", "vec3(0.0)"}), Map.entry("mc_chunkFade", new String[] {"float", P + "fade"}),
+		Map.entry("dhMaterialId", new String[] {"int", P + "material"}));
 	/** Those a pack may use without declaring them, with the type they have in the game. In order, so that a shader is the same text in every run. */
 	private static final Map<String, String> ASSUMED = new TreeMap<>(Map.of("vaPosition", "vec3", "vaNormal", "vec3", "vaColor", "vec4", "vaUV0", "vec2", "vaUV1", "ivec2", "vaUV2", "ivec2",
-		"mc_chunkFade", "float"));
+		"mc_chunkFade", "float", "dhMaterialId", "int"));
 	/** What our code fills before the pack's runs, with its type. */
 	private static final Map<String, String> FILLED = new LinkedHashMap<>();
 
@@ -113,6 +116,7 @@ final class Translator {
 		FILLED.put("tangent", "vec4");
 		FILLED.put("midBlock", "vec4");
 		FILLED.put("fade", "float");
+		FILLED.put("material", "int");
 	}
 
 	private final UniformLayout uniforms;
@@ -244,7 +248,7 @@ final class Translator {
 		}
 		boolean turned = this.use.kind.world() && !this.use.kind.shadow();
 		body.append("    gl_Position.z = (gl_Position.w ").append(turned ? "-" : "+").append(" gl_Position.z").append(this.use.kind == Kind.HAND ? " / " + FramePlan.HAND_DEPTH : "")
-			.append(") * 0.5;\n");
+			.append(") * ").append(this.use.kind == Kind.FAR ? "(0.5 * lumaris_farBehind)" : "0.5").append(";\n");
 	}
 
 	private static double[] part(String viewport) {
@@ -293,6 +297,15 @@ final class Translator {
 					body.append("    glold_midBlock = vec4((terrainBlockCenter() - v.position) * 64.0, terrainBlockLight());\n");
 				}
 			}
+			case FAR -> body.append("""
+				    TerrainVertex v = terrainVertex();
+				    glold_Vertex = vec4(v.position, 1.0);
+				    glold_Normal = v.normal;
+				    glold_Color = vec4(v.tint, float(lumaris_farTile.z) / 255.0);
+				    glold_MultiTexCoord0 = vec4(0.0, 0.0, 0.0, 1.0);
+				    glold_MultiTexCoord1 = vec4((v.light * 15.0 + 0.5) / 16.0, 0.0, 1.0);
+				    glold_material = lumaris_farMaterial();
+				""");
 			case ENTITIES, HAND, SHADOW_ENTITIES -> {
 				globals.append("ivec3 ").append(P).append("drawId = ivec3(-1, -1, 0);\nvec4 ").append(P).append("drawColor = vec4(0.0);\n");
 				body.append("    EntityVertex v = entityVertex();\n    glold_Vertex = vec4(v.position, 1.0);\n    glold_Normal = v.normal;\n    glold_Color = v.color;\n");
@@ -456,11 +469,18 @@ final class Translator {
 			}
 			first = first == null && f.fragData.contains(0) ? P + "FragData[0]" : first;
 		}
+		if (this.use.kind == Kind.FAR && f.uses("dh_hasTexture")) {
+			declared.append("bool dh_hasTexture() {\n    return lumaris_farTile.x != 0u;\n}\n");
+		}
+		if (this.use.kind == Kind.FAR && f.uses("dh_sampleTexture")) {
+			declared.append("vec4 dh_sampleTexture() {\n    return lumaris_farTexel(lumaris_farUv);\n}\n");
+		}
 		if (f.uses(P + "FragDepth")) {
 			declared.append("float ").append(P).append("FragDepth;\n");
 			String written = P + "FragDepth";
 			main.append("    ").append(written).append(" = ").append(depth()).append(";\n");
 			after.append("    gl_FragDepth = ").append(this.use.kind == Kind.HAND ? "0.5 - (" + written + " - 0.5) / " + FramePlan.HAND_DEPTH
+				: this.use.kind == Kind.FAR ? "(1.0 - " + written + ") * lumaris_farBehind"
 				: this.use.kind.world() && !this.use.kind.shadow() ? "1.0 - " + written : written).append(";\n");
 		}
 		if (this.use.hidden != null) {
@@ -476,6 +496,7 @@ final class Translator {
 	/** The depth of a pixel as OpenGL had it. That of the hand is squeezed around the middle, and packs count on it. */
 	private String depth() {
 		return this.use.kind == Kind.HAND ? "0.5 + " + FramePlan.HAND_DEPTH + " * (0.5 - gl_FragCoord.z)"
+			: this.use.kind == Kind.FAR ? "1.0 - gl_FragCoord.z / lumaris_farBehind"
 			: this.use.kind.world() && !this.use.kind.shadow() ? "1.0 - gl_FragCoord.z" : "gl_FragCoord.z";
 	}
 
@@ -492,6 +513,9 @@ final class Translator {
 		}
 		out.append("#version 460\n");
 		shader.source.extensions().stream().map(e -> SMALL_TYPES.contains(e) ? "GL_EXT_shader_explicit_arithmetic_types" : e).distinct().filter(e -> EXTENSION.matcher(e).matches()).forEach(e -> out.append("#extension ").append(e).append(" : enable\n"));
+		if (this.use.kind == Kind.FAR) {
+			out.append("#define LUMARIS_FAR_APART 1\n");
+		}
 		if (this.use.kind.header != null) {
 			out.append("#include <").append(this.use.kind.header).append(">\n");
 		}
@@ -538,7 +562,11 @@ final class Translator {
 		if (!shader.uses(o.name())) {
 			return;
 		}
-		if (this.use.kind.world() && o.type().equals("sampler2D")) {
+		if (this.use.kind == Kind.FAR && o.name().equals("lightmap") && o.type().equals("sampler2D")) {
+			this.out.append("#define lightmap terrainLightmap\n");
+			return;
+		}
+		if (this.use.kind.world() && this.use.kind != Kind.FAR && o.type().equals("sampler2D")) {
 			String base = this.use.kind.terrain() ? "terrain" : this.use.kind.entities() ? "entity" : "game";
 			String ours = BASE_TEXTURE.contains(o.name()) || DRAWN.equals(this.use.names.get(o.name())) ? base + (this.use.kind.terrain() ? "Atlas" : "Texture") : o.name().equals("lightmap") ? base + "Lightmap"
 				: MATERIAL.equals(this.use.names.get(o.name())) ? MATERIAL_MAPS.get(o.name()) : null;
@@ -570,6 +598,7 @@ final class Translator {
 		String[] names = switch (this.use.kind) {
 			case SHADOW_TERRAIN, SHADOW_ENTITIES -> new String[] {"shadowModelView", "shadowProjection"};
 			case HAND -> new String[] {P + "handModelView", P + "handProjection"};
+			case FAR -> new String[] {"gbufferModelView", "dhProjection"};
 			default -> new String[] {"gbufferModelView", "gbufferProjection"};
 		};
 		String screen = "mat4(2, 0, 0, 0, 0, 2, 0, 0, 0, 0, -1, 0, -1, -1, 0, 1)";
@@ -599,7 +628,7 @@ final class Translator {
 		if (shader.uses(P + "TextureMatrix")) {
 			// the second one takes light from 0..240 to the middles of the texels
 			out.append("mat4 ").append(P).append("TextureMatrix(int i) {\n    return ")
-				.append(flat ? "mat4(1.0)" : "i == 1 || i == 2 ? mat4(0.00390625, 0, 0, 0, 0, 0.00390625, 0, 0, 0, 0, 0.00390625, 0, 0.03125, 0.03125, 0.03125, 1) : mat4(1.0)").append(";\n}\n");
+				.append(flat || this.use.kind == Kind.FAR ? "mat4(1.0)" : "i == 1 || i == 2 ? mat4(0.00390625, 0, 0, 0, 0, 0.00390625, 0, 0, 0, 0, 0.00390625, 0, 0.03125, 0.03125, 0.03125, 1) : mat4(1.0)").append(";\n}\n");
 		}
 		if (shader.uses(P + "Fog")) {
 			out.append("struct LumarisFog {\n    vec4 color;\n    float density;\n    float start;\n    float end;\n    float scale;\n};\n");

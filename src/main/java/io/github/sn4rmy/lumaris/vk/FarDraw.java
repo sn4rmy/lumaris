@@ -116,11 +116,12 @@ final class FarDraw {
 			return true;
 		}
 
-		/** Whether chunks can be drawn over this square of the world. */
-		private boolean meets(double cameraX, double cameraZ, int x, int z, int width) {
-			double reach = (this.drawn.viewDistance() + 2) * 16.0;
-			return x < cameraX + reach && x + width > cameraX - reach && z < cameraZ + reach && z + width > cameraZ - reach;
-		}
+	}
+
+	/** Whether chunks can be drawn over this square of the world. */
+	private static boolean meets(FrameData frame, int x, int z, int width) {
+		double reach = frame.chunkDistance + 32.0;
+		return x < frame.cameraX + reach && x + width > frame.cameraX - reach && z < frame.cameraZ + reach && z + width > frame.cameraZ - reach;
 	}
 
 	private record Group(GpuBuffer quads, boolean meets, IntArrayList commands) {
@@ -132,7 +133,8 @@ final class FarDraw {
 	private final VulkanDevice device;
 	private final VkDevice vk;
 	private final boolean translucent;
-	private final Sections sections;
+	/** Null for a pack that says by itself where this land begins ({@link PackDefinition#farApart()}). */
+	private final @Nullable Sections sections;
 	private final long setLayout;
 	private final long pipelineLayout;
 	private final long sampler;
@@ -146,7 +148,7 @@ final class FarDraw {
 	private HostRing.@Nullable Slot slot;
 	private long commandOffset;
 
-	FarDraw(VulkanDevice device, List<Runnable> destroyers, boolean translucent, Sections sections, long frameLayout, long inputLayout, long storageLayout) {
+	FarDraw(VulkanDevice device, List<Runnable> destroyers, boolean translucent, @Nullable Sections sections, long frameLayout, long inputLayout, long storageLayout) {
 		this.device = device;
 		this.vk = device.vkDevice();
 		this.translucent = translucent;
@@ -210,7 +212,7 @@ final class FarDraw {
 		this.groups.clear();
 		this.instances.clear();
 		this.slot = null;
-		if (land == null || land.models() == null || land.texture() == null || this.sections.buffer == null) {
+		if (land == null || land.models() == null || land.texture() == null || this.sections != null && this.sections.buffer == null) {
 			return false;
 		}
 		int bx = (int) Math.floor(frame.cameraX);
@@ -218,8 +220,8 @@ final class FarDraw {
 		int bz = (int) Math.floor(frame.cameraZ);
 		int[] most = {0};
 		land.collect(this.translucent, (quads, first, count, x, y, z, width, models) -> {
-			boolean near = this.sections.meets(frame.cameraX, frame.cameraZ, x, z, width);
-			if (near && this.sections.covered(frame, x, z, width)) {
+			boolean near = meets(frame, x, z, width);
+			if (near && this.sections != null && this.sections.covered(frame, x, z, width)) {
 				return;
 			}
 			boolean meets = models || near;
@@ -315,7 +317,7 @@ final class FarDraw {
 	private long set(long pool, long quads, long models, GpuTextureView texture, long uniforms, long linearSampler) {
 		long set = Descriptors.allocate(this.vk, pool, this.setLayout);
 		try (MemoryStack stack = MemoryStack.stackPush()) {
-			VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(6, stack);
+			VkWriteDescriptorSet.Buffer writes = VkWriteDescriptorSet.calloc(this.sections == null ? 5 : 6, stack);
 			writes.get(0).sType$Default().dstSet(set).dstBinding(0).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER).descriptorCount(1)
 				.pTexelBufferView(stack.longs(quads));
 			Descriptors.texture(stack, writes.get(1), set, 1, VkBridge.vkView(texture), this.sampler);
@@ -323,7 +325,9 @@ final class FarDraw {
 			Descriptors.uniforms(stack, writes.get(3), set, 3, uniforms, 0L, TerrainDraw.UNIFORM_SIZE);
 			writes.get(4).sType$Default().dstSet(set).dstBinding(4).descriptorType(VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER).descriptorCount(1)
 				.pTexelBufferView(stack.longs(models));
-			Descriptors.storageBuffer(stack, writes.get(5), set, 5, this.sections.buffer.handle(), 0L, VK_WHOLE_SIZE);
+			if (this.sections != null) {
+				Descriptors.storageBuffer(stack, writes.get(5), set, 5, this.sections.buffer.handle(), 0L, VK_WHOLE_SIZE);
+			}
 			vkUpdateDescriptorSets(this.vk, writes, null);
 		}
 		return set;

@@ -118,6 +118,9 @@ public record PackDefinition(
 	public static final Set<String> HIDEABLE = Set.of("entity_shadows", "clouds", "weather", "vignette", "water_overlay", "lightning");
 	public static final String HIDE_PARTICLES = "particle_";
 
+	/** What the depth of the land beyond the chunks is multiplied with in a pack with {@link #farApart()}: {@code lumaris_farBehind} in the shaders. */
+	public static final double FAR_BEHIND = 1.0 / (1L << 40);
+
 	/** The feature a player has with a mod that draws land beyond the chunks. */
 	public static final String FAR_TERRAIN = "far_terrain";
 	public static final String MOTION = "motion_vectors";
@@ -992,6 +995,14 @@ public record PackDefinition(
 	public boolean drawsFar() {
 		Pass pass = scheduled(PassType.TERRAIN);
 		return pass != null && pass.far() != null;
+	}
+
+	/**
+	 * The pack has a projection of its own for that land and says by itself where it begins. In the depth it is behind everything else then
+	 * ({@link #FAR_BEHIND}), and the projection of the game stays what it is.
+	 */
+	public boolean farApart() {
+		return this.foreign != null;
 	}
 
 	/**

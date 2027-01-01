@@ -59,7 +59,7 @@ public final class OldPacks {
 		List<Object> values = environment.optionValues().apply(options, profiles);
 		pack.choose(PackScreens.chosen(options, values));
 
-		Map<String, String> macros = macros(pack);
+		Map<String, String> macros = macros(pack, environment.features().contains(PackDefinition.FAR_TERRAIN));
 		Set<String> off = PackScreens.switchedOff(pack.settings(), pack.options(), options, values);
 		UniformLayout uniforms = new UniformLayout(FrameData.SIZE);
 		FramePlan plan = new FramePlan(pack, environment.dimension(), macros, off, uniforms);
@@ -74,7 +74,7 @@ public final class OldPacks {
 		return new LoadedPack(definition, source.with(plan.files), plan.sources, List.of());
 	}
 
-	private static Map<String, String> macros(LegacyPack pack) {
+	private static Map<String, String> macros(LegacyPack pack, boolean farLand) {
 		List<String> features = new ArrayList<>();
 		for (Properties.Entry entry : pack.settings().entries()) {
 			if (entry.key().startsWith("iris.features.")) {
@@ -84,7 +84,7 @@ public final class OldPacks {
 		// without a game, when packs are checked, any card will do
 		var device = RenderSystem.tryGetDevice();
 		String card = device == null ? "NVIDIA" : device.getDeviceInfo().vendorName() + " " + device.getDeviceInfo().name();
-		Map<String, String> macros = Macros.standard(version(SharedConstants.getCurrentVersion().name()), card, features);
+		Map<String, String> macros = Macros.standard(version(SharedConstants.getCurrentVersion().name()), card, features, farLand);
 		String maps = device == null ? null : MaterialMaps.format();
 		if (maps != null) {
 			// "lab-pbr/1.3": one macro for the format, one for its version

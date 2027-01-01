@@ -1000,7 +1000,7 @@ public final class PackRuntime {
 		if (objects.def.far() == null || FarTerrain.active() == null) {
 			return null;
 		}
-		if (this.farSections == null) {
+		if (this.farSections == null && !this.pack.farApart()) {
 			this.farSections = new FarDraw.Sections(this.device, this.staticDestroyers);
 		}
 		FarDraw draw = new FarDraw(this.device, this.staticDestroyers, objects.def.type() == PassType.TRANSLUCENT, this.farSections, this.frameSet.layout,

@@ -69,6 +69,12 @@ final class FrameValues implements FrameData.Extra {
 	private final Matrix4f handViewInverse = new Matrix4f();
 	private final Matrix4f handProjection = new Matrix4f();
 	private final Matrix4f handProjectionInverse = new Matrix4f();
+	/** Of the land of Distant Horizons: the same view with other planes. */
+	private final Matrix4f farProjection = new Matrix4f();
+	private final Matrix4f farProjectionInverse = new Matrix4f();
+	private final Matrix4f previousFarProjection = new Matrix4f();
+	private float farNearPlane;
+	private float farFarPlane;
 	private final Vector3d camera = new Vector3d();
 	private final Vector3d previousCamera = new Vector3d();
 	private final Vector3d shift = new Vector3d();
@@ -195,6 +201,9 @@ final class FrameValues implements FrameData.Extra {
 		matrix("gbufferProjection", this.projection);
 		matrix("gbufferProjectionInverse", this.projectionInverse);
 		matrix("gbufferPreviousProjection", this.previousProjection);
+		matrix("dhProjection", this.farProjection);
+		matrix("dhProjectionInverse", this.farProjectionInverse);
+		matrix("dhPreviousProjection", this.previousFarProjection);
 		matrix("shadowModelView", this.shadowView);
 		matrix("shadowModelViewInverse", this.shadowViewInverse);
 		matrix("shadowProjection", this.shadowProjection);
@@ -237,7 +246,9 @@ final class FrameValues implements FrameData.Extra {
 		number("near", () -> this.frame.nearPlane);
 		number("far", GameState::renderDistance);
 		// without the mods they belong to, their distance is that of the game
-		number("dhRenderDistance", GameState::renderDistance);
+		number("dhRenderDistance", () -> this.frame.farDistance > 0.0F ? this.frame.farDistance : GameState.renderDistance());
+		number("dhNearPlane", () -> this.farNearPlane);
+		number("dhFarPlane", () -> this.farFarPlane);
 		number("vxRenderDistance", GameState::renderDistance);
 		number("frameCounter", () -> this.count % FRAMES);
 		number("frameTime", () -> this.frame.deltaTime);
@@ -347,6 +358,7 @@ final class FrameValues implements FrameData.Extra {
 		boolean jumped = !this.started || frame.historyReset;
 		this.previousView.set(this.view);
 		this.previousProjection.set(this.projection);
+		this.previousFarProjection.set(this.farProjection);
 		this.previousCamera.set(this.camera);
 
 		CameraRenderState state = Minecraft.getInstance().gameRenderer.gameRenderState().levelRenderState.cameraRenderState;
@@ -355,6 +367,7 @@ final class FrameValues implements FrameData.Extra {
 		Matrix4f bobbing = clean.invert(new Matrix4f()).mul(frame.projection);
 		openGl(clean, this.projection);
 		this.projection.invert(this.projectionInverse);
+		farLand();
 		bobbing.mul(frame.view, this.view);
 		this.view.invert(this.viewInverse);
 		this.handView.set(frame.view);
@@ -366,6 +379,7 @@ final class FrameValues implements FrameData.Extra {
 		if (jumped) {
 			this.previousView.set(this.view);
 			this.previousProjection.set(this.projection);
+			this.previousFarProjection.set(this.farProjection);
 			this.previousCamera.set(this.camera);
 		}
 		if (jumped || this.camera.distance(this.previousCamera) > JUMP || Math.abs(this.camera.x - this.shift.x) > WRAP || Math.abs(this.camera.z - this.shift.z) > WRAP) {
@@ -386,6 +400,17 @@ final class FrameValues implements FrameData.Extra {
 		}
 		light();
 		this.started = true;
+	}
+
+	/** The planes as Iris has them: packs put the two depths together with them, and some measure fog in them. */
+	private void farLand() {
+		double side = Math.tan(Math.toRadians(35.0));
+		double aspect = (double) this.frame.width / Math.max(1, this.frame.height);
+		this.farNearPlane = (float) Math.max(0.5, GameState.renderDistance() * 0.2 / Math.sqrt(1.0 + side * side * (aspect * aspect + 1.0)));
+		this.farFarPlane = (float) ((this.frame.farDistance + 512.0) * Math.sqrt(2.0));
+		float depth = this.farFarPlane - this.farNearPlane;
+		this.farProjection.set(this.projection).m22(-(this.farFarPlane + this.farNearPlane) / depth).m32(-2.0F * this.farFarPlane * this.farNearPlane / depth);
+		this.farProjection.invert(this.farProjectionInverse);
 	}
 
 	/** {@code half}: the seconds after which half of the way is done. */

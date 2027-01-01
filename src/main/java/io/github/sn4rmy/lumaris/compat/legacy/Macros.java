@@ -16,7 +16,13 @@ final class Macros {
 	static final List<String> FEATURES = List.of("SEPARATE_HARDWARE_SAMPLERS", "HIGHER_SHADOWCOLOR", "CUSTOM_IMAGES", "PER_BUFFER_BLENDING", "COMPUTE_SHADERS",
 		"ENTITY_TRANSLUCENT", "BLOCK_EMISSION_ATTRIBUTE", "SSBO", "REVERSED_CULLING", "CAN_DISABLE_WEATHER", "FADE_VARIABLE");
 
+	/** What Distant Horizons makes the land of, in its numbers. */
+	private static final List<String> FAR_MATERIALS = List.of("UNKNOWN", "LEAVES", "STONE", "WOOD", "METAL", "DIRT", "LAVA", "DEEPSLATE", "SNOW", "SAND", "TERRACOTTA",
+		"NETHER_STONE", "WATER", "GRASS", "AIR", "ILLUMINATED");
+
 	private static final List<String> VENDORS = List.of("NVIDIA", "AMD", "INTEL", "MESA");
+
+	static final String FAR_LAND = "DISTANT_HORIZONS";
 
 	private Macros() {
 	}
@@ -25,8 +31,9 @@ final class Macros {
 	 * @param minecraft the version as a number, 260401
 	 * @param device the name of the graphics card
 	 * @param features what the pack asks for
+	 * @param farLand there is land beyond the chunks, from Distant Horizons
 	 */
-	static Map<String, String> standard(int minecraft, String device, List<String> features) {
+	static Map<String, String> standard(int minecraft, String device, List<String> features, boolean farLand) {
 		Map<String, String> out = new HashMap<>();
 		out.put("MC_VERSION", Integer.toString(minecraft));
 		out.put("MC_GL_VERSION", "460");
@@ -50,6 +57,13 @@ final class Macros {
 		out.put("MC_GL_RENDERER_" + (name.contains("GEFORCE") ? "GEFORCE" : name.contains("RADEON") ? "RADEON" : name.contains("INTEL") ? "INTEL" : "OTHER"), "");
 		for (int i = 0; i < STAGES.size(); i++) {
 			out.put("MC_RENDER_STAGE_" + STAGES.get(i), Integer.toString(i));
+		}
+		for (int i = 0; i < FAR_MATERIALS.size(); i++) {
+			out.put("DH_BLOCK_" + FAR_MATERIALS.get(i), Integer.toString(i));
+		}
+		if (farLand) {
+			out.put(FAR_LAND, "");
+			out.put("DISTANT_HORIZONS_TEXTURES", "");
 		}
 		for (String feature : features) {
 			if (FEATURES.contains(feature)) {

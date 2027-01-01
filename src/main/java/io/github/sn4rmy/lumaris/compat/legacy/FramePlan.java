@@ -51,6 +51,9 @@ final class FramePlan {
 	private static final String DEPTH_ALL = "depth_all";
 	private static final String DEPTH_SOLID = "depth_solid";
 	private static final String DEPTH_WORLD = "depth_world";
+	/** The land of Distant Horizons alone, as its projection has it: with and without its water. */
+	private static final String DEPTH_FAR_ALL = "depth_far_all";
+	private static final String DEPTH_FAR_SOLID = "depth_far_solid";
 	private static final String CENTER_DEPTH = "center_depth";
 	private static final String SCREEN = "screen";
 	private static final String NOISE = "noise";
@@ -110,6 +113,8 @@ final class FramePlan {
 		final Map<String, Integer> ranks = new HashMap<>();
 		final List<PackDefinition.Storage> storage = new ArrayList<>();
 		final List<String> storageNames = new ArrayList<>();
+		/** See {@link Pass#far}. */
+		@Nullable Program far;
 		/** Writes the shaders and makes the pass, once it is known what of it is needed. */
 		@Nullable Finish finish;
 
@@ -134,7 +139,7 @@ final class FramePlan {
 			@Nullable Program entities, @Nullable Program hand, Map<ModelPart, Program> parts, Map<GameCategory, Program> game, PackDefinition.@Nullable Indirect indirect,
 			PackDefinition.@Nullable Update update) {
 			return new Pass(this.name, this.type, program, compute, List.copyOf(this.inputs), List.copyOf(this.outputs), List.copyOf(this.storage), invocations, workgroups, shadow,
-				entities, hand, null, parts, game, new PackDefinition.Names(List.copyOf(this.inputNames), List.copyOf(this.outputs), List.copyOf(this.storageNames)),
+				entities, hand, this.far, parts, game, new PackDefinition.Names(List.copyOf(this.inputNames), List.copyOf(this.outputs), List.copyOf(this.storageNames)),
 				this.type == PassType.FULLSCREEN ? QUAD : Draw.TRIANGLE, null, Map.of(), 1, indirect, null, update);
 		}
 	}
@@ -168,6 +173,8 @@ final class FramePlan {
 	/** Files that are not in the pack: the noise nobody gave, textures of the game. */
 	final Map<String, byte[]> files = new HashMap<>();
 	private boolean drawsWorld;
+	/** The pack has programs for the land of Distant Horizons, and the mod is there. */
+	private boolean farLand;
 	private boolean shadowMap;
 
 	/** See {@link Translator.Use}. */
@@ -184,6 +191,9 @@ final class FramePlan {
 		this.properties = pack.properties("shaders.properties", macros);
 		this.folder = pack.folder(dimension);
 		for (LegacyPack.Program program : pack.programs(this.folder).values()) {
+			if (program.name().startsWith("dh_") && !macros.containsKey(Macros.FAR_LAND)) {
+				continue;
+			}
 			if (!off.contains(program.name()) && !off.contains(this.folder + "/" + program.name()) && pack.enabled(this.properties, this.folder, program.name(), macros)) {
 				this.programs.put(program.name(), program);
 			}
@@ -336,7 +346,13 @@ final class FramePlan {
 				image(step, shader, variable);
 				continue;
 			}
-			if (world && type.equals("sampler2D") && (Translator.BASE_TEXTURE.contains(variable.name()) || variable.name().equals("lightmap"))) {
+			if (world && type.equals("sampler2D") && (Translator.BASE_TEXTURE.contains(variable.name()) && kind != Translator.Kind.FAR || variable.name().equals("lightmap"))) {
+				continue;
+			}
+			if (kind == Translator.Kind.FAR && type.equals("sampler2D") && (Translator.BASE_TEXTURE.contains(variable.name()) || Directives.buffer(variable.name()) >= 0
+				&& Directives.buffer(variable.name()) < 4) && customTexture(step.group, variable.name(), type) == null) {
+				// this land is drawn without a texture, and the colour of its vertices is all there is
+				addInput(step, variable.name(), white(), renamed);
 				continue;
 			}
 			// the first four buffers cannot be read while the world is drawn: their names mean the texture of what is drawn there
@@ -465,6 +481,12 @@ final class FramePlan {
 			case "depthtex2" -> {
 				return depth(DEPTH_WORLD, type);
 			}
+			case "dhDepthTex", "dhDepthTex0" -> {
+				return !this.farLand ? nothingInput(type) : depth(step.phase == Phase.AFTER ? DEPTH_FAR_ALL : DEPTH_FAR_SOLID, type);
+			}
+			case "dhDepthTex1" -> {
+				return !this.farLand ? nothingInput(type) : depth(DEPTH_FAR_SOLID, type);
+			}
 			case "normals", "specular" -> {
 				return material(name, terrain);
 			}
@@ -524,6 +546,12 @@ final class FramePlan {
 			this.unwritten.add(resource);
 		}
 		return input(resource, true, Wrap.CLAMP, false);
+	}
+
+	private Input white() {
+		this.resources.computeIfAbsent("white", key -> new Resource(key, TextureFormat.RGBA8, ONE, List.of(ONE, ONE), false, List.of(1.0, 1.0, 1.0, 1.0), false, Mipmaps.NONE, null, 1));
+		this.unwritten.add("white");
+		return input("white", true, Wrap.CLAMP, false);
 	}
 
 	private Input noise() throws PackError {
@@ -728,6 +756,7 @@ final class FramePlan {
 		LegacyPack.Program terrain = ProgramNames.find(this.programs, "gbuffers_terrain");
 		LegacyPack.Program shadow = ProgramNames.find(this.programs, "shadow_solid");
 		this.drawsWorld = terrain != null;
+		this.farLand = this.drawsWorld && ProgramNames.find(this.programs, ProgramNames.FAR_TERRAIN) != null;
 		this.shadowMap = shadow != null && !isOff("shadow.enabled");
 		this.shadowLayer = this.shadowMap && !isOff("shadowTranslucent");
 		countTurns();
@@ -760,6 +789,11 @@ final class FramePlan {
 		finalPass();
 
 		// from the back, so that the places stay right
+		if (this.depths.contains(DEPTH_FAR_ALL)) {
+			this.depths.add(DEPTH_FAR_SOLID);
+			depth(DEPTH_FAR_SOLID, "sampler2D");
+			this.late.add(beforeComposite, farDepthStep(DEPTH_FAR_ALL, PackDefinition.TRANSLUCENT_DEPTH, true));
+		}
 		if (this.depths.contains(CENTER_DEPTH)) {
 			this.depths.add(DEPTH_SOLID);
 			depth(DEPTH_SOLID, "sampler2D");
@@ -782,6 +816,9 @@ final class FramePlan {
 			} else {
 				this.late.addFirst(depthStep(DEPTH_WORLD, PackDefinition.SCENE_DEPTH, false));
 			}
+		}
+		if (this.depths.contains(DEPTH_FAR_SOLID)) {
+			this.early.add(afterWorld, farDepthStep(DEPTH_FAR_SOLID, PackDefinition.SCENE_DEPTH, false));
 		}
 	}
 
@@ -845,6 +882,28 @@ final class FramePlan {
 		step.input(Input.unfiltered(from), "world");
 		if (hand) {
 			step.input(Input.unfiltered(PackDefinition.HAND_DEPTH), "hand");
+		}
+		return step;
+	}
+
+	/**
+	 * The depth of the land of Distant Horizons out of the one depth there is, where it is behind everything else ({@link PackDefinition#FAR_BEHIND}).
+	 * {@code water}: where something near is in front, at least the land without water is known.
+	 */
+	private Step farDepthStep(String output, String from, boolean water) {
+		Step step = own(output, Phase.DEFERRED, output, """
+			uniform sampler2D world;
+			%s
+			layout(location = 0) out float depth;
+			void main() {
+			    ivec2 at = ivec2(gl_FragCoord.xy);
+			    float land = texelFetch(world, at, 0).r * %s;
+			    depth = land <= 1.0 ? 1.0 - land : %s;
+			}
+			""".formatted(water ? "uniform sampler2D solid;" : "", 1.0 / PackDefinition.FAR_BEHIND, water ? "texelFetch(solid, at, 0).r" : "1.0"), Map.of());
+		step.input(Input.unfiltered(from), "world");
+		if (water) {
+			step.input(Input.unfiltered(DEPTH_FAR_SOLID), "solid");
 		}
 		return step;
 	}
@@ -1111,7 +1170,7 @@ final class FramePlan {
 		ShaderText fragment;
 		if (program != null) {
 			vertex = text(Stage.VERTEX, program.vertex());
-			geometry = program.geometry() == null ? null : text(Stage.GEOMETRY, program.geometry());
+			geometry = program.geometry() == null || part.kind == Translator.Kind.FAR ? null : text(Stage.GEOMETRY, program.geometry());
 			fragment = text(Stage.FRAGMENT, program.fragment());
 		} else {
 			boolean textured = !part.wanted.equals("gbuffers_skybasic");
@@ -1239,9 +1298,11 @@ final class FramePlan {
 			TERRAIN_CUTOUT, Blend.OFF), false);
 		ModelPrograms models = models(step, "gbuffers_entities", "gbuffers_block", Translator.Kind.ENTITIES, Blend.OFF);
 		World beams = world(step, new Part("gbuffers_beaconbeam", Translator.Kind.ENTITIES, stage("BLOCK_ENTITIES"), null, Blend.OFF), false);
+		World land = this.farLand ? world(step, new Part(ProgramNames.FAR_TERRAIN, Translator.Kind.FAR, stage("TERRAIN_SOLID"), null, Blend.OFF), false) : null;
 		World hand = world(step, new Part("gbuffers_hand", Translator.Kind.HAND, stage("HAND_SOLID"), CUTOUT, Blend.OFF), false);
 		step.finish = () -> {
 			Program entities = make(models);
+			step.far = land == null ? null : make(land, Map.of());
 			Program portals = entities.others().getOrDefault(Program.BLOCK_ENTITIES, entities);
 			return step.pass(make(terrain, Map.of()), null, null, false, null, entities, make(hand, Map.of()), Map.of(ModelPart.END_PORTALS, portals, ModelPart.BEAMS, make(beams, Map.of())), Map.of(), null, null);
 		};
@@ -1251,6 +1312,7 @@ final class FramePlan {
 	private void translucentPass() throws PackError {
 		Step step = new Step("gbuffers_translucent", PassType.TRANSLUCENT, "gbuffers", Phase.TRANSLUCENT);
 		World water = world(step, new Part("gbuffers_water", Translator.Kind.TERRAIN, stage("TERRAIN_TRANSLUCENT"), null, TRANSLUCENT), false);
+		World farWater = this.farLand ? world(step, new Part(ProgramNames.FAR_WATER, Translator.Kind.FAR, stage("TERRAIN_TRANSLUCENT"), null, TRANSLUCENT), false) : null;
 		ModelPrograms models = models(step, "gbuffers_entities_translucent", "gbuffers_block_translucent", Translator.Kind.ENTITIES, TRANSLUCENT);
 		World eyes = world(step, new Part("gbuffers_spidereyes", Translator.Kind.ENTITIES, stage("ENTITIES"), CUTOUT, GLOW), false);
 		World beams = world(step, new Part("gbuffers_beaconbeam", Translator.Kind.ENTITIES, stage("BLOCK_ENTITIES"), null, TRANSLUCENT), false);
@@ -1268,6 +1330,7 @@ final class FramePlan {
 			for (Map.Entry<GameCategory, World> entry : game.entrySet()) {
 				programs.put(entry.getKey(), make(entry.getValue(), Map.of()));
 			}
+			step.far = farWater == null ? null : make(farWater, Map.of());
 			// the depth is no colour: the programs do not list it
 			step.outputs.add(PackDefinition.TRANSLUCENT_DEPTH);
 			return step.pass(make(water, Map.of()), null, null, false, null, make(models), make(hand, Map.of()),

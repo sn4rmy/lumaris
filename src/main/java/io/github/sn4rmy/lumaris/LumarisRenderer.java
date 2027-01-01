@@ -452,7 +452,9 @@ public final class LumarisRenderer {
 		farDistance = 0.0F;
 		if (runtime != null && runtime.drawsFar()) {
 			farDistance = FarTerrain.active().distance();
-			projection = reachingTo(projection, Math.max(farPlane, farDistance * 1.5F + 512.0F));
+			if (!runtime.pack().farApart()) {
+				projection = reachingTo(projection, Math.max(farPlane, farDistance * 1.5F + 512.0F));
+			}
 		}
 		capturedProjection.set(projection);
 		drawnProjection.set(projection);
