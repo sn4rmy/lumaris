@@ -42,7 +42,10 @@ public final class Bench implements ClientModInitializer {
 	private static final String SHOTS = System.getProperty("lumaris.bench.shots", "lumaris-bench-shots");
 	/** Only take the pictures. */
 	private static final boolean SHOTS_ONLY = Boolean.getBoolean("lumaris.bench.shotsOnly");
-	/** Pictures of each still scene, 1.5 seconds apart ({@code -Pburst=2}): nothing moves in them, so what differs is noise. */
+	/**
+	 * Pictures of each still scene, 1.5 seconds apart ({@code -Pburst=2}): nothing moves in them, so what differs is noise. In flight as many,
+	 * one right after the other.
+	 */
 	private static final int BURST = Integer.getInteger("lumaris.bench.burst", 1);
 	private static final String WORLD = "lumaris-bench";
 	/** Only visit the scenes, so that the world has all chunks the scenario needs ({@code ./gradlew benchWorld}). */
@@ -270,7 +273,10 @@ public final class Bench implements ClientModInitializer {
 				}
 			}
 			case MOVING -> {
-				if (this.shotSaved) {
+				if (this.shotSaved && ++this.burst < BURST) {
+					shoot(mc, "-moving-again" + this.burst);
+				} else if (this.shotSaved) {
+					this.burst = 0;
 					if (scene().path() != null) {
 						// where it stopped is a little different every time
 						profiler(false);

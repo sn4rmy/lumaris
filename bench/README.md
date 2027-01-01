@@ -103,7 +103,8 @@ pictures without measuring. To check that a change leaves the picture alone:
 ./gradlew bench benchCompare -PshotsOnly       # or benchFull
 ```
 
-`runBenchPort -Pburst=2` takes two pictures of each still scene, 1.5 seconds apart. Nothing moves in them, so what differs is noise.
+`runBenchPort -Pburst=2` takes two pictures of each still scene, 1.5 seconds apart. Nothing moves in them, so what differs is noise. A scene with `fly` gets as many in flight, `-moving-again1` and so on,
+one right after the other: to see what flickers on the way.
 
 `benchCompare` does not start the game. A pixel differs when a channel is more than 6 of 255 off, and a picture is reported when more than
 0.02% of its pixels differ (about 400), with the share, the biggest difference and a picture in `bench/diff/`: the new one in grey, what

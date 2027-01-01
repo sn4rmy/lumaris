@@ -20,6 +20,7 @@ uniform writeonly image2D ao_history;  // r: how open it is, 0..1, g: distance, 
 
 const float REACH = 1.8;    // how far something can be and still count, in blocks
 const float THICK = 0.8;    // how deep things are taken to be
+const float FAR_REACH = 0.024, FAR_REACH_MOST = 16.0;  // far land is so far away that this is a pixel or two: there the reach is this share of the distance
 const int STEPS = 3;        // to each side
 const float FRAMES = 20.0;
 
@@ -47,12 +48,14 @@ void main() {
     // plants stand in the light of the ground they grow on
     vec3 n = mat3(frame.viewMatrix) * (isPlant(group) ? vec3(0.0, 1.0, 0.0) : unpackNormal(texelFetch(gbufferNormal, pixel, 0).xyz));
     p += n * (0.004 + 0.0015 * dist);
+    float wider = frame.farDistance > 0.0 ? clamp(FAR_REACH / REACH * dist, 1.0, FAR_REACH_MOST / REACH) : 1.0;
+    float reach = REACH * wider, thick = THICK * wider;
 
     float shift = 5.588238 * float(frame.frameIndex & 63);
     float angle = 3.14159265 * gradientNoise(vec2(cell) + shift);
     float start = gradientNoise(vec2(cell.y, cell.x) + shift + 17.0);
     vec2 way = vec2(cos(angle), sin(angle));
-    float radius = min(REACH * abs(frame.projectionMatrix[1][1]) * 0.5 * frame.screenSize.y / max(-p.z, 0.1), 0.25 * frame.screenSize.y);
+    float radius = min(reach * abs(frame.projectionMatrix[1][1]) * 0.5 * frame.screenSize.y / max(-p.z, 0.1), 0.25 * frame.screenSize.y);
 
     // the plane of the line and the view, and how the surface leans in it
     vec3 along = aoPlace(pixel + ivec2(round(way * 64.0)), depth) - aoPlace(pixel, depth);
@@ -73,8 +76,8 @@ void main() {
             vec3 to = aoPlace(at, d) - p;
             float far = length(to);
             // what is farther away counts in fewer frames
-            if (far > REACH * sqrt(fract(start * 7.13 + 0.618034 * float(i + STEPS * (side + 1) / 2)))) continue;
-            vec3 back = to - v * THICK;
+            if (far > reach * sqrt(fract(start * 7.13 + 0.618034 * float(i + STEPS * (side + 1) / 2)))) continue;
+            vec3 back = to - v * thick;
             // the angles of its near and its far end, from the surface's own up: only their sines are needed, since the light from
             // straight above counts most
             vec2 c = clamp(vec2(dot(to, v) / max(far, 1e-4), dot(back, v) / length(back)), -1.0, 1.0);

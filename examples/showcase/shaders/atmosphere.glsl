@@ -321,6 +321,8 @@ float hazeTransmittance(vec3 relative, float open) {
     if (!hazeActive()) return 1.0;
     float dist = length(relative);
     vec3 dir = relative / max(dist, 1e-4);
+    // the mouth of a cave on far land is a dark spot, with the haze of the whole way before it; only a camera in a cave looks through clear air
+    if (frame.farDistance > 0.0) open = max(open, smoothstep(60.0, 160.0, dist) * smoothstep(0.0, 0.2, frame.cameraLight.w));
     return exp(-hazeDepthBetween(dir, hazeStart(dir), dist) * open);
 }
 

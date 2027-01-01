@@ -85,6 +85,7 @@ float openAt(ivec2 pixel, vec3 relative, vec3 n) {
 
 const float HELD_LIGHT = 0.45;
 const float CORNERS = 1.7, CORNERS_IN_LEAVES = 0.8;  // how dark corners get: the power of how open they are
+const float CORNERS_FAR = 2.0;  // so much darker on far land, for which there are no corners from the game
 const vec3 GRASS_THROUGH = vec3(1.15, 1.25, 0.6), LEAF_THROUGH = vec3(1.6, 1.3, 0.6);  // what they make of the light that falls through them
 const vec4 LEAF_WAX = vec4(1.1, 1.0, 0.75, 0.2);    // leaves are smooth: on the side of the sun they look this pale (rgb), so much of it (a)
 const float LEAF_SKY = 1.0;  // how much of the light of the sky the sides of a crown get; its top 1.35
@@ -301,7 +302,11 @@ void main() {
     vec3 aoTint = vec3(ao);
     if (ambient_occlusion && hand == 0.0) {
         bool plant = isPlant(blockId);
-        ao = pow(min(ao, openAt(pixel, relative, plant ? vec3(0.0, 1.0, 0.0) : n)), blockId == block_leaves ? CORNERS_IN_LEAVES : CORNERS);
+        float corners = blockId == block_leaves ? CORNERS_IN_LEAVES : CORNERS;
+#ifdef AMBER_FAR_SUN
+        if (frame.farDistance > 0.0) corners *= mix(1.0, CORNERS_FAR, smoothstep(frame.chunkDistance - 48.0, frame.chunkDistance, length(relative.xz)));
+#endif
+        ao = pow(min(ao, openAt(pixel, relative, plant ? vec3(0.0, 1.0, 0.0) : n)), corners);
         aoTint = aoOnColour(ao, base);
     }
     if (debug_view == debug_view_ao) { outColor = vec4(srgbToLinear(vec3(ao)), 1.0); return; }

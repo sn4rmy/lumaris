@@ -346,6 +346,16 @@ vec4 seenFromBelow(vec3 n, vec3 relative) {
     return vec4(mix(seen, film, own), 1.0 - own);
 }
 
+// The sun on far water: waves too small to be drawn there make a wide path of it (the mirror images of all their slopes, after Cox and Munk).
+const float FAR_GLINT = 0.14, FAR_GLINT_MOST = 2.5;
+vec3 farGlint(vec3 v, float cosine, float gust) {
+    vec3 light = frame.shadowLightDirection.xyz, h = normalize(light - v);
+    float spread = 0.007 * gust, slope = dot(h.xz, h.xz) / max(h.y * h.y, 1e-4);
+    float facing = 1.0 - clamp(dot(light, h), 0.0, 1.0);
+    float mirrors = 0.02 + 0.98 * facing * facing * facing * facing * facing;
+    return sunColor() * (min(FAR_GLINT * mirrors * exp(-slope / spread) / (3.14159 * spread * max(cosine, 0.08)), FAR_GLINT_MOST) * (1.0 - frame.rain));
+}
+
 // Water: what is behind it (bent by the waves, absorbed with depth), the world and the sky reflected at grazing angles, the sun's
 // glint. From below (`fromBelow`) see seenFromBelow.
 // rgb: the water's colour over the lit world; a: how much of what is behind still shows (see waterOutput).
@@ -389,7 +399,10 @@ vec4 shadeWater(vec3 waterColor, vec3 n, vec3 relative, vec2 light, bool fromBel
     vec3 transmittance = exp(-thickness * vec3(0.30, 0.07, 0.05)) * 0.8;
     float through = dot(transmittance, vec3(1.0 / 3.0));
 
-    vec3 glint = sunGlint(r) * visibility;
+    vec3 glint = sunGlint(r);
+    float far = farWater(length(relative));
+    if (far > 0.0) glint = mix(glint, farGlint(v, cosine, gustAt(wrappedPoint(relative))), far);
+    glint *= visibility;
     // The water's own light (scattered inside, reflected, the glint) goes through the air in front of the surface. What is seen
     // through it is the lit world, which went through the air already. The light of that air (haze, a cloud the camera is in) reaches
     // the eye without passing the water, so the water must not tint it.
