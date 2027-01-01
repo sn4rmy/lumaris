@@ -86,6 +86,7 @@ float openAt(ivec2 pixel, vec3 relative, vec3 n) {
 const float HELD_LIGHT = 0.45;
 const float CORNERS = 1.7, CORNERS_IN_LEAVES = 0.8;  // how dark corners get: the power of how open they are
 const float CORNERS_FAR = 2.0;  // so much darker on far land, for which there are no corners from the game
+const float TORCH_FAR = 6.0;     // so much brighter is the game's block light where the lamps of lamps.comp are long out of reach: villages at night, with far land
 const vec3 GRASS_THROUGH = vec3(1.15, 1.25, 0.6), LEAF_THROUGH = vec3(1.6, 1.3, 0.6);  // what they make of the light that falls through them
 const vec4 LEAF_WAX = vec4(1.1, 1.0, 0.75, 0.2);    // leaves are smooth: on the side of the sun they look this pale (rgb), so much of it (a)
 const float LEAF_SKY = 1.0;  // how much of the light of the sky the sides of a crown get; its top 1.35
@@ -405,6 +406,7 @@ void main() {
     if (blockId == block_leaves) lit += (luminance(base) * LEAF_WAX.rgb - base) * sunColor() * visibility * (ndl * (1.0 - shine) * LEAF_WAX.a);
     vec3 torch = torchLight(blockLight);  // is in there already
     vec3 torchHere = glass_light == glass_light_off ? colouredTorchLight(blockLight, near, nearFade) : glassTorchLight(blockLight, nearGlass, nearFade);
+    if (frame.farDistance > 0.0 && !withoutSun()) torchHere *= mix(1.0, TORCH_FAR, smoothstep(60.0, 220.0, length(relative)));
     float spread = 1.0;  // how much of the shadowless lamplight stays
     if (local_light && lamp_shadows && hand == 0.0) {
         vec4 lamps_ = lampLight(pixel, relative, n, isPlant(blockId) || blockId == block_leaves, blockLight);

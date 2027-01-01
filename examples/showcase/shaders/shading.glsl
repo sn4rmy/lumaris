@@ -261,7 +261,11 @@ vec3 sunVisibility(vec3 relative, vec3 n, float skyLight, float traced) {
 #ifdef AMBER_FAR_SUN
     // the map may reach further than the chunks, but there is no far land in it
     if (frame.farDistance > 0.0) shadow.a *= 1.0 - smoothstep(frame.chunkDistance - 48.0, frame.chunkDistance - 8.0, length(relative.xz));
-    if (shadow.a < 1.0 && skyVisibility > 0.0 && frame.farDistance > 0.0) skyVisibility *= farSun(relative, n);
+    if (shadow.a < 1.0 && frame.farDistance > 0.0) {
+        // the bottom of a lake: every block of water takes some of the sky light, and none of it means that something hides the sun
+        if (relative.y + frame.cameraPosition.y < float(frame.worldBounds.z)) skyVisibility = smoothstep(0.0, 0.3, skyLight);
+        skyVisibility *= farSun(relative, n);
+    }
 #endif
     // a little sky light check as well: keeps caves deeper than the map's reach towards the light dark
     return mix(vec3(skyVisibility), shadow.rgb * smoothstep(0.0, 0.3, skyLight), shadow.a) * (cloudSun(relative) * landSun(relative));
@@ -286,6 +290,9 @@ vec2 fogAmounts(vec3 relative) {
     if (underWater()) return vec2(0.0, relative.y > airNow.water.a ? distance : 0.0);
     environmental *= frame.fogColor.a;
     if (inTheEnd()) environmental = max(environmental, 1.0 - exp(-spherical / END_HAZE));
+    else if (frame.farDistance > 0.0 && (frame.dimensionFlags & (DIMENSION_CEILING | DIMENSION_SUN)) == DIMENSION_CEILING) {
+        environmental = max(environmental, 1.0 - exp(-max(spherical - NETHER_CLEAR, 0.0) / NETHER_HAZE));
+    }
     return vec2(environmental, distance);
 }
 

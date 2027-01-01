@@ -1883,7 +1883,7 @@ Iris has no upscaling. Packs that bring their own render the world into a corner
 The shaders include `<lumaris_terrain.glsl>` as for chunks, and the fragment shader has to, even if it uses nothing of it: the header keeps the land out of the chunks. `terrainVertex()` gives the same fields:
 
 - `blockId` is that of `block_groups`, as in chunks. So water, leaves and lamps are told apart in the same way.
-- `tint` is the average colour of the block, with its biome's. `terrainSampleAtlas(uv)` says how much a texel differs from that average, around 1. Their product is the colour of the surface, as it is for chunks. Its alpha is 1, 0 in the gaps of plants, and in the translucent pass the opacity of the block.
+- `tint` is the average colour of the block, with its biome's. `terrainSampleAtlas(uv)` says how much a texel differs from that average, around 1. Their product is the colour of the surface, as it is for chunks. Its alpha is 1, 0 in the gaps of plants, and in the translucent pass the opacity of the block. Flowers and grass out there are boxes as wide as their block, in a colour the mod takes mostly from the petals: darker ones look more like those in chunks.
 - `uv` counts blocks and goes on from block to block, because one quad covers many of them. Use it with `terrainSampleAtlas` only: `terrainAtlas` is another texture here, and `atlas_normals` and `atlas_specular` know nothing of this land.
 - `light` is that of the land. `shade` is 1 and `visibility` is 1, `terrainBlockLight()` is 0. `normal`, `terrainTangent()` and `terrainBlockCenter()` work.
 
@@ -1891,6 +1891,7 @@ The shaders include `<lumaris_terrain.glsl>` as for chunks, and the fragment sha
 
 - `frame.farDistance` is how far it reaches, 0 otherwise. `frame.farPlane` and the projection reach that far too; the precision of the depth near the camera stays as it is.
 - `frame.fogRange.xy`, the fog at the render distance, moves to the end of the far land. A pack with that fog needs nothing else. Haze that was made for a few hundred blocks may want another look: `frame.farDistance > 0.0` tells.
+- `frame.fogRange.zw`, the fog of a place, is out of sight (more than 1e14 blocks) while the camera is in the open air: the mod switches it off, unless the player has the game's fog on in its settings. In the Nether that was the air itself, so a pack that lives on it needs its own there.
 - `frame.chunkDistance` is where the chunks end, in blocks along x and z. What holds chunks only, like the shadow map, has to give way to something else there: it may cover places beyond, but nothing in them casts.
 - The mod's own clouds, fog and ambient occlusion are not drawn. The shadow map and `world_rays` hold chunks only.
 

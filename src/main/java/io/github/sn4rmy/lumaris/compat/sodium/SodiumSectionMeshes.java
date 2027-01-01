@@ -3,7 +3,11 @@ package io.github.sn4rmy.lumaris.compat.sodium;
 import io.github.sn4rmy.lumaris.terrain.DrawnSections;
 import io.github.sn4rmy.lumaris.terrain.SectionMeshes;
 import io.github.sn4rmy.lumaris.vk.VkBridge;
+import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
+import it.unimi.dsi.fastutil.longs.LongIterator;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import java.util.Iterator;
 import java.util.function.LongConsumer;
 import net.caffeinemc.mods.sodium.client.model.quad.properties.ModelQuadFacing;
 import net.caffeinemc.mods.sodium.client.render.chunk.LocalSectionIndex;
@@ -11,7 +15,9 @@ import net.caffeinemc.mods.sodium.client.render.chunk.RenderSectionFlags;
 import net.caffeinemc.mods.sodium.client.render.chunk.RenderSectionManager;
 import net.caffeinemc.mods.sodium.client.render.chunk.data.SectionRenderDataStorage;
 import net.caffeinemc.mods.sodium.client.render.chunk.data.SectionRenderDataUnsafe;
+import net.caffeinemc.mods.sodium.client.render.chunk.lists.ChunkRenderList;
 import net.caffeinemc.mods.sodium.client.render.chunk.region.RenderRegion;
+import net.caffeinemc.mods.sodium.client.util.iterator.ByteIterator;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.SectionPos;
@@ -20,6 +26,19 @@ import net.minecraft.core.SectionPos;
 public final class SodiumSectionMeshes implements SectionMeshes {
 	static final SodiumSectionMeshes INSTANCE = new SodiumSectionMeshes();
 	private static final int WORDS = ExtendedChunkVertex.STRIDE / 4;
+
+	/**
+	 * Sections built lately, with the time. Farther away than 64 blocks Sodium shows one only after its search for what the camera sees has come by,
+	 * and that ends at sections that are not built yet. So these count as drawn while they are in Sodium's lists and not before, or there would be a hole
+	 * in the land beyond the chunks. One leaves when it is seen after {@link #SETTLED}. What the camera never sees stays: the far land in it is
+	 * behind the chunks anyway.
+	 */
+	private static final Long2LongOpenHashMap RECENT = new Long2LongOpenHashMap();
+	/** Nanoseconds after which Sodium's search knows of a section for sure. */
+	private static final long SETTLED = 3_000_000_000L;
+	/** Those of them in Sodium's lists, in this frame and in the last one. */
+	private static LongOpenHashSet shown = new LongOpenHashSet();
+	private static LongOpenHashSet shownBefore = new LongOpenHashSet();
 
 	private final LongArrayList changed = new LongArrayList();
 	private boolean following;
@@ -30,7 +49,16 @@ public final class SodiumSectionMeshes implements SectionMeshes {
 
 	/** Sodium has put another mesh into a section, or taken it out. */
 	public static void changed(RenderRegion region, int index) {
-		DrawnSections.changed(region.getChunkX() + LocalSectionIndex.unpackX(index), region.getChunkZ() + LocalSectionIndex.unpackZ(index));
+		if (DrawnSections.followed()) {
+			DrawnSections.changed(region.getChunkX() + LocalSectionIndex.unpackX(index), region.getChunkZ() + LocalSectionIndex.unpackZ(index));
+			if ((region.getSectionFlags(index) & RenderSectionFlags.MASK_HAS_BLOCK_GEOMETRY) != 0) {
+				RECENT.put(place(region, index), System.nanoTime());
+			} else {
+				RECENT.remove(place(region, index));
+			}
+		} else {
+			RECENT.clear();
+		}
 		if (INSTANCE.following) {
 			INSTANCE.changed.add(place(region, index));
 		}
@@ -39,6 +67,7 @@ public final class SodiumSectionMeshes implements SectionMeshes {
 	/** Sodium has made a new renderer: the meshes of the old one are gone. */
 	static void restart() {
 		INSTANCE.lost = true;
+		RECENT.clear();
 	}
 
 	@Override
@@ -94,7 +123,48 @@ public final class SodiumSectionMeshes implements SectionMeshes {
 	/** For the land beyond the chunks. Sodium builds sections in all directions, so a chunk is complete when all of it is built. */
 	static final DrawnSections.Source DRAWN = new DrawnSections.Source() {
 		@Override
+		public void beginFrame() {
+			RenderSectionManager manager = SodiumTerrain.manager();
+			if (RECENT.isEmpty() && shown.isEmpty() || manager == null) {
+				return;
+			}
+			LongOpenHashSet before = shown;
+			shown = shownBefore;
+			shownBefore = before;
+			shown.clear();
+			long now = System.nanoTime();
+			for (Iterator<ChunkRenderList> lists = manager.getRenderLists().iterator(false); lists.hasNext(); ) {
+				ChunkRenderList list = lists.next();
+				ByteIterator sections = list.sectionsWithGeometryIterator(false);
+				while (sections != null && sections.hasNext()) {
+					long place = place(list.getRegion(), sections.nextByteAsInt());
+					if (!RECENT.containsKey(place)) {
+						continue;
+					}
+					if (now - RECENT.get(place) > SETTLED) {
+						RECENT.remove(place);
+					} else {
+						shown.add(place);
+					}
+					if (!before.remove(place)) {
+						DrawnSections.changed(SectionPos.x(place), SectionPos.z(place));
+					}
+				}
+			}
+			// what is left was in the lists and is not any more
+			for (LongIterator i = before.iterator(); i.hasNext(); ) {
+				long place = i.nextLong();
+				DrawnSections.changed(SectionPos.x(place), SectionPos.z(place));
+			}
+		}
+
+		@Override
 		public boolean drawn(int x, int y, int z) {
+			long place = SectionPos.asLong(x, y, z);
+			return built(x, y, z) && (!RECENT.containsKey(place) || shown.contains(place));
+		}
+
+		private boolean built(int x, int y, int z) {
 			RenderSectionManager manager = SodiumTerrain.manager();
 			RenderRegion region = manager != null ? manager.regions.getForChunk(x, y, z) : null;
 			return region != null && (region.getSectionFlags(index(x, y, z)) & RenderSectionFlags.MASK_IS_BUILT) != 0;
@@ -108,8 +178,10 @@ public final class SodiumSectionMeshes implements SectionMeshes {
 		@Override
 		public boolean complete(int x, int z) {
 			ClientLevel level = Minecraft.getInstance().level;
+			long now = System.nanoTime();
 			for (int y = level.getMinSectionY(); y <= level.getMaxSectionY(); y++) {
-				if (!drawn(x, y, z)) {
+				long place = SectionPos.asLong(x, y, z);
+				if (!built(x, y, z) || RECENT.containsKey(place) && now - RECENT.get(place) < SETTLED) {
 					return false;
 				}
 			}

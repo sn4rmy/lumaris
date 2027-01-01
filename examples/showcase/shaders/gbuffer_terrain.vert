@@ -3,6 +3,7 @@
 #include <lumaris_terrain.glsl>
 #include "shaders/common.glsl"
 #include "shaders/sway.glsl"
+#include "shaders/plants.glsl"
 #include "shaders/maps.glsl"
 
 out vec2 uv;
@@ -19,11 +20,17 @@ out vec3 position;
 out float whole;      // 1 all over a face that is a whole side of a block
 #endif
 
+const float FAR_PLANT = 0.72;  // in sRGB, half the light
+
 void main() {
     TerrainVertex v = terrainVertex();
     gl_Position = terrainClipPosition(swayed(v));
     uv = v.uv;
     tint = v.tint;
+#ifdef LUMARIS_FAR
+    // out there a flower or a tuft of grass is a box that covers its whole block, in the colour of its petals, and meadows were full of bright spots
+    if (isPlant(v.blockId) && v.normal.y > 0.5) tint *= FAR_PLANT;
+#endif
     normal = v.normal;
     light = v.light;
     ao = clamp(v.shade / gameFaceShade(v.normal), 0.0, 1.0);

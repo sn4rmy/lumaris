@@ -9,6 +9,8 @@
 // The Nether. PLACE_LIGHT: light without a source, times that of the game; PLACE_HUE: how much of the biome's colour is in it.
 // AIR_LIGHT: how bright the air is, AIR_HUE: how strong its colour. LAVA_UP: the light of the lava below on what faces down, LAVA_AIR: in the air.
 const float PLACE_LIGHT = 8.0, PLACE_HUE = 0.50, AIR_LIGHT = 0.66, AIR_HUE = 1.15, LAVA_UP = 1.0, LAVA_AIR = 1.3;
+// Blocks: how the air takes the place of things. Only over far land (Distant Horizons, which switches the game's fog off): the game's ends the view after 96.
+const float NETHER_HAZE = 120.0, NETHER_CLEAR = 10.0;
 
 // The End. The light from straight above, that of the sky from everywhere, and what the bright side of the sky adds from there.
 const vec3 END_LIGHT = vec3(0.055, 0.125, 0.215), END_SKY = vec3(0.030, 0.060, 0.105), END_GLOW = vec3(0.030, 0.100, 0.130);

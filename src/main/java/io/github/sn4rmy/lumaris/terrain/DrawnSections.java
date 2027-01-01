@@ -116,6 +116,10 @@ public final class DrawnSections {
 		CHANGED.clear();
 	}
 
+	public static boolean followed() {
+		return following;
+	}
+
 	/** Something about the sections of this chunk is not what it was. */
 	public static void changed(int chunkX, int chunkZ) {
 		if (following) {
