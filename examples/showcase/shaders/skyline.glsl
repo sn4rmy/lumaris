@@ -17,6 +17,7 @@ vec2 overEdge(vec4 edge, vec2 from, float y, vec2 way, float rises) {
 // How much of the sun or the moon the far land lets through to a point, 0..1.
 float landSun(vec3 relative) {
 #ifdef LUMARIS_FEATURE_FAR_TERRAIN
+    if (!far_shadows) return 1.0;
     vec3 light = frame.shadowLightDirection.xyz;
     float flat_ = max(length(light.xz), 1e-3), rises = light.y / flat_;
     if (rises > airNow.edges.x) return 1.0;

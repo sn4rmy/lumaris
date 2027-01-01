@@ -257,7 +257,7 @@ vec4 farMedium() {
     float mist = fog == fog_dawn ? mix(0.0055, 0.0140, low) * (1.0 + wet) * frame.options.mist_strength : 0.0;
     // from the shore one looks through it lengthwise
     mist *= mix(0.6, 1.0, smoothstep(8.0, 70.0, frame.cameraPosition.y - float(frame.worldBounds.z)));
-    return vec4(FAR_AIR_ENDS / frame.farDistance * (1.0 + wet), 1.0 / 250.0, mist, 1.0 / 22.0);
+    return vec4(FAR_AIR_ENDS / frame.farDistance * (1.0 + wet) * frame.options.far_haze, 1.0 / 250.0, mist * frame.options.far_haze, 1.0 / 22.0);
 }
 
 // Optical depth of both up to a distance.

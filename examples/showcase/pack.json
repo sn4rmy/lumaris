@@ -19,9 +19,9 @@
 	"pages": {
 		"main": "palette exposure [light] [shadows] [sky] [air] [water] [rain] [particles] [camera] [advanced]",
 		"light": "sun_strength ambient_strength ambient_occlusion bounced_light block_light_strength lantern_glow local_light glass_light block_reflections material_maps relief",
-		"shadows": "shadows ray_shadows shadow_softness shadow_resolution shadow_distance lamp_shadows lamp_shadow_step",
+		"shadows": "shadows ray_shadows shadow_softness shadow_resolution shadow_distance far_shadows lamp_shadows lamp_shadow_step",
 		"sky": "cloud_quality cloud_weather cloud_cycle forked_lightning sky_sun_brightness",
-		"air": "fog shafts mist_strength ground_fog fog_glow",
+		"air": "fog shafts mist_strength far_haze ground_fog fog_glow",
 		"water": "water_reflections water_caustics water_murk water_sway",
 		"rain": "wet_ground puddle_amount rain_splashes",
 		"particles": "waving_plants wind_strength soft_smoke block_chips hot_sparks embers falling_leaves",
@@ -477,7 +477,7 @@
 			}
 		},
 		"skyline": {
-			"enabled": "shadows && feature.far_terrain",
+			"enabled": "shadows && far_shadows && feature.far_terrain",
 			"workgroups": [4],
 			"inputs": { "sceneDepth": { "resource": "scene_depth", "filter": "nearest" } },
 			"storage": ["sky_now", "skyline_seen"]

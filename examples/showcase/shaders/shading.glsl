@@ -261,7 +261,7 @@ vec3 sunVisibility(vec3 relative, vec3 n, float skyLight, float traced) {
 #ifdef AMBER_FAR_SUN
     // the map may reach further than the chunks, but there is no far land in it
     if (frame.farDistance > 0.0) shadow.a *= 1.0 - smoothstep(frame.chunkDistance - 48.0, frame.chunkDistance - 8.0, length(relative.xz));
-    if (shadow.a < 1.0 && frame.farDistance > 0.0) {
+    if (far_shadows && shadow.a < 1.0 && frame.farDistance > 0.0) {
         // the bottom of a lake: every block of water takes some of the sky light, and none of it means that something hides the sun
         if (relative.y + frame.cameraPosition.y < float(frame.worldBounds.z)) skyVisibility = smoothstep(0.0, 0.3, skyLight);
         skyVisibility *= farSun(relative, n);
