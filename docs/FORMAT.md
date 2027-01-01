@@ -2451,6 +2451,8 @@ With Sodium the picture is the same. In Iris, a pack draws this land with progra
 
 ## 5. Options
 
+Options are what the player can change in the settings of your pack. Lumaris builds the screen for them and hands the values to your shaders.
+
 ```json
 "options": {
   "bloom": true,
@@ -2465,21 +2467,34 @@ An option is a value, a list (§2.1) or an object with these fields:
 
 | Field | Meaning |
 |---|---|
-| `default` | `true`, `false`, a number or one of `values` (there the first one if left out). |
+| `default` | `true`, `false`, a number or one of `values`. If there are `values`, you can leave it out, and the first one is the default. |
 | `type` | `"bool"`, `"int"`, `"float"` or `"enum"`. Only needed to make a number with whole values a `float`. |
-| `min`, `max` | The range of a number. |
+| `min`, `max` | The range of a number, both optional. Values outside are clamped. |
 | `values` | The names an enum option chooses from, or the only numbers an `int` or `float` option takes, such as `[1, 2, 3, 4, 6, 8]`. |
-| `name`, `description` | Label and tooltip (below). |
+| `name` | The label on the options screen. Without it, the `id` in words: "Bloom Strength" for `bloom_strength`. |
+| `description` | The tooltip, which appears after a second under the mouse. One or two short sentences are enough. |
 | `needs` | What must be on for this option to change anything (below). |
 | `dynamic`, `preprocessor` | How shaders get the value (below). |
 
-- `default` must lie between `min` and `max`, or be one of `values`.
-- Each `id` must match `[a-z][a-z0-9_]*`. It names a GLSL constant or dynamic field. Avoid GLSL keywords, reserved words (`filter`, `sample`, `input`, `output`, `common`, `half`), names used by Lumaris (`frame`, `terrain`, `uv`, `texture`, `mix`, `min`, `max`, `clamp`, `length`, `round`, `sign`) and names that start with `gl_` or `lumaris` (§2.2). Also avoid collisions with constants for enum values (`<id>_<value>`), block groups (`block_<name>`) and entity groups (`entity_<name>`).
-- `min`/`max` are optional for `int` and `float`; values outside are clamped. With a list of numbers in `values` (instead of `min` and `max`) the option takes only those, like `#define PIXEL_SIZE 4 // [1 2 3 4 6 8]` in OptiFine: a value from the config that is not in the list moves to the closest one. The type is `int` when every number is whole.
-- `name` (optional): the label on the options screen; without it the `id` in words, "Bloom Strength" for `bloom_strength`. `description` (optional): its tooltip, which appears after a second under the mouse; one or two short sentences are enough. A language file (§5.2) can hold both.
-- Values come from `config/lumaris.json` (`options.<pack id>.<option id>`), falling back to the chosen profile and then to `default`.
+- **`default`** must lie between `min` and `max`, or be one of `values`.
+- **Numbers in `values`** work like `#define PIXEL_SIZE 4 // [1 2 3 4 6 8]` in OptiFine. A value from the config that is not in the list moves to the closest one. The type is `int` when every number is whole.
+- **Languages.** A language file (§5.2) can hold labels and tooltips.
 
-The options screen shows options in the listed order. Booleans, enums and numbers with `values` cycle through values. Other numbers get a slider when both `min` and `max` are present, otherwise a text field. A `float` slider moves in decimal steps of about 1/100 of the range (0.01 for 0–1, 1 for 0–256). Closing the screen saves and applies the batch.
+**Names of options.** Each `id` must match `[a-z][a-z0-9_]*`. It becomes the name of a GLSL constant or of a dynamic field, so avoid these:
+
+- GLSL keywords and reserved words (`filter`, `sample`, `input`, `output`, `common`, `half`)
+- names used by Lumaris (`frame`, `terrain`, `uv`, `texture`, `mix`, `min`, `max`, `clamp`, `length`, `round`, `sign`)
+- names that start with `gl_` or `lumaris` (§2.2)
+- names that are constants already: enum values (`<id>_<value>`), block groups (`block_<name>`) and entity groups (`entity_<name>`)
+
+**Where values come from.** Lumaris looks into `config/lumaris.json` first (`options.<pack id>.<option id>`), then into the chosen profile, and then takes `default`.
+
+**The options screen** shows options in the order of the file.
+
+- Booleans, enums and numbers with `values` go to the next value with every click.
+- Other numbers get a slider when both `min` and `max` are present, otherwise a text field.
+- A `float` slider moves in decimal steps of about 1/100 of the range (0.01 for 0–1, 1 for 0–256).
+- Closing the screen saves and applies all changes together.
 
 **Options that need others.** The strength of the bloom changes nothing while the bloom is off. Say so with `needs`, and the player sees it instead of trying in vain:
 
@@ -2489,9 +2504,13 @@ The options screen shows options in the listed order. Booleans, enums and number
 "ray_shadows": { "default": false, "needs": "shadows && feature.ray_query" }
 ```
 
-While the condition is false the option is grey, and its tooltip begins with what is missing, in the player's language: "Changes nothing now. Needed: Bloom: ON". It keeps its value and shaders get it as always: `needs` is only for the screen. The condition is written like `enabled` (§4.11) and follows every click, also a change of upscaling. It may name dynamic options, but not `dimension`, because the settings are the same everywhere. Conditions are not added up: if `lamp_shadows` needs `local_light`, an option about those shadows needs `local_light && lamp_shadows`.
+While the condition is false, the option is grey. Its tooltip begins with what is missing, in the player's language: "Changes nothing now. Needed: Bloom: ON". The option keeps its value and shaders get it as always: `needs` is only for the screen.
 
-By default options reach shaders as **specialization constants**. Lumaris declares them right after the `#version` line of every shader.
+- The condition is written like `enabled` (§4.11) and follows every click, also a change of upscaling.
+- It may name dynamic options, but not `dimension`, because the settings are the same everywhere.
+- Conditions are not added up. If `lamp_shadows` needs `local_light`, an option about those shadows needs `local_light && lamp_shadows`.
+
+**Options as constants.** By default, options reach shaders as **specialization constants**. Lumaris declares them right after the `#version` line of every shader, so do not declare them yourself:
 
 ```glsl
 layout(constant_id = 0) const bool  bloom = true;
@@ -2503,19 +2522,19 @@ const int tonemap_reinhard = 1;
 const int tonemap_none = 2;
 ```
 
-`constant_id` is the option's place in `options`, counted from 0. An enum is an `int` holding the index of the selected value, plus one `const int <id>_<value>` per value. Do not declare these yourself. Changing a specialization constant reloads the pack.
+`constant_id` is the place of the option in `options`, counted from 0. An enum is an `int` with the index of the selected value, plus one `const int <id>_<value>` per value. Changing a specialization constant reloads the pack.
 
-**Dynamic options.** Use `"dynamic": true` for values such as exposure, tint strength and vignette amount.
+**Dynamic options.** Use `"dynamic": true` for values such as exposure, tint strength and vignette amount. If every value the player changed is dynamic, the pack sees the new ones on the next frame, without a reload. Pipelines, resources and history stay as they are.
 
 ```json
 "exposure_ev": { "default": 0.0, "min": -2.0, "max": 2.0, "dynamic": true }
 ```
 
-Include `<lumaris.glsl>` and read `frame.options.exposure_ev` (for instance, `color *= exp2(frame.options.exposure_ev);`). All four types work. Enum labels keep their global integer constants. The value lives only in the frame block, with no specialization constant at that index. Dynamic options cannot control `enabled`, `jitter`, sizes, shadow settings or other manifest expressions, or have `preprocessor` set to true.
+Include `<lumaris.glsl>` and read `frame.options.exposure_ev`, for instance `color *= exp2(frame.options.exposure_ev);`. All four types work. The constants for the values of an enum stay global integers.
 
-If every changed value is dynamic, the active pack sees the new values on the next frame. Pipelines, resources and history survive. Use **F6** to reload edited files.
+The value lives only in the frame block, and there is no specialization constant at its index. So dynamic options cannot control `enabled`, `jitter`, sizes, shadow settings or other expressions in the manifest, and cannot have `preprocessor` set to true. To reload files you have edited, use **F6**.
 
-**Options as macros.** With `"preprocessor": true` an option is also a macro with its configured value, named after the `id` in capitals, for what constants cannot do: choosing between declarations, `#include`s, array sizes, inputs. The constant stays as well.
+**Options as macros.** With `"preprocessor": true`, an option is also a macro with its value, named after the `id` in capitals. Use it for what constants cannot do: choosing between declarations, `#include`s, array sizes, inputs. The constant stays as well.
 
 ```json
 "volumetric_fog": { "default": true, "preprocessor": true },
@@ -2532,11 +2551,13 @@ If every changed value is dynamic, the active pack sees the new values on the ne
 #define TONEMAP_NONE 2
 ```
 
-A `float` is written with all its digits (`0.600000024`). Changing a preprocessor option compiles the shaders that use the macro again, which takes longer than changing a constant, so use macros only where constants do not work. For a pack that was written with macros throughout, `"option_macros": true` next to `options` does it for all of them.
+A `float` is written with all its digits (`0.600000024`). When the player changes such an option, the shaders that use the macro are compiled again. This takes longer than changing a constant, so use macros only where constants do not work.
+
+If your pack was written with macros throughout, put `"option_macros": true` next to `options`. It does the same for all of them.
 
 ### 5.1 Profiles
 
-Presets of option values ("Low", "High"...) that the player switches with one button at the top of the options screen.
+Profiles are presets of option values ("Low", "High"...). The player switches them with one button at the top of the options screen.
 
 ```json
 "profiles": {
@@ -2546,23 +2567,25 @@ Presets of option values ("Low", "High"...) that the player switches with one bu
 }
 ```
 
-Option values stand next to the three fields below, or in an object `options` (necessary for an option that is called like one of them).
+Write the values of options next to `name`, `description` and `inherits`, or in an object `options`. You need that object for an option that is called like one of these fields.
 
 | Field | Type | Required | Meaning |
 |---|---|---|---|
-| `name`, `description` | string | no | Label and tooltip of the button; without `name` the `id` in words. |
+| `name`, `description` | string | no | Label and tooltip of the button. Without `name`, the `id` in words. |
 | `inherits` | string | no | The id of a profile listed earlier: start from what it sets. |
 | `options` | object | no | Option id to value: `true`/`false`, a number inside the option's range, or the name of an enum value. |
 
-- The options that at least one profile names belong to the profiles. Choosing a profile sets **all** of them: to its own value, else the inherited one, else the option's `default`. A profile without `options`, like `high` above, is the defaults.
-- Options that no profile names (exposure, a debug view...) are the player's own: profiles never change them.
-- The order in the file is the order of the button. Two profiles with the same values are an error, as is a list of profiles that names no option.
-- The choice is saved with the player's own changes on top. If an update of the pack changes a profile or adds an option to it, players who had chosen that profile get the new values, and what they had changed themselves stays: an effect that `low` turns off stays off for everyone on `low`. So name every costly new option in the profiles for slow GPUs.
-- The button shows the profile whose values match the current ones, and "Custom" when none does. Give one profile the default values, or new players start with "Custom".
+- **What a profile sets.** The options that at least one profile names belong to the profiles. Choosing a profile sets **all** of them: to its own value, else the inherited one, else the option's `default`. A profile without `options`, like `high` above, is the defaults.
+- **What it leaves alone.** Options that no profile names (exposure, a debug view...) are the player's own. Profiles never change them.
+- **Order.** The button goes through the profiles in the order of the file.
+- **Errors.** Two profiles with the same values are an error, and so is a list of profiles that names no option.
+- **"Custom".** The button shows the profile whose values match the current ones, and "Custom" when none does. Give one profile the default values, or new players start with "Custom".
+
+**Updates of your pack.** Lumaris saves the chosen profile, with the player's own changes on top. If an update changes a profile or adds an option to it, players who had chosen that profile get the new values. What they had changed themselves stays. So an effect that `low` turns off stays off for everyone on `low`. Name every costly new option in the profiles for slow GPUs.
 
 ### 5.2 Translations
 
-Place UTF-8 JSON files under `lang/` at the pack root. For example, `lang/ru_ru.json` can contain
+Put UTF-8 JSON files into a folder `lang/` at the root of the pack. For example, `lang/ru_ru.json` can contain
 
 ```json
 {
@@ -2577,9 +2600,16 @@ Place UTF-8 JSON files under `lang/` at the pack root. For example, `lang/ru_ru.
 }
 ```
 
-Each key is local to this pack. The screens check the selected Minecraft language, then `lang/en_us.json`,
-then the literal name or description in `pack.json`. `pack.name` and `pack.description` are for the list of packs. Missing names and enum values fall back to their IDs. Use the
-original IDs in conditions and shaders. Blank strings, non-string values and files with invalid JSON are ignored.
+Each key belongs to this pack only. `pack.name` and `pack.description` are for the list of packs.
+
+The screens look for a text in this order:
+
+1. the file of the language that the player has selected in Minecraft
+2. `lang/en_us.json`
+3. the name or description in `pack.json`
+4. for missing names and enum values, their ids
+
+Blank strings, values that are not strings and files with invalid JSON are ignored. In conditions and shaders, use the original ids.
 
 ### 5.3 Pages
 
@@ -2593,14 +2623,22 @@ A long list of options is easier to use on pages, as with `screen` in OptiFine's
 }
 ```
 
-A page lists option ids, separated by spaces in one string or several; `[clouds]` is a button that opens another page. The label is `name`, the entry `page.clouds` of the language file (with `page.clouds.description`), or the id in words.
+A page lists ids of options, separated by spaces, in one string or several. `[clouds]` is a button that opens another page. The label is `name`, or the entry `page.clouds` of the language file (with `page.clouds.description`), or the id in words.
 
-The first screen shows a button for every page that no other page links to, then the options that are on no page. For an order of your own, make a page called `main`: its entries come first. An option or a link may be on several pages. **Reset** on a page resets that page and those it leads to.
+The first screen shows a button for every page that no other page links to, then the options that are on no page. For an order of your own, make a page called `main`: its entries come first.
+
+An option or a link may be on several pages. **Reset** on a page resets that page and those it leads to.
 
 ### 5.4 Calculations with options
 
-Wherever pack.json takes "a number or the id of an option" (sizes, `scale`, `invocations`, `repeat`, shadow settings, `update`, buffer sizes, ...), it also takes a short calculation in a string: numbers, ids of `bool`, `int` and `float` options, `+ - * /`, `min(a, b)`, `max(a, b)`, `ceil(a)`, `floor(a)` and parentheses. A `bool` counts as 1 or 0, so a big buffer can
-shrink to nothing while the effect that needs it is off: `"buffer": "33554432 * bounced_light"`. So does an optional GPU feature (§6.5), written as in conditions: `feature.ray_query`.
+Many fields in `pack.json` take "a number or the id of an option": sizes, `scale`, `invocations`, `repeat`, shadow settings, `update`, buffer sizes and more. All of them also take a short calculation in a string. It can have:
+
+- numbers, and ids of `bool`, `int` and `float` options
+- `+ - * /` and parentheses
+- `min(a, b)`, `max(a, b)`, `ceil(a)`, `floor(a)`
+- optional GPU features (§6.5), written as in conditions: `feature.ray_query`
+
+A `bool` and a feature count as 1 or 0. So a big buffer can shrink to nothing while the effect that needs it is off: `"buffer": "33554432 * bounced_light"`.
 
 ```json
 "options": { "pixel_size": { "values": [1, 2, 3, 4, 6, 8] }, "fog_quality": [64, 16, 128] },
@@ -2616,7 +2654,9 @@ A shadow map of half the size where rays do most of its work, but not below 1024
 "resolution": "max(shadow_resolution / (1 + ray_shadows * feature.ray_query), min(shadow_resolution, 1024))"
 ```
 
-The result is used like a number in that place: rounded where the field takes whole numbers, then clamped to the field's range (a division by zero gives 0, also in the middle: `min(64 / 0, 8)` is 0). Dynamic options cannot be used, and changing an option a calculation uses reloads the pack. The ranges in the tables are checked only for plain numbers.
+- **The result** is used like a number in that place. It is rounded where the field takes whole numbers, then clamped to the range of the field. The ranges in the tables are checked only for plain numbers.
+- **A division by zero** gives 0, also in the middle: `min(64 / 0, 8)` is 0.
+- **Dynamic options** cannot be used. Changing an option that a calculation uses reloads the pack.
 
 **The size of the picture.** Calculations in `buffer`, `invocations`, `workgroups` and in the `max` of counts from a buffer (§4.16) also know these names, in pixels:
 
@@ -2625,22 +2665,36 @@ The result is used like a number in that place: rounded where the field takes wh
 | `screen_width`, `screen_height` | what the world is drawn into, `frame.screenSize` in shaders |
 | `display_width`, `display_height` | the window, `frame.displaySize` in shaders; different from the above only while the world is upscaled (§4.18) |
 
-Tiles of 16 pixels for every window: `"invocations": ["ceil(screen_width / 16)", "ceil(screen_height / 16)"]`. When the size changes, the buffers that follow it are made anew and start as zeros;
-all buffers do then (§3.4). In `max` for `draw` the instances are cut so that no draw exceeds 16777216 vertices. An option of the pack with one of these names comes first. Images follow the picture with `scale` (§3).
+For example, this covers any window with tiles of 16 pixels: `"invocations": ["ceil(screen_width / 16)", "ceil(screen_height / 16)"]`.
+
+- When the size changes, the buffers that follow it are made anew and start as zeros. All buffers do then (§3.4).
+- In `max` for `draw`, the instances are cut so that no draw exceeds 16777216 vertices.
+- If your pack has an option with one of these names, the option wins.
+- Images follow the picture with `scale` (§3).
 
 ## 6. Shaders
 
-- GLSL **460**, Vulkan dialect. Every shader starts with `#version 460`; only comments and empty lines may come before it.
-- Compiled to SPIR-V (Vulkan 1.2) by shaderc when the pack loads. Errors are reported as `file:line: message`.
-- `#include "path/to/file.glsl"` is resolved relative to the pack root (quotes or angle brackets).
-- A file that includes itself, directly or through other files, needs an include guard (`#ifndef` / `#define` / `#endif`); without one the pack is refused with the cycle in the message. Includes can be nested 32 deep, and one shader can include 4096 files and 16 MB of text, counting a file every time it is included.
-- `#include <lumaris.glsl>` is built in and declares the frame uniforms (§7).
-- `#include <lumaris_player.glsl>` is built in and declares the state of the player (§7.1).
-- `#include <lumaris_terrain.glsl>` is built in and decodes terrain vertices (§6.1).
-- `#include <lumaris_entity.glsl>` is built in and decodes entity vertices (§6.3).
-- `#include <lumaris_shadow.glsl>` is built in and finds positions in the shadow cascades (§4, shadow).
-- Each shader has `LUMARIS_VERTEX_SHADER`, `LUMARIS_FRAGMENT_SHADER` or `LUMARIS_COMPUTE_SHADER` defined, so one file can serve several stages.
-- Options (§5) and the constants of all groups (`block_<name>`, `entity_<name>`...) are declared before the first line; error line numbers still refer to the file as written.
+- **Language.** GLSL **460**, Vulkan dialect. Every shader starts with `#version 460`, and only comments and empty lines may come before it.
+- **Compilation.** shaderc compiles the shaders to SPIR-V (Vulkan 1.2) when the pack loads. Errors are reported as `file:line: message`.
+- **Includes.** `#include "path/to/file.glsl"` is relative to the root of the pack (quotes or angle brackets).
+  - A file that includes itself, directly or through other files, needs an include guard (`#ifndef` / `#define` / `#endif`). Without one, the pack is refused, and the message shows the cycle.
+  - Includes can be nested 32 deep. One shader can include 4096 files and 16 MB of text, counting a file every time it is included.
+- **One file for several stages.** Each shader has `LUMARIS_VERTEX_SHADER`, `LUMARIS_FRAGMENT_SHADER` or `LUMARIS_COMPUTE_SHADER` defined.
+- **Options and groups.** Options (§5) and the constants of all groups (`block_<name>`, `entity_<name>`...) are declared before the first line. Line numbers in errors still refer to the file as you wrote it.
+
+These headers are built in:
+
+| `#include` | What it gives you |
+|---|---|
+| `<lumaris.glsl>` | the frame uniforms (§7) |
+| `<lumaris_player.glsl>` | the state of the player (§7.1) |
+| `<lumaris_terrain.glsl>` | terrain vertices (§6.1) |
+| `<lumaris_entity.glsl>` | vertices of entities and the hand (§6.3) |
+| `<lumaris_game.glsl>` | the game's sky, particles, weather, clouds and block outline (§6.4) |
+| `<lumaris_shadow.glsl>` | positions in the shadow cascades (§4, shadow) |
+| `<lumaris_labpbr.glsl>` | the meaning of material maps (§6.6) |
+| `<lumaris_rays.glsl>` | ray tracing in hardware (§3.9) |
+| `<lumaris_voxels.glsl>`, `<lumaris_trace.glsl>`, `<lumaris_world_entities.glsl>`, `<lumaris_particles.glsl>`, `<lumaris_changes.glsl>` | the blocks, entities and particles around the camera (§3.5) |
 
 ### Names
 
@@ -2662,57 +2716,61 @@ out vec4 combined;                     // the output "combined"
 | `uniform sampler2D x;` | the input called `x`. Several in one line work: `uniform sampler2D x, y;` |
 | `uniform writeonly image2D x;` | in a compute shader the output `x`, in any shader the storage image `x`, with the format of the resource |
 | `buffer x { uint data[]; };`, `buffer Block { uint data[]; } x;` | the storage buffer `x` |
-| `out vec4 x;` in a fragment shader | the colour output `x`. If one output is left over and one name that fits none, they belong together: with a single output, call it what you like. |
+| `out vec4 x;` in a fragment shader | the colour output `x`. If one output is left over and one name that fits none, they belong together. So with a single output, you can call it what you like. |
 | `out` in other stages, `in` after them | the same location on both sides. Arrays, matrices, structs and blocks work; sizes must be plain numbers. |
 
-The name is the resource's own. To give it another one inside the shaders, for a shader several passes share or a name GLSL does not allow, write the list as an object:
+The name is that of the resource. You can give it another one inside the shaders, for a shader that several passes share, or when GLSL does not allow the name. Write the list as an object:
 
 ```json
 "bloom_down_1": { "compute": "shaders/bloom_down.comp", "inputs": { "src": "bloom_0" }, "outputs": { "dst": "bloom_1" } },
 "bloom_down_2": { "compute": "shaders/bloom_down.comp", "inputs": { "src": "bloom_1" }, "outputs": { "dst": "bloom_2" } }
 ```
 
-A file included everywhere may declare more than a pass has. Only a name that the shader also uses is an error: `the shader samples 'bloom', but the pass has only the inputs 'lit', 'depth'`. An option is a constant with its id as name, so a resource of the same name needs another one in the shader.
+A file that you include everywhere may declare more than a pass has. Only a name that the shader also uses is an error: `the shader samples 'bloom', but the pass has only the inputs 'lit', 'depth'`. An option is a constant with its id as name, so a resource of the same name needs another one in the shader.
 
-**Built-in vertex shaders.** A program without `vertex` gets one that passes on every field of the header's struct, for the fragment shader to pick from by name:
+**Built-in vertex shaders.** A program without `vertex` gets one from Lumaris. It passes on every field of the header's struct, and the fragment shader picks from them by name:
 
 | Program | Available as `in` |
 |---|---|
 | fullscreen | `vec2 uv` |
 | terrain, the translucent pass's own program, the shadow pass's `translucent` | the fields of `TerrainVertex` (§6.1): `vec3 position`, `vec3 normal`, `vec3 tint`, `float shade`, `vec2 uv`, `vec2 midUv`, `vec2 light`, `flat int blockId`, `float visibility` |
-| `entities`, `hand`, `end_portals`, `eyes`, `beams` | the fields of `EntityVertex` (§6.3): `vec3 position`, `vec3 normal`, `vec4 color`, `vec2 uv`, `vec2 light`, `flat ivec2 overlay`, `flat int entityId` |
-| sky, `particles`, `weather`, `clouds` | the fields of `GameVertex` (§6.4): `vec3 position`, `vec4 color` (times `gameDraw.colorModulator`), `vec2 uv`, `vec2 light`, `vec3 normal`, `flat int particleId`, `flat int blockId` |
+| `entities`, `hand`, `end_portals`, `eyes`, `beams`, `cracks` | the fields of `EntityVertex` (§6.3): `vec3 position`, `vec3 normal`, `vec4 color`, `vec2 uv`, `vec2 light`, `flat ivec2 overlay`, `flat int entityId`, `flat int blockId` |
+| sky, `particles`, `weather`, `clouds`, `outline` | the fields of `GameVertex` (§6.4): `vec3 position`, `vec4 color` (times `gameDraw.colorModulator`), `vec2 uv`, `vec2 light`, `vec3 normal`, `flat int particleId`, `flat int blockId` |
 
-A shadow pass needs no fragment shader either: the built-in one writes depth and cuts out the gaps in leaves and plants, without colours. `"entities": true` does the same for models.
+A shadow pass needs no fragment shader either. The built-in one writes depth and cuts out the gaps in leaves and plants, without colours. `"entities": true` does the same for models.
 
 ### Binding convention
 
-Numbers still work, also next to names, and a declaration that has them is left as it is:
+Numbers still work, also next to names. Lumaris leaves a declaration that has them as it is:
 
 | Set | Binding | Contents | Stages |
 |---|---|---|---|
 | 0 | 0 | `LumarisFrame` uniform block (§7) | all |
-| 0 | 1, 2 | the scene for rays and the block atlas, declared by `<lumaris_rays.glsl>`, only while rays are on (§3.9) | all |
+| 0 | 1–4 | the scene for rays, the block atlas (2) and the textures of models, declared by `<lumaris_rays.glsl>`, only while rays are on (§3.9) | all |
 | 0 | 5 | `LumarisPlayer` uniform block, declared by `<lumaris_player.glsl>` (§7.1) | all |
 | 1 | *i* | `inputs[i]`: `uniform sampler2D` (`usampler2D`, `isampler2D` for integer formats) | all |
 | 2 | *i* | `outputs[i]`: `uniform writeonly image2D` (`uimage2D`, `iimage2D`) with a format qualifier (table in §3) | compute only |
-| 2 | 0–3 | terrain data, declared by `<lumaris_terrain.glsl>` (§6.1) | terrain and shadow passes |
-| 2 | 0–4 | entity data, declared by `<lumaris_entity.glsl>` (§6.3) | entity programs |
-| 2 | 0–5 | the game's draws, declared by `<lumaris_game.glsl>` (§6.4) | sky, particle, weather and cloud programs |
+| 2 | 0–3 | terrain data, declared by `<lumaris_terrain.glsl>` (§6.1) | terrain, translucent and shadow passes |
+| 2 | 0–7 | entity data, declared by `<lumaris_entity.glsl>` (§6.3) | entity programs |
+| 2 | 0–5 | the game's draws, declared by `<lumaris_game.glsl>` (§6.4) | sky, particle, weather, cloud and outline programs |
 | 3 | *i* | `storage[i]`: an image (`image2D`, `image3D`... with a format qualifier) or a `buffer` block (§4) | all |
 
-Inputs with `"compare": true` are `sampler2DShadow` instead of `sampler2D`; shadow resources with cascades are the `Array` forms.
+Inputs with `"compare": true` are `sampler2DShadow` instead of `sampler2D`. Shadow resources with cascades are the `Array` forms.
 
 Fullscreen outputs are `layout(location = i) out vec4` in the fragment shader (`uvec4`, `ivec4` or fewer components for integer formats).
 
-**Lumaris checks every shader against this table when the pack loads** and refuses the pack, with file and line, when something does not fit. Vulkan itself would not complain: the result would be undefined, from garbage to a crash of the game. What a shader declares but does not use is ignored. The rules:
+**Lumaris checks every shader against this table when the pack loads.** If something does not fit, it refuses the pack, with file and line. Vulkan itself would not complain: the result would be undefined, from garbage to a crash of the game. What a shader declares but does not use is ignored. The rules:
 
-- every set and binding the shader uses exists for its pass, with the same type (`sampler2D`, `sampler2DArray`, `sampler2DShadow`, `image2D`, `buffer`...); for storage images the format qualifier is the resource's format; a storage buffer's block (without a final array of no size) fits in the buffer; storage the pass only reads is `readonly`;
-- a fragment shader reads only locations its vertex shader writes, with the same type;
-- a fragment shader writes every colour output of its pass (those in its program's `writes`, §4.10, if it has one) and no location past them, as `float`/`vec` types, or `uint`/`uvec` and `int`/`ivec` for integer formats;
-- vertex attributes come from the built-in headers; fullscreen passes have none (`gl_VertexIndex` only);
-- no user-defined push constants or arrays of samplers. Lumaris supplies the iteration values for `repeat` (§4.14) itself.
-- nothing that needs a GPU feature the device does not have (§6.5): `double`, 64- and 16-bit integers, `gl_ClipDistance`, `gl_CullDistance`, `textureGatherOffsets` (or `textureGatherOffset` with an offset that is not constant), images without a format qualifier work only where their feature is on; 16-bit floats, 8-bit types, per-sample shading and `interpolateAt*` never. Subgroup operations work where the GPU has them.
+- **Sets and bindings.** Every one that the shader uses exists for its pass, with the same type (`sampler2D`, `sampler2DArray`, `sampler2DShadow`, `image2D`, `buffer`...).
+- **Storage.** The format qualifier of an image is the format of the resource. The block of a buffer, without a final array of no size, fits in the buffer. Storage that the pass only reads is `readonly`.
+- **From vertex to fragment shader.** A fragment shader reads only locations that its vertex shader writes, with the same type.
+- **Colour outputs.** A fragment shader writes every colour output of its pass and no location past them. If its program has `writes` (§4.10), it writes those. The types are `float`/`vec`, or `uint`/`uvec` and `int`/`ivec` for integer formats.
+- **Vertex attributes** come from the built-in headers. Fullscreen passes have none (`gl_VertexIndex` only).
+- **Not allowed:** push constants of your own, and arrays of samplers. Lumaris supplies the iteration values for `repeat` (§4.14) itself.
+- **GPU features** (§6.5). Nothing may need a feature that the device does not have:
+  - These work only where their feature is on: `double`, 16-bit floats, 64-, 16- and 8-bit integers, `gl_ClipDistance`, `gl_CullDistance`, `textureGatherOffsets` (or `textureGatherOffset` with an offset that is not constant), images without a format qualifier.
+  - These never work: per-sample shading and `interpolateAt*`.
+  - Subgroup operations work where the GPU has them.
 
 Example fragment shader:
 
@@ -2772,22 +2830,30 @@ int  terrainBlockLight();                    // v1 draft: light the block gives 
 vec4 terrainClipPosition(vec3 position);     // the game's transform; use it for gl_Position
 ```
 
-`terrainTangent()` is for normal maps: `mat3(t.xyz, cross(t.xyz, v.normal) * t.w, v.normal)`, with `t` the tangent, turns a normal of the texture (green pointing down the texture) into the world. `terrainBlockCenter()` tells where a face belongs, so that a whole plant or lamp moves as one or a voxel is written into the right cell. They cost a few more reads per vertex, so call them only where they are needed. With Sodium the tangent of flowing water is up to 22 degrees off; everything else is exact.
+**`terrainTangent()`** is for normal maps. With `t` the tangent, `mat3(t.xyz, cross(t.xyz, v.normal) * t.w, v.normal)` turns a normal of the texture (green pointing down the texture) into the world. With Sodium, the tangent of flowing water is up to 22 degrees off; everything else is exact.
 
-`midUv` tells corners apart: `v.uv.y < v.midUv.y` at the upper corners of a plant (atlas `v` points down), which is what makes plants sway and their roots stay. Move them by the same function in the shadow pass, and tell temporal passes about it (§3.7). `abs(v.uv - v.midUv)` is half the size of the face's part of the atlas, for parallax effects that must stay inside the sprite. It is `mc_midTexCoord` of OptiFine.
+**`terrainBlockCenter()`** tells where a face belongs. With it, a whole plant or lamp moves as one, or a voxel is written into the right cell.
+
+Both cost a few more reads per vertex, so call them only where you need them.
+
+**`midUv`** tells corners apart. At the upper corners of a plant, `v.uv.y < v.midUv.y`, because `v` of the atlas points down. This is how plants sway while their roots stay. Move them by the same function in the shadow pass, and tell temporal passes about it (§3.7).
+
+`abs(v.uv - v.midUv)` is half the size of the face's part of the atlas, for parallax effects that must stay inside the sprite. `midUv` is `mc_midTexCoord` of OptiFine.
 
 And in both stages:
 
 | Name | Meaning |
 |---|---|
-| `terrainAtlas` | `sampler2D`, the block texture atlas with linear filtering, mipmaps and anisotropy as set in video options, with Sodium too. |
-| `terrainSampleAtlas(vec2 uv)` | Fragment shader only. Samples the atlas the way the game shows blocks: texels stay sharp up close, only their borders are smoothed. Plain `texture(terrainAtlas, uv)` is bilinear and blurs magnified blocks. |
-| `terrainLightmap` | `sampler2D`, the game's lightmap; `terrainLightmapColor(vec2 light)` looks it up. |
+| `terrainAtlas` | `sampler2D`, the block texture atlas with linear filtering, and with mipmaps and anisotropy as set in the video options, with Sodium too. |
+| `terrainSampleAtlas(vec2 uv)` | Fragment shader only. Samples the atlas the way the game shows blocks: texels stay sharp up close, and only their borders are smoothed. Plain `texture(terrainAtlas, uv)` is bilinear and blurs magnified blocks. |
+| `terrainLightmap` | `sampler2D`, the game's lightmap. `terrainLightmapColor(vec2 light)` looks it up. |
 | `terrainAlphaCutout` | `float` specialization constant: 0 when drawing the solid layer, the game's threshold (0.5) for the cutout layer. Discard below it. |
-| `terrain.projection`, `terrain.modelView` | The matrices the game draws terrain with this frame (projection jittered when `jitter` is on). In a shadow pass: the shadow matrices (§4, `shadow`). |
+| `terrain.projection`, `terrain.modelView` | The matrices the game draws terrain with this frame (the projection is jittered when `jitter` is on). In a shadow pass: the shadow matrices (§4, `shadow`). |
 | `terrain.shadowCascade.x` | In a shadow pass: the cascade being drawn (0 without cascades). 0 elsewhere. |
 
-`gl_Position` must come from `terrainClipPosition()`: the game draws against the depth this pass writes, and any other transform makes things disappear or flicker. Vertex outputs and fragment inputs are up to the pack. A minimal gbuffer with the built-in vertex shader (§6, Names) and `"outputs": ["albedo", "surface"]`:
+`gl_Position` must come from `terrainClipPosition()`. The game draws against the depth that this pass writes, and any other transform makes things disappear or flicker. Vertex outputs and fragment inputs are up to you.
+
+A minimal gbuffer with the built-in vertex shader (§6, Names) and `"outputs": ["albedo", "surface"]`:
 
 ```glsl
 #version 460
@@ -2806,7 +2872,7 @@ void main() {
 }
 ```
 
-A vertex shader of your own is for what the built-in one does not do, such as moving plants. This one hands on what the fragment shader above reads:
+Write a vertex shader of your own for what the built-in one does not do, such as moving plants. This one hands on what the fragment shader above reads:
 
 ```glsl
 #version 460
@@ -2832,19 +2898,21 @@ Use the same movement in the shadow pass, or plants and their shadows part ways.
 
 ### 6.2 With Sodium
 
-When Sodium is installed, it builds and draws the chunks instead of the game. Lumaris then draws from Sodium's meshes: the terrain pass the sections Sodium drew this frame (with those behind the game's fog, unless `fog_culling` is set, §2), the shadow pass every loaded section in the shadow box (the same culling as without Sodium). The pack's terrain and shadow shaders do not change: `<lumaris_terrain.glsl>` decodes Sodium's vertices into the same `TerrainVertex`, and `terrainClipPosition`, the atlas and lightmap helpers work the same. The differences a pack may notice:
+When Sodium is installed, it builds and draws the chunks instead of the game, and Lumaris draws from its meshes. The terrain pass draws the sections Sodium drew this frame, with those behind the game's fog, unless `fog_culling` is set (§2). The shadow pass draws every loaded section in the shadow box, with the same culling as without Sodium.
 
-- `visibility` is always 1 (Sodium's chunk fade-in is not passed on yet).
-- `LUMARIS_SODIUM` is defined, for the rare case where a pack wants to know.
-- While a pack with a terrain or shadow pass is active, Sodium's chunk vertices are 32 bytes instead of 20 (normal, tint, shade and block id are added for the pack), so chunk meshes take about 60% more video memory. Loading or unloading such a pack rebuilds all chunks once; until the rebuild has happened (usually the next frame), the terrain targets stay 0.
-- Sides of blocks that cannot matter are left out, as in Sodium itself: in the terrain pass the opaque sides the camera cannot see, in the shadow pass the sides of solid blocks (not of leaves and plants) that face away from the light. A vertex shader that moves terrain far, for example for a curved world, can turn such sides into view. **Use Block Face Culling** in Sodium's settings turns this off for both passes.
-- Some looks come from Sodium itself and are the same with any pack: its smooth lighting next to water and other fluids differs slightly from the game's, and so does its fog and the sky colour seen under water. Its setting **Pixel filtering** does not reach packs: `terrainAtlas` filters linearly, as without Sodium.
-- `normal` is stored in two bytes, so on slanted faces it can be off by up to half a degree. Faces along the axes are exact.
-- Sodium versions are checked at startup: Lumaris reads Sodium internals that are not an API. With a version it does not know, a pack with terrain, translucent or shadow passes does not load and says so in the chat and in the pack list (packs that only work on the finished picture still do); the log says which versions are known.
+Your terrain and shadow shaders do not change. `<lumaris_terrain.glsl>` decodes Sodium's vertices into the same `TerrainVertex`, and `terrainClipPosition` and the helpers for atlas and lightmap work the same. You may notice these differences:
+
+- **`visibility`** is always 1. Sodium's fade-in of chunks is not passed on yet.
+- **`LUMARIS_SODIUM`** is defined, for the rare case where your pack wants to know.
+- **Memory.** While a pack with a terrain or shadow pass is active, Sodium's chunk vertices are 32 bytes instead of 20, because normal, tint, shade and block id are added for the pack. So chunk meshes take about 60% more video memory. Loading or unloading such a pack rebuilds all chunks once. Until the rebuild has happened (usually the next frame), the outputs of the terrain pass stay 0.
+- **Hidden sides of blocks** are left out, as in Sodium itself. In the terrain pass these are the opaque sides the camera cannot see. In the shadow pass they are the sides of solid blocks (not of leaves and plants) that face away from the light. A vertex shader that moves terrain far, for example for a curved world, can turn such sides into view. **Use Block Face Culling** in Sodium's settings turns this off for both passes.
+- **Sodium's own looks** are the same with any pack. Its smooth lighting next to water and other fluids differs slightly from the game's, and so do its fog and the sky colour seen under water. Its setting **Pixel filtering** does not reach packs: `terrainAtlas` filters linearly, as without Sodium.
+- **`normal`** is stored in two bytes, so on slanted faces it can be off by up to half a degree. Faces along the axes are exact.
+- **Versions.** Lumaris reads internals of Sodium that are not an API, so it checks the version at startup. With a version it does not know, a pack with terrain, translucent or shadow passes does not load, and says so in the chat and in the pack list. Packs that only work on the finished picture still load. The log says which versions are known.
 
 ### 6.3 Entity shaders
 
-`<lumaris_entity.glsl>` hides the game's model vertex formats. In the vertex shader of an entity program it provides:
+`<lumaris_entity.glsl>` hides the vertex formats of the game's models. In the vertex shader of an entity program it provides:
 
 ```glsl
 struct EntityVertex {
@@ -2866,9 +2934,9 @@ vec3 entityFaceNormal();                   // v1 draft: the normal of the face i
 vec3 entityBlockCenter();                  // v1 draft: cracks: the middle of the block they are on, as terrainBlockCenter()
 ```
 
-The last four look at all four corners of the face and cost nothing unless they are called. `entityFaceNormal()` stands in where `normal` is zero; on curved models it is the flat side, not the smooth normal.
+The last four look at all four corners of the face and cost nothing unless you call them. `entityFaceNormal()` stands in where `normal` is zero. On curved models it is the flat side, not the smooth normal.
 
-and in both stages:
+And in both stages:
 
 | Name | Meaning |
 |---|---|
@@ -2876,11 +2944,15 @@ and in both stages:
 | `entityNormalMap`, `entitySpecularMap` | v1 draft: `sampler2D`, the maps of `entityTexture` from the player's resource pack, read with the same `uv`, texel by texel. (128, 128, 255, 255) and zeros where there are none. See §3.3 and `<lumaris_labpbr.glsl>` (§6.6). A program that does not use them pays nothing for them. |
 | `entityOverlayTexture`, `entityOverlayColor(ivec2)` | The game's overlay: red while a mob is hurt, white while a creeper is about to explode. Apply it like the game: `albedo.rgb = mix(o.rgb, albedo.rgb, o.a)`. |
 | `entityLightmap`, `entityLightmapColor(vec2 light)` | The game's lightmap, as for terrain. |
-| `entityAlphaCutout` | `float` specialization constant: 0 for solid models, the game's threshold (0.1, 0.5 for carried blocks, 0.004 for the patterns of banners) otherwise. Discard below it. |
-| `entityPass.projection`, `entityPass.modelView` | The pass's matrices, as `terrain.*` in §6.1 (shadow matrices in a shadow pass, the hand's projection in a hand program). |
+| `entityAlphaCutout` | `float` specialization constant: 0 for solid models, otherwise the game's threshold (0.1, 0.5 for carried blocks, 0.004 for the patterns of banners). Discard below it. |
+| `entityPass.projection`, `entityPass.modelView` | The matrices of the pass, as `terrain.*` in §6.1 (shadow matrices in a shadow pass, the hand's projection in a hand program). |
 | `entityPass.shadowCascade.x` | In a shadow pass: the cascade being drawn, as `terrain.shadowCascade` in §6.1. |
 
-Many models are drawn without back-face culling (capes, wings, armour); use `gl_FrontFacing` to flip the normal of back faces. Models without normals give a zero normal: take `entityFaceNormal()`, or compute one from the surface, `normalize(cross(dFdx(p), dFdy(p)))` with the position passed from the vertex shader. A minimal gbuffer program, with the built-in vertex shader (§6, Names):
+Many models are drawn without back-face culling (capes, wings, armour). Use `gl_FrontFacing` to flip the normal of back faces.
+
+Models without normals give a zero normal. Take `entityFaceNormal()`, or compute one from the surface: `normalize(cross(dFdx(p), dFdy(p)))`, with the position passed from the vertex shader.
+
+A minimal gbuffer program, with the built-in vertex shader (§6, Names):
 
 ```glsl
 #version 460
@@ -2901,7 +2973,7 @@ void main() {
 
 ### 6.4 Game shaders
 
-`<lumaris_game.glsl>` is for the sky pass and the translucent pass's `particles`, `weather`, `clouds` and `outline` programs. In the vertex shader it provides:
+`<lumaris_game.glsl>` is for the sky pass and for the programs `particles`, `weather`, `clouds` and `outline` of the translucent pass. In the vertex shader it provides:
 
 ```glsl
 struct GameVertex {
@@ -2919,19 +2991,25 @@ vec4 gameClipPosition(vec3 position);  // the world projection (with jitter); us
 vec4 gameLinePosition(vec3 position, vec3 direction, float width);  // v1 draft: the outline with a width of your own (§4.9)
 ```
 
-and in both stages:
+And in both stages:
 
 | Name | Meaning |
 |---|---|
-| `gameTexture` | `sampler2D`: the draw's texture (particle atlas, sun, moon, rain, snow...), with the game's sampler. White for draws without one (`gameHas(2)` is false). |
+| `gameTexture` | `sampler2D`: the texture of the draw (particle atlas, sun, moon, rain, snow...), with the game's sampler. White for draws without one (`gameHas(2)` is false). |
 | `gameLightmap`, `gameLightmapColor(vec2 light)` | The game's lightmap and its colour for `GameVertex.light`, sampled as the game does. |
 | `gameDraw.colorModulator` | The draw's colour from the game: the sky colour for the dome, the brightness of the stars, the sun's fade in rain... The built-in vertex shader already multiplies the vertex colour by it. |
 | `gameDraw.modelView`, `gameDraw.textureMatrix` | The game's matrices for the draw. |
-| `gameElement()` | What is drawn: `GAME_SKY_DISC`, `GAME_SUNRISE`, `GAME_CELESTIAL` (the sun, the moon and the flash in the End's sky: compare the direction with `frame.sunDirection` and `frame.endFlash`), `GAME_STARS`, `GAME_END_SKY`, `GAME_PARTICLE_OPAQUE`, `GAME_PARTICLE_TRANSLUCENT`, `GAME_WEATHER`, `GAME_CLOUDS`, `GAME_OUTLINE`, or `GAME_OTHER`. |
+| `gameElement()` | What is drawn, one of the names below. |
 | `gameLineWidth()`, `gameBlockCenter()` | v1 draft, the outline only: how wide the game draws it, as a part of the picture's height, and the middle of the block (§4.9). |
-| `gameHas(int)` | Whether the draw's vertices have a colour (1), texture coordinates (2) or light (4). |
+| `gameHas(int)` | Whether the vertices of the draw have a colour (1), texture coordinates (2) or light (4). |
 
-The header uses set 2 and a push constant; sets 0 and 1 stay as in every pass. A minimal sky pass, with the built-in vertex shader (§6, Names):
+`gameElement()` gives one of these:
+
+- **Sky:** `GAME_SKY_DISC`, `GAME_SUNRISE`, `GAME_CELESTIAL`, `GAME_STARS`, `GAME_END_SKY`. `GAME_CELESTIAL` is the sun, the moon and the flash in the End's sky. To tell them apart, compare the direction with `frame.sunDirection` and `frame.endFlash`.
+- **Translucent pass:** `GAME_PARTICLE_OPAQUE`, `GAME_PARTICLE_TRANSLUCENT`, `GAME_WEATHER`, `GAME_CLOUDS`, `GAME_OUTLINE`
+- **Anything else:** `GAME_OTHER`
+
+The header uses set 2 and a push constant. Sets 0 and 1 stay as in every pass. A minimal sky pass, with the built-in vertex shader (§6, Names):
 
 ```glsl
 #version 460
@@ -2949,7 +3027,7 @@ void main() {
 
 ### 6.5 GPU features
 
-Some things a pack may want are optional in Vulkan. Lumaris asks the game to turn on each of these that the GPU has, when the game starts, and tells the pack which ones it got:
+Some things your pack may want are optional in Vulkan. When the game starts, Lumaris has it turn on each of these that the GPU has, and tells your pack which ones it got:
 
 | Feature | What it allows |
 |---|---|
@@ -2966,15 +3044,15 @@ Some things a pack may want are optional in Vulkan. Lumaris asks the game to tur
 | `storage_16bit`, `storage_8bit` | Such types as members of storage buffers. |
 | `subgroup_extended_types` | Subgroup operations on 8, 16 and 64-bit types. |
 | `ray_query` | Ray tracing in hardware, §3.9: `world_rays` and `<lumaris_rays.glsl>`. Only where the GPU has room for the textures of the scene (129, with 2 samplers) next to 16 `inputs`. |
+| `fsr` | FSR 3.1, one of the upscalers of the `upscale` pass (§4.18), can run. It does not say whether the player turned it on: that is the condition `temporal_upscaling`. |
 | `normal_maps`, `specular_maps` | Not the GPU but the player's resource packs: they have such maps (§3.3). A pack cannot require them. |
 | `far_terrain` | Not the GPU but the player's mods: there is land beyond the chunks (§4.19). A pack cannot require it. |
-| `fsr` | FSR 3.1, one of the upscalers of the `upscale` pass (§4.18), can run. It says nothing about whether the player turned it on: that is the condition `temporal_upscaling`. |
 
-- Every shader has `#define LUMARIS_FEATURE_<NAME>` (upper case: `LUMARIS_FEATURE_FRAGMENT_STORES`) for each feature that is on, so a pack can keep a path for GPUs without it.
-- `"requires"` in pack.json (§2) lists features the pack cannot do without; the pack is refused on a GPU that lacks one.
-- A shader that uses a feature the GPU does not have is refused with file and line, naming the feature.
+- Every shader has `#define LUMARIS_FEATURE_<NAME>` (upper case: `LUMARIS_FEATURE_FRAGMENT_STORES`) for each feature that is on. So your pack can keep a path for GPUs without it.
+- `"requires"` in `pack.json` (§2) lists features that your pack cannot do without. On a GPU that lacks one, the pack is refused.
+- A shader that uses a feature the GPU does not have is refused with file and line, and the message names the feature.
 
-Most desktop GPUs have the first five; which of the others are there varies (Apple GPUs through MoltenVK have no geometry shaders, some GPUs have no 64-bit floats). Test the macros rather than assuming a feature.
+Most desktop GPUs have the first five. Which of the others are there varies: Apple GPUs through MoltenVK have no geometry shaders, and some GPUs have no 64-bit floats. So test the macros rather than assuming a feature.
 
 ### 6.6 Material maps (v1 draft)
 
@@ -3006,17 +3084,18 @@ vec3 bumpedNormal(vec3 n, vec4 t, vec4 normalTexel) {
 }
 ```
 
-The eight metals of the standard get their `f0` from the measured values it lists, others take the colour of the texture. Do not average specular texels in the shader: green and blue are numbers with several meanings.
+The eight metals of the standard get their `f0` from the measured values it lists. Others take the colour of the texture. Do not average specular texels in the shader: green and blue are numbers with several meanings.
 
 ### 6.7 Descriptor sets (v1 draft)
 
-Set 0 binding 0 is the frame. Set 0 bindings 1 and 2 are the scene for rays and the block atlas while rays are on (§3.9), and have no descriptor otherwise. Binding 5 is the state of the player (§7.1).
-Set 1 holds sampled inputs and set 2 is pass-specific. Set 3 holds storage buffers and images in the order of `storage`.
-`world_voxels`, `world_entities`, `world_particles`, `world_changes` and `world_rays` take their place in that list like any buffer, are read-only, and
-their headers find them by name.
+If you declare things by name, you can skip this section. The table in [Binding convention](#binding-convention) has all bindings; this is how the sets are divided:
 
-`frame.renderScale` is render extent divided by display extent in XY: (1,1) unless the pack has an upscale pass and the player
-turned upscaling on (§4.18). Motion is in normalized UV and independent of pixel scale.
+- **Set 0** is for what all passes share. Binding 0 is the frame. Bindings 1 to 4 belong to `<lumaris_rays.glsl>` while rays are on (§3.9), and have no descriptor otherwise. Binding 5 is the state of the player (§7.1).
+- **Set 1** holds sampled inputs.
+- **Set 2** depends on the pass.
+- **Set 3** holds storage buffers and images in the order of `storage`. `world_voxels`, `world_entities`, `world_particles`, `world_changes` and `world_rays` take their place in that list like any buffer. They are read-only, and their headers find them by name.
+
+`frame.renderScale` is the size the world is drawn at, divided by the size of the window, in XY. It is (1,1) unless the pack has an upscale pass and the player turned upscaling on (§4.18). Motion is in normalized UV and does not depend on it.
 
 ## 7. Frame uniforms
 
