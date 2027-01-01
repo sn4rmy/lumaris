@@ -4,6 +4,10 @@ This page is for you if you make packs in Lumaris's own format. It says what cha
 
 The format is still a draft: `format_version` is 0, and it can change between versions. Numbers like §3.5 lead to the chapter in the [format reference](FORMAT.md).
 
+## [Unreleased]
+
+Nothing yet.
+
 ## [0.2.0] - 2027-01-02
 
 ### Update your pack

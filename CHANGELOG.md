@@ -4,6 +4,10 @@ What is new for players. If you make shader packs, look into [the changes in the
 
 Versions follow [Semantic Versioning](https://semver.org/). They stay at `0.x` while the pack format can still change.
 
+## [Unreleased]
+
+Nothing yet.
+
 ## [0.2.0] - 2027-01-02
 
 ### New
