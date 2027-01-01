@@ -113,6 +113,8 @@ public final class FrameData {
 	public final float[] biomeWeights = new float[MAX_BIOME_GROUPS];
 	/** How far the land beyond the chunks reaches in blocks, 0 without any. */
 	public float farDistance;
+	/** How far chunks are drawn in blocks, the render distance. */
+	public float chunkDistance;
 
 	// not part of the uniform block
 	/** The view has jumped (a teleport, another world): nothing of earlier frames fits this one. */
@@ -251,6 +253,6 @@ public final class FrameData {
 		new Vector4f(displayWidth, displayHeight, 1.0F / displayWidth, 1.0F / displayHeight).get(o, buffer);
 		o += 16;
 		this.ambientLight.get(o, buffer);
-		buffer.putFloat(o + 16, this.farDistance);
+		buffer.putFloat(o + 16, this.farDistance).putFloat(o + 20, this.chunkDistance);
 	}
 }

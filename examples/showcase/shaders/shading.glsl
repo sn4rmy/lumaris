@@ -243,7 +243,12 @@ vec4 shadowVisibility(vec3 relative, vec3 n, float ndl, float traced) {
     return vec4(lit, 1.0 - fade);
 }
 
-// How much of the sun reaches a point: the shadow map where it reaches, sky light outside it. `traced`: see shadowTap.
+#ifdef AMBER_FAR_SUN
+#include "shaders/far_shadow.glsl"
+#endif
+
+// How much of the sun reaches a point: the shadow map where it reaches, sky light outside it, and on far land what stands in the way in the
+// picture (AMBER_FAR_SUN). `traced`: see shadowTap.
 vec3 sunVisibility(vec3 relative, vec3 n, float skyLight, float traced) {
     if (skyLight <= 0.0) return vec3(0.0);  // in a cave the answer below is 0 as well
     // outside the shadow map, sky light stands in for "is the sun visible from here"
@@ -252,6 +257,11 @@ vec3 sunVisibility(vec3 relative, vec3 n, float skyLight, float traced) {
         return vec3(skyVisibility * cloudSun(relative));
     }
     vec4 shadow = shadowVisibility(relative, n, max(dot(n, frame.shadowLightDirection.xyz), 0.0), traced);
+#ifdef AMBER_FAR_SUN
+    // the map may reach further than the chunks, but there is no far land in it
+    if (frame.farDistance > 0.0) shadow.a *= 1.0 - smoothstep(frame.chunkDistance - 48.0, frame.chunkDistance - 8.0, length(relative.xz));
+    if (shadow.a < 1.0 && skyVisibility > 0.0 && frame.farDistance > 0.0) skyVisibility *= farSun(relative, n);
+#endif
     // a little sky light check as well: keeps caves deeper than the map's reach towards the light dark
     return mix(vec3(skyVisibility), shadow.rgb * smoothstep(0.0, 0.3, skyLight), shadow.a) * cloudSun(relative);
 }

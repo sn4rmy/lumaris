@@ -1891,6 +1891,7 @@ The shaders include `<lumaris_terrain.glsl>` as for chunks, and the fragment sha
 
 - `frame.farDistance` is how far it reaches, 0 otherwise. `frame.farPlane` and the projection reach that far too; the precision of the depth near the camera stays as it is.
 - `frame.fogRange.xy`, the fog at the render distance, moves to the end of the far land. A pack with that fog needs nothing else. Haze that was made for a few hundred blocks may want another look: `frame.farDistance > 0.0` tells.
+- `frame.chunkDistance` is where the chunks end, in blocks along x and z. What holds chunks only, like the shadow map, has to give way to something else there: it may cover places beyond, but nothing in them casts.
 - The mod's own clouds, fog and ambient occlusion are not drawn. The shadow map and `world_rays` hold chunks only.
 
 `feature.far_terrain` in conditions and `LUMARIS_FEATURE_FAR_TERRAIN` in shaders say whether the player has such land. Without it `far` costs nothing, not even the time to compile its shaders. In a pack that draws the world but has no `far` in its terrain pass, the mod draws nothing: its picture would lie over the pack's. Packs that only work on the finished picture get it with that land in it, as the mod draws it.
@@ -2542,6 +2543,7 @@ layout(set = 0, binding = 0, std140) uniform LumarisFrame {
     vec4  ambientLight;            // rgb: the light the game gives every place in this dimension and biome, with no sky and no lamp near:
                                    // next to nothing in the Overworld, more in the Nether and the End (sRGB-encoded), a = 1
     float farDistance;             // how far the land beyond the chunks reaches, in blocks; 0 while the pack draws none (§4.19)
+    float chunkDistance;           // how far chunks reach in blocks: the render distance, always. Measured along x and z
     // Optional fields supplied by the built-in header.
     // vec4 entityMotion[512] when entity motion is enabled (reserved for the runtime)
     // LumarisOptions options when dynamic settings are present (§5)

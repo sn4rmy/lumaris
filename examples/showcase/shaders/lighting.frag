@@ -20,6 +20,9 @@ uniform sampler2D handDepth;
 uniform sampler3D glow;
 uniform sampler3D glowGlass;  // glow_glass: what glass does to the game's block light
 uniform sampler2D mist;
+#ifdef LUMARIS_FEATURE_FAR_TERRAIN
+#define AMBER_FAR_SUN
+#endif
 #include "shaders/shading.glsl"
 #include <lumaris_voxels.glsl>
 #include "shaders/waves.glsl"

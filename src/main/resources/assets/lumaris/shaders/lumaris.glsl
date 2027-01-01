@@ -64,6 +64,7 @@ layout(set = 0, binding = 0, std140) uniform LumarisFrame {
     vec4  displaySize;
     vec4  ambientLight;
     float farDistance;
+    float chunkDistance;
 #ifdef LUMARIS_ENTITY_MOTION
     vec4  entityMotion[512];
 #endif

@@ -1026,6 +1026,7 @@ public final class LumarisRenderer {
 		frame.nearPlane = NEAR_PLANE;
 		frame.farPlane = farPlane;
 		frame.farDistance = farDistance;
+		frame.chunkDistance = mc.options.getEffectiveRenderDistance() * 16.0F;
 
 		frame.thunder = hasSun && mc.level != null ? mc.level.getThunderLevel(level.worldPartialTicks) : 0.0F;
 		frame.moonPhase = hasSun ? sky.moonPhase.index() : 0;
