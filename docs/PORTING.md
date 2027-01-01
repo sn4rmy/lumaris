@@ -34,6 +34,7 @@ Start by running a fullscreen filter over `scene_color`. The [first-pack guide](
 | `gbuffers_terrain`, cutouts | A `terrain` pass using `<lumaris_terrain.glsl>`. Keep the layer's alpha cutout. |
 | `gbuffers_entities`, block entities, hand | `entities` and `hand` programs of the terrain pass using `<lumaris_entity.glsl>`. |
 | `gbuffers_water`, glass, transparent entities | A `translucent` pass and its subprograms. Give each its own write mask and blend settings. |
+| `dh_terrain`, `dh_water` | `"far": true` in the `terrain` and `translucent` passes (`FORMAT.md` §4.19). One depth and one projection for near and far, so there is nothing to join. |
 | `gbuffers_spidereyes`, `gbuffers_beaconbeam` | [`eyes` in the translucent pass, `beams` in the terrain and the translucent pass](FORMAT.md#glowing-eyes-and-beams-v1-draft). |
 | `gbuffers_damagedblock` | [`cracks` in the terrain and the translucent pass](FORMAT.md#cracks-v1-draft). |
 | `gbuffers_line`, for the outline of a block | [`outline` in the translucent pass](FORMAT.md#the-block-outline-v1-draft). |
