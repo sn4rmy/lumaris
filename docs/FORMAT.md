@@ -1085,7 +1085,9 @@ While blocks move, every shader has `#define LUMARIS_RAY_MOVING`, with the dista
 
 Nothing is built while neither the camera nor a block moves.
 
-**Memory.** A face takes about 160 bytes of video memory in the first frames and 80 after that. A forest seen 256 blocks far with 12 chunks loaded takes about 130 MB. The chunk sections never take more than a quarter of the video memory, or what the GPU has left. What is furthest away is then left out, and `rayDistance()` is smaller. The models and the buffers of the scene itself come on top. Those buffers grow with what is in the scene: a few MB, some 12 MB for 512 blocks with 32 chunks loaded.
+**Memory.** A face takes about 160 bytes of video memory in the first frames and 80 after that. A forest seen 256 blocks far with 12 chunks loaded takes about 130 MB. The chunk sections never take more than a quarter of the video memory, or what the GPU has left. What is furthest away is then left out, and `rayDistance()` is smaller.
+
+The models and the buffers of the scene itself come on top. Those buffers grow with what is in the scene: a few MB, some 12 MB for 512 blocks with 32 chunks loaded.
 
 **Time.** The GPU times are from an RTX 3060:
 
@@ -3099,7 +3101,7 @@ If you declare things by name, you can skip this section. The table in [Binding 
 
 ## 7. Frame uniforms
 
-`#include <lumaris.glsl>` declares:
+`#include <lumaris.glsl>` gives your shader the data of the frame: matrices, the sun, the weather, the camera. It declares:
 
 ```glsl
 layout(set = 0, binding = 0, std140) uniform LumarisFrame {
@@ -3181,15 +3183,30 @@ layout(set = 0, binding = 0, std140) uniform LumarisFrame {
 } frame;
 ```
 
-**Without a sun.** In dimensions without an Overworld sky (`(frame.dimensionFlags & DIMENSION_SUN) == 0`: the Nether, the End, many of mods) `sunDirection` and `moonDirection` point straight down, `rain`, `thunder`, `dayFactor`, `starBrightness`, `moonPhase`, `skyColor` and `sunsetColor` are 0, and `shadowLightDirection` is where the sun would be at noon. A shadow pass still runs there unless the pack turns it off (`"enabled": "dimension == default"`, §4.11).
+**Without a sun.** The Nether, the End and many dimensions of mods have no Overworld sky: `(frame.dimensionFlags & DIMENSION_SUN) == 0`. There:
 
-**History.** `historyValid` is 0 in the first frame after loading, after the window was resized, in the first frame of another world or dimension, and after the camera jumped by more than 48 blocks (a teleport). `prev:` resources and storage buffers hold zeros then, and the previous matrices and camera position equal the current ones.
+- `sunDirection` and `moonDirection` point straight down.
+- `rain`, `thunder`, `dayFactor`, `starBrightness`, `moonPhase`, `skyColor` and `sunsetColor` are 0.
+- `shadowLightDirection` is where the sun would be at noon. A shadow pass still runs, unless your pack turns it off (`"enabled": "dimension == default"`, §4.11).
 
-**Far from the origin** `cameraPosition` is a float and gets coarse (1/16 of a block at a million blocks). Patterns tied to the world, such as waves and noise, stay smooth with `cameraBlock` and `cameraFract`: take the block modulo the pattern's period as an integer, then add the fraction.
+**History.** `historyValid` is 0:
 
-`skyColor`, `fogColor` and `sunsetColor` are colours the game puts on the screen as they are. A pack that lights in linear HDR and tonemaps should turn them into the scene value that its tonemap maps back to the same display colour, not only decode sRGB: through the toe of a filmic curve the dark blue fog under water otherwise turns almost black. The game's own shaders mix fog in display space with `max(environmental, render distance)` as the factor (see `fogRange`).
+- in the first frame after loading
+- after the window was resized
+- in the first frame of another world or dimension
+- after the camera jumped by more than 48 blocks (a teleport)
 
-Minecraft renders the world relative to the camera: vertex positions are `world - cameraPosition`, and `viewMatrix` only rotates. To reconstruct a world position from depth:
+`prev:` resources and storage buffers hold zeros then, and the previous matrices and camera position equal the current ones.
+
+**Far from the origin.** `cameraPosition` is a float and gets coarse: 1/16 of a block at a million blocks. Patterns tied to the world, such as waves and noise, stay smooth with `cameraBlock` and `cameraFract`. Take the block modulo the period of the pattern as an integer, then add the fraction.
+
+**The game's colours.** `skyColor`, `fogColor` and `sunsetColor` are colours that the game puts on the screen as they are. If your pack lights in linear HDR and tonemaps, decoding sRGB is not enough. Turn them into the scene value that your tonemap maps back to the same display colour. Otherwise the dark blue fog under water, for example, turns almost black in the toe of a filmic curve.
+
+The game's own shaders mix fog in display space, with `max(environmental, render distance)` as the factor (see `fogRange`).
+
+#### Positions from depth
+
+Minecraft renders the world relative to the camera. Vertex positions are `world - cameraPosition`, and `viewMatrix` only rotates. To get a world position from depth:
 
 ```glsl
 vec4 clip = vec4(uv * 2.0 - 1.0, depth, 1.0);
@@ -3200,15 +3217,17 @@ vec3 world = relative + frame.cameraPosition.xyz;
 
 With jitter on, subtract it from `uv` first: `uv - frame.jitter.xy * frame.screenSize.zw`.
 
-For a view ray without a depth (sky, fog, clouds) go through the far plane, depth 0:
+For a view ray without a depth (sky, fog, clouds), go through the far plane, depth 0:
 
 ```glsl
 vec3 ray = normalize(mat3(frame.viewMatrixInverse) * (frame.projectionMatrixInverse * vec4(uv * 2.0 - 1.0, 0.0, 1.0)).xyz);
 ```
 
-Never through the near plane (depth 1): `projectionMatrix` is the one the game draws with and holds the view bobbing, which moves the camera by up to a tenth of a block, twice as far as the near plane is away. Such rays look right while the player stands or flies and swing by tens of degrees at every step.
+Never go through the near plane (depth 1). `projectionMatrix` is the one the game draws with, so it has the view bobbing in it. That moves the camera by up to a tenth of a block, twice as far as the near plane is away. Such rays look right while the player stands or flies, and swing by tens of degrees at every step.
 
-To find where a surface was on the screen last frame (reprojection), use `cameraMotion` rather than subtracting the two camera positions: far from the world origin the difference of two large floats loses precision.
+#### Where it was last frame
+
+To find where a surface was on the screen last frame (reprojection), use `cameraMotion`. Do not subtract the two camera positions: far from the world origin, the difference of two large floats loses precision.
 
 ```glsl
 vec3 prevRelative = relative + frame.cameraMotion.xyz;
@@ -3216,28 +3235,30 @@ vec4 prevClip = frame.prevProjectionMatrix * (frame.prevViewMatrix * vec4(prevRe
 vec2 prevUv = prevClip.xy / prevClip.w * 0.5 + 0.5;
 ```
 
-For clouds, fog and anything else drawn along the view rays above, use a direction (`w` = 0) instead of a point, with the distance along the ray:
+Clouds, fog and anything else drawn along the view rays above need a direction (`w` = 0) instead of a point, with the distance along the ray:
 
 ```glsl
 vec3 prevRelative = ray * distance + frame.cameraMotion.xyz;
 vec4 prevClip = frame.prevProjectionMatrix * vec4(mat3(frame.prevViewMatrix) * prevRelative, 0.0);
 ```
 
-These rays leave out the small sideways step of the view bobbing, so last frame's position has to leave it out as well. With `w` = 1 the history slips a little every frame, and while the player walks the clouds lag behind the land and leave trails. Do not blend the distance of a cloud with the 0 of the empty sky next to it either (linear filtering does): take the nearest one, for example with `textureGather`.
+These rays leave out the small sideways step of the view bobbing, so the position in the last frame has to leave it out as well. With `w` = 1, the history slips a little every frame. While the player walks, the clouds then lag behind the land and leave trails.
+
+Also, do not blend the distance of a cloud with the 0 of the empty sky next to it, which linear filtering does. Take the nearest one, for example with `textureGather`.
 
 ### Orientation
 
-Minecraft keeps OpenGL conventions on Vulkan: the projection has clip-space y pointing **up**, images are stored **bottom-up** (texel row 0 is the bottom of the screen) and the game flips the image when it presents it. For packs this means:
+Minecraft keeps the conventions of OpenGL on Vulkan. In the projection, y of the clip space points **up**. Images are stored **bottom-up**: texel row 0 is the bottom of the screen. The game flips the image when it presents it. For your pack this means:
 
-- `uv = (0, 0)` is the **bottom-left** of the screen, `uv = (1, 1)` the top-right; the built-in vertex shader outputs `uv = clipPosition.xy * 0.5 + 0.5`;
-- in compute shaders texel `(0, 0)` is the bottom-left pixel;
-- the reconstruction above needs no y flip.
+- `uv = (0, 0)` is the **bottom-left** of the screen, and `uv = (1, 1)` is the top-right. The built-in vertex shader outputs `uv = clipPosition.xy * 0.5 + 0.5`.
+- In compute shaders, texel `(0, 0)` is the bottom-left pixel.
+- The reconstruction above needs no y flip.
 
-Outside a world (title screen) passes do not run.
+Outside a world (title screen), passes do not run.
 
 ### 7.1 The player (v1 draft)
 
-`#include <lumaris_player.glsl>` declares what a pack may want to know about the player, in any shader of any pass. Nothing has to be asked for in `pack.json`, and a pack that does not use it pays nothing:
+`#include <lumaris_player.glsl>` declares what your pack may want to know about the player. It works in any shader of any pass. You do not have to ask for it in `pack.json`, and a pack that does not use it pays nothing:
 
 ```glsl
 layout(set = 0, binding = 5, std140) uniform LumarisPlayer {
@@ -3255,7 +3276,7 @@ layout(set = 0, binding = 5, std140) uniform LumarisPlayer {
 } player;
 ```
 
-`playerIs(PLAYER_SNEAKING)` tells whether a flag is set, and with several added up whether any of them is:
+`playerIs(PLAYER_SNEAKING)` tells whether a flag is set. With several flags added up, it tells whether any of them is:
 
 | Flag | True while the player |
 |---|---|
@@ -3287,11 +3308,18 @@ void main() {
 }
 ```
 
-- In creative the values are what the game keeps there, which is full bars: no special numbers to watch for.
-- Everything changes at the game's pace, 20 times a second and often in steps. To fade something in, keep a value of your own in a buffer (§3.4).
-- The middle of `targetBlock` relative to the camera is `vec3(player.targetBlock.xyz - frame.cameraBlock.xyz) - frame.cameraFract.xyz + 0.5`. It is there also while the game draws no outline around it: with the interface hidden, and around most
-  blocks in adventure and spectator mode.
+- **Creative.** The values are what the game keeps there, which is full bars. There are no special numbers to watch for.
+- **Pace.** Everything changes at the pace of the game, 20 times a second and often in steps. To fade something in, keep a value of your own in a buffer (§3.4).
+- **The block aimed at.** Relative to the camera, the middle of `targetBlock` is `vec3(player.targetBlock.xyz - frame.cameraBlock.xyz) - frame.cameraFract.xyz + 0.5`. It is there also while the game draws no outline around the block: with the interface hidden, and around most blocks in adventure and spectator mode.
 
 ## 8. Errors
 
-If anything is wrong — invalid JSON, a missing file, a validation error, a shader compile error, a Vulkan error at load time or while rendering — the pack is disabled, the game keeps running as vanilla, and the error is written to the log and shown in chat (or as a toast outside a world) with the file and line when known. Fix the file and press F6.
+A mistake in a pack does not crash the game. The pack is turned off, and the game keeps running as vanilla. This happens with:
+
+- invalid JSON
+- a missing file
+- a validation error
+- an error when a shader is compiled
+- a Vulkan error, when the pack loads or while it renders
+
+The error is written to the log and shown in chat, or as a toast outside a world. It names the file and the line when they are known. Fix the file and press F6.
