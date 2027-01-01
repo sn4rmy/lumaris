@@ -115,7 +115,9 @@
 		"atlas_specular": { "atlas": "specular" },
 		"sky": "rgba16f",
 		// what the sky looks like this frame (sky_now.glsl), and the Milky Way (milky_way.glsl)
-		"sky_now": { "buffer": 416 },
+		// 4096 more for the skyline of the far land, and where it was seen (skyline.glsl)
+		"sky_now": { "buffer": "432 + 4096 * feature.far_terrain" },
+		"skyline_seen": { "buffer": "16 + 4080 * feature.far_terrain" },
 		"milky_way": { "format": "r8", "size": [1024, 160] },
 		// the veils in the sky of the End (end_veils.glsl)
 		"end_veils": { "format": "rg8", "size": [1024, 512] },
@@ -131,7 +133,8 @@
 		"spark_draw": { "buffer": 8, "clear": true },
 		"cloud_noise": { "format": "rgba8", "size": [64, 64, 64] },
 		"weather_map": { "format": "rgba8", "size": [512, 512] },
-		"cloud_shadow": { "format": "r16f", "size": [192, 192] },
+		// with far land a second half beside it, all of the layer (cloud_shade.glsl)
+		"cloud_shadow": { "format": "r16f", "size": ["192 + 192 * feature.far_terrain", 192] },
 		// how much cloud lies towards the light and above, per 64 x 64 blocks of one repeat of the layer and 24 slices of its height
 		"cloud_optics": { "format": "rg16f", "size": [64, 64, 24] },
 		// where lightning struck and how bright it is, for the clouds above it, the land and the air
@@ -472,6 +475,12 @@
 				"outAlbedo": "gbuffer_albedo", "outNormal": "gbuffer_normal", "outMaterial": "gbuffer_material",
 				"outSurface": { "resource": "gbuffer_surface", "enabled": "material_maps && (feature.normal_maps || feature.specular_maps)" }
 			}
+		},
+		"skyline": {
+			"enabled": "shadows && feature.far_terrain",
+			"workgroups": [4],
+			"inputs": { "sceneDepth": { "resource": "scene_depth", "filter": "nearest" } },
+			"storage": ["sky_now", "skyline_seen"]
 		},
 		// motion_vectors know the camera and models, but not what a vertex shader moves: plants in the wind add theirs
 		"plant_motion": {

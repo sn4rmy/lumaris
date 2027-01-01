@@ -13,6 +13,10 @@ uniform sampler2D mist;      // scattering
 
 #include "shaders/common.glsl"
 #include "shaders/plants.glsl"
+#ifdef LUMARIS_FEATURE_FAR_TERRAIN
+#define AMBER_FAR_SUN
+#define AMBER_FAR_SUN_STEPS 8  // water has no edges that would show it
+#endif
 #include "shaders/shading.glsl"
 #include "shaders/bounce_read.glsl"
 
@@ -185,7 +189,7 @@ vec3 reflectedHit(RayHit hit) {
     bool thin = isPlant(hit.blockId) || hit.blockId == block_leaves;
     vec3 light = frame.shadowLightDirection.xyz;
     float ndl = max(dot(n, light), 0.0);
-    if (thin) ndl = mix(ndl, 0.5 + 0.5 * abs(dot(n, light)), 0.7);
+    if (thin) ndl = isPlant(hit.blockId) ? mix(ndl, 0.5 + 0.5 * abs(dot(n, light)), 0.7) : leafSun(dot(n, light));
     vec3 start = hit.position + n * (isPlant(hit.blockId) && dot(n, light) < 0.0 ? -0.02 : 0.02);  // blades have two sides
     float sun = shadows ? smoothstep(0.0, 0.3, hit.light.y) : hit.light.y * hit.light.y * hit.light.y * hit.light.y;
     if (ndl <= 0.0 || sun <= 0.0 || shadows && rayBlocked(start, light, sunRayReach(hit.position), REFLECTED)) sun = 0.0;

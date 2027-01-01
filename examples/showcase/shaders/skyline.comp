@@ -1,0 +1,65 @@
+#version 460
+#include <lumaris.glsl>
+#include "shaders/now.glsl"
+#include "shaders/view.glsl"
+// Looks for the edge of the far land in the picture (skyline.glsl), one direction per invocation: the highest point beyond the chunks. What is out
+// of the picture or behind something near stays as it was last seen.
+layout(local_size_x = 64) in;
+layout(std430) buffer sky_now { SkyNow now; AirNow airNow; vec4 skyline[SKYLINE]; };
+layout(std430) buffer skyline_seen { vec4 seenAt[SKYLINE]; };  // xyz: the point in the world, w: how sure, 0 for none
+uniform sampler2D sceneDepth;
+
+const int HEIGHTS = 64;
+const vec2 RISES = vec2(-0.1, 0.7);  // from where to where it looks, in blocks up for each block away
+const int NOT_SEEN = 0, SKY = 1, FAR = 2;
+
+void main() {
+    int i = int(gl_GlobalInvocationID.x);
+    float turn = (float(i) + 0.5 - float(SKYLINE) * 0.5) / float(SKYLINE) * 6.2831853;
+    vec2 way = vec2(cos(turn), sin(turn));
+    float ends = frame.chunkDistance + 24.0;
+
+    vec4 old = frame.historyValid == 0 ? vec4(0.0) : seenAt[i];
+    vec3 was = old.xyz - frame.cameraPosition.xyz;
+    float wasFar = length(was.xz);
+    // walked up to it, or past it
+    if (old.w > 0.0 && (wasFar < frame.chunkDistance || dot(was.xz, way) < 0.97 * wasFar)) old.w = 0.0;
+    float wasHigh = old.w > 0.0 ? was.y / wasFar : RISES.x - 1.0;
+
+    mat4 toClip = frame.projectionMatrix * frame.viewMatrix;
+    float shift = fract(0.618034 * float(frame.frameIndex & 31)), high = RISES.x - 1.0;
+    int there = NOT_SEEN;  // what the picture shows where the edge was
+    vec3 found = vec3(0.0);
+    for (int k = 0; k < HEIGHTS; k++) {
+        float rises = mix(RISES.x, RISES.y, (float(k) + shift) / float(HEIGHTS));
+        vec4 clip = toClip * vec4(way.x, rises, way.y, 0.0);
+        vec2 st = clip.xy / clip.w * 0.5 + 0.5;
+        int what = NOT_SEEN;
+        if (clip.w > 0.0 && st == clamp(st, vec2(0.0), vec2(1.0))) {
+            float depth = texelFetch(sceneDepth, ivec2(st * frame.screenSize.xy), 0).r;
+            if (depth <= 0.0) {
+                what = SKY;
+            } else {
+                vec3 at = pointAt(st, depth);
+                if (length(at.xz) > ends) {
+                    what = FAR;
+                    found = at;
+                    high = rises;
+                }
+            }
+        }
+        if (rises <= wasHigh) there = what;
+    }
+    float step_ = (RISES.y - RISES.x) / float(HEIGHTS), fades = 1.5 * frame.deltaTime;
+    if (high > RISES.x - 0.5 && (high > wasHigh - 2.0 * step_ || there == SKY)) {
+        // a new edge, or the same one a little better
+        bool same = old.w > 0.0 && abs(high - wasHigh) < 2.0 * step_;
+        vec3 to = found + frame.cameraPosition.xyz;
+        old = vec4(same ? mix(old.xyz, to, 0.1) : to, min((same ? old.w : 0.5 * old.w) + fades, 1.0));
+    } else if (there == SKY) {
+        old.w = max(old.w - fades, 0.0);  // nothing there any more
+    }
+    seenAt[i] = old;
+    was = old.xyz - frame.cameraPosition.xyz;
+    skyline[i] = vec4(length(was.xz), was.y, old.w, 0.0);
+}

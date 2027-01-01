@@ -19,6 +19,8 @@ const float ceilingY = 600.0;
 const float CLOUD_REPEAT = 4096.0;           // the layer repeats every so many blocks
 const float CLOUD_REACH = 2800.0;            // the march ends this far from the camera
 const vec2 CLOUD_WIND = vec2(8192.0, 4096.0) / 3600.0;  // blocks per second
+const float CLOUD_SHADOW_NEAR = 1024.0;      // blocks across the square around the camera in cloud_shadow
+const float CLOUD_SHADOW_SIZE = 192.0;       // and its texels
 const float CIRRUS_Y = 920.0;                // a thin high layer, far above the clouds (cloud_march.glsl)
 
 // The noise repeats every so many blocks: the body of the clouds, the billows and the smallest detail. Each fits CLOUD_REPEAT a whole number

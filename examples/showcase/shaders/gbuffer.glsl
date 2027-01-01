@@ -39,6 +39,6 @@ bool isLamp(int id) {
 
 // How far the sun shines into a crown or a tuft, in blocks: the leaves in front cast no shadow so near. Otherwise trees are black inside.
 float throughLeaves(int id) {
-    return id == block_leaves ? 1.1 : isPlant(id) ? 0.35 : 0.0;
+    return id == block_leaves ? 0.6 : isPlant(id) ? 0.35 : 0.0;
 }
 #endif

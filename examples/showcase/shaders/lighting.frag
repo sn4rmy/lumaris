@@ -85,7 +85,9 @@ float openAt(ivec2 pixel, vec3 relative, vec3 n) {
 
 const float HELD_LIGHT = 0.45;
 const float CORNERS = 1.7, CORNERS_IN_LEAVES = 0.8;  // how dark corners get: the power of how open they are
-const vec3 LEAF_COLOUR = vec3(1.15, 1.25, 0.6);     // what a leaf makes of the light that falls through it
+const vec3 GRASS_THROUGH = vec3(1.15, 1.25, 0.6), LEAF_THROUGH = vec3(1.6, 1.3, 0.6);  // what they make of the light that falls through them
+const vec4 LEAF_WAX = vec4(1.1, 1.0, 0.75, 0.2);    // leaves are smooth: on the side of the sun they look this pale (rgb), so much of it (a)
+const float LEAF_SKY = 1.0;  // how much of the light of the sky the sides of a crown get; its top 1.35
 const float LAMP_BOUNCE = 0.35;  // what the walls and the air pass on: the part of the old, shadowless lamplight that stays
 const float LAMP_KEPT = 0.3;     // the same where bounced light tells what the walls pass on; less where that is a lot
 
@@ -312,10 +314,12 @@ void main() {
     float shine = 0.0;  // how much of the light comes through from behind
     if (isPlant(blockId) || blockId == block_leaves) {
         // thin leaves and grass let light through: soften the falloff, and glow against the sun
-        shine = smoothstep(0.3, -0.3, dot(n, lightDir));
+        float facing = dot(n, lightDir);
+        shine = smoothstep(0.3, -0.3, facing);
         float against = max(dot(normalize(relative), lightDir), 0.0);
         against *= against;
-        ndl = mix(ndl, 0.5 + 0.5 * abs(dot(n, lightDir)), 0.7) + 0.7 * against * against;
+        against *= 0.7 * against;
+        ndl = blockId == block_leaves ? leafSun(facing) + against : mix(ndl, 0.5 + 0.5 * abs(facing), 0.7) + against;
     }
     // a face turned away from the light gets none of it: no shadow lookups there
     float seen = ndl > 0.0 || debug_view == debug_view_cascades ? 1.0 : 0.0;
@@ -390,9 +394,10 @@ void main() {
     soft *= (1.0 + 0.5 * dot(bump, most)) / (1.0 + 0.5 * dot(n, most));
 #endif
     float beside = lampsBeside(skyLight);
-    if (blockId == block_leaves) soft *= 1.35;  // the light of the sky comes through them too
+    if (blockId == block_leaves) soft *= LEAF_SKY + (1.35 - LEAF_SKY) * max(n.y, 0.0);  // the light of the sky comes through them too
     vec3 lit = base * incomingLight(n, ndl, visibility, soft, blockLight, ao);
-    lit += base * sunColor() * visibility * (ndl * shine) * (LEAF_COLOUR - 1.0);
+    lit += base * sunColor() * visibility * (ndl * shine) * ((blockId == block_leaves ? LEAF_THROUGH : GRASS_THROUGH) - 1.0);
+    if (blockId == block_leaves) lit += (luminance(base) * LEAF_WAX.rgb - base) * sunColor() * visibility * (ndl * (1.0 - shine) * LEAF_WAX.a);
     vec3 torch = torchLight(blockLight);  // is in there already
     vec3 torchHere = glass_light == glass_light_off ? colouredTorchLight(blockLight, near, nearFade) : glassTorchLight(blockLight, nearGlass, nearFade);
     float spread = 1.0;  // how much of the shadowless lamplight stays

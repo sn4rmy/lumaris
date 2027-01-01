@@ -9,6 +9,7 @@
 #include "shaders/view.glsl"
 #include "shaders/sky_light.glsl"
 #include "shaders/cloud_shade.glsl"
+#include "shaders/skyline.glsl"
 #ifndef CLOUD_LAYER_ONLY
 #define CLOUD_LAYER_ONLY
 #endif
@@ -263,7 +264,7 @@ vec3 sunVisibility(vec3 relative, vec3 n, float skyLight, float traced) {
     if (shadow.a < 1.0 && skyVisibility > 0.0 && frame.farDistance > 0.0) skyVisibility *= farSun(relative, n);
 #endif
     // a little sky light check as well: keeps caves deeper than the map's reach towards the light dark
-    return mix(vec3(skyVisibility), shadow.rgb * smoothstep(0.0, 0.3, skyLight), shadow.a) * cloudSun(relative);
+    return mix(vec3(skyVisibility), shadow.rgb * smoothstep(0.0, 0.3, skyLight), shadow.a) * (cloudSun(relative) * landSun(relative));
 }
 
 vec3 sunVisibility(vec3 relative, vec3 n, float skyLight) {

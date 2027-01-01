@@ -4,7 +4,10 @@
 // in the depth of the picture for something in the way. Chunks and far land are in one depth, so both cast. The including shader declares
 // `sceneDepth`.
 
-const int FAR_SUN_STEPS = 16;
+#ifndef AMBER_FAR_SUN_STEPS
+#define AMBER_FAR_SUN_STEPS 16
+#endif
+const int FAR_SUN_STEPS = AMBER_FAR_SUN_STEPS;
 const float FAR_SUN_REACH = 0.3;  // of the distance to the camera: what a shadow is long there
 const vec2 FAR_SUN_BLOCKS = vec2(60.0, 500.0);  // but at least and at most so many blocks
 const float FAR_SUN_THICK = 6.0;  // blocks that something in the picture is taken to be thick, besides the length of a step

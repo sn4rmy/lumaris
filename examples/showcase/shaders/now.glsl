@@ -34,9 +34,16 @@ struct AirNow {
     vec4 waterSun;   // rgb: that of the sun, a: how far its light goes for each block of depth
     vec4 waterSeen;  // for the next frame: x: 1 under water, y: the surface over the sea level, z: how much of the sky the water around sees
     vec4 farAir;     // the air over far land, 0 without such land (farMedium): x, y: thin air, z, w: mist that lies low
+    vec4 edges;      // of the far land against the sky (skyline.glsl): x: light that rises more than this passes over all of them, y: how far they are
 };
 
+const int SKYLINE = 256;  // directions of the skyline
+
 #ifdef READS_NOW
+#ifdef LUMARIS_FEATURE_FAR_TERRAIN
+layout(std430) readonly buffer sky_now { SkyNow now; AirNow airNow; vec4 skyline[SKYLINE]; };  // x: how far the edge is, y: how high over the camera, z: how sure
+#else
 layout(std430) readonly buffer sky_now { SkyNow now; AirNow airNow; };
+#endif
 #endif
 #endif
