@@ -82,7 +82,7 @@ No, the loader will stop and tell you so.
 Yes, with 0.9.4, and it looks the same with and without it. With another Sodium version, packs that draw the world will not load and will tell you why.
 
 **Does it work with Distant Horizons?**
-Yes, with 3.5 or newer. Amber Hour draws its land all the way to the horizon, with its own light, shadows and haze. Packs for OptiFine and Iris show the world without that land for now. It costs the most when you look over the land from high up: there High goes from 365 FPS to 190 on an RTX 3060, and on the ground from about 185 to 155.
+Yes, with 3.5 or newer. Amber Hour draws its land all the way to the horizon, with its own light, shadows and haze. Packs for OptiFine and Iris draw it too, if they have support for the mod; without that they show the world without that land. It costs the most when you look over the land from high up: there High goes from 365 FPS to 190 on an RTX 3060, and on the ground from about 185 to 155.
 
 **I installed it and nothing happens.**
 Pick a pack first (see above). If there is a message that Lumaris is off, the game is running on OpenGL: set **Video Settings → Graphics API** to Vulkan.

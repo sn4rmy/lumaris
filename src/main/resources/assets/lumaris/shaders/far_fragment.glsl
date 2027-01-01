@@ -4,7 +4,8 @@ in vec3 lumaris_farInside;
 // true for the pieces of land that reach to where the chunks are
 layout(constant_id = 1001) const bool lumaris_farMeetsChunks = true;
 #ifdef LUMARIS_FAR_APART
-// A pack with a projection of its own for this land, which says by itself where the land begins: see lumaris_farBehind in far_vertex.glsl.
+// A pack with a projection of its own for this land (old packs: dhProjection), which says by itself where the land begins. gl_FragCoord.z is the
+// depth of that projection, reversed, times this: PackDefinition.FAR_BEHIND.
 const float lumaris_farBehind = 1.0 / 1099511627776.0;
 in vec2 lumaris_farUv;
 #else
@@ -60,8 +61,8 @@ vec4 lumaris_farTexel(vec2 uv) {
 
 void lumaris_leaveToChunks() {
 #ifdef LUMARIS_FAR_APART
-    // nearer than the near plane of its projection, where the depth is that of other things; gaps, which few packs look for
-    if (lumaris_farMeetsChunks && (gl_FragCoord.z >= lumaris_farBehind || lumaris_farGap(lumaris_farUv))) discard;
+    // few packs look for the gaps
+    if (lumaris_farMeetsChunks && lumaris_farGap(lumaris_farUv)) discard;
 #else
     if (lumaris_farMeetsChunks && lumaris_chunkDrawn(lumaris_farInside)) discard;
 #endif

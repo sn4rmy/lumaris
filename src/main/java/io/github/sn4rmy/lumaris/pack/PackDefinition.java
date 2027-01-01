@@ -118,7 +118,10 @@ public record PackDefinition(
 	public static final Set<String> HIDEABLE = Set.of("entity_shadows", "clouds", "weather", "vignette", "water_overlay", "lightning");
 	public static final String HIDE_PARTICLES = "particle_";
 
-	/** What the depth of the land beyond the chunks is multiplied with in a pack with {@link #farApart()}: {@code lumaris_farBehind} in the shaders. */
+	/**
+	 * How much of the range of the depth the land beyond the chunks gets in a pack with {@link #farApart()}: behind everything else, as if the two were
+	 * drawn one after the other, and as exact as with all of it, because the depth is a float and reversed. {@code lumaris_farBehind} in the shaders.
+	 */
 	public static final double FAR_BEHIND = 1.0 / (1L << 40);
 
 	/** The feature a player has with a mod that draws land beyond the chunks. */

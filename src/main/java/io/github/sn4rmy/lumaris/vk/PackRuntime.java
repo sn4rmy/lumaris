@@ -1707,6 +1707,16 @@ public final class PackRuntime {
 		}
 	}
 
+	private void drawFar(VkCommandBuffer cmd, MemoryStack stack, FarDraw far, PassObjects.Bindings b, int parity, long uniforms) {
+		if (this.pack.farApart()) {
+			RenderPasses.viewport(cmd, stack, b.width, b.height, (float) PackDefinition.FAR_BEHIND);
+		}
+		far.draw(cmd, stack, this.frameSet.handle(), b.inputSet[parity], uniforms, this.samplerLinear);
+		if (this.pack.farApart()) {
+			RenderPasses.viewport(cmd, stack, b.width, b.height, 1.0F);
+		}
+	}
+
 	private void recordPass(VkCommandBuffer cmd, MemoryStack stack, PassObjects p, PassObjects.Bindings b, int parity, FrameData frame) {
 		useStorage(p, parity);
 		if (p.def.type() == PassType.COMPUTE) {
@@ -1778,7 +1788,7 @@ public final class PackRuntime {
 			this.terrain.drawGenerated(cmd, stack, p, this.frameSet.handle(), b.inputSet[parity], this.samplerLinear, 0, indirectBuffer());
 			if (drawsFar) {
 				// after everything that hides it
-				far.draw(cmd, stack, this.frameSet.handle(), b.inputSet[parity], this.terrain.uniformBuffer, this.samplerLinear);
+				drawFar(cmd, stack, far, b, parity, this.terrain.uniformBuffer);
 			}
 			if (this.modelDepth != null) {
 				this.modelDepth.draw(cmd, stack, this.models.translucent, this.frameSet.handle(), b.inputSet[parity], this.terrain.uniformBuffer,
@@ -1795,7 +1805,7 @@ public final class PackRuntime {
 				this.handCover.cover(cmd, stack, this.handCoverSet);
 			}
 			if (drawsFar) {
-				far.draw(cmd, stack, this.frameSet.handle(), b.inputSet[parity], this.translucentTerrain.uniformBuffer, this.samplerLinear);
+				drawFar(cmd, stack, far, b, parity, this.translucentTerrain.uniformBuffer);
 			}
 			List<GameCapture.Draw> particles = GameCapture.draws(GameCategory.PARTICLES);
 			GameDraw particleDraw = this.gameDraws.get(GameCategory.PARTICLES);

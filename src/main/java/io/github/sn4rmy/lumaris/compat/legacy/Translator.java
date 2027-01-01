@@ -248,7 +248,7 @@ final class Translator {
 		}
 		boolean turned = this.use.kind.world() && !this.use.kind.shadow();
 		body.append("    gl_Position.z = (gl_Position.w ").append(turned ? "-" : "+").append(" gl_Position.z").append(this.use.kind == Kind.HAND ? " / " + FramePlan.HAND_DEPTH : "")
-			.append(") * ").append(this.use.kind == Kind.FAR ? "(0.5 * lumaris_farBehind)" : "0.5").append(";\n");
+			.append(") * 0.5;\n");
 	}
 
 	private static double[] part(String viewport) {
@@ -300,7 +300,7 @@ final class Translator {
 			case FAR -> body.append("""
 				    TerrainVertex v = terrainVertex();
 				    glold_Vertex = vec4(v.position, 1.0);
-				    glold_Normal = v.normal;
+				    glold_Normal = lumaris_farFacing(v.normal);
 				    glold_Color = vec4(v.tint, float(lumaris_farTile.z) / 255.0);
 				    glold_MultiTexCoord0 = vec4(0.0, 0.0, 0.0, 1.0);
 				    glold_MultiTexCoord1 = vec4((v.light * 15.0 + 0.5) / 16.0, 0.0, 1.0);

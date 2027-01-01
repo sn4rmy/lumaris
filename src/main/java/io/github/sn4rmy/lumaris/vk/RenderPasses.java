@@ -68,6 +68,11 @@ final class RenderPasses {
 		}
 	}
 
+	/** All of the framebuffer and the depth from 0 to {@code maxDepth}. */
+	static void viewport(VkCommandBuffer cmd, MemoryStack stack, int width, int height, float maxDepth) {
+		vkCmdSetViewport(cmd, 0, VkViewport.calloc(1, stack).width(width).height(height).maxDepth(maxDepth));
+	}
+
 	/** Begins the render pass on all of the framebuffer. {@code clear}: a value per attachment, null if none is cleared. */
 	static void begin(VkCommandBuffer cmd, long renderPass, long framebuffer, int width, int height, VkClearValue.@Nullable Buffer clear) {
 		try (MemoryStack stack = MemoryStack.stackPush()) {
@@ -77,7 +82,7 @@ final class RenderPasses {
 			}
 			begin.renderArea().extent().set(width, height);
 			vkCmdBeginRenderPass(cmd, begin, VK_SUBPASS_CONTENTS_INLINE);
-			vkCmdSetViewport(cmd, 0, VkViewport.calloc(1, stack).width(width).height(height).maxDepth(1.0F));
+			viewport(cmd, stack, width, height, 1.0F);
 			VkRect2D.Buffer scissor = VkRect2D.calloc(1, stack);
 			scissor.get(0).extent().set(width, height);
 			vkCmdSetScissor(cmd, 0, scissor);

@@ -7,9 +7,6 @@ layout(location = 0) in ivec3 lumaris_farOrigin;  // of the piece of land, from 
 flat out uvec3 lumaris_farTile;  // the tile of the texture, 0 for none; 1 if the uv is within one block's model; opacity, 0 to 255
 out vec3 lumaris_farInside;      // just below the surface, from the block the camera is in
 #ifdef LUMARIS_FAR_APART
-// A pack with a projection of its own for this land (old packs: dhProjection). Its depth, reversed, goes into the depth of the game times this:
-// behind everything else, as if the two were drawn one after the other, and still as exact as it was. PackDefinition.FAR_BEHIND is the same number.
-const float lumaris_farBehind = 1.0 / 1099511627776.0;
 out vec2 lumaris_farUv;
 #endif
 
@@ -107,6 +104,17 @@ TerrainVertex terrainVertex() {
 // One of the mod's sixteen: 1 leaves, 6 lava, 12 water, 13 grass, 15 what shines...
 int lumaris_farMaterial() {
     return int(lumaris_farQuad(1).z >> 24u);
+}
+
+// The direction a quad of a model really looks in. The side it is sorted into is the one the game shades it as, which is up for plants.
+vec3 lumaris_farFacing(vec3 normal) {
+    uvec4 a = lumaris_farQuad(0);
+    if ((lumaris_farQuad(1).w & 0x800u) == 0u) return normal;
+    uint packed = texelFetch(lumaris_farModels, int(a.z) * 4).z;
+    vec2 xy = vec2(packed & 255u, packed >> 8u & 255u) / 127.5 - 1.0;
+    float z = 1.0 - abs(xy.x) - abs(xy.y);
+    if (z < 0.0) xy = (1.0 - abs(xy.yx)) * mix(vec2(-1.0), vec2(1.0), greaterThanEqual(xy, vec2(0.0)));
+    return normalize(vec3(xy, z));
 }
 
 int terrainBlockLight() {

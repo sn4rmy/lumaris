@@ -482,10 +482,10 @@ final class FramePlan {
 				return depth(DEPTH_WORLD, type);
 			}
 			case "dhDepthTex", "dhDepthTex0" -> {
-				return !this.farLand ? nothingInput(type) : depth(step.phase == Phase.AFTER ? DEPTH_FAR_ALL : DEPTH_FAR_SOLID, type);
+				return farDepth(step.phase == Phase.AFTER ? DEPTH_FAR_ALL : DEPTH_FAR_SOLID, type);
 			}
 			case "dhDepthTex1" -> {
-				return !this.farLand ? nothingInput(type) : depth(DEPTH_FAR_SOLID, type);
+				return farDepth(DEPTH_FAR_SOLID, type);
 			}
 			case "normals", "specular" -> {
 				return material(name, terrain);
@@ -522,6 +522,11 @@ final class FramePlan {
 		boolean nearest = buffer.format.integer() || buffer.shadow && this.directives.on("shadowcolor" + shadow + "Nearest", "shadowColor" + shadow + "Nearest",
 			"shadowColor" + shadow + "MinMagNearest");
 		return input(buffer.now(), nearest, Wrap.CLAMP, levels);
+	}
+
+	/** Without that land the depth is 1.0 everywhere, as where there is none of it. */
+	private Input farDepth(String resource, String type) {
+		return this.farLand ? depth(resource, type) : type.equals("sampler2D") ? white() : nothingInput(type);
 	}
 
 	private Input depth(String resource, String type) {

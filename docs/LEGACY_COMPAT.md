@@ -73,7 +73,7 @@ Not done yet:
 - `voxelizeLightBlocks`, `beacon.beam.depth`, `rain.depth`, `frustum.culling`, `occlusion.culling`, `oldHandLight` and `separateEntityDraws` in `shaders.properties`
 - `previousEndFlashIntensity`
 
-The land of Distant Horizons is drawn only by packs made for Lumaris so far. The programs old packs have for it, and for Voxy (`dh_*`, `voxy_*`), are not used: while such a pack is on, that land is not shown.
+The land of Distant Horizons (3.5 or newer) goes through `dh_terrain` and `dh_water` of the pack, with the uniforms, macros and depth textures Iris has for it. Not used are `dh_shadow`, which packs have off by default, and `dh_generic`; the clouds and beacons the mod draws itself are not shown. The mod also switches the clouds of the game off when it starts; a pack that uses them needs them switched on again in the video settings. A pack without `dh_terrain` shows the world without that land. The programs for Voxy (`voxy_*`) are not used either.
 
 ## For pack authors
 
