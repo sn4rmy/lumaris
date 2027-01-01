@@ -256,6 +256,8 @@ These things may change at any time:
 
 ## 3. Resources
 
+A resource is an image or a buffer that belongs to your pack. Passes write it, and other passes read it.
+
 ```json
 "bloom_0": { "format": "rgba16f", "scale": 0.5, "clear": true, "history": false }
 ```
@@ -264,18 +266,52 @@ The name matches `[a-z][a-z0-9_]*` and must not be that of a built-in resource.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| `format` | string | — | See the table below. |
-| `scale` | number or string | `1.0` | Size relative to the screen (with upscaling: to the size the world is drawn at, or to the window after the upscale pass, §4.18), `0 < scale ≤ 4`. Width and height are `max(1, floor(screen * scale))`. Resources are recreated when the window size changes. The id of an `int` or `float` option or a calculation with options (§5.4), such as `"1 / pixel_size"` or `"cloud_scale"`, works too; the value is clamped to 0.01–4. |
-| `size` | array or string | — | A size that does not follow the screen, instead of `scale`. `[width, height]`: a fixed 2D size (lookup tables, a small image for auto exposure). `[width, height, depth]`: a **3D** resource (volumes: voxels, light propagation, fog), read as `sampler3D` and written as `image3D` by compute passes only. Each entry is a number from 1 to 16384, the id of an `int` option (§5) or a calculation (§5.4). `"shadow"`: the shadow map's size (§4, `shadow`, "Shadow colour"): `resolution`², and a 2D **array** with one layer per cascade when the shadow pass has `cascades`; written only by the shadow pass, compute passes, and fullscreen passes when the shadow pass has no `cascades` (a fullscreen pass draws one layer); not with `clear`, `history` or `mipmaps`, and only in a pack with a shadow pass (its `enabled` may turn it off). |
-| `clear` | bool or array | `false` | Clear at the start of every frame: `true` to zero, or a value per channel, `[r, g, b, a]` (missing channels are 0, alpha 1 for float formats). Integer formats take whole numbers their channels can hold: 0 to 255 for `rgba8ui`, 0 to 4294967295 for `r32ui`, -2147483648 to 2147483647 for `r32i`; anything else is an error. |
-| `history` | bool | `false` | Keep the previous frame's contents, readable as `prev:<name>` (§3.1). |
+| `format` | string | — | One of the [formats](#formats) below. |
+| `scale` | number or string | `1.0` | Size relative to the screen, `0 < scale ≤ 4`. [More below](#size-of-an-image). |
+| `size` | array or string | — | A size that does not follow the screen, instead of `scale`. [More below](#size-of-an-image). |
+| `clear` | bool or array | `false` | Clear the image at the start of every frame. [More below](#clearing). |
+| `history` | bool | `false` | Keep the contents of the previous frame. Passes read them as `prev:<name>` (§3.1). |
 | `file` | string | — | Load the resource from a texture file of the pack (§3.3). Such a resource is read-only. |
-| `atlas` | string | — | Read-only block material layer, `"normal"` or `"specular"` (§3.3). Only `mipmaps` can accompany it. |
+| `atlas` | string | — | The material maps of all blocks, `"normal"` or `"specular"` (§3.3). Read-only. The only other field it can have is `mipmaps`. |
 | `file_layout` | string | — | For a raw `file` without alpha: `rgb8`, `rgb16f` or `rgb32f` (§3.3). |
 | `buffer` | number or string | — | Makes the entry a storage buffer of this many bytes instead of an image (§3.4). |
-| `mipmaps` | bool or string | `false` | `true` allocates the full chain and generates the smaller levels by linear filtering from level 0 when needed. Automatic filtering requires a non-integer format. With `"manual"`, the pack fills the levels itself (§4.14). Both modes allow sampling the chain with `textureLod` or `texture` with derivatives. |
+| `mipmaps` | bool or string | `false` | `true`, or `"manual"` if your pack fills the levels itself. [More below](#mipmaps). |
 
-Formats:
+#### Size of an image
+
+**`scale`.** Width and height are `max(1, floor(screen * scale))`. With upscaling, "screen" is the size the world is drawn at, or the size of the window after the upscale pass (§4.18). When the window changes its size, the resources are created anew.
+
+Instead of a number you can give the id of an `int` or `float` option, or a calculation with options (§5.4): `"cloud_scale"`, `"1 / pixel_size"`. The result is clamped to 0.01–4.
+
+**`size`.** There are three forms:
+
+- `[width, height]` is a fixed 2D size, for lookup tables or a small image for auto exposure.
+- `[width, height, depth]` is a **3D** resource, for volumes such as voxels, light propagation or fog. Shaders read it as `sampler3D`. Only compute passes write it, as `image3D`.
+- `"shadow"` is the size of the shadow map (§4, `shadow`, "Shadow colour"): `resolution`², and a 2D **array** with one layer per cascade when the shadow pass has `cascades`.
+
+Each number in the first two is from 1 to 16384. The id of an `int` option (§5) or a calculation (§5.4) works too.
+
+An image with the size `"shadow"` has some limits:
+
+- Only the shadow pass and compute passes write it. Fullscreen passes can too, but only when the shadow pass has no `cascades`, because a fullscreen pass draws one layer.
+- It cannot have `clear`, `history` or `mipmaps`.
+- The pack needs a shadow pass. The `enabled` of that pass may turn it off.
+
+#### Clearing
+
+`"clear": true` sets everything to zero. To clear to another value, give one per channel: `[r, g, b, a]`. Channels you leave out are 0, and alpha is 1 for float formats.
+
+Integer formats take whole numbers that fit into their channels: 0 to 255 for `rgba8ui`, 0 to 4294967295 for `r32ui`, -2147483648 to 2147483647 for `r32i`. Anything else is an error.
+
+#### Mipmaps
+
+With `true`, the image gets the full chain of levels. Lumaris makes the smaller ones from level 0 by linear filtering when they are needed. This does not work for integer formats.
+
+With `"manual"`, your pack fills the levels itself (§4.14).
+
+Either way, shaders can sample the chain with `textureLod`, or with `texture` and derivatives.
+
+#### Formats
 
 | `format` | Vulkan format | Values in shaders | GLSL image qualifier |
 |---|---|---|---|
@@ -303,15 +339,28 @@ Formats:
 | `r32i` | `R32_SINT` | int | `r32i` |
 | `rgba32i` | `R32G32B32A32_SINT` | int | `rgba32i` |
 
-Every format can be read by any pass and written by fullscreen, terrain and compute passes. Compute passes write through storage images declared with the qualifier from the table, for example `uniform writeonly image2D lit;` (by name, §6; the qualifier comes from the resource, and a shader that gives `set` and `binding` itself writes it, `layout(set = 2, binding = 0, r11f_g11f_b10f)`); any pass can also read and write images it binds as `storage` (§4). Image atomics (`imageAtomicAdd` and the like) work on `r32ui` and `r32i`.
+Any pass can read any of these formats, and fullscreen, terrain and compute passes can write them.
 
-Integer formats (`...ui`, `...i`):
+Compute passes write through storage images. Declare them by name, for example `uniform writeonly image2D lit;` (§6), and Lumaris takes the qualifier from the resource. Only a shader that gives `set` and `binding` itself has to write the qualifier from the table: `layout(set = 2, binding = 0, r11f_g11f_b10f)`. Any pass can also read and write images that it binds as `storage` (§4).
 
-- are read as `usampler2D` or `isampler2D` (`texelFetch` or `texture`, always with nearest filtering: GPUs do not filter integers) and written as `uimage2D` or `iimage2D` and fragment outputs of type `uint`/`uvec*` or `int`/`ivec*`;
-- are never blended: a program of a translucent or sky pass that writes one needs `"blend": { "<output>": "off" }` (§4.10). They cannot be `final`;
-- are cleared to 0 by `"clear": true`, or to whole numbers in the range of the format (see `clear` above).
+Image atomics (`imageAtomicAdd` and the like) work on `r32ui` and `r32i`.
 
-**Formats the GPU cannot use.** Not every GPU supports every format for everything: Vulkan guarantees `rgba8`, `rgba16f`, `rgba32f`, `r32f`, `rg32f`, `r32ui`, `rg32ui`, `rgba8ui`, `rgba16ui`, `rgba32ui`, `r32i` and `rgba32i` for sampling, rendering and compute writes, and `rgba8` and `rgba16f` also for blending and linear filtering. When the GPU cannot use a resource's format for what the pack does with it (sampling, rendering, blending in the translucent pass, compute writes, the copy of `final` to the screen), Lumaris uses a format with at least the same channels and precision instead and says so in the log:
+Integer formats (`...ui`, `...i`) have rules of their own:
+
+- **Reading.** Use `usampler2D` or `isampler2D`, with `texelFetch` or `texture`. The filtering is always nearest, because GPUs do not filter integers.
+- **Writing.** Use `uimage2D` or `iimage2D`, or fragment outputs of type `uint`/`uvec*` or `int`/`ivec*`.
+- **Blending.** They are never blended. A program of a translucent or sky pass that writes one needs `"blend": { "<output>": "off" }` (§4.10).
+- **Clearing.** `"clear": true` sets them to 0. Other values have to be whole numbers in the range of the format, see [clearing](#clearing).
+- They cannot be `final`.
+
+#### Formats the GPU cannot use
+
+Not every GPU supports every format for everything. Vulkan guarantees this much:
+
+- **Sampling, rendering and compute writes:** `rgba8`, `rgba16f`, `rgba32f`, `r32f`, `rg32f`, `r32ui`, `rg32ui`, `rgba8ui`, `rgba16ui`, `rgba32ui`, `r32i` and `rgba32i`
+- **Blending and linear filtering as well:** `rgba8` and `rgba16f`
+
+Lumaris looks at what your pack does with a resource: sampling, rendering, blending in the translucent pass, compute writes, or the copy of `final` to the screen. If the GPU cannot use the format for that, Lumaris takes another one with at least the same channels and precision, and says so in the log:
 
 | Format | Substitutes, in order |
 |---|---|
@@ -326,33 +375,61 @@ Integer formats (`...ui`, `...i`):
 | `rgba8ui` | `rgba16ui`, `rgba32ui` |
 | `rgba16ui`, `rg32ui` | `rgba32ui` |
 
-Shaders do not change: they keep declaring the pack's format (storage image qualifiers are changed for them). Channels the declared format lacks hold undefined values in the substitute, so do not read them (`r11g11b10f` has no alpha). A resource the GPU cannot filter linearly (32-bit floats on some GPUs) is read with nearest filtering, also logged. If no substitute works either, the pack does not load and says which resource and use.
+Your shaders stay as they are. They keep declaring the format of the pack, and Lumaris changes the qualifiers of storage images for them. Do not read channels that the declared format does not have, such as the alpha of `r11g11b10f`: in the substitute they hold undefined values.
+
+Some GPUs cannot filter 32-bit floats linearly. Such a resource is read with nearest filtering, and the log says that too. If no substitute works either, the pack does not load, and the message names the resource and the use.
 
 ### Built-in resources
 
-| Name | Contents | Read | Write |
-|---|---|---|---|
-| `scene_color` | The game's image: the world and the hand. The outlines of glowing entities, the game's post effects and the GUI come later, on top of what the pack leaves here (§4.1). `rgba8`, sRGB-encoded values in a UNORM texture (sample → you get the sRGB value; decode yourself). **In world mode (§4.3) it holds only what the game drew on top of the pack's terrain, premultiplied, with its coverage in alpha.** | yes | fullscreen passes only, and only if the pass does not also read it |
-| `scene_depth` | Depth of the world and hand, `D32_FLOAT`. **Reverse-Z**: 1.0 at the near plane, 0.0 at the far plane / sky. Always sampled with nearest filtering. Where the hand is, it holds the hand's depth, which is in the hand's own projection (see `hand_depth`) and does not give a world position. In world mode the opaque terrain in it is the one the pack's terrain pass drew; when the translucent pass draws translucent models (§4.8), it also holds their mostly opaque pixels (alpha ≥ 0.5), so that what the game draws after them (the block outline, particles, name tags) is hidden behind a player as in vanilla. | yes | no |
-| `sky_color` | The game's sky alone (sky colour, sunrise glow, sun, moon, stars, the end sky), `rgba8`, sRGB-encoded like `scene_color`, `a` = 1. Where the game draws no sky (in lava or powder snow, blindness, thick fog), the fog colour. Only drawn when a pass reads it. | yes | no |
-| `game_lightmap` | The game's lightmap, 16×16, `rgba8`: block light grows with `x`, sky light with `y`. The colours of light in this dimension at this moment, with night vision and the Darkness effect. `texelFetch(gameLightmap, ivec2(0, 15), 0)` is the light of the open sky. World programs have it anyway, as `terrainLightmap` and so on (§6.1–§6.4). | yes | no |
-| `hand_depth` | Depth of the first-person hand and held items alone, `D32_FLOAT`, reverse-Z, **0 where there is no hand**. Use it as a hand mask: `texelFetch(handDepth, pixel, 0).r > 0.0`. The values are in the hand's projection (`frame.handProjectionMatrix`, its own field of view), not comparable with world depth. With a hand program (§4.7) it holds the depth of what the pack drew as well as of what the game still draws of the hand. Always sampled with nearest filtering. | yes | no |
-| `motion_vectors` | Full-resolution previous minus current UV, excluding jitter (§3.7). | post only | fullscreen passes, to add the motion of what the pack moves itself |
-| `shadow_depth` | The shadow map, `D32_FLOAT`, square, written by the pack's shadow pass (§4, `shadow`): everything that blocks the light, without the translucent layer. **Not** reverse-Z: 0.0 nearest to the light, cleared to 1.0. Exists only when the pack has a shadow pass. Sampled with nearest filtering, or through a comparison sampler with `"compare": true`. | yes | shadow pass only |
-| `shadow_depth_translucent` | The nearest surface of the translucent layer alone (glass, water), drawn by the shadow pass's `translucent` program; 1.0 where there is none. Same format, size and layers as `shadow_depth`. Exists when the shadow pass lists it in its `outputs`. Nearest or `"compare": true`, like `shadow_depth`. | yes | shadow pass only |
-| `translucent_depth` | Depth after the translucent pass (§4.8): `scene_depth` plus the nearest translucent surface the pack drew (water, glass, translucent models), `D32_FLOAT`, reverse-Z. Exists only when the translucent pass lists it in its `outputs`. Always sampled with nearest filtering. | yes | translucent pass only |
+These are always there, or appear when your pack has the pass that fills them. The notes after the table say more about each.
+
+| Name | Contents | Format | Read | Write |
+|---|---|---|---|---|
+| `scene_color` | The game's image: the world and the hand | `rgba8`, sRGB-encoded | yes | fullscreen passes only, and only if the pass does not also read it |
+| `scene_depth` | Depth of the world and the hand | `D32_FLOAT`, reverse-Z | yes | no |
+| `sky_color` | The game's sky alone | `rgba8`, sRGB-encoded | yes | no |
+| `game_lightmap` | The game's lightmap, 16×16 | `rgba8` | yes | no |
+| `hand_depth` | Depth of the first-person hand and held items alone | `D32_FLOAT`, reverse-Z | yes | no |
+| `motion_vectors` | Previous minus current UV at full resolution, without jitter (§3.7) | RG16F | post only | fullscreen passes, to add the motion of what the pack moves itself |
+| `shadow_depth` | The shadow map | `D32_FLOAT`, **not** reverse-Z | yes | shadow pass only |
+| `shadow_depth_translucent` | The translucent layer in the shadow map: glass, water | like `shadow_depth` | yes | shadow pass only |
+| `translucent_depth` | Depth after the translucent pass (§4.8) | `D32_FLOAT`, reverse-Z | yes | translucent pass only |
+
+**Reverse-Z** means 1.0 at the near plane and 0.0 at the far plane and the sky. All depths here are always sampled with nearest filtering. The two of the shadow map can also be read through a comparison sampler, with `"compare": true`.
+
+**`scene_color`.** The values are sRGB-encoded in a UNORM texture. Sampling gives you the sRGB value, and you decode it yourself. The outlines of glowing entities, the game's post effects and the GUI come later, on top of what your pack leaves here (§4.1).
+
+**In world mode (§4.3), `scene_color` holds only what the game drew on top of the pack's terrain, premultiplied, with its coverage in alpha.**
+
+**`scene_depth`.** Where the hand is, it holds the depth of the hand. That depth is in the projection of the hand (see `hand_depth`) and does not give a world position.
+
+In world mode, the opaque terrain in it is the one that the pack's terrain pass drew. When the translucent pass draws translucent models (§4.8), it also holds their mostly opaque pixels (alpha ≥ 0.5). That way, what the game draws later (the block outline, particles, name tags) is hidden behind a player, as in vanilla.
+
+**`sky_color`.** Sky colour, sunrise glow, sun, moon, stars and the end sky, with `a` = 1. Where the game draws no sky, it is the fog colour: in lava or powder snow, with blindness, in thick fog. Lumaris draws it only when a pass reads it.
+
+**`game_lightmap`.** The colours of light in this dimension at this moment, with night vision and the Darkness effect. Block light grows with `x`, sky light with `y`. So `texelFetch(gameLightmap, ivec2(0, 15), 0)` is the light of the open sky. World programs have it anyway, as `terrainLightmap` and so on (§6.1–§6.4).
+
+**`hand_depth`.** It is **0 where there is no hand**, so you can use it as a mask: `texelFetch(handDepth, pixel, 0).r > 0.0`. The values are in the projection of the hand (`frame.handProjectionMatrix`), which has a field of view of its own. You cannot compare them with world depth. With a hand program (§4.7), the depth has both what your pack drew and what the game still draws of the hand.
+
+**`shadow_depth`.** A square image that the shadow pass of your pack writes (§4, `shadow`). It has everything that blocks the light, without the translucent layer. 0.0 is nearest to the light, and it is cleared to 1.0. It exists only when the pack has a shadow pass.
+
+**`shadow_depth_translucent`.** The nearest surface of the translucent layer alone, drawn by the `translucent` program of the shadow pass. It is 1.0 where there is none. Format, size and layers are those of `shadow_depth`. It exists when the shadow pass lists it in its `outputs`.
+
+**`translucent_depth`.** `scene_depth` plus the nearest translucent surface your pack drew: water, glass, translucent models. It exists only when the translucent pass lists it in its `outputs`.
 
 ### 3.1 History
 
-A resource with `history: true` has two images that swap roles every frame (ping-pong): this frame's pass writes one, and `prev:<name>` reads the other, which holds what was written last frame. Nothing is copied. This works for resources of any size, 3D ones included.
+A resource with `history: true` has two images that swap roles every frame (ping-pong). The pass of this frame writes one. `prev:<name>` reads the other, which holds what was written last frame. Nothing is copied. This works for resources of any size, 3D ones included.
 
-- The pass that writes the resource should write every pixel: pixels it skips keep the contents from **two** frames ago (unless `clear` is set).
-- On the first frame after the pack loads, the window is resized or the game recreates its render target, `prev:<name>` is zero and `frame.historyValid` is `0` (§7). Temporal effects should then use the current frame only.
-- `prev:<name>` needs a pass that writes `<name>`; reading `prev:` adds no ordering constraint (§4.1).
+- **Write every pixel.** Pixels that the pass skips keep the contents from **two** frames ago, unless `clear` is set.
+- **Sometimes there is no history.** On the first frame after the pack loads, the window is resized or the game recreates its render target, `prev:<name>` is zero and `frame.historyValid` is `0` (§7). Temporal effects should then use the current frame only.
+- **Some pass has to write it.** `prev:<name>` needs a pass that writes `<name>`. Reading `prev:` has no influence on the order of passes (§4.1).
 
 ### 3.2 Limits of the GPU
 
-Lumaris compares the pack with the limits of the player's GPU when it loads, and refuses it with a message if it goes over one. "Every GPU" is what Vulkan guarantees; staying within it means the pack loads everywhere.
+When a pack loads, Lumaris compares it with the limits of the player's GPU. If the pack goes over one, it is refused with a message.
+
+"Every GPU" is what Vulkan guarantees. If you stay within it, your pack loads everywhere.
 
 | What | Every GPU | Usual on a desktop GPU |
 |---|---|---|
@@ -370,11 +447,11 @@ Lumaris compares the pack with the limits of the player's GPU when it loads, and
 | `shared` variables of a compute shader | 16 KB | 32 KB |
 | Locations from the vertex to the fragment shader | 16 | 31 |
 
-If a pass needs more than 16 inputs, read some of them as storage images: they count separately. It suits images the shader reads at whole pixels, without filtering (`imageLoad` in place of `texelFetch`): `"storage": [{ "resource": "lamp_light", "access": "read" }]`, declared as `uniform readonly image2D lamp_light;`.
+If a pass needs more than 16 inputs, read some of them as storage images, which count separately. This suits images that the shader reads at whole pixels, without filtering: use `imageLoad` in place of `texelFetch`. In the pass, write `"storage": [{ "resource": "lamp_light", "access": "read" }]`. In the shader, declare it as `uniform readonly image2D lamp_light;`.
 
 ### 3.3 Texture files
 
-A resource with `file` holds the contents of a file of the pack: noise, a lookup table, a precomputed volume. Lumaris loads it once, when the pack loads; no pass writes it, and it has no `scale`, `clear` or `history`.
+A resource with `file` holds the contents of a file of the pack: noise, a lookup table, a precomputed volume. Lumaris loads it once, when the pack loads. No pass writes it, and it has no `scale`, `clear` or `history`.
 
 ```json
 "noise": { "file": "textures/noise.png" },
@@ -383,12 +460,23 @@ A resource with `file` holds the contents of a file of the pack: noise, a lookup
 "scattering": { "file": "textures/scattering.dat", "format": "rgba16f", "file_layout": "rgb16f", "size": [32, 64, 32] }
 ```
 
-- **PNG** (`.png`): its own size; `format` is `rgba8` (default), `rg8` or `r8`, which keep the first channels. Values are loaded as stored, without sRGB decoding: a colour texture is sRGB-encoded and must be decoded in the shader.
-- **Raw texels** (any other name): `format` and `size` (`[width, height]`, or `[width, height, depth]` for a 3D texture, as numbers) are required. The file holds the texels without a header, `x` fastest, then `y`, then `z`, the first texel at texture coordinate 0 (as in a PNG, whose top row is `v` = 0), each in the layout of `format` with little-endian numbers (`r11g11b10f` packed in 32 bits as Vulkan's `B10G11R11_UFLOAT_PACK32`). Since GPUs rarely support three-channel formats, `file_layout` reads texels without alpha instead: `rgb8` into `rgba8`, `rgb16f` into `rgba16f`, `rgb32f` into `rgba32f`, with alpha 1. The file size must match exactly.
-- `"mipmaps": true` builds the mip chain once after loading.
-- Inputs read it like any resource; `"wrap": "repeat"` tiles noise. Files may be up to 256 MB. The GPU must support the format for sampling: no substitute is used (§3), because the file's texels are in that format. The formats every GPU samples are listed in §3.
+**PNG** (`.png`). The image has the size of the file. `format` is `rgba8` (default), `rg8` or `r8`; the last two keep the first channels. Values are loaded as stored, without sRGB decoding. A colour texture is sRGB-encoded, so decode it in the shader.
 
-**Material maps from resource packs (v1 draft).** Many resource packs bring normal and specular maps, the files `<name>_n.png` and `<name>_s.png` next to a texture, nearly always in the LabPBR format. These read-only RGBA8 textures hold those of all blocks. Use the UV coordinates of the block atlas for them, and `"filter": "nearest"`:
+**Raw texels** (any other name). `format` and `size` are required. `size` is `[width, height]`, or `[width, height, depth]` for a 3D texture, as numbers. This is what the file has to look like:
+
+- It has no header, and its size must match exactly.
+- `x` runs fastest, then `y`, then `z`. The first texel is at texture coordinate 0. In a PNG it is the same: its top row is `v` = 0.
+- Each texel has the layout of `format`, with little-endian numbers. `r11g11b10f` is packed in 32 bits, as Vulkan's `B10G11R11_UFLOAT_PACK32`.
+- GPUs rarely support formats with three channels. For a file without alpha, set `file_layout`: `rgb8` is read into `rgba8`, `rgb16f` into `rgba16f` and `rgb32f` into `rgba32f`, with alpha 1.
+
+For both kinds:
+
+- `"mipmaps": true` builds the mip chain once after loading.
+- Inputs read the texture like any resource. `"wrap": "repeat"` tiles noise.
+- A file may be up to 256 MB.
+- The GPU must support the format for sampling. There is no substitute here, because the texels in the file are in that format. [§3](#formats-the-gpu-cannot-use) lists the formats that every GPU samples.
+
+**Material maps from resource packs (v1 draft).** Many resource packs bring normal and specular maps: the files `<name>_n.png` and `<name>_s.png` next to a texture, nearly always in the LabPBR format. Lumaris collects those of all blocks in two read-only RGBA8 textures. Use the UV coordinates of the block atlas for them, and `"filter": "nearest"`:
 
 ```json
 "surface_n": { "atlas": "normal" },
@@ -402,18 +490,22 @@ A resource with `file` holds the contents of a file of the pack: noise, a lookup
 }
 ```
 
-- `feature.normal_maps` and `feature.specular_maps` say whether the player's resource packs have such maps at all, in conditions (§4.11), in `needs` (§5) and as macros (`LUMARIS_FEATURE_NORMAL_MAPS`). With them a pack does its extra work only for players who see something of it. When the player changes resource packs, the pack is loaded again.
-- `<lumaris_labpbr.glsl>` (§6.6) says what the numbers mean. Level 0 has the channels as they are stored, so other formats can be decoded too.
-- The maps have as many mip levels as the block atlas, made sprite by sprite by the rules of LabPBR: metals and other materials, porosity and scattering are never mixed, 255 in the alpha of a specular map (no glow) counts as 0, and bumps that get lost in a smaller copy make it rougher, so distant metal does not glitter.
-- A map of another size than its texture is made to fit. Maps with an animation move along with the texture.
-- Without a map a texture has (128, 128, 255, 255) for normals and zeros for specular. If no block has one, the whole image is a single texel, so sample with normalized UVs. An atlas above 256 MiB is stored at half its size.
-- Files are read in the background when the pack loads; for a few frames everything has the values without maps.
+- **Does the player have maps at all?** `feature.normal_maps` and `feature.specular_maps` say so in conditions (§4.11), in `needs` (§5) and as macros (`LUMARIS_FEATURE_NORMAL_MAPS`). With them, your pack does the extra work only for players who see something of it. When the player changes resource packs, the pack is loaded again.
+- **What the numbers mean.** `<lumaris_labpbr.glsl>` (§6.6) decodes them. Level 0 has the channels as they are stored, so you can decode other formats too.
+- **Mip levels.** The maps have as many as the block atlas. Lumaris makes them sprite by sprite, by the rules of LabPBR:
+  - metals and other materials, porosity and scattering are never mixed
+  - 255 in the alpha of a specular map (no glow) counts as 0
+  - bumps that get lost in a smaller copy make it rougher, so distant metal does not glitter
+- **Size and animation.** A map of another size than its texture is made to fit. Maps with an animation move along with the texture.
+- **Blocks without a map** have (128, 128, 255, 255) for normals and zeros for specular. If no block has one, the whole image is a single texel, so sample with normalized UVs.
+- **Large atlases.** An atlas above 256 MiB is stored at half its size.
+- **Loading.** The files are read in the background when the pack loads. For a few frames, everything has the values without maps.
 
 Mobs, items, armour and other models have maps of their own textures: `entityNormalMap` and `entitySpecularMap`, §6.3.
 
 ### 3.4 Storage buffers
 
-A resource with `buffer` is a block of memory that passes read and write freely through `storage` (§4): counters, lists, histograms, data a compute pass prepares for later passes.
+A resource with `buffer` is a block of memory that passes read and write freely through `storage` (§4). Use it for counters, lists, histograms, or data that a compute pass prepares for later passes.
 
 ```json
 "histogram": { "buffer": 1024, "clear": true },
@@ -423,21 +515,24 @@ A resource with `buffer` is a block of memory that passes read and write freely 
 
 | Field | Meaning |
 |---|---|
-| `buffer` | Size in bytes, from 4 to 1 GB, the id of an `int` option (§5) or a calculation (§5.4). Rounded up to a multiple of 4. `screen_width` and the like (§5.4) make it follow the size of the picture. |
+| `buffer` | Size in bytes, from 4 to 1 GB, rounded up to a multiple of 4. The id of an `int` option (§5) or a calculation (§5.4) works too. With `screen_width` and the like (§5.4), the buffer follows the size of the picture. |
 | `clear` | `true`: filled with zeros at the start of every frame. Otherwise the contents stay from frame to frame. |
 
-Buffers start as zeros when the pack loads and when the window size changes (as history does, §3.1). Shaders declare them as `buffer` blocks with the `std430` layout (the default for storage blocks); the last member may be an array without a size, which takes the rest of the buffer (`list.length()` says how long it is). Lumaris checks that the fixed part of the block fits; a buffer that follows the size of the picture is made large enough for it instead.
+Like history (§3.1), buffers start as zeros when the pack loads and when the window changes its size.
+
+Shaders declare them as `buffer` blocks with the `std430` layout, which is the default for storage blocks. The last member may be an array without a size. It takes the rest of the buffer, and `list.length()` says how long it is.
+
+Lumaris checks that the fixed part of the block fits into the buffer. A buffer that follows the size of the picture is made large enough for it instead.
 
 ### 3.5 World voxels (v1 draft)
 
-Add `"world_voxels": {"radius": [64, 32, 64]}` at the top level. Half extents in X, Y, Z are multiples of 16 from 16 through 128 blocks.
-This example gives 128 × 64 × 128 blocks (about 4 MiB). The centre follows the camera, rounded to the nearest section boundary.
-List `"world_voxels"` anywhere in a pass's `storage`; it is read-only and keeps its name.
-A pack without a reader pays no allocation or upload cost.
+World voxels tell your shaders which blocks are around the camera, whether they are on the screen or not. Every block of the volume is one voxel.
 
-`radius`, `lights` (or its `limit`) and `min_emission` also take options and calculations (§5.4), so that a quality setting can change
-them: `"radius": ["light_range", "light_range / 2", "light_range"]`. Plain numbers in `radius` must be multiples of 16 from 16 to 128;
-what comes out of an option is rounded to the nearest one.
+Add `"world_voxels": {"radius": [64, 32, 64]}` at the top level, and list `"world_voxels"` in the `storage` of a pass. It is read-only and keeps its name. If no pass reads it, it costs neither memory nor uploads.
+
+`radius` is how far the volume reaches from its centre along X, Y and Z: half its size, in blocks. The example gives 128 × 64 × 128 blocks, about 4 MiB. The centre follows the camera, rounded to the nearest section boundary.
+
+Plain numbers in `radius` must be multiples of 16 from 16 to 128. `radius`, `lights` (or its `limit`) and `min_emission` also take options and calculations (§5.4), so a quality setting can change them: `"radius": ["light_range", "light_range / 2", "light_range"]`. What an option gives for `radius` is rounded to the nearest multiple of 16.
 
 ```glsl
 #include <lumaris_voxels.glsl>
@@ -445,16 +540,27 @@ what comes out of an option is rounded to the nearest one.
 WorldVoxel v = worldVoxel(frame.cameraBlock.xyz - ivec3(0, 1, 0));
 ```
 
-All fields are uint. `groupId` uses the same block groups as terrain, `blockLight`, `skyLight` and `emission` are 0–15.
-Test `flags` with `VOXEL_LOADED`, `VOXEL_BLOCK` (non-air), `VOXEL_OCCLUDER` (can occlude), `VOXEL_FLUID` (including waterlogged blocks)
-and `VOXEL_TRANSLUCENT` (light shines through and may take the block's colour: stained glass, ice, slime, honey, nether portals; not fluids,
-not plain glass, and not tinted glass, which stops light).
-Outside the volume, unloaded columns and pending sections return all zeros. The runtime never loads chunks for the pack.
-`worldVoxelOrigin()` is the lowest block of the volume and `worldVoxelSize()` its extent in blocks.
-Sections update incrementally, nearest first, up to eight per frame. Allow time for the volume to fill after a teleport.
+All fields of a voxel are uint:
 
-`worldVoxelOriginPrevious()` is where the volume was in the last frame, for a 3D texture with `history` (§3.1) that has a texel per block,
-such as light that spreads from block to block. The volume moves in steps of 16 blocks; the old texture has to be read moved by the same step:
+- `groupId` is the block group, the same as for terrain (§4.4).
+- `blockLight`, `skyLight` and `emission` are 0–15.
+- `flags` has these bits:
+
+| Flag | Meaning |
+|---|---|
+| `VOXEL_LOADED` | The voxel is loaded. |
+| `VOXEL_BLOCK` | Not air. |
+| `VOXEL_OCCLUDER` | Can block light. |
+| `VOXEL_FLUID` | A fluid, or a waterlogged block. |
+| `VOXEL_TRANSLUCENT` | Light shines through and may take the block's colour: stained glass, ice, slime, honey, nether portals. Not fluids, not plain glass, and not tinted glass, which stops light. |
+
+Outside the volume, in columns that are not loaded and in sections that still wait for their turn, everything is zero. Lumaris never loads chunks for the pack.
+
+`worldVoxelOrigin()` is the lowest block of the volume, and `worldVoxelSize()` is its size in blocks.
+
+The volume fills section by section, nearest first, up to eight per frame. After a teleport it takes some time.
+
+**History of a volume.** Some effects keep a 3D texture with `history` (§3.1) that has a texel per block, such as light that spreads from block to block. The volume moves in steps of 16 blocks, so the old texture has to be read moved by the same step. `worldVoxelOriginPrevious()` is where the volume was in the last frame:
 
 ```glsl
 ivec3 cell = ivec3(gl_GlobalInvocationID);                                       // a texel is a block of the volume
@@ -464,13 +570,13 @@ bool known = frame.historyValid != 0 && all(greaterThanEqual(old, ivec3(0))) && 
 vec3 before = known ? texelFetch(prev_light, old, 0).rgb : vec3(0.0);            // "prev:light"
 ```
 
-In the first frame of a world both origins are the same.
+In the first frame of a world, both origins are the same.
 
 #### Block colours
 
-`"color": true` in `world_voxels` adds a colour to every voxel, for reflections, bounced light or particles that
-should look like the block they come from. Like `enabled` (§4.11) it also takes a condition, so the colours cost nothing while the
-effects that read them are off: `"color": "falling_leaves || reflections == world"`. Shaders then test `LUMARIS_VOXEL_COLOR`:
+`"color": true` in `world_voxels` adds a colour to every voxel. Use it for reflections, bounced light or particles that should look like the block they come from.
+
+Like `enabled` (§4.11), it also takes a condition, so the colours cost nothing while the effects that read them are off: `"color": "falling_leaves || reflections == world"`. Shaders then test `LUMARIS_VOXEL_COLOR`:
 
 ```glsl
 #ifdef LUMARIS_VOXEL_COLOR
@@ -481,21 +587,25 @@ vec3 albedo = vec3(0.2);                // a colour of the pack's own, by group 
 #endif
 ```
 
-`rgb` is the block's average colour in the encoding of the block atlas (decode it as the pack decodes `terrainSampleAtlas`): the
-textures of its model's faces averaged by area and opacity, the faces the game tints multiplied by the tint at that place (grass,
-leaves, vines and water follow the biome, spruce and birch leaves their fixed colours). Blocks the game draws without a model use
-their fluid's texture (water, lava) or the particle texture (chests, signs, beds). `a` is how opaque the block's faces are on
-average: 1 for stone, about 0.6–0.8 for leaves, low for glass. Air and voxels outside the volume give all zeros. Colours follow
-resource pack reloads. The colour doubles the volume's memory (the example above takes about 8 MiB) and adds the colour work to each
-section update on the CPU (about 40 µs a section on a desktop CPU, besides about 80 µs for the rest of the voxel; at most eight
-sections a frame, and only while they change), so leave it off unless the pack reads it.
+`rgb` is the average colour of the block, in the encoding of the block atlas. Decode it as you decode `terrainSampleAtlas`.
+
+- Lumaris averages the textures of the faces of the block's model by area and opacity.
+- Faces that the game tints are multiplied by the tint at that place. Grass, leaves, vines and water follow the biome. Spruce and birch leaves have their fixed colours.
+- Blocks the game draws without a model use the texture of their fluid (water, lava) or their particle texture (chests, signs, beds).
+
+`a` is how opaque the faces of the block are on average: 1 for stone, about 0.6–0.8 for leaves, low for glass.
+
+Air and voxels outside the volume give all zeros. When resource packs are reloaded, the colours follow.
+
+**Cost.** The colour doubles the memory of the volume, so the example above takes about 8 MiB. It also adds work on the CPU whenever a section is updated: about 40 µs a section on a desktop CPU, besides about 80 µs for the rest of the voxel. That is at most eight sections a frame, and only while they change. Leave the colour off unless your pack reads it.
 
 #### Block shapes
 
-A voxel is a whole cell: for `traceWorld` a fence, a slab and a snow layer are full cubes. `"shape": true` in
-`world_voxels` adds the real shape of every block, 16 × 16 × 16 cells of 1/16 block, so shadows, reflections and particles can tell
-them apart. Like `"color"` it takes a condition, for example `"shape": "lamp_shadows"`, and costs nothing while that is false.
-`traceWorldShapes` (below) follows the shapes; to look at them directly:
+A voxel is a whole cell. For `traceWorld`, a fence, a slab and a snow layer are full cubes.
+
+`"shape": true` in `world_voxels` adds the real shape of every block, in 16 × 16 × 16 cells of 1/16 block. With it, shadows, reflections and particles can tell a fence from a cube. Like `"color"`, it takes a condition, for example `"shape": "lamp_shadows"`, and costs nothing while that is false.
+
+`traceWorldShapes` (below) follows the shapes. To look at them directly:
 
 ```glsl
 // Is this point (camera-relative, like the origin of a ray) inside something solid?
@@ -506,37 +616,40 @@ bool solidAt(vec3 position) {
 }
 ```
 
-`worldVoxelShape(block)` gives `SHAPE_EMPTY` (nothing solid), `SHAPE_WHOLE` (the full cell) or another number to pass to
-`voxelShapeSolid(shape, p)`, with `p` from 0 to 15 on each axis, from the block's lowest corner. Blocks of the same shape have the same
-number, but the numbers change from session to session. Air and voxels outside the volume are empty.
+`worldVoxelShape(block)` gives one of these:
 
-The shape comes from the block's model, wherever the game draws it opaque, so it follows the resource pack:
+- `SHAPE_EMPTY`: nothing solid. Air and voxels outside the volume are empty too.
+- `SHAPE_WHOLE`: the full cell.
+- another number, which you pass to `voxelShapeSolid(shape, p)`. `p` is from 0 to 15 on each axis, counted from the lowest corner of the block.
 
-- Texels that are cut out are empty: the gaps in leaves, the window of a door, the space between blades of grass. With the game's
-  see-through leaves turned off, leaves are whole.
-- What the game blends (stained glass, ice, slime) and fluids are empty: light passes. `VOXEL_TRANSLUCENT` tells that there is something
-  to colour it, see [tracing blocks](#tracing-blocks). Tinted glass is whole, because it stops light in the game too.
-- Blocks drawn without a model (chests, banners, heads) have the outline the game shows when the player looks at them. Parts that a
-  model leaves to the game's animation, such as the body of a bell, are missing.
-- Parts of a model outside of the block's own cell are left out, and so is the small random offset of flowers and grass.
+Blocks of the same shape have the same number, but the numbers change from session to session.
 
-Shapes add half of the volume's plain size and 2 MiB (4 MiB more for the example above, which is about 8 MiB then). Shaders test
-`LUMARIS_VOXEL_SHAPE`, which is defined while shapes are on. While the condition is false the same functions still work and treat every
-block as a whole cell, so a pack needs no second version of its code. Without `"shape"` in `pack.json` they do not exist.
+The shape comes from the model of the block, wherever the game draws it opaque. So it follows the resource pack:
+
+- **Cut-out texels** are empty: the gaps in leaves, the window of a door, the space between blades of grass. If the player has turned the game's see-through leaves off, leaves are whole.
+- **What the game blends** (stained glass, ice, slime) and fluids are empty, so light passes. `VOXEL_TRANSLUCENT` tells you that there is something to colour it, see [tracing blocks](#tracing-blocks). Tinted glass is whole, because it stops light in the game too.
+- **Blocks drawn without a model** (chests, banners, heads) have the outline that the game shows when the player looks at them. Parts that a model leaves to the game's animation, such as the body of a bell, are missing.
+- **Left out** are parts of a model outside the block's own cell, and the small random offset of flowers and grass.
+
+**Cost.** Shapes add half of the plain size of the volume and 2 MiB. For the example above that is 4 MiB more, so about 8 MiB.
+
+Shaders can test `LUMARIS_VOXEL_SHAPE`, which is defined while shapes are on. You do not need a second version of your code: while the condition is false, the same functions still work and treat every block as a whole cell. Without `"shape"` in `pack.json` they do not exist.
 
 #### Light sources
 
-Add `"lights": 256` inside `world_voxels` to list emitting blocks in the same pages. The limit is 0–8192, default 0 (off).
-Each source occupies four extra bytes on the GPU. A block with nonzero emission appears once, even when outside the view.
-Light received from neighbours does not count. A source needs at least one open face: a neighbour that neither fills its cell
-(stone, but not a carpet, slab, stair or fence) nor is an emitter at least as bright. Buried blocks, the inside of a glowstone
-cluster and the inside of a lava lake stay out; the surface of a lava lake still counts, and so does glowstone hidden under a carpet.
-A neighbour in a chunk that is not loaded counts as open until it arrives.
+Add `"lights": 256` inside `world_voxels` to get a list of the blocks in the volume that give light. The limit is 0–8192, default 0 (off). Each source takes four more bytes on the GPU.
 
-Lamps come first and liquids (lava) after them, so a lake of lava takes only the room that lamps leave free. Within each the
-nearest sections come first, then block order within a section, so what is near wins when the list is full.
-Indices can change. When enabled, `worldLightTotal()` counts sources before truncation. Only index up to
-`worldLightCount() - 1`. Both functions return zero when disabled.
+A block whose emission is not zero appears once, even when it is out of view. Light that a block only receives from its neighbours does not count.
+
+**Buried blocks stay out.** A source needs at least one open face. A face is closed when the neighbour fills its whole cell, or is an emitter at least as bright:
+
+- Stone closes a face. A carpet, slab, stair or fence does not.
+- The inside of a glowstone cluster or of a lava lake stays out. The surface of the lake is in the list, and so is glowstone hidden under a carpet.
+- A neighbour in a chunk that is not loaded counts as open until it arrives.
+
+**Order.** Lamps come first and liquids (lava) after them, so a lake of lava takes only the room that lamps leave free. Within each, the nearest sections come first, then the order of blocks within a section. So when the list is full, what is near wins. The index of a source can change.
+
+**Counts.** Only index up to `worldLightCount() - 1`. `worldLightTotal()` counts the sources before the list was cut off. Both functions return zero when the list is off.
 
 To keep big emitters from filling the list, give an object instead of the number:
 
@@ -549,9 +662,9 @@ To keep big emitters from filling the list, give an object instead of the number
 
 | Field | Meaning |
 |---|---|
-| `limit` | Required, the same as the number form, 0–8192. |
+| `limit` | Required. The same as the number form, 0–8192. |
 | `min_emission` | Leave out weaker blocks, 1–15 (default 1: every emitter). |
-| `exclude` | Names from `block_groups` (§4.4) whose blocks never enter the list. The voxels themselves still carry their emission, so a pack can light lava some other way, for example from `worldVoxel` along a traced ray. |
+| `exclude` | Names from `block_groups` (§4.4) whose blocks never enter the list. The voxels themselves still carry their emission, so you can light lava some other way, for example from `worldVoxel` along a traced ray. |
 
 ```glsl
 #include <lumaris_trace.glsl> // includes lumaris.glsl and lumaris_voxels.glsl
@@ -564,34 +677,45 @@ bool seesLight(vec3 surface, int i) {
 }
 ```
 
-With block shapes on, `traceWorldShapes` in its place lets the light through a fence and over a slab.
+With block shapes on, use `traceWorldShapes` in its place, and light comes through a fence and over a slab.
 
-Use `worldVoxel(block).emission` for strength and `.groupId` to choose a colour. For many lights, filter the list in compute
-before shading pixels.
+`worldVoxel(block).emission` gives the strength, and `.groupId` lets you choose a colour. If there are many lights, filter the list in a compute pass before you shade pixels.
 
 #### Tracing blocks
 
-`traceWorld(origin, direction, reach, mask, hit)` works with or without the light list. Pass a camera-relative world position,
-a direction of any nonzero length, a distance in blocks and a bit mask. Offset a surface slightly along its normal to avoid
-self-intersection. The ray visits whole cells, starting at distance zero and stopping before `reach`. It skips missing pages
-and clips to the volume. Sections of 16 × 16 × 16 blocks with nothing but air are crossed in one step and cubes of air of up to 8 blocks in
-the others too, so a long ray towards the sky or over a lake costs little; what a ray costs is mostly the blocks it passes close by. The first cell with **any** requested flag wins. Use `VOXEL_BLOCK` for all non-air blocks or
-`VOXEL_OCCLUDER | VOXEL_FLUID` for occluders and fluids.
+`traceWorld(origin, direction, reach, mask, hit)` sends a ray through the voxels. It works with or without the light list, and needs neither a shadow pass nor ray tracing in hardware.
 
-On success `WorldHit` contains the absolute `ivec3 block`, its `WorldVoxel voxel`, `float distance` and a `vec3 normal`
-pointing back across the entry face. A ray starting inside a cell has a zero normal there. At an exact edge or corner the
-ray steps along all tied axes, with one nonzero component per crossed face. On a miss the function returns false and
-`hit` is undefined. This is block traversal only. It needs neither a shadow pass nor hardware ray tracing.
+| Argument | Meaning |
+|---|---|
+| `origin` | A world position relative to the camera. If it is on a surface, move it a little along the normal, or the ray hits that surface. |
+| `direction` | Of any length except zero. |
+| `reach` | A distance in blocks. |
+| `mask` | Flags of voxels. The first cell with **any** of them wins. |
+| `hit` | A `WorldHit`, filled in on success. |
 
-`traceWorldShapes(origin, direction, reach, mask, hit)` takes the same arguments and stops where a block's shape is solid
-(`"shape"` above). `distance` and `normal` are those of the 1/16 cell it hits, so a slab is hit at half height. Use it with
+As a mask, `VOXEL_BLOCK` finds all blocks that are not air, and `VOXEL_OCCLUDER | VOXEL_FLUID` finds occluders and fluids.
 
-- `VOXEL_OCCLUDER` for fences, stairs, slabs, walls and full blocks;
-- `VOXEL_BLOCK` for everything that is solid, with leaves, grass, doors, glass frames, torches and lanterns as well;
-- `VOXEL_FLUID` added to either if fluids should stop the ray: they fill their whole cell. Without it a waterlogged slab is only a slab;
+The ray visits whole cells, from distance zero to just before `reach`. It skips what is not loaded and ends at the edge of the volume.
+
+When it finds something, the function returns true, and `WorldHit` has:
+
+- `ivec3 block`: the absolute position of the block
+- `WorldVoxel voxel`: its voxel
+- `float distance`
+- `vec3 normal`: points back across the face through which the ray came in. A ray that starts inside a cell has a zero normal there. At an exact edge or corner, the ray steps along all tied axes, and the normal has one nonzero component per crossed face.
+
+When it finds nothing, the function returns false and `hit` is undefined.
+
+Long rays towards the sky or over a lake cost little. The ray crosses a section of 16 × 16 × 16 blocks with nothing but air in one step, and cubes of air of up to 8 blocks in the other sections too. What a ray costs is mostly the blocks it passes close by.
+
+`traceWorldShapes(origin, direction, reach, mask, hit)` takes the same arguments and stops where the shape of a block is solid ([`"shape"`](#block-shapes)). `distance` and `normal` are those of the 1/16 cell it hits, so it hits a slab at half height. Use it with:
+
+- `VOXEL_OCCLUDER` for fences, stairs, slabs, walls and full blocks
+- `VOXEL_BLOCK` for everything that is solid, with leaves, grass, doors, glass frames, torches and lanterns as well
+- `VOXEL_FLUID` added to either, if fluids should stop the ray. They fill their whole cell. Without it, a waterlogged slab is only a slab.
 - `VOXEL_TRANSLUCENT` added to find stained glass, ice and slime on the way. They fill their whole cell too, panes included.
 
-Light that takes the colour of the glass it passes, with `"color": true` as well:
+This gives light the colour of the glass it passes. It needs `"color": true` as well:
 
 ```glsl
 // how much light comes from `target` to `from` (both camera-relative), tinted by what it shines through; end just before a lamp's own block
@@ -616,18 +740,13 @@ vec3 lightThrough(vec3 from, vec3 target) {
 }
 ```
 
-A ray that starts inside a partial block does not hit the solid it starts in, only what comes after it. A surface that lies between two
-sixteenths therefore does not shadow itself. A lamp has a shape too: a ray towards it can end at its own block, as in `seesLight`
-above. The two functions cost about the same in the open; where a ray crosses partial blocks, each of them adds some steps.
+A ray that starts inside a partial block does not hit the solid it starts in, only what comes after it. So a surface that lies between two sixteenths does not shadow itself. A lamp has a shape too: a ray towards it can end at the lamp's own block, as in `seesLight` above.
+
+In the open, the two functions cost about the same. Where a ray crosses partial blocks, each of them adds some steps.
 
 #### Nearby entities
 
-Add `"world_entities": 128` at the top level (1–1024) and list `"world_entities"` by its own name anywhere in
-`storage`. The snapshot is read-only and costs nothing without a scheduled reader. It works with or without voxels,
-entity draws and shadows. Each frame it selects the closest loaded entities by distance from the camera to the current
-entity position, breaking ties by instance ID. Lightning bolts come first whatever their distance, so that a crowd of mobs never pushes one out. It includes off-screen entities and skips removed entities, spectators and
-block entities. Invisible entities are skipped too, so that no pack gives them away, except for the one the camera follows: the
-game still draws what an invisible player holds.
+Add `"world_entities": 128` at the top level (1–1024), and list `"world_entities"` in the `storage` of a pass. It is read-only and keeps its name. Every frame it holds the closest loaded entities, on the screen or not. It works with or without voxels, entity draws and shadows. If no pass that runs reads it, it costs nothing.
 
 ```glsl
 #include <lumaris_world_entities.glsl>
@@ -639,35 +758,58 @@ vec3 center = (e.boundsMin + e.boundsMax) * 0.5;
 bool onFire = (e.flags & ENTITY_ON_FIRE) != 0u;
 ```
 
-`worldEntityCount` is the live prefix length and `worldEntityTotal` counts candidates before truncation. Both are
-`int`. The remaining slots are undefined. Use the game's `int id` to follow an instance while loaded. Its index can
-change. The `uint groupId` uses `entity_groups` (zero for no match). `vec3 boundsMin` and `boundsMax` are the interpolated
-bounding box in camera-relative world axes. `vec3 velocity` is in blocks per tick, from the change of the interpolated
-position since the previous frame, the same movement that motion vectors (§3.7) see. It works for other players as well.
-It is zero in the first frame an entity enters the list, while the game is paused or the entity is frozen by `/tick`,
-and after a jump of 16 blocks or more (a teleport).
-`vec3 look` is the unit direction the entity looks in (its head), interpolated like the position. `float eyeHeight` is the
-height of its eyes above `boundsMin.y`, so `vec3 eye = vec3(center.x, e.boundsMin.y + e.eyeHeight, center.z)`. `float age` counts
-its ticks since it appeared, with the partial tick: a phase for animated effects that differs between entities.
+**How many.** `worldEntityCount` is how many entries are filled; the rest are undefined. `worldEntityTotal` is how many there would be without the limit. Both are `int`.
 
-Light. `uint mainHand` and `uint offHand` are the block groups (§4.4) of the blocks held in each hand, and for a dropped item
-(`ENTITY_ITEM`) `mainHand` is the group of the item's block; 0 for nothing, an item that is not a block or a block in no group.
-`entityMainHandLight(e)` and `entityOffHandLight(e)` give the light those blocks emit (0–15), `entityLight(e)` the light the entity
-gives as a whole: 15 while it burns, otherwise the brighter of its hands. Vanilla entities give no light to the world, so how far it
-reaches and its colour (for example by `mainHand`) are up to the pack. The entry with `ENTITY_CAMERA` is the player or whatever the
-camera follows: its hands are what a held torch lights. While it is invisible it has `ENTITY_INVISIBLE` as well: it should cast no shadow then.
+**Which ones.** Entities are sorted by the distance from the camera to their current position, and by instance ID when that is equal. Lightning bolts come first at any distance, so a crowd of mobs never pushes one out. These are not in the list:
 
-The `uint flags` bits are `ENTITY_CAMERA`, `ENTITY_ON_FIRE`, `ENTITY_GLOWING`, `ENTITY_PLAYER` (any player), `ENTITY_ITEM` (a
-dropped item), `ENTITY_LIVING` (mobs, animals and players), `ENTITY_IN_WATER`, `ENTITY_ON_GROUND` and `ENTITY_INVISIBLE`. Further bits
-may be added later; test the ones you need. An entry is 80 bytes. F8 shows one tile per entry with the centre in RGB (grey at the camera, ±32
-blocks) and flags in alpha.
+- removed entities, spectators and block entities
+- invisible entities, so that no pack gives them away. The one the camera follows is there even then, because the game still draws what an invisible player holds.
+
+An entry is a `WorldEntity` of 80 bytes:
+
+| Field | Meaning |
+|---|---|
+| `int id` | The game's number of this entity. Use it to follow one while it is loaded: its index in the list can change. |
+| `uint groupId` | The group from `entity_groups`, zero if there is none. |
+| `vec3 boundsMin`, `vec3 boundsMax` | The interpolated bounding box, relative to the camera, along the axes of the world. |
+| `vec3 velocity` | Blocks per tick, from how far the interpolated position moved since the previous frame. Motion vectors (§3.7) see the same movement. Works for other players too. |
+| `vec3 look` | The direction in which the entity looks (its head), of length one, interpolated like the position. |
+| `float eyeHeight` | How high its eyes are above `boundsMin.y`: `vec3 eye = vec3(center.x, e.boundsMin.y + e.eyeHeight, center.z)`. |
+| `float age` | Ticks since it appeared, with the partial tick. Good as the phase of an animated effect, because it differs between entities. |
+| `uint mainHand`, `uint offHand` | The block group (§4.4) of the block in each hand. For a dropped item (`ENTITY_ITEM`), `mainHand` is the group of its block. 0 means nothing, an item that is not a block, or a block in no group. |
+| `uint flags` | See below. |
+
+`velocity` is zero:
+
+- in the first frame an entity is in the list
+- while the game is paused or the entity is frozen by `/tick`
+- after a jump of 16 blocks or more, such as a teleport
+
+The bits of `flags`. More may be added later, so test the ones you need:
+
+| Flag | Meaning |
+|---|---|
+| `ENTITY_CAMERA` | The player, or whatever the camera follows. The hands of this entry are what a held torch lights. |
+| `ENTITY_ON_FIRE`, `ENTITY_GLOWING`, `ENTITY_IN_WATER`, `ENTITY_ON_GROUND` | What the names say. |
+| `ENTITY_PLAYER` | Any player. |
+| `ENTITY_ITEM` | A dropped item. |
+| `ENTITY_LIVING` | Mobs, animals and players. |
+| `ENTITY_INVISIBLE` | The entity of the camera while it is invisible. It should cast no shadow then. |
+
+**Light.** Three functions say how much light an entity gives, 0–15:
+
+- `entityMainHandLight(e)` and `entityOffHandLight(e)`: what the blocks in its hands emit
+- `entityLight(e)`: the entity as a whole. 15 while it burns, otherwise the brighter of its hands.
+
+In vanilla, entities give no light to the world. So how far the light reaches and which colour it has, for example by `mainHand`, is up to your pack.
+
+F8 shows one tile per entry, with the centre in RGB (grey at the camera, ±32 blocks) and the flags in alpha.
 
 #### New particles
 
-To replace the game's particles with some of the pack's own, or to add to them, a compute shader has to know when the game makes one: a block breaks,
-lava spits, a firework bursts. Add `"world_particles": 256` at the top level (1–4096) and list `"world_particles"` in a pass's `storage`
-(read-only, keeps its name). Every frame it holds the particles the game has made since the last one, each of them once. It costs
-nothing without a scheduled reader.
+Your pack may want to replace the game's particles with its own, or to add to them. For that, a compute shader has to know when the game makes one: a block breaks, lava spits, a firework bursts.
+
+Add `"world_particles": 256` at the top level (1–4096), and list `"world_particles"` in the `storage` of a pass. It is read-only and keeps its name. Every frame it holds the particles that the game has made since the last one, each of them once. If no pass that runs reads it, it costs nothing.
 
 ```glsl
 #include <lumaris_particles.glsl>
@@ -681,28 +823,27 @@ if (p.groupId == particle_crumbs) startChip(p.position, p.velocity, p.uv, p.colo
 |---|---|
 | `vec3 position` | Relative to the camera. |
 | `vec3 velocity` | Blocks per tick (a twentieth of a second), as the game starts it. |
-| `float size`, `float lifetime` | Half the side of the game's quad in blocks (of one that grows from nothing, such as smoke, its full size), 0 for a particle without a picture, and how many ticks the game keeps it. |
+| `float size` | Half the side of the game's quad, in blocks. For a particle that grows from nothing, such as smoke, it is the full size it reaches. 0 for a particle without a picture. |
+| `float lifetime` | How many ticks the game keeps it. |
 | `vec4 color` | What the game multiplies the picture with: the dye of a firework, the biome's green of a crumb of grass. |
-| `vec4 uv` | The picture in its atlas, smallest corner in `xy`, largest in `zw`. With `PARTICLE_BLOCK_ATLAS` in `flags` that is the block atlas (`terrainAtlas`, §6.1), with `PARTICLE_ITEM_ATLAS` the items', otherwise the particles'. |
+| `vec4 uv` | The picture in its atlas, smallest corner in `xy`, largest in `zw`. With `PARTICLE_BLOCK_ATLAS` in `flags` that is the block atlas (`terrainAtlas`, §6.1), with `PARTICLE_ITEM_ATLAS` that of items, otherwise that of particles. |
 | `uint groupId` | `particle_<name>` of the first group with its kind (§4.9), 0 for none. |
 | `uint blockId` | For a piece of a block (crumbs, falling dust) `block_<name>` of the block's group (§4.4), otherwise 0. |
-| `particleLight(p)` | Block and sky light where it starts, 0..1; flames, lava and other glowing kinds have block light 1 or close to it. |
+| `particleLight(p)` | Block and sky light where it starts, 0..1. Flames, lava and other glowing kinds have block light 1 or close to it. |
 
-`worldParticleCount` is how many there are, `worldParticleTotal` how many there would be without the limit; when they do not fit, the nearest to
-the camera are listed. Both are `int`. Entries follow one another in no particular order and have no number to find them by later: copy what you need.
-The count is the buffer's first number, so the pass may take its size from it: `"invocations": { "buffer": "world_particles", "max": [256] }`
-(§4.16). A list lasts one frame. A pass with `update` (§4.17) misses those of the frames it skips.
+`worldParticleCount` is how many there are, and `worldParticleTotal` is how many there would be without the limit. Both are `int`. If they do not fit, the nearest to the camera are listed.
 
-The list has everything the game makes, on screen or not, also kinds the pack hides, and *emitters*, particles without a picture that
-make others: one `explosion_emitter` is one big explosion. What the player turns off with the game's own setting "Particles" is never made and
-is not listed. A particle that another mod adds without the game's usual way has `groupId` 0.
+- **Copy what you need.** A list lasts one frame. Its entries are in no particular order and have no number to find them by later. A pass with `update` (§4.17) misses those of the frames it skips.
+- **Let the count set the work.** The count is the first number in the buffer, so the pass may take its size from it: `"invocations": { "buffer": "world_particles", "max": [256] }` (§4.16).
+- **What is in it.** Everything the game makes, on the screen or not, also kinds that your pack hides. *Emitters* are there too: particles without a picture that make others. One `explosion_emitter` is one big explosion.
+- **What is not.** The player can turn particles down with the game's own setting "Particles". Those are never made, so they are not listed.
+- **Particles of other mods.** If a mod adds one without the game's usual way, its `groupId` is 0.
 
 #### What changed in the world
 
-A pack that keeps its own data about the world (a light propagation volume, a distance field, a GI cache, a cleaned-up light list)
-should not rebuild it every frame. Add `"world_changes": 4096` (always a plain number) at the top level, next to `world_voxels`, and list `"world_changes"`
-in a pass's `storage` (read-only, keeps its name). It is a ring of records of what changed inside the voxel volume; the number is
-how many records it holds, a power of two from 64 to 65536, 16 bytes each.
+Some packs keep their own data about the world: a light propagation volume, a distance field, a GI cache, a cleaned-up light list. They should not rebuild it every frame. `world_changes` tells them what has changed inside the voxel volume.
+
+Add `"world_changes": 4096` at the top level, next to `world_voxels`, and list `"world_changes"` in the `storage` of a pass. It is read-only and keeps its name. It is a ring: new records overwrite the oldest. The number is how many records it holds, a power of two from 64 to 65536, 16 bytes each. It is always a plain number.
 
 ```glsl
 #include <lumaris_changes.glsl>
@@ -722,50 +863,68 @@ my_state.tail = worldChangeHead;
 
 | Kind | `position` | Meaning |
 |---|---|---|
-| `CHANGE_SECTION` | section (block / 16) | The section's voxels are new: it loaded, a chunk beside it did, it entered the volume or its blocks changed. `boxMin` and `boxMax` (0–15, inclusive) bound the blocks that changed; for loads and sections entering the volume they cover the whole section. The voxels already hold the new contents when the record appears. |
-| `CHANGE_REMOVED` | section | The section is gone: it unloaded or left the volume when the volume moved. Its voxels read as zeros. |
-| `CHANGE_RELIT` | section | `skyLight` or `blockLight` changed somewhere in the section, its blocks did not. Light spreads a few frames after the block that changed it, so a torch gives one `CHANGE_SECTION` and then this for every section it lights. A pack that only cares about blocks skips it. |
+| `CHANGE_SECTION` | section (block / 16) | The voxels of the section are new: it loaded, a chunk beside it did, it entered the volume, or its blocks changed. `boxMin` and `boxMax` (0–15, inclusive) bound the blocks that changed. For loads and sections that enter the volume, they cover the whole section. When the record appears, the voxels already hold the new contents. |
+| `CHANGE_REMOVED` | section | The section is gone: it unloaded, or left the volume when the volume moved. Its voxels read as zeros. |
+| `CHANGE_RELIT` | section | `skyLight` or `blockLight` changed somewhere in the section, its blocks did not. Light spreads a few frames after the block that changed it. So a torch gives one `CHANGE_SECTION`, and then this for every section it lights. A pack that only cares about blocks skips it. |
 | `CHANGE_LIGHT_ADDED` | block | A light source of the light list (§3.5) appeared, with `emission` and `groupId`. |
 | `CHANGE_LIGHT_REMOVED` | block | A light source disappeared, with the `emission` and `groupId` it had. A source whose emission or group changes (a lamp turned on, more candles) is removed and added again. |
 
-Positions are absolute, like `worldVoxel()`. Light records need `lights` in `world_voxels` and cover the sources the list holds,
-at most `lights` per section; a section's removal also removes its lights. `worldChangeHead` counts all records ever written,
-`worldChangeFrameStart` the count before this frame (records from it on are new this frame), and `worldChangeOrigin.xyz` is the
-volume's origin like `worldVoxelOrigin()`. Counts are `uint` and wrap around; compare them only by difference, as
-`worldChangesLost` does.
+Positions are absolute, as in `worldVoxel()`.
 
-The ring belongs to Lumaris and is not cleared with the pack's buffers, so a pass may read it once in several frames and still
-see every change, as long as no more than the ring holds happened in between. The pack's own buffers are zeroed after a resize,
-a teleport or a move to another dimension, so a tail stored there starts at 0 and the next read either sees everything from the
-start or reports the records as lost. How far a change reaches is up to the pack: a block of light that changes may need light
-propagated over 15 blocks into neighbouring sections, an occluder only the cells it covers. With `"update": {"world": true}` (§4.17)
-a pass runs only in frames where the voxels changed.
+Records about lights need `lights` in `world_voxels`. They cover the sources that the list holds, at most `lights` per section. When a section is removed, its lights are gone with it.
+
+| Name | Meaning |
+|---|---|
+| `worldChangeHead` | How many records were ever written. |
+| `worldChangeFrameStart` | The count before this frame. Records from it on are new this frame. |
+| `worldChangeOrigin.xyz` | The origin of the volume, like `worldVoxelOrigin()`. |
+
+The counts are `uint` and wrap around. Compare them only by difference, as `worldChangesLost` does.
+
+**Reading now and then.** The ring belongs to Lumaris and is not cleared with the buffers of your pack. A pass may read it once in several frames and still see every change, as long as no more happened in between than the ring holds.
+
+**After a reset.** The buffers of your pack are zeroed after a resize, a teleport or a move to another dimension. A tail stored there then starts at 0, and the next read either sees everything from the start or reports the records as lost.
+
+**How far a change reaches** is up to your pack. Light from a changed block may have to spread over 15 blocks into neighbouring sections, while an occluder only matters for the cells it covers. With `"update": {"world": true}` (§4.17), a pass runs only in frames where the voxels changed.
 
 ### 3.6 Inspecting resources
 
-Press F8 in a world with a pack active. Pick a resource from the list, which is in alphabetical order and has a search field, then RGB or one channel, gain, zoom and slice, and press Done.
-Reopen F8 and exit preview to restore the pack output. Changes reload the pack and reset history. The selection is local to this session.
-The list includes live pass outputs and inputs, history, file textures, buffers and game inputs. The preview samples level zero.
-Slice selects a percentage along Z or through the shadow cascades. A buffer is a square grid of four bytes per word (RGBA, least significant first).
-World voxels show an XZ slice at the selected height with block light, sky light, emission and flags in RGBA. Non-finite colours are magenta.
-For `motion_vectors` the viewer adds 0.5 after gain, so stationary surfaces are grey and either direction is visible.
-This offset only affects the preview.
+Press F8 in a world with a pack active. Pick a resource from the list, set what you want to see (RGB or one channel, gain, zoom, slice) and press Done. To get the picture of the pack back, open F8 again and exit the preview.
+
+The list is in alphabetical order and has a search field. It has the live inputs and outputs of passes, history, file textures, buffers and the game's own inputs. What you pick counts for this session only. Changes reload the pack and reset history.
+
+- **Images.** The preview samples level zero. Colours that are not finite numbers are magenta.
+- **Slice** is a percentage along Z, or through the cascades of the shadow map.
+- **Buffers** are a square grid, with one cell for every word of four bytes (RGBA, least significant first).
+- **World voxels** are an XZ slice at the height you choose, with block light, sky light, emission and flags in RGBA.
+- **`motion_vectors`** get 0.5 added after the gain, so still surfaces are grey and you see motion in either direction. This is only in the preview.
 
 ### 3.7 Motion vectors (v1 draft)
 
-List `motion_vectors` in a post pass's `inputs`. Lumaris adds a full-resolution RG16F pass only when read.
-The two components are previous minus current unjittered UV (bottom left origin), clamped to ±2.
-For history sampled with jitter, use `uv + velocity + (frame.jitter.zw - frame.jitter.xy) * frame.screenSize.zw`.
-The sky follows camera rotation. First frame, reset and points behind the previous camera return zero.
+Motion vectors say where each pixel was in the previous frame. Temporal anti-aliasing and motion blur need them.
 
-The first-person hand has its own motion where the pack draws it (a hand program in the terrain pass, §4.7): steps, swings, eating and lagging
-behind a turn, vertex by vertex. The hand is not jittered (except with FSR, §4.18), so its history is at `uv + velocity`. Its motion is zero
-where the game draws the hand, for its translucent parts, and for one frame after the item in it changed.
+List `motion_vectors` in the `inputs` of a post pass. Lumaris then adds a pass that fills an RG16F image at full resolution. If nobody reads it, there is no such pass.
 
-When the terrain pass takes entities, Lumaris also tracks rigid translation of up to 512 moving models per frame, using the last rendered
-position. The correction covers opaque and cutout models with overlay coordinates, depth matched against scene_depth. Newly visible entities,
-moves of 16 blocks or more, excess models and models without overlay use camera motion. Limb animation, rotation, shader displacement,
-translucent surfaces and models drawn by the game have no separate motion. Keep using `entityVertex().entityId` for group ids.
+The two components are the previous UV minus the current one, without jitter, with the origin at the bottom left. They are clamped to ±2. The sky follows the rotation of the camera. In the first frame, after a reset and for points behind the previous camera they are zero.
+
+If your history has jitter, sample it at `uv + velocity + (frame.jitter.zw - frame.jitter.xy) * frame.screenSize.zw`.
+
+**The hand.** Where your pack draws the first-person hand (a hand program in the terrain pass, §4.7), it has its own motion, vertex by vertex: steps, swings, eating and lagging behind a turn. The hand is not jittered (except with FSR, §4.18), so its history is at `uv + velocity`. Its motion is zero:
+
+- where the game draws the hand
+- for its translucent parts
+- for one frame after the item in it changed
+
+**Entities.** When the terrain pass takes entities, Lumaris also follows how models move as a whole, up to 512 of them per frame, from the position where each was last drawn. This covers opaque and cutout models with overlay coordinates, whose depth matches `scene_depth`.
+
+These models have only the motion of the camera:
+
+- entities that have just come into view
+- models that moved 16 blocks or more
+- models above the limit
+- models without overlay
+
+Lumaris does not follow limbs, rotation, what a shader displaces, translucent surfaces, and models the game draws. For the ids of groups, keep using `entityVertex().entityId`.
 
 **What your vertex shader moves,** such as plants in the wind (§6.1), Lumaris cannot know, and a temporal pass smears it. Add its motion in a `fullscreen` pass:
 
@@ -800,21 +959,20 @@ void main() {
 }
 ```
 
-- Everybody who reads `motion_vectors` gets the sum, FSR (§4.18) and passes listed earlier in `pack.json` included. While nobody reads them, the pass is skipped.
-- With `"blend": "add"` the pass adds to what Lumaris has found out about the camera and the models. Without it, it replaces that. `discard` leaves a pixel alone.
-- Only `fullscreen` passes can do it. They cannot read `motion_vectors` themselves, have no `update` (§4.17), and cannot use what the upscale pass or a later one writes.
-- Move things by their place and the time alone, so that both shaders come to the same result. The vertex shader moves only corners, and what is between two corners goes straight: waves shorter than about 6 blocks make plants move differently from what the function says in between.
+- **Who sees it.** Everybody who reads `motion_vectors` gets the sum, FSR (§4.18) and passes listed earlier in `pack.json` included. While nobody reads them, the pass is skipped.
+- **Add or replace.** With `"blend": "add"`, the pass adds to what Lumaris has found out about the camera and the models. Without it, it replaces that. `discard` leaves a pixel alone.
+- **Limits.** Only `fullscreen` passes can do it. They cannot read `motion_vectors` themselves, have no `update` (§4.17), and cannot use what the upscale pass or a later one writes.
+- **Move by place and time alone,** so that both shaders come to the same result. The vertex shader moves only corners, and what is between two corners goes straight. With waves shorter than about 6 blocks, plants move differently there from what the function says.
 
 ### 3.8 Mod materials (v1 draft)
 
-With `"mod_materials": true`, registered materials extend the block and entity groups. Explicit pack matches win.
+Other mods can say how their blocks and entities should look. With `"mod_materials": true`, these registered materials extend your block and entity groups. What your pack matches explicitly wins.
+
 `blockMaterial(id)` and `entityMaterial(id)` return group, emission and reflectivity. See [Mod API](MOD_API.md).
 
 ### 3.9 Ray tracing in hardware (v1 draft)
 
-On a GPU that can trace rays (`ray_query`, §6.5: GeForce RTX, Radeon RX 6000 and later, Arc), Lumaris keeps the blocks around the camera as
-geometry that any shader can send rays through: a ray hits the same faces the game draws, with their textures, holes included, not
-whole blocks as in the voxels of §3.5. Use it for exact shadows, reflections and light that bounces.
+Some GPUs can trace rays (`ray_query`, §6.5): GeForce RTX, Radeon RX 6000 and later, Arc. On those, Lumaris keeps the blocks around the camera as geometry, and any shader can send rays through it. A ray hits the same faces the game draws, with their textures, holes included. The voxels of §3.5 have only whole blocks. Use rays for exact shadows, reflections and light that bounces.
 
 ```json
 "world_rays": { "distance": 128, "enabled": "ray_shadows" },
@@ -823,17 +981,15 @@ whole blocks as in the voxels of §3.5. Use it for exact shadows, reflections an
 }
 ```
 
-- `distance`: how many blocks from the camera the scene reaches, 32 to 512, or an option or a calculation (§5.4). Just a number (`"world_rays": 128`) is
-  the short form.
-- `entities`: how many blocks from the camera models are in the scene, up to 128: mobs, players, dropped items, chests, signs. 0 or left out: none are. A number, an
-  option or a calculation, or an object with a condition of its own: `"entities": { "distance": 64, "enabled": "ray_reflections" }`. Models out of view
-  are in it too, and the player in first person.
-- `moving`: blocks that the pack's vertex shader moves, like plants in the wind, see [below](#moving-blocks-in-the-scene-v1-draft). Left out: rays meet every block where the game put it.
-- `enabled`: a condition (§4.11), true if it is left out. `ray_query` need not be in it: on a GPU without it rays are off anyway.
+- **`distance`**: how many blocks from the camera the scene reaches, 32 to 512, or an option or a calculation (§5.4). Just a number (`"world_rays": 128`) is the short form.
+- **`entities`**: how many blocks from the camera models are in the scene, up to 128. Models are mobs, players, dropped items, chests and signs. Those out of view are in it too, and so is the player in first person. If it is 0 or left out, there are none.
+  Write a number, an option or a calculation, or an object with a condition of its own: `"entities": { "distance": 64, "enabled": "ray_reflections" }`.
+- **`moving`**: blocks that your vertex shader moves, like plants in the wind, see [below](#moving-blocks-in-the-scene-v1-draft). If it is left out, rays meet every block where the game put it.
+- **`enabled`**: a condition (§4.11), true if it is left out. You do not have to put `ray_query` in it: on a GPU without it, rays are off anyway.
 
-**When rays are off**, because of the GPU or the condition, `world_rays` drops out of the `storage` of every pass and nothing of the scene is
-made. When they are on, every shader has `#define LUMARIS_RAYS`, with the distance as its value, and with models in the scene `#define LUMARIS_RAY_ENTITIES`,
-with theirs. So one pass serves both:
+**When rays are off**, because of the GPU or the condition, `world_rays` drops out of the `storage` of every pass, and no scene is made.
+
+When they are on, every shader has `#define LUMARIS_RAYS`, with the distance as its value. With models in the scene there is also `#define LUMARIS_RAY_ENTITIES`, with theirs. So one pass serves both cases:
 
 ```glsl
 #version 460
@@ -847,8 +1003,7 @@ with theirs. So one pass serves both:
 #endif
 ```
 
-A shadow pass or another resource that only the other way needs can have the opposite condition in its own `enabled`:
-`"enabled": "!ray_shadows || !feature.ray_query"`.
+A shadow pass, or another resource that only the other way needs, can have the opposite condition in its own `enabled`: `"enabled": "!ray_shadows || !feature.ray_query"`.
 
 `<lumaris_rays.glsl>` works in every stage of a pass that lists `world_rays`:
 
@@ -856,15 +1011,22 @@ A shadow pass or another resource that only the other way needs can have the opp
 |---|---|
 | `bool traceRay(vec3 origin, vec3 direction, float reach, uint mask, out RayHit hit)` | The nearest face on the ray. `hit` is only set when it returns true. |
 | `bool rayBlocked(vec3 origin, vec3 direction, float reach, uint mask)` | Whether there is any. Faster: use it for shadows. |
-| `float rayDistance()` | How far around the camera nothing is missing from the scene, in blocks: the distance of `world_rays`, less while it is still being built (a world loads, the camera flies fast). Fade over to a shadow map there. |
-| `vec4 rayTexture(RayHit hit)`, `rayTexture(hit, lod)` | The block's texture at the hit times its biome colour, or the model's with its dye and the red flash when it is hurt, sRGB-encoded like the atlas, without light. A higher `lod` (mip level) is smoother for what is far away or blurred. |
+| `float rayDistance()` | How far around the camera nothing is missing from the scene, in blocks. This is the distance of `world_rays`, or less while the scene is still being built (a world loads, the camera flies fast). Fade over to a shadow map there. |
+| `vec4 rayTexture(RayHit hit)`, `rayTexture(hit, lod)` | The texture at the hit, sRGB-encoded like the atlas, without light. For a block it is multiplied by the biome colour, for a model by its dye and the red flash when it is hurt. A higher `lod` (mip level) is smoother, for what is far away or blurred. |
 
-The header also declares `rayAtlas`, the block atlas as a plain `sampler2D`: with `hit.uv` it gives a block's texture without the biome colour.
+The header also declares `rayAtlas`, the block atlas as a plain `sampler2D`. With `hit.uv` it gives the texture of a block without the biome colour.
 
-`origin` and `hit.position` are relative to the camera, like everywhere else; `direction` needs no unit length, `reach` and `hit.distance` are in blocks. `mask` says what the ray
-may hit: `RAYS_TERRAIN` (blocks, also leaves, plants and plain glass, whose holes let rays through), `RAYS_TRANSLUCENT` (water, stained glass, ice),
-`RAYS_ENTITIES` (models), `RAYS_SELF` (the player's own model in first person, which the screen does not show), several of them (`RAYS_TERRAIN | RAYS_ENTITIES`) or `RAYS_ALL`.
-A ray that starts at the camera begins inside the player's head: leave `RAYS_SELF` out there. Without `entities` the last two find nothing.
+`origin` and `hit.position` are relative to the camera, like everywhere else. `direction` can have any length. `reach` and `hit.distance` are in blocks. `mask` says what the ray may hit:
+
+| Mask | What it hits |
+|---|---|
+| `RAYS_TERRAIN` | Blocks, also leaves, plants and plain glass. Rays go through their holes. |
+| `RAYS_TRANSLUCENT` | Water, stained glass, ice. |
+| `RAYS_ENTITIES` | Models. |
+| `RAYS_SELF` | The player's own model in first person, which the screen does not show. |
+| `RAYS_ALL` | All of them. |
+
+You can combine them: `RAYS_TERRAIN | RAYS_ENTITIES`. A ray that starts at the camera begins inside the player's head, so leave `RAYS_SELF` out there. Without `entities`, `RAYS_ENTITIES` and `RAYS_SELF` find nothing.
 
 ```glsl
 struct RayHit {
@@ -882,47 +1044,54 @@ struct RayHit {
 };
 ```
 
-A ray that starts exactly on a face can hit that face: start a little off it, along the normal (0.01 to 0.05 blocks, more for what is far away).
-To trace on behind a pane of glass or a water surface, start again a little behind `hit.position`.
+A ray that starts exactly on a face can hit that face. Start a little off it, along the normal: 0.01 to 0.05 blocks, more for what is far away. To trace on behind a pane of glass or a water surface, start again a little behind `hit.position`.
 
-What is not in the scene: the hand, particles, text on signs, name tags, the glint of enchanted things, and without `entities` all models: mobs, but also blocks the game
-draws as models (chests, signs, beds). Take those from a shadow map or the screen. A half transparent model (a slime) counts where its texture is mostly
-opaque. `entityId` needs the pack to draw entities (§4.5) for models in view; without that it is 0. Enchanted armour has the id of who wears it; other
-enchanted things (items, tridents, shields) always have 0. Chunk sections entirely under the ground that the camera has not seen can be missing.
-When a block changes, the scene follows as soon as the game has rebuilt the chunk section; when a world loads, it grows from the camera outwards. `rayDistance()` says how far it is.
+**What is not in the scene:**
+
+- the hand, particles, text on signs, name tags, and the glint of enchanted things
+- without `entities`, all models: mobs, but also blocks that the game draws as models (chests, signs, beds). Take those from a shadow map or from the screen.
+- chunk sections entirely under the ground that the camera has not seen. They can be missing.
+
+**Models.** A half transparent model (a slime) counts where its texture is mostly opaque. For models in view, `entityId` needs the pack to draw entities (§4.5), otherwise it is 0. Enchanted armour has the id of who wears it. Other enchanted things (items, tridents, shields) always have 0.
+
+**Changes.** When a block changes, the scene follows as soon as the game has rebuilt the chunk section. When a world loads, the scene grows from the camera outwards, and `rayDistance()` says how far it is.
 
 #### Moving blocks in the scene (v1 draft)
 
-When the vertex shader of the terrain pass moves blocks (§6.1), rays still meet them where the game put them: a shadow by rays stands still while the grass sways. Name the block groups (§4.4) that move, and rays meet them where the screen shows them:
+The vertex shader of your terrain pass can move blocks (§6.1), but rays still meet them where the game put them. The grass sways, and its shadow by rays stands still. Name the block groups (§4.4) that move, and rays meet them where the screen shows them:
 
 ```json
 "block_groups": { "plants": "#flowers short_grass tall_grass", "leaves": "#leaves" },
 "world_rays": { "distance": 128, "moving": { "blocks": ["plants", "leaves"], "distance": 48, "enabled": "waving_plants" } }
 ```
 
-- `blocks`: the name of a group or a list of them. `"moving": ["plants", "leaves"]` and `"moving": "plants"` are the short forms.
-- `distance`: how many blocks from the camera they move, 16 to 128, an option or a calculation; 48 if it is left out. In the last quarter of it they come to rest, so nothing jumps.
-- `enabled`: a condition (§4.11). While it is false, they stand still and cost nothing.
+- **`blocks`**: the name of a group or a list of them. `"moving": ["plants", "leaves"]` and `"moving": "plants"` are the short forms.
+- **`distance`**: how many blocks from the camera they move: 16 to 128, an option or a calculation. 48 if it is left out. In the last quarter of it they come to rest, so nothing jumps.
+- **`enabled`**: a condition (§4.11). While it is false, they stand still and cost nothing.
 
-You write no shader for it. Lumaris runs the vertex shader of your terrain pass once more for these blocks, and `terrainClipPosition(position)` tells it where a corner is. If the shader calls it several times, the last call counts. So:
+You write no shader for it. Lumaris runs the vertex shader of your terrain pass once more for these blocks, and `terrainClipPosition(position)` tells it where a corner is. If the shader calls it several times, the last call counts. This is what follows from it:
 
-- The terrain pass needs a `vertex` shader of its own that calls `terrainClipPosition`, and neither tessellation nor a geometry shader. Otherwise the pack does not load, and the message says what is missing.
-- Everything the header has for terrain (§6.1) is there and says the same as on the screen, `terrainBlockCenter()` and `terrainTangent()` too.
-- It runs at the start of the frame, before all passes: `frame` is that of this frame, but images hold what the last frame left in them (and nothing, with `"clear": true`).
-- What the shader writes to storage would be written twice for these blocks. In the extra run `LUMARIS_RAY_GEOMETRY` is defined: put such code under `#ifndef LUMARIS_RAY_GEOMETRY`.
-- Only corners move. `RayHit` has the texture, the light, `shade` and the normal of the block at rest, like `TerrainVertex`.
-- Translucent blocks (water, stained glass) stay where they are.
-- It needs the GPU feature `vertex_stores` (§6.5), which GPUs that trace rays have. Without it, or while the terrain pass is off, the blocks stand still. While they move, every shader has `#define LUMARIS_RAY_MOVING`, with the distance as its value.
+- **Your vertex shader.** The terrain pass needs a `vertex` shader of its own that calls `terrainClipPosition`, and neither tessellation nor a geometry shader. Otherwise the pack does not load, and the message says what is missing.
+- **The header.** Everything it has for terrain (§6.1) is there and says the same as on the screen, `terrainBlockCenter()` and `terrainTangent()` too.
+- **Images.** The extra run is at the start of the frame, before all passes. `frame` is that of this frame, but images hold what the last frame left in them (and nothing, with `"clear": true`).
+- **Storage.** What the shader writes to storage would be written twice for these blocks. In the extra run `LUMARIS_RAY_GEOMETRY` is defined, so put such code under `#ifndef LUMARIS_RAY_GEOMETRY`.
+- **Only corners move.** `RayHit` has the texture, the light, `shade` and the normal of the block at rest, like `TerrainVertex`.
+- **Translucent blocks** (water, stained glass) stay where they are.
+- **The GPU** needs the feature `vertex_stores` (§6.5), and GPUs that trace rays have it. Without it, or while the terrain pass is off, the blocks stand still.
 
-A section whose blocks change in every frame may stand still until it comes to rest.
+While blocks move, every shader has `#define LUMARIS_RAY_MOVING`, with the distance as its value. A section whose blocks change in every frame may stand still until it comes to rest.
 
-**Cost.** Nothing is built while neither the camera nor a block moves. A face takes about 160 bytes of video memory in the first frames and
-80 after that: a forest seen 256 blocks far with 12 chunks loaded about 130 MB. The chunk sections never take more than a quarter of the video
-memory, or what the GPU has left; what is furthest away is then left out, and `rayDistance()` is smaller. The models and the buffers of the scene itself come on top. The latter grow with what is in
-the scene: a few MB, some 12 MB for 512 blocks with 32 chunks loaded. Models move, so `entities` costs something every frame: the GPU builds them anew (about 0.3 ms on an RTX 3060), and
-the CPU poses those nobody would see otherwise (about 0.01 ms each). Ask for them only where rays show them.
-Blocks in `moving` cost something every frame too: in a forest with 62 000 faces of leaves and plants about 0.25 ms on an RTX 3060 and 0.1 ms of the CPU for 48 blocks, 0.35 ms for 128, and half as much memory again. What the rays cost depends on how many there are; most in forests, where every leaf asks
-for its texture.
+#### What rays cost
+
+Nothing is built while neither the camera nor a block moves.
+
+**Memory.** A face takes about 160 bytes of video memory in the first frames and 80 after that. A forest seen 256 blocks far with 12 chunks loaded takes about 130 MB. The chunk sections never take more than a quarter of the video memory, or what the GPU has left. What is furthest away is then left out, and `rayDistance()` is smaller. The models and the buffers of the scene itself come on top. Those buffers grow with what is in the scene: a few MB, some 12 MB for 512 blocks with 32 chunks loaded.
+
+**Time.** The GPU times are from an RTX 3060:
+
+- `entities` cost something every frame, because models move. The GPU builds them anew (about 0.3 ms), and the CPU poses those that nobody would see otherwise (about 0.01 ms each). Ask for them only where rays show them.
+- Blocks in `moving` cost something every frame too. In a forest with 62 000 faces of leaves and plants it was about 0.25 ms and 0.1 ms of the CPU for 48 blocks, 0.35 ms for 128, and half as much memory again.
+- The rays themselves cost the more, the more there are. They cost most in forests, where every leaf asks for its texture.
 
 ## 4. Passes
 
